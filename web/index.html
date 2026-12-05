@@ -36,6 +36,7 @@
 </nav>
 
 <main class="views">
+<div class="live-banner hold-banner" id="holdBanner" hidden role="alert"><span class="dot"></span><span id="holdBannerText">Nach einem Stromausfall angehalten</span><button type="button" class="btn btn-small" id="holdRelease">Weiterlaufen lassen</button></div>
 <div class="live-banner" id="liveBanner" hidden role="status"><span class="dot"></span><span id="liveBannerText"></span><button type="button" class="btn btn-small" id="liveBannerGo">Zu Live</button><button type="button" class="btn btn-small btn-danger" id="liveBannerStop">Live beenden</button></div>
 
 <section class="view" data-view="hits" hidden>
@@ -764,6 +765,9 @@
         <p class="hint" id="countryHint"></p>
         <label class="field"><span>Sprache / Language</span>
           <select id="uiLang"><option value="de">Deutsch</option><option value="en">English</option></select>
+        </label>
+        <label class="field" title="Lief der Pi ohne Herunterfahren neu an (Strom weg oder abgestürzt), startet Hesperos DX nichts von selbst – kein Scan im Takt, kein Zeitplan, keine Überflüge, keine Dauerwache –, bis du oben „Weiterlaufen lassen“ drückst. Ein Neustart über die Knöpfe läuft immer weiter."><span>Nach Stromausfall oder Absturz</span>
+          <select id="afterPowerLoss"><option value="hold">anhalten, bis ich freigebe</option><option value="run">gleich weiterlaufen</option></select>
         </label>
         <label class="field" title="Gilt überall: Dashboard, Hinweise, Mail, Telegram, Webseite. Jede Zeit trägt ihre Kennung. Die Uhr oben rechts zeigt immer beides."><span>Zeitangaben</span>
           <select id="uiTime"><option value="utc">UTC (Funk-Standard)</option><option value="local">Ortszeit des Pi</option></select>

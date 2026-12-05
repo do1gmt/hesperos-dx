@@ -60,14 +60,15 @@ def _run(cmd, timeout=10):
 
 
 # ---------------------------------------------------------------- Neustart
-def reboot_cause(prev_boot, last_alive, data=None):
+def reboot_cause(prev_boot, last_alive, data=None, consume=True):
     """Warum lief der Pi neu an? („planned“, via) aus dem Dashboard/der Notfallseite, („clean“, None) sauber
     heruntergefahren (Befehl, Update), („unclean“, None) ohne Herunterfahren – Strom weg oder Absturz, (None, None)
     unbekannt (erster Start mit dieser Version)."""
     data = data or BASE / "data"
     try:
         pr = json.loads((data / "planned_reboot.json").read_text())
-        (data / "planned_reboot.json").unlink(missing_ok=True)
+        if consume:                                   # powerhold fragt vorher nach, ohne den Vermerk zu verbrauchen
+            (data / "planned_reboot.json").unlink(missing_ok=True)
         if not last_alive or pr.get("t", 0) >= last_alive - 900:
             return "planned", pr.get("via") or "Dashboard"
     except (OSError, ValueError):

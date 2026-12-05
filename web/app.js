@@ -721,6 +721,8 @@
       : pp && nextPast ? `${EN ? 'after pass' : 'nach Überflug'} ${pp.name} (${tfmt(pp.until, { date: false })})`
       : (s.next_scan_at ? (nextPast ? 'fällig – startet gleich' : `${fmtTime(s.next_scan_at, false)} · ${fmtRel(s.next_scan_at)}`) : '–');
     liveBanner(s, busy);
+    holdBanner(s);
+    if (s.hold && !busy && !s.live_active && !s.live_watch) setPill(EN ? 'Stopped (power cut)' : 'Angehalten (Stromausfall)', 'error');
     // nur bei einem Fehler, der gerade passiert (nicht beim Öffnen der Seite für einen alten Lauf)
     if (s.state === 'error' && lastState && lastState !== 'error') { toast('Scan fehlgeschlagen: ' + (s.message || ''), 8000); const tb = document.querySelector('.tabs-main [data-view=logs]'); if (tb && !tb.querySelector('.n')) tb.insertAdjacentHTML('beforeend', '<span class="n">!</span>'); }
     if (lastState && lastState !== s.state && (s.state === 'done' || s.state === 'error' || s.state === 'cancelled')) { refreshData(); if (s.state === 'done') toast('Scan abgeschlossen – Treffer aktualisiert'); }
@@ -749,6 +751,23 @@
     if (s.scan_interval_minutes !== 0) $('nextRun').textContent = 'nach Live-Empfang';
   }
   $('liveBannerGo').addEventListener('click', () => showView('live'));
+  // nach Stromausfall angehalten (bin/powerhold.py, 1.8.78): Leiste oben auf jedem Reiter
+  function holdBanner(s) {
+    const h = s.hold;
+    $('holdBanner').hidden = !h;
+    if (h) $('holdBannerText').textContent = EN
+      ? `Stopped after a power cut or crash (${tfmt(h.since, { date: true })}) – no automatic scans, schedules, passes or watch until you release.`
+      : `Nach Stromausfall oder Absturz angehalten (${tfmt(h.since, { date: true })}) – kein Scan im Takt, keine Zeitpläne, Überflüge oder Dauerwache, bis du freigibst.`;
+    if (s.after_power_loss && document.activeElement !== $('afterPowerLoss')) $('afterPowerLoss').value = s.after_power_loss;
+  }
+  $('holdRelease').addEventListener('click', async () => {
+    try { await post('/api/hold', { release: true }); $('holdBanner').hidden = true; toast(EN ? '✓ released – everything runs to plan again' : '✓ freigegeben – alles läuft wieder nach Plan'); }
+    catch (e) { toast((EN ? 'Error: ' : 'Fehler: ') + e.message); }
+  });
+  $('afterPowerLoss').addEventListener('change', async e => {
+    try { await post('/api/hold', { mode: e.target.value }); toast(EN ? '✓ saved' : '✓ gespeichert'); }
+    catch (err) { toast((EN ? 'Error: ' : 'Fehler: ') + err.message); }
+  });
   $('liveBannerStop').addEventListener('click', async () => {
     if (!confirm(EN ? 'Stop Live reception (and the continuous watch)? Scans then run to plan again.' : 'Live-Empfang beenden (auch die Dauerwache)? Danach laufen die Scans wieder nach Plan.')) return;
     await liveStop(); toast('Live beendet – Scans laufen wieder nach Plan'); pollStatus();
@@ -1591,6 +1610,10 @@
 
   // ---------- Protokoll ----------
   const EVENT_TEXT = {
+    // 1.8.78
+    'held_after_power_loss': 'Nach Stromausfall angehalten', 'hold_released': 'Freigegeben – läuft wieder nach Plan',
+    'scheduler.held': 'Zeitplaner wartet auf Freigabe', 'hold_ended': 'Zeitplaner läuft wieder', 'powerhold_failed': 'Anhalten nach Stromausfall: Fehler',
+    'after_power_loss_set': 'Verhalten nach Stromausfall eingestellt',
     // 1.8.75
     'satellite_invalid': 'Satellit ohne Bahnrechnung (verglüht?) – übersprungen', 'tle_fetch_now': 'Bahndaten von Hand geholt',
     // 1.8.73: WLAN (vorher ohne Beschreibung)

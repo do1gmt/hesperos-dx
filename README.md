@@ -298,6 +298,13 @@ scan box says "Waiting: pass SakhaCube running – the scan starts afterwards by
 request, never the pass; after an hour of waiting it expires). If Live is running, the scan box says that Live has
 priority instead of showing "requested".
 
+**After a power cut or crash everything waits:** if the Pi started again without shutting down, Hesperos DX starts
+nothing by itself – no scheduled scans, no schedules, no satellite passes, no continuous watch – until you press
+*Release* in the red bar at the top (a notice and, if set up, a message say so). Starting a scan or Live by hand still
+works. A restart with the buttons (dashboard, rescue page, system update) or a clean shutdown carries on as before.
+*Settings → Station → After a power cut or crash* switches between *stop until I release* (default) and *carry on
+right away*; on the Pi: `python3 bin/powerhold.py release`.
+
 **Wi-Fi that repairs itself:** every minute Hesperos DX checks whether the router answers. If not, it helps in
 steps – reconnect after 2 min, Wi-Fi off/on after 5 min, restart the network service after 9 min, reload the Wi-Fi
 driver after 14 min, then again every 30 min – and reports how long the Wi-Fi was gone and what brought it back.

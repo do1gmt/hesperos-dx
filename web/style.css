@@ -999,3 +999,6 @@ details:not(.collapsible) > summary b { font-weight: 600; }
 }
 /* Status: Stand der Werte und „neu laden“ (1.8.76) */
 .sys-stamp { display: flex; align-items: center; gap: .5rem; margin: -.2rem 0 .5rem; }
+/* nach Stromausfall angehalten (1.8.78) */
+.hold-banner { border-color: var(--red); }
+.hold-banner .dot { background: var(--red); }

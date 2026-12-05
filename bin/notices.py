@@ -189,6 +189,8 @@ EN_EXACT = {
         "Hesperos DX fetches them by itself as soon as the internet is there. Right now: Scan → Satellites → “Fetch orbital elements now”, or on the Pi:",
     "Unter Scan → Satelliten → Auswahl abwählen, oder neue Bahndaten holen („Bahndaten jetzt holen“) – vielleicht hat der Satellit eine neue Nummer.":
         "Deselect it under Scan → Satellites → selection, or fetch new orbital elements (“Fetch orbital elements now”) – the satellite may have a new number.",
+    "Dashboard → „Weiterlaufen lassen“ (oben). Abschalten: Einstellungen → Station → „Nach Stromausfall oder Absturz“.":
+        "Dashboard → “Release” (top). To switch it off: Settings → Station → “After a power cut or crash”.",
     "Satellit verglüht": "satellite decayed", "Bahnelemente unbrauchbar": "orbital elements unusable",
     "Satellit unterhalb der Erdoberfläche": "satellite below the earth's surface",
     "Pi oder Router umstellen, einen WLAN-Repeater näher an den Pi bringen, oder ein Netzwerkkabel.":
@@ -317,6 +319,9 @@ EN_RX = [
     (r"^Zuletzt geholt (.+) – Überflugzeiten werden ungenau\.$", r"Last fetched \1 – pass times become inaccurate."),
     (r"^Zuletzt geholt (.+) – Überflugzeiten werden ungenau\. Nächster Versuch (.+)\.$", r"Last fetched \1 – pass times become inaccurate. Next attempt \2."),
     (r"^Keine Bahnrechnung für (.+)$", r"No orbit calculation for \1"),
+    (r"^Nach Stromausfall angehalten$", "Stopped after a power cut"),
+    (r"^Der Pi lief ohne Herunterfahren neu an \(Strom weg oder abgestürzt(?:, zuletzt erreichbar (.+?))?\)\. Scan im Takt, Zeitpläne, Überflüge und Dauerwache ruhen, bis du sie freigibst\. Von Hand starten geht weiter\.$",
+     r"The Pi started again without shutting down (power cut or crash). Scheduled scans, schedules, passes and the continuous watch rest until you release them. Starting by hand still works."),
     (r"^Für (.+?) passen die Bahndaten nicht mehr \((.+)\)\. Er wird bei der Planung übersprungen, alle anderen Satelliten laufen normal weiter\.$",
      r"The orbital elements of \1 no longer work (\2). It is skipped when planning, all other satellites carry on as usual."),
     (r"^(.+) könnte Kurzwelle, der installierte Treiber aber nicht\.$", r"\1 could do HF, but the installed driver cannot."),

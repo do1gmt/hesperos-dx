@@ -2274,6 +2274,16 @@ def watch_set(on, until=0.0):
     return w
 
 
+def _held():
+    """Nach Stromausfall angehalten (bin/powerhold.py)? Entscheidet beim ersten Fragen nach dem Systemstart mit."""
+    try:
+        import powerhold as PH
+        PH.decide_at_boot(APPLOG.log)
+        return bool(PH.active())
+    except Exception:
+        return False
+
+
 def _watch_start(w):
     """Live mit den gespeicherten Einstellungen der Dauerwache starten (nach Überflug/Neustart)."""
     global _live
@@ -2450,7 +2460,8 @@ def watch_tick():
                                 "gain": r.get("gain") if r.get("gain") not in (None, "") else ""})
                     APPLOG.log("INFO", "live", "live_resumed", reason=why, freq_hz=r["freq_hz"])
             return
-        if w and not running and not scan_running():                 # nach Neustart des Webservers
+        if w and not running and not scan_running() and not _held():  # nach Neustart des Webservers (nicht, wenn
+                                                                       # nach Stromausfall angehalten)
             _watch_start(w)
             APPLOG.log("INFO", "live", "watch_restarted")
     except Exception as e:
@@ -2926,6 +2937,12 @@ class Handler(BaseHTTPRequestHandler):
                 except OSError:
                     pass
                 st_["mesh_board"] = MESH.board_latest()      # neuer Beitrag am schwarzen Brett → Hervorhebung/Hinweis
+                try:
+                    import powerhold as PH
+                    st_["hold"] = PH.active()
+                    st_["after_power_loss"] = PH.mode()
+                except Exception:
+                    pass
                 return self.send_json(st_)
             if path == "/api/sat/passes":
                 return self.send_json(sat_passes())
@@ -3672,6 +3689,19 @@ class Handler(BaseHTTPRequestHandler):
                            per_band=c.get("per_band", True) is not False)
                 res = WX.test(c["targets"], c.get("ident") or "Hesperos DX") if data.get("test") and c.get("targets") else None
                 return self.send_json({"ok": True, "config": WX.cfg(), "test": res})
+            if path == "/api/hold":
+                # nach Stromausfall: „Weiterlaufen lassen“ bzw. Einstellung „anhalten“/„weiterlaufen“
+                import powerhold as PH
+                if data.get("release"):
+                    PH.release("Dashboard", log=APPLOG.log)
+                if "mode" in data:
+                    if data["mode"] not in ("hold", "run"):
+                        raise ValueError("„hold“ oder „run“")
+                    st = read_json(SETTINGS, {})
+                    st["after_power_loss"] = data["mode"]
+                    write_json(SETTINGS, st)
+                    APPLOG.log("INFO", "webapp", "after_power_loss_set", mode=data["mode"])
+                return self.send_json({"ok": True, "hold": PH.active(), "mode": PH.mode()})
             if path == "/api/sat/tle-fetch":
                 return self.send_json({"ok": True, "started": tle_fetch_now()})
             if path == "/api/sat/arm":

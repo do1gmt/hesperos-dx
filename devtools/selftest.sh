@@ -5136,5 +5136,56 @@ if (d.window.document.querySelector('#A').style.order !== '') { console.log('PC'
 JS
 fi
 
+echo "== 136 Nach Stromausfall oder Absturz: alles angehalten bis zur Freigabe, gewollter Neustart läuft weiter"
+(cd bin && timeout 30 python3 - "$SRC" <<'PY') && ok "Strom weg → angehalten (einmal je Start entschieden, Hinweis DE/EN), Knopf gibt frei; Neustart über die Knöpfe/sauber → weiter (altes Anhalten erledigt); Einstellung „gleich weiterlaufen“; Zeitplaner, Überflüge und Dauerwache fragen nach; Leiste und Einstellung im Dashboard" || bad "Anhalten nach Stromausfall"
+import json, sys, tempfile, time
+from pathlib import Path
+import powerhold as PH, notices as NT, health as HE
+d = Path(tempfile.mkdtemp()); (d / "data").mkdir(); (d / "config").mkdir()
+PH.HOLD, PH.CHECKED, PH.LOCK = d / "data" / "hold.json", d / "data" / "hold_checked.json", d / "data" / "hold.lock"
+PH.SETTINGS, PH.HEALTH = d / "config" / "web_settings.json", d / "data" / "health_state.json"
+NT.FILE = d / "n.json"; NT.LOCK = d / "n.lock"
+logs = []
+log = lambda level, comp, ev, **k: logs.append(ev)
+PH.HEALTH.write_text(json.dumps({"boot_id": "boot-1", "alive": time.time() - 600}))
+cause = {"v": "unclean"}
+cf = lambda prev, last, consume=True: (cause["v"], None)
+# Strom weg: angehalten, Hinweis, einmal je Start
+assert PH.decide_at_boot(log, boot="boot-2", cause_fn=cf) is True and PH.active()
+assert logs == ["held_after_power_loss"]
+it = [r for r in NT.listing()["items"] if r["id"] == "power_hold" and r["active"]]
+assert it and it[0]["en"]["title"] == "Stopped after a power cut" and it[0]["en"]["detail"].startswith("The Pi started again"), it
+assert it[0]["en"]["fix"].startswith("Dashboard → “Release”"), it[0]["en"]
+cause["v"] = "clean"
+assert PH.decide_at_boot(log, boot="boot-2", cause_fn=cf) is True                 # selber Start: nicht neu entschieden
+# Freigabe
+assert PH.release("Dashboard", log=log) is True and not PH.active() and logs[-1] == "hold_released"
+assert not [r for r in NT.listing()["items"] if r["id"] == "power_hold" and r["active"]]
+# Dienst-Neustart ohne Systemstart (gleiche Boot-Kennung im Zustand): nichts
+PH.HEALTH.write_text(json.dumps({"boot_id": "boot-3", "alive": time.time()}))
+cause["v"] = "unclean"
+assert PH.decide_at_boot(log, boot="boot-3", cause_fn=cf) is False and not PH.active()
+# angehalten, dann gewollter Neustart über die Knöpfe: läuft weiter, altes Anhalten erledigt
+PH.HEALTH.write_text(json.dumps({"boot_id": "boot-3", "alive": time.time()}))
+assert PH.decide_at_boot(log, boot="boot-4", cause_fn=cf) is True
+PH.HEALTH.write_text(json.dumps({"boot_id": "boot-4", "alive": time.time()})); cause["v"] = "planned"
+assert PH.decide_at_boot(log, boot="boot-5", cause_fn=cf) is False and not PH.active()
+# Einstellung „gleich weiterlaufen“
+PH.SETTINGS.write_text(json.dumps({"after_power_loss": "run"})); cause["v"] = "unclean"
+PH.HEALTH.write_text(json.dumps({"boot_id": "boot-5", "alive": time.time()}))
+assert PH.mode() == "run" and PH.decide_at_boot(log, boot="boot-6", cause_fn=cf) is False and not PH.active()
+# reboot_cause fragt, ohne den Vermerk eines geplanten Neustarts zu verbrauchen
+hd = d / "hc"; hd.mkdir(); (hd / "planned_reboot.json").write_text(json.dumps({"t": time.time(), "via": "Dashboard"}))
+assert HE.reboot_cause("b", time.time(), data=hd, consume=False)[0] == "planned" and (hd / "planned_reboot.json").exists()
+assert HE.reboot_cause("b", time.time(), data=hd)[0] == "planned" and not (hd / "planned_reboot.json").exists()
+src = Path(sys.argv[1])
+sch, wa, js, html = ((src / f).read_text() for f in ("bin/scheduler.py", "bin/webapp.py", "web/app.js", "web/index.html"))
+assert "PH.decide_at_boot(applog)" in sch and "        if hold:\n            due = False" in sch
+assert "for p in ([] if hold else next_passes()):" in sch and "and not su_running and not hold)" in sch
+assert "and not _held():" in wa and 'if path == "/api/hold":' in wa and 'st_["hold"] = PH.active()' in wa
+assert 'id="holdBanner"' in html and 'id="holdRelease"' in html and 'id="afterPowerLoss"' in html
+assert "post('/api/hold', { release: true })" in js and "holdBanner(s);" in js
+PY
+
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

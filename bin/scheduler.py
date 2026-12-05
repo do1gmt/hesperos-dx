@@ -962,6 +962,29 @@ try:
     _signal.signal(_signal.SIGTERM, _stopped)
 except Exception:
     pass
+# nach Stromausfall/Absturz: erst einmal nichts von selbst starten (bin/powerhold.py, 1.8.78)
+try:
+    import powerhold as PH
+    PH.decide_at_boot(applog)
+except Exception as _e:
+    PH = None
+    applog("WARN", "scheduler", "powerhold_failed", error=f"{type(_e).__name__}: {_e}")
+_held_note = [None]
+
+
+def held():
+    """Angehalten bis zur Freigabe? Einmal protokollieren, wenn sich das ändert."""
+    try:
+        h = bool(PH and PH.active())
+    except Exception:
+        h = False
+    if h != _held_note[0]:
+        if _held_note[0] is not None or h:
+            applog("INFO", "scheduler", "held" if h else "hold_ended")
+        _held_note[0] = h
+    return h
+
+
 while True:
     if _sdn:
         _sdn.notify("WATCHDOG=1")
@@ -1041,6 +1064,9 @@ while True:
             due = ((now - started).total_seconds() >= interval * 60
                    and (now - finished).total_seconds() >= MIN_PAUSE_S)
 
+        hold = held()
+        if hold:
+            due = False                                  # nach Stromausfall angehalten: kein Scan im Takt
         # Satellitenüberflug (Vorrang vor dem Scan). Wer bei Überschneidungen wann aufnimmt,
         # steht schon im Plan (satellites.make_plan).
         check_started_passes()
@@ -1063,7 +1089,7 @@ while True:
         import satellites as SAT
         scan_s = typical_scan_seconds() + 30          # ein Scan, der jetzt startet, wäre bis dann fertig
         starving = scan_starving(interval)
-        for p in next_passes():
+        for p in ([] if hold else next_passes()):        # angehalten: keine Überflüge
             if p["key"] in _sat["started"]:
                 continue
             if p["rec_start"] <= now_t < p["rec_end"] - 60:
@@ -1128,7 +1154,7 @@ while True:
             due = False                                  # während des Updates keine neuen Scans (Überflüge laufen)
         # Beginn eines Zeitfensters: gleich scannen (nicht erst im normalen Takt), notfalls Live kurz anhalten.
         # Ein Überflug, der bald kommt oder läuft, geht vor (soon/sat_pass_active oben); automatischer Scan aus: nie
-        kick = bool(_sched["kick"] and sched and interval and not su_running)
+        kick = bool(_sched["kick"] and sched and interval and not su_running and not hold)
         if kick and not soon and not sat_pass_active() and not scan_running() and not cycle_running():
             try:
                 import housekeeping as HK

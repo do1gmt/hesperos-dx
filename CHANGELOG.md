@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.8.78 – 2026-12-05
+
+- **After a power cut or crash everything waits for you:** when the Pi started again without shutting down, no
+  scheduled scan, no schedule, no satellite pass and no continuous watch starts by itself until *Release* is pressed
+  in the red bar at the top of every page (status shows *Stopped (power cut)*; notice *Stopped after a power cut*,
+  sent like other warnings). Scans and Live started by hand still work. Restarts with the buttons (dashboard, rescue
+  page, system update) and clean shutdowns carry on as before. New setting *Settings → Station → After a power cut or
+  crash*: *stop until I release* (default) or *carry on right away*. Decided once per system start
+  (`bin/powerhold.py`, state `data/hold.json`); logged as `held_after_power_loss`, `hold_released`.
+- Self-test section 136.
+
 ## 1.8.77 – 2026-12-05
 
 - **Phone: moving cards on the *Scan* page did nothing** – the card turned green but stayed put. On phones that page
