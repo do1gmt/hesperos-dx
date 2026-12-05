@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.8.106 – 2026-12-06
+
+- Overview, *Stations heard*: callsigns and MeshCore nodes are clearly two groups now – more space between them and
+  a vertical dividing line; on phones each entry (name, then band/type and time) stays together as a block.
+
 ## 1.8.105 – 2026-12-06
 
 - Overview: the time is shown only once, in the header – „as of …“ next to the title and the time in the

@@ -1056,9 +1056,9 @@ input[type=date] { font: inherit; color: var(--text); background: var(--panel-2)
 @media (max-width: 599px) {
   .ov-grid { grid-template-columns: 1fr 1fr; gap: .5rem; }
   .ov-wide, .ov-tile[data-ov="scan:sat"], .ov-tile[data-ov^="system:zustand:"], #ovLog { grid-column: 1 / -1; }
-  .ov-heard { gap: .6rem; } .ov-line { font-size: .8rem; gap: 0 .35rem; flex-wrap: wrap; }
+  .ov-heard { gap: .6rem 1.4rem; } #ovMesh::before { left: -.7rem; } .ov-line { font-size: .8rem; gap: 0 .35rem; flex-wrap: wrap; }
   .ov-heard .ov-line > :first-child, .ov-heard #ovMeshList .ov-line > :first-child { flex: 1 0 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .ov-heard .ov-line > span:nth-child(2) { font-size: .72rem; color: var(--muted); } .ov-heard .ov-line { line-height: 1.25; }
+  .ov-heard .ov-line > span:nth-child(2) { font-size: .72rem; color: var(--muted); } .ov-heard .ov-line { line-height: 1.2; padding-bottom: .35rem; }
   .ov-tile { padding: .6rem .65rem; }
   .ov-big { font-size: 1.15rem; }
   .ov-nums b { font-size: 1.1rem; }
@@ -1083,7 +1083,10 @@ input[type=date] { font: inherit; color: var(--text); background: var(--panel-2)
 .badge.wl-done { text-transform: none; }
 .ov-now { display: flex; flex-wrap: wrap; align-items: baseline; gap: .3rem 1rem; cursor: pointer; border-radius: 6px; }
 .ov-now:hover, .ov-now:focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; }
-.ov-heard { display: grid; grid-template-columns: 1fr 1fr; gap: .8rem; }
+.ov-heard { display: grid; grid-template-columns: 1fr 1fr; gap: .8rem 2rem; }
+/* zwei Gruppen in einer Kachel (1.8.106): senkrechte Trennlinie, Abstand zu beiden Seiten */
+#ovMesh { position: relative; }
+#ovMesh::before { content: ""; position: absolute; left: -1rem; top: .1rem; bottom: .1rem; border-left: 2px solid var(--line); }
 .ov-heard:not(:has(#ovMesh:not([hidden]))) { grid-template-columns: 1fr; }
 .ov-half { display: flex; flex-direction: column; gap: .25rem; min-width: 0; cursor: pointer; border-radius: 6px; }
 .ov-half:hover, .ov-half:focus-visible { outline: 1px solid var(--accent); outline-offset: 3px; }
