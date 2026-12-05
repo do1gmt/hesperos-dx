@@ -5630,5 +5630,66 @@ assert "body.dragging-card .two-col > .col.col-empty { display: block; min-heigh
 assert "body.dragging-card .two-col.one-col { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }" in css
 PY
 
+echo "== 146 Gehört, aber noch nicht gearbeitet (Teil D, Schritt 2): Stationen, Filter, Übersicht, Meldung"
+(cd bin && timeout 120 python3 - "$SRC" <<'PY') && ok "neues Land / neu auf Band / Rufzeichen gearbeitet gegen das Logbuch (gleiche Länderdatei, SSID und /P egal); Filter blättert richtig; Übersicht zählt Länder und Bänder; Beobachtungsliste meldet neues Land (bzw. auch neues Band), ohne Logbuch-QSOs gar nichts" || bad "gehört, nicht gearbeitet"
+import json, os, socket, subprocess, sys, tempfile, time, urllib.request
+from pathlib import Path
+src = Path(sys.argv[1])
+s = socket.socket(); s.bind(("127.0.0.1", 0)); port = s.getsockname()[1]; s.close()
+fake = subprocess.Popen([sys.executable, str(src / "devtools" / "wavelog_fake.py"), str(port)])
+tmp = Path(tempfile.mkdtemp(prefix="hsp146_"))
+(tmp / "config").mkdir(); (tmp / "data").mkdir()
+os.environ["HSP_BASE"] = str(tmp); os.environ["HSP_CTY_URLS"] = f"http://127.0.0.1:{port}/cty.dat"
+try:
+    for _ in range(50):
+        try:
+            urllib.request.urlopen(f"http://127.0.0.1:{port}/cty.dat", timeout=1).read(10); break
+        except OSError:
+            time.sleep(0.1)
+    import cty as C, wavelog as W, stations as ST
+    assert C.refresh()
+    (tmp / "config" / "web_settings.json").write_text("{}")
+    assert not W.active()
+    W.save({"url": f"http://127.0.0.1:{port}", "api_key": "testkey", "stations": [1]})
+    assert not W.active()                                                   # noch keine QSOs
+    assert W.fetch(full=True)["ok"] and W.active()                          # DL 20m FT8, EA8 15m, I 40m (IT9)
+    st = lambda c, b: W.status(c, b)
+    assert st("DL2XYZ", "20m")["new"] is None and st("DL2XYZ", "40m")["new"] == "band" and st("DL2XYZ", "40m")["bands"] == ["40m"]
+    assert st("W1ABC", "20m")["new"] == "entity" and st("IW9X", "40m")["new"] is None and st("EA8XYZ-9", "15m")["worked_call"]
+    assert st("DL1ABC/P", "20m")["worked_call"] and st("DL1ABC", "20m")["confirmed"] and not st("EA8AB", "15m")["confirmed"]
+    assert st("DL2XYZ", "Satelliten")["new"] is None and st("XX9X", "20m") is None
+    rows = [{"call": "W1ABC", "bands": "20m"}, {"call": "DL2XYZ", "bands": "20m,40m"}, {"call": "DL2XYZ", "bands": "20m"}, {"call": "EA8XYZ", "bands": "15m"}]
+    f = lambda k: [r["call"] + ":" + r["bands"] for r in W.filter_rows(rows, k)]
+    assert f("entity") == ["W1ABC:20m"] and f("new") == ["W1ABC:20m", "DL2XYZ:20m,40m"] and f("call") == ["W1ABC:20m", "DL2XYZ:20m,40m", "DL2XYZ:20m"]
+    ann = W.annotate([dict(r) for r in rows])
+    assert ann[0]["wl"]["new"] == "entity" and ann[0]["wl"]["name"] == "United States" and ann[3]["wl"]["worked_call"]
+    import sqlite3
+    db = sqlite3.connect(tmp / "data" / "scanner.db")
+    db.execute("CREATE TABLE heard (id INTEGER PRIMARY KEY, peak_id INTEGER, time TEXT, call TEXT, band TEXT, freq_hz REAL, mode TEXT, grid TEXT, snr REAL, info TEXT)")
+    now = time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime())
+    for i, (c, b) in enumerate([("W1ABC", "20m"), ("K2XX", "40m"), ("DL2XYZ", "40m"), ("DL3AA", "20m")]):
+        db.execute("INSERT INTO heard (peak_id, time, call, band, mode) VALUES (?,?,?,?,?)", (i + 1, now, c, b, "FT8"))
+    db.commit()
+    nh = W.new_heard(db, "2000-01-01T00:00:00+00:00")
+    assert nh["entities"] == 1 and nh["bands"] == 1 and {x["call"] for x in nh["items"]} == {"W1ABC", "K2XX", "DL2XYZ"}, nh
+    db.close()
+    p = {"id": 1, "rf_hz": 14074000, "band": "20m", "calls": [{"call": "DL3AA"}, {"call": "W1ABC"}], "decode": {}, "segment_id": ""}
+    p40 = dict(p, band="40m", calls=[{"call": "DL3AA"}])
+    r_ent = {"id": "a", "type": "event", "value": "wl_new_entity"}; r_band = {"id": "b", "type": "event", "value": "wl_new_band"}
+    hits = ST.check_rules([p, p40], [r_ent, r_band])
+    got = sorted((r["value"], q["band"], d.split(" · ")[-1]) for r, q, d in hits)
+    assert got == [("wl_new_band", "20m", "neues Land: United States"), ("wl_new_band", "40m", "Fed. Rep. of Germany neu auf 40m"),
+                   ("wl_new_entity", "20m", "neues Land: United States")], got
+    assert ST.live_call_rules([{"call": "W1ABC", "f": 14074000}], "20m", [r_ent])
+    W.save({"clear_key": True})
+    assert not W.active() and not ST.check_rules([p], [r_ent]) and W.annotate([{"call": "W1ABC", "bands": "20m"}])[0].get("wl") is None
+finally:
+    fake.terminate()
+    import shutil; shutil.rmtree(tmp, ignore_errors=True)
+js = (src / "web" / "app.js").read_text(); html = (src / "web" / "index.html").read_text(); wp = (src / "bin" / "webapp.py").read_text()
+assert "WL.annotate(out)" in wp and "WL.filter_rows(rows, wl)" in wp and 'str(qs.get("wl", ""))' in wp and '"wavelog").new_heard(db, since)' in wp
+assert 'id="stWl"' in html and 'id="ovLog"' in html and 'id="wlNotify"' in html and "function wlBadge(w)" in js and "o.wl = $('stWl').value" in js
+PY
+
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

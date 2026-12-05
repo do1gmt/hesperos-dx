@@ -1344,7 +1344,7 @@ def clean_watchlist(items):
     return out
 
 
-def stations(days=30, q="", band="", limit=100, offset=0):
+def stations(days=30, q="", band="", limit=100, offset=0, wl=""):
     """Gehörte Stationen, je Rufzeichen zusammengefasst, mit Entfernung und Richtung.
     Ohne Zeitraum und Band aus der Übersichtstabelle (schnell, auch bei Hunderttausenden Einträgen), mit Filter
     aus der vollständigen Aufzeichnung (heard, Indizes auf Zeit und Band)."""
@@ -1352,11 +1352,14 @@ def stations(days=30, q="", band="", limit=100, offset=0):
     ST.ensure_tables(db)
     ST.ensure_summary(db)
     like = (q.upper().replace("*", "%") + ("%" if "*" not in q else "")) if q else None
+    import wavelog as WL
+    wl = wl if wl in WL.FILTERS and WL.active() else ""
+    lim, off = (1_000_000, 0) if wl else (limit, offset)   # Logbuch-Filter (1.8.88): erst alle, dann gefiltert blättern
     if not days and not band:
         w, args = ("call LIKE ?", [like]) if like else ("1=1", [])
         total = db.execute(f"SELECT COUNT(*) FROM station WHERE {w}", args).fetchone()[0]
         rows = db.execute(f"""SELECT call, n, first, last, bands, modes, best_snr, grid, lat, lon FROM station
-                              WHERE {w} ORDER BY last DESC LIMIT ? OFFSET ?""", args + [limit, offset]).fetchall()
+                              WHERE {w} ORDER BY last DESC LIMIT ? OFFSET ?""", args + [lim, off]).fetchall()
     else:
         since = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat(timespec="seconds") if days else ""
         where, args = ["time >= ?"], [since]
@@ -1370,7 +1373,11 @@ def stations(days=30, q="", band="", limit=100, offset=0):
                                      group_concat(DISTINCT band) bands, group_concat(DISTINCT mode) modes,
                                      MAX(snr) best_snr, MAX(grid) grid, NULL lat, NULL lon
                               FROM heard WHERE {w} GROUP BY call ORDER BY last DESC LIMIT ? OFFSET ?""",
-                           args + [limit, offset]).fetchall()
+                           args + [lim, off]).fetchall()
+    if wl:
+        rows = WL.filter_rows(rows, wl)
+        total = len(rows)
+        rows = rows[offset:offset + limit]
     import afutools as AFT
     ext = AFT.qth_for(db, [r["call"] for r in rows if not r["grid"]])   # Locator laut afu.tools (1.8.64)
     db.close()
@@ -1395,6 +1402,7 @@ def stations(days=30, q="", band="", limit=100, offset=0):
         x = AFT.rare_spot(d["call"])
         if x:
             d["rare"] = {k: x.get(k) for k in ("stufe", "stufe_grund", "entitaet", "band", "modus", "t")}
+    WL.annotate(out)                                         # gearbeitet laut Wavelog-Logbuch (1.8.88)
     act = AFT.dx_active([d["call"] for d in out])            # DX-Aktivität laut Kalender (1.8.69)
     for d in out:
         if d["call"] in act:
@@ -2731,6 +2739,14 @@ def overview():
             out["heard"] = {"calls": n, "last": last}
         except Exception:
             out["heard"] = None
+        try:                                                 # fürs Logbuch neu (Wavelog, 1.8.88)
+            db = db_connect()
+            try:
+                out["logbook"] = __import__("wavelog").new_heard(db, since)
+            finally:
+                db.close()
+        except Exception:
+            out["logbook"] = None
         try:
             ms = MESH.status()
             on = ms.get("state") == "connected"
@@ -3239,7 +3255,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(stations_map(_period_days(qs, 0), qs.get("q", ""), qs.get("band", "")))
             if path == "/api/stations":
                 return self.send_json(stations(_period_days(qs, 30), qs.get("q", ""), qs.get("band", ""),
-                                               max(1, min(int(qs.get("limit", 100)), 1000)), max(0, int(qs.get("offset", 0)))))
+                                               max(1, min(int(qs.get("limit", 100)), 1000)), max(0, int(qs.get("offset", 0))),
+                                               str(qs.get("wl", ""))))
             if path == "/api/interference":
                 return self.send_json(interference_list())
             if path == "/api/fmstations":

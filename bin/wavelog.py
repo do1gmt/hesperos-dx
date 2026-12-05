@@ -313,6 +313,130 @@ def reassign_entities(log=None):
     return len(rows)
 
 
+# ---------------------------------------------------------------- gehört, aber noch nicht gearbeitet (1.8.88)
+FILTERS = ("entity", "new", "call")             # neue Länder · neue Länder oder Bänder · Rufzeichen nie gearbeitet
+_BAND = re.compile(r"^\d+(\.\d+)?(m|cm|mm)$")
+_IDX = {"key": None, "data": None}
+
+
+def active(settings=None):
+    """Vergleich nur mit verbundenem Logbuch, in dem schon QSOs liegen – sonst wäre alles „neu“."""
+    c = config(settings)
+    return bool(c["api_key"] and c["stations"] and (state().get("summary") or {}).get("qsos"))
+
+
+def index():
+    """Was gearbeitet ist: Gebiete, Gebiet je Band, Rufzeichen, bestätigte Gebiete (zwischengespeichert, neu bei
+    geänderten QSOs oder neuer Länderdatei)."""
+    import cty as CTY
+    try:
+        mt = CTY.FILE.stat().st_mtime
+    except OSError:
+        mt = None
+    db = _db()
+    try:
+        key = (db.execute("SELECT COUNT(*), MAX(id), SUM(lotw = 'Y' OR qsl = 'Y') FROM wl_qso").fetchone(), mt)
+        if _IDX["key"] == key and _IDX["data"]:
+            return _IDX["data"]
+        ent, eb, calls, conf, confb = set(), set(), set(), set(), set()
+        for e, b, c, lw, ql in db.execute("SELECT entity, band, call, lotw, qsl FROM wl_qso"):
+            calls.add(c)
+            if e:
+                ent.add(e)
+                eb.add((e, b))
+                if lw == "Y" or ql == "Y":
+                    conf.add(e)
+                    confb.add((e, b))
+    finally:
+        db.close()
+    _IDX.update(key=key, data={"entities": ent, "eb": eb, "calls": calls, "conf": conf, "confb": confb})
+    return _IDX["data"]
+
+
+def _base(call):
+    c = str(call or "").upper().split("-")[0]           # APRS-SSID weg
+    parts = [x for x in c.split("/") if x]
+    return max(parts, key=len) if parts else c
+
+
+def status(call, bands, idx=None, cty_db=None):
+    """Stand eines gehörten Rufzeichens gegen das Logbuch. bands: gehörte Bänder (Liste oder Komma-Text).
+    Rückgabe {"new": "entity"|"band"|None, "bands": [neue Bänder], "entity", "name", "worked_call", "confirmed"}
+    oder None (kein Gebiet bestimmbar)."""
+    import cty as CTY
+    e = CTY.lookup(call, cty_db) if cty_db is not None else CTY.lookup(call)
+    if not e:
+        return None
+    idx = idx or index()
+    bl = [b.strip().lower() for b in (bands.split(",") if isinstance(bands, str) else bands or []) if b and b.strip()]
+    bl = [b for b in bl if _BAND.match(b)]
+    k = e["prefix"]
+    out = {"entity": k, "name": e["name"], "worked_call": _base(call) in idx["calls"] or str(call).upper() in idx["calls"],
+           "confirmed": k in idx["conf"], "new": None, "bands": []}
+    if k not in idx["entities"]:
+        out["new"], out["bands"] = "entity", bl
+    else:
+        nb = [b for b in bl if (k, b) not in idx["eb"]]
+        if nb:
+            out["new"], out["bands"] = "band", nb
+    return out
+
+
+def annotate(rows):
+    """Stationsliste: je Zeile „wl“ mit dem Stand gegen das Logbuch (nur mit aktivem Logbuch)."""
+    if not rows or not active():
+        return rows
+    import cty as CTY
+    cdb, idx = CTY.load(), index()
+    if not cdb:
+        return rows
+    for d in rows:
+        s = status(d.get("call"), d.get("bands") or "", idx, cdb)
+        if s:
+            d["wl"] = s
+    return rows
+
+
+def filter_rows(rows, kind):
+    """Nur Zeilen, die fürs Logbuch neu sind: entity = neues Land, new = neues Land oder Band, call = nie gearbeitet."""
+    import cty as CTY
+    cdb, idx = CTY.load(), index()
+    if not cdb:
+        return list(rows)
+    out = []
+    for r in rows:
+        s = status(r["call"], r["bands"] or "", idx, cdb)
+        if not s:
+            continue
+        if (kind == "entity" and s["new"] == "entity") or (kind == "new" and s["new"]) or (kind == "call" and not s["worked_call"]):
+            out.append(r)
+    return out
+
+
+def new_heard(db, since_iso, limit=5):
+    """Für die Übersicht: seit since_iso gehörte Rufzeichen, die ein neues Land oder Band bringen."""
+    if not active():
+        return None
+    import cty as CTY
+    cdb, idx = CTY.load(), index()
+    if not cdb:
+        return None
+    rows = db.execute("""SELECT call, group_concat(DISTINCT band) bands, MAX(time) last FROM heard WHERE time >= ?
+                         GROUP BY call ORDER BY last DESC LIMIT 5000""", (since_iso,)).fetchall()
+    ents, bands, items = set(), set(), []
+    for call, bl, last in rows:
+        s = status(call, bl or "", idx, cdb)
+        if not s or not s["new"]:
+            continue
+        if s["new"] == "entity":
+            ents.add(s["entity"])
+        else:
+            bands.update((s["entity"], b) for b in s["bands"])
+        if len(items) < limit:
+            items.append({"call": call, "new": s["new"], "name": s["name"], "bands": s["bands"]})
+    return {"entities": len(ents), "bands": len(bands), "items": items}
+
+
 # ---------------------------------------------------------------- Zustand und Abruf
 def state():
     try:

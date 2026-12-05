@@ -44,7 +44,10 @@ EVENTS = {
     "mesh_dm": "Mesh: Direktnachricht an meinen Node",
     "mesh_room": "Mesh: neuer Beitrag am schwarzen Brett (Room-Server)",
     "dx_rare": "Seltene DX-Station gehört (laut afu.tools gerade selten gespottet)",
+    "wl_new_entity": "Neues Land gehört (noch nicht im Wavelog-Logbuch)",
+    "wl_new_band": "Neues Land oder Band gehört (laut Wavelog-Logbuch)",
 }
+WL_EVENTS = ("wl_new_entity", "wl_new_band")
 
 
 def ensure_tables(db):
@@ -501,7 +504,8 @@ def call_detail(c, band, rf_hz=None, my_locator=""):
 def live_call_rules(calls, band, rules, my_locator="", t=None):
     """Rufzeichen-Alarm für Live: neu gehörte Rufzeichen sofort gegen die Regeln „Rufzeichen“ und „DX ab km“
     prüfen (vorher nur Scan-Treffer, einmal pro Minute nach dem Scan). Rückgabe [(rule, detail)]."""
-    rules = [r for r in rules or [] if r.get("type") in ("call", "dx") or (r.get("type") == "event" and r.get("value") == "dx_rare")]
+    rules = [r for r in rules or [] if r.get("type") in ("call", "dx")
+             or (r.get("type") == "event" and r.get("value") in ("dx_rare",) + WL_EVENTS)]
     if not rules or not calls:
         return []
     p = {"id": None, "rf_hz": calls[0].get("f") or 0, "band": band, "calls": calls, "decode": {}, "segment_id": "",
@@ -545,6 +549,7 @@ def mesh_rules(kind, data, rules):
 def check_rules(new_peaks, rules, my_locator=""):
     """Rückgabe Liste (rule, peak, detail) für jede passende Regel."""
     out = []
+    wl = {}                                              # Logbuch-Vergleich einmal je Aufruf vorbereiten (1.8.88)
     for rule in rules or []:
         if not rule.get("enabled", True):
             continue
@@ -604,6 +609,23 @@ def check_rules(new_peaks, rules, my_locator=""):
                             if x:
                                 detail = call_detail(c, p["band"], p.get("rf_hz"), my_locator) + " · " + AFT.spot_text(x)
                                 break
+                    except Exception:
+                        pass
+                elif val in WL_EVENTS:                       # fürs Logbuch neu (Wavelog, 1.8.88)
+                    try:
+                        import wavelog as WL
+                        if "on" not in wl:
+                            wl["on"] = WL.active()
+                            if wl["on"]:
+                                import cty as CTY
+                                wl.update(idx=WL.index(), cdb=CTY.load())
+                        if wl["on"] and wl.get("cdb"):
+                            for c in p["calls"]:
+                                x = WL.status(c["call"], [p["band"]], wl["idx"], wl["cdb"])
+                                if x and (x["new"] == "entity" or (val == "wl_new_band" and x["new"] == "band")):
+                                    what = f"neues Land: {x['name']}" if x["new"] == "entity" else f"{x['name']} neu auf {p['band']}"
+                                    detail = call_detail(c, p["band"], p.get("rf_hz"), my_locator) + " · " + what
+                                    break
                     except Exception:
                         pass
             if detail:

@@ -298,6 +298,7 @@
     renderOwn();
     renderAft();
     renderWl();
+    $('stWlBox').hidden = !((settings.wavelog || {}).summary || {}).qsos;
     const o833 = $('liveStep').querySelector('option[value="8333"]');     // 8,33-kHz-Raster gibt es nur im Flugfunk
     if (o833) o833.hidden = o833.disabled = !settings.allow_restricted;
     renderDeviceSwitch();
@@ -1939,6 +1940,15 @@
     $('ovCalls').textContent = he ? he.calls : '–';
     $('ovCallList').innerHTML = he && he.last.length ? he.last.map(c => `<span class="ov-call mono">${esc(c.call)}</span>`).join(' ')
       : '<span class="hint">In den letzten 24 h keine Rufzeichen dekodiert.</span>';
+    // fürs Logbuch neu (Wavelog, 1.8.88) – nur mit verbundenem Logbuch
+    const lg = d.logbook;
+    $('ovLog').hidden = !lg;
+    if (lg) {
+      $('ovLogN').textContent = lg.entities + lg.bands ? (EN ? `${lg.entities} entities · ${lg.bands} bands` : `${lg.entities} Länder · ${lg.bands} Bänder`) : '✓';
+      $('ovLogN').className = 'ov-big ' + (lg.entities ? 'warn' : lg.bands ? 'teal' : 'ok');
+      $('ovLogLbl').textContent = lg.entities + lg.bands ? (EN ? 'heard in 24 h, not yet in your logbook' : 'in 24 h gehört, noch nicht im Logbuch') : (EN ? 'nothing new heard in 24 h' : 'in 24 h nichts Neues gehört');
+      $('ovLogList').innerHTML = lg.items.map(x => `<div class="ov-wl-row"><b>${esc(x.call)}</b> · ${esc(x.name)} <span class="muted">${x.new === 'entity' ? (EN ? 'new entity' : 'neues Land') : (EN ? 'new on ' : 'neu auf ') + esc(x.bands.join(', '))}</span></div>`).join('');
+    }
     // MeshCore nur mit Node
     const m = d.mesh;
     $('ovMesh').hidden = !m;
@@ -1970,6 +1980,7 @@
     if (h) { $('stDetail').hidden = true; filter.id = h.dataset.hit; $('hits').innerHTML = ''; showView('hits'); loadHits(); return; }
     const t = e.target.closest('[data-ov]'); if (!t) return;
     const [v, s, card] = t.dataset.ov.split(':');
+    if (t.dataset.wl && !$('stWlBox').hidden) { $('stWl').value = t.dataset.wl; stPage.offset = 0; }   // Logbuch-Filter mitnehmen
     showView(v, s || undefined);
     if (card) setTimeout(() => scrollToPanel($(card)), 100);
   });
@@ -2938,12 +2949,22 @@
   const stPage = { offset: 0, per: [5, 10, 25, 50, 100, 250].includes(Number(localStorage.getItem('stations.per'))) ? Number(localStorage.getItem('stations.per')) : 25 };
   $('stPerPage').value = String(stPage.per);
   $('stPerPage').addEventListener('change', e => { stPage.per = Number(e.target.value); stPage.offset = 0; localStorage.setItem('stations.per', String(stPage.per)); loadStations(); });
-  function stParams() { return new URLSearchParams({ q: $('stQuery').value.trim(), band: $('stBand').value, hours: $('stDays').value }); }
+  function stParams() { const o = { q: $('stQuery').value.trim(), band: $('stBand').value, hours: $('stDays').value };
+    if (!$('stWlBox').hidden && $('stWl').value) o.wl = $('stWl').value;              // Logbuch-Filter (1.8.88)
+    return new URLSearchParams(o); }
+  // Stand gegen das Wavelog-Logbuch (1.8.88): neues Land, neues Band, Rufzeichen schon gearbeitet, Land bestätigt
+  function wlBadge(w) {
+    if (!w) return '';
+    const tip = `${w.name} (${w.entity})`;
+    if (w.new === 'entity') return ` <span class="badge wl-new" title="${esc((EN ? 'not in your logbook yet: ' : 'noch nicht im Logbuch: ') + tip)}">★ ${EN ? 'new entity' : 'neues Land'}</span>`;
+    if (w.new === 'band') return ` <span class="badge wl-band" title="${esc((EN ? 'worked, but not on ' : 'gearbeitet, aber nicht auf ') + w.bands.join(', ') + ' – ' + tip)}">${EN ? 'new on' : 'neu auf'} ${esc(w.bands.join(', '))}</span>`;
+    return w.worked_call ? ` <span class="badge wl-done" title="${esc((EN ? 'this callsign is in your logbook' : 'dieses Rufzeichen steht im Logbuch') + ' – ' + tip + (w.confirmed ? '' : (EN ? ' · entity not confirmed yet' : ' · Land noch nicht bestätigt')))}">✓ QSO</span>` : '';
+  }
   async function loadStations() {
     let d; try { d = await api(`/api/stations?${stParams()}&limit=${stPage.per}&offset=${stPage.offset}`); } catch (e) { return; }
     const dir = b => b == null ? '' : ['N', 'NO', 'O', 'SO', 'S', 'SW', 'W', 'NW'][Math.round(b / 45) % 8];
     $('stTable').innerHTML = d.stations.map(r => `<tr>
-        <td><button type="button" class="linklike" data-stcall="${esc(r.call)}" title="Alle Daten zu dieser Station"><b>${esc(r.call)}</b></button> <a href="https://www.qrz.com/db/${encodeURIComponent(r.call.split('-')[0])}" target="_blank" rel="noopener" title="QRZ.com" class="muted">↗</a>${r.rare ? ` <span class="badge dx-stufe dx-${esc(r.rare.stufe)}" title="${esc((EN ? 'spotted as rare (afu.tools): ' : 'gerade selten gespottet (afu.tools): ') + (r.rare.entitaet || '') + (r.rare.band ? ' · ' + r.rare.band + ' ' + (r.rare.modus || '') : '') + (r.rare.stufe_grund ? ' – ' + r.rare.stufe_grund : ''))}">🔥 ${EN ? 'rare' : 'selten'}</span>` : ''}${r.dx ? ` <span class="badge dx-stufe dx-${esc(r.dx.stufe || 'haeufig')}" title="${esc((EN ? 'DX activity (afu.tools calendar): ' : 'DX-Aktivität (afu.tools-Kalender): ') + (r.dx.entity || '') + (r.dx.stufe_grund ? ' – ' + r.dx.stufe_grund : ''))}">DX ${esc(r.dx.entity || '')}</span>` : ''}</td>
+        <td><button type="button" class="linklike" data-stcall="${esc(r.call)}" title="Alle Daten zu dieser Station"><b>${esc(r.call)}</b></button> <a href="https://www.qrz.com/db/${encodeURIComponent(r.call.split('-')[0])}" target="_blank" rel="noopener" title="QRZ.com" class="muted">↗</a>${r.rare ? ` <span class="badge dx-stufe dx-${esc(r.rare.stufe)}" title="${esc((EN ? 'spotted as rare (afu.tools): ' : 'gerade selten gespottet (afu.tools): ') + (r.rare.entitaet || '') + (r.rare.band ? ' · ' + r.rare.band + ' ' + (r.rare.modus || '') : '') + (r.rare.stufe_grund ? ' – ' + r.rare.stufe_grund : ''))}">🔥 ${EN ? 'rare' : 'selten'}</span>` : ''}${r.dx ? ` <span class="badge dx-stufe dx-${esc(r.dx.stufe || 'haeufig')}" title="${esc((EN ? 'DX activity (afu.tools calendar): ' : 'DX-Aktivität (afu.tools-Kalender): ') + (r.dx.entity || '') + (r.dx.stufe_grund ? ' – ' + r.dx.stufe_grund : ''))}">DX ${esc(r.dx.entity || '')}</span>` : ''}${wlBadge(r.wl)}</td>
         <td>${r.grid ? esc(r.grid) : r.grid_ext ? `<span class="ext-loc" title="${esc(extTip(r.grid_ext))}">≈ ${esc(r.grid_ext.loc)}</span>` : '–'}</td>
         <td>${r.distance_km != null ? `${r.grid_ext ? '≈ ' : ''}${r.distance_km} km <small class="muted">${r.bearing}° ${dir(r.bearing)}</small>` : '–'}</td>
         <td>${esc((r.bands || '').split(',').join(', '))}</td><td>${esc((r.modes || '').split(',').join(', '))}</td>
@@ -3569,7 +3590,7 @@
   $('actDays').addEventListener('change', loadActivity);
   let stTimer = null;
   $('stQuery').addEventListener('input', () => { clearTimeout(stTimer); stTimer = setTimeout(() => { stPage.offset = 0; loadStations(); }, 300); });
-  ['stBand', 'stDays'].forEach(id => $(id).addEventListener('change', () => { stPage.offset = 0; loadStations(); }));
+  ['stBand', 'stDays', 'stWl'].forEach(id => $(id).addEventListener('change', () => { stPage.offset = 0; loadStations(); }));
   $('stPrev').addEventListener('click', () => { stPage.offset = Math.max(0, stPage.offset - stPage.per); loadStations(); });
   $('stNext').addEventListener('click', () => { stPage.offset += stPage.per; loadStations(); });
 
@@ -3657,6 +3678,8 @@
       + ` <small class="muted no-i18n">${esc([x.call, x.grid].filter(Boolean).join(' · '))}</small>${x.active ? ` <small class="muted">${EN ? '(active)' : '(aktiv)'}</small>` : ''}</span></label>`).join('');
     if ($('wlStations').dataset.h !== sh) { $('wlStations').innerHTML = sh; $('wlStations').dataset.h = sh; }
     if (document.activeElement !== $('wlInterval')) $('wlInterval').value = String(w.interval ?? 60);
+    const wr = (settings.watchlist || []).find(r => r.type === 'event' && ['wl_new_entity', 'wl_new_band'].includes(r.value) && r.enabled !== false);
+    if (document.activeElement !== $('wlNotify')) $('wlNotify').value = wr ? wr.value : '';
     const sumTxt = s.qsos != null ? (EN ? `${s.qsos.toLocaleString(I18N.locale)} QSOs · ${s.entities} entities worked, ${s.confirmed} confirmed`
       : `${s.qsos.toLocaleString(I18N.locale)} QSOs · ${s.entities} Länder gearbeitet, ${s.confirmed} bestätigt`) : '';
     $('wlSum').textContent = sumTxt ? '· ' + sumTxt : '';
@@ -3696,6 +3719,15 @@
   $('wlStations').addEventListener('change', () => wlPost({ stations: [...$('wlStations').querySelectorAll('[data-wls]:checked')].map(x => Number(x.dataset.wls)) },
     EN ? '✓ saved – fetching starts in a few seconds' : '✓ gespeichert – das Abholen beginnt in ein paar Sekunden'));
   $('wlInterval').addEventListener('change', () => wlPost({ interval: Number($('wlInterval').value) }, EN ? '✓ saved' : '✓ gespeichert'));
+  $('wlNotify').addEventListener('change', async e => {        // Auswahl = Regel „Ereignis: neues Land (oder Band)“ in der Beobachtungsliste
+    const v = e.target.value, isWl = r => r.type === 'event' && ['wl_new_entity', 'wl_new_band'].includes(r.value);
+    const rest = (settings.watchlist || []).filter(r => !isWl(r)), own = (settings.watchlist || []).filter(isWl);
+    const list = v ? rest.concat([{ ...(own[0] || { quiet_min: 30 }), type: 'event', value: v, label: v === 'wl_new_entity' ? (EN ? 'New entity' : 'Neues Land') : (EN ? 'New entity or band' : 'Neues Land oder Band'), mail: true, enabled: true }])
+      : rest.concat(own.map(r => ({ ...r, enabled: false })));
+    try { const d = await post('/api/settings', { watchlist: list }); settings.watchlist = d.settings.watchlist; renderWatch();
+      note($('wlNote'), v ? (EN ? '✓ reported (watchlist, 30 min quiet time)' : '✓ wird gemeldet (Beobachtungsliste, 30 min Ruhezeit)') : (EN ? '✓ no longer reported' : '✓ wird nicht mehr gemeldet')); }
+    catch (err) { note($('wlNote'), (EN ? 'Error: ' : 'Fehler: ') + I18N.t(err.message), true); }
+  });
   $('wlFetch').addEventListener('click', () => wlPost({ action: 'fetch' }, EN ? 'fetching …' : 'hole …'));
   $('wlFull').addEventListener('click', () => wlPost({ action: 'fetch', full: true }, EN ? 'fetching everything …' : 'hole alles neu …'));
   $('wlClear').addEventListener('click', () => { if (confirm(EN ? 'Remove the Wavelog key? The fetched QSOs are deleted from the Pi (your Wavelog stays untouched).' : 'Wavelog-Schlüssel entfernen? Die abgeholten QSOs werden vom Pi gelöscht (dein Wavelog bleibt unberührt).')) wlPost({ clear_key: true }, EN ? '✓ key removed' : '✓ Schlüssel entfernt'); });

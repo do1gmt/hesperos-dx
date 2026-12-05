@@ -65,6 +65,9 @@
     <div class="ov-tile" data-ov="stations:stationen" role="button" tabindex="0" title="Zu Gehört → Stationen">
       <h3>Gehörte Stationen</h3><b class="ov-big" id="ovCalls">–</b><span class="ov-sub">Rufzeichen in 24 h</span><div class="ov-calls" id="ovCallList"></div>
     </div>
+    <div class="ov-tile" id="ovLog" data-ov="stations:stationen" data-wl="new" role="button" tabindex="0" title="Zu Gehört → Stationen, nur Neues fürs Logbuch" hidden>
+      <h3>Neu fürs Logbuch</h3><b class="ov-big" id="ovLogN">–</b><span class="ov-sub" id="ovLogLbl"></span><div class="ov-list" id="ovLogList"></div>
+    </div>
     <div class="ov-tile" id="ovMesh" data-ov="stations:mesh" role="button" tabindex="0" title="Zu Gehört → MeshCore" hidden>
       <h3>MeshCore</h3><b class="ov-big" id="ovMeshMsgs">–</b><span class="ov-sub" id="ovMeshLbl"></span>
     </div>
@@ -323,6 +326,7 @@
       <label class="field"><span>Band</span><select id="stBand"><option value="">alle</option></select></label>
       <label class="field" title="Rufzeichen eingeben und Enter drücken: alle gesammelten Daten zu dieser Station"><span>Station öffnen</span><input id="stOpen" type="search" placeholder="z. B. HB9MZI" autocomplete="off" list="stOpenList"><datalist id="stOpenList"></datalist></label>
       <label class="field"><span>Zeitraum</span><select id="stDays"><option value="0.5">30 min</option><option value="1">1 h</option><option value="6">6 h</option><option value="12">12 h</option><option value="24">24 h</option><option value="168">1 Woche</option><option value="720" selected>1 Monat</option><option value="4380">6 Monate</option><option value="8760">1 Jahr</option><option value="0">alles</option></select></label>
+      <label class="field" id="stWlBox" hidden title="Vergleich mit deinem Wavelog-Logbuch (Einstellungen → Dienste & Teilen)"><span>Logbuch</span><select id="stWl"><option value="">alle Stationen</option><option value="new">neue Länder oder Bänder</option><option value="entity">nur neue Länder</option><option value="call">nie gearbeitete Rufzeichen</option></select></label>
       <a class="btn" id="stAdif" href="#" download>↓ ADIF-Export</a>
     </div>
     <details class="map-box" id="mapBox"><summary>Karte</summary>
@@ -989,6 +993,10 @@
             <button type="button" class="btn btn-small" id="wlFull">Alles neu holen</button>
           </div>
           <p class="hint">Abgeholt werden jeweils nur neue QSOs; einmal in der Nacht alles neu – so kommen auch Bestätigungen (LoTW, Karte) und Korrekturen an.</p>
+          <div class="mesh-set-row">
+            <label class="field"><span>Melden per Mail / Push / Telegram</span><select id="wlNotify"><option value="">nicht melden</option><option value="wl_new_entity">neue Länder</option><option value="wl_new_band">neue Länder und neue Bänder</option></select></label>
+          </div>
+          <p class="hint">Gehört Hesperos ein Land, das noch nicht im Logbuch steht (oder eines auf einem neuen Band), steht es unter Gehört → Stationen mit ★ und – je nach Auswahl – kommt eine Meldung (Beobachtungsliste, 30 min Ruhezeit).</p>
         </div>
         <p class="hint" id="wlState"></p>
         <p class="hint src-note" id="wlCty"></p>

@@ -756,6 +756,14 @@ locations appear as ticks – tick the ones that are yours. Hesperos never write
   CTY.DAT (fetched once a month to `data/cty.dat`) – the same assignment the heard stations will get, so "heard
   but not worked" (next steps) matches. WAE/CQ-only entities (Sicily, Shetland …) count for their DXCC country.
 - The card title shows QSOs, entities worked and confirmed (LoTW or card).
+- **Heard but not worked:** every heard callsign gets its entity from the same country file and is compared with
+  the logbook. *Heard → Stations* marks **★ new entity** (not in the logbook at all), **new on 40m** (entity worked,
+  but not on that band) and **✓ QSO** (this callsign is in the logbook; the tooltip says whether the entity is
+  confirmed). The filter *Logbook* there shows only *new entities or bands*, *new entities only* or *callsigns never
+  worked*. *Overview* gets a tile *New for the logbook* (entities and bands heard in the last 24 h that are missing,
+  tap = the filtered station list). *Report by mail / push / Telegram* in the card adds the watchlist event *New
+  entity heard* or *New entity or band heard* (30 min quiet time; scan hits and Live). Without QSOs in the logbook
+  nothing is marked – otherwise everything would be "new".
 - Unticking a station location removes its QSOs from the Pi; *Remove key* removes the key and all fetched QSOs;
   another address = another logbook, the fetched QSOs are dropped. Your Wavelog stays untouched in every case.
 - Not reachable: the card shows the reason; after more than a day a notice appears, it clears itself with the next

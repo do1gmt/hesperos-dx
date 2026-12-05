@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.8.88 – 2026-12-05
+
+- **Heard but not worked (part D, step 2):** heard callsigns are compared with the Wavelog logbook through the same
+  country file. *Heard → Stations* shows **★ new entity**, **new on <band>** (entity worked, not on this band) and
+  **✓ QSO** (callsign in the logbook; tooltip: entity confirmed or not); APRS SSIDs and /P are ignored, non-amateur
+  bands (satellites, broadcast) only count for the entity. New filter *Logbook*: new entities or bands · new
+  entities only · callsigns never worked (paging stays right).
+- *Overview*: tile **New for the logbook** – entities and bands heard in 24 h that are missing, with the latest
+  callsigns; tap = the filtered station list.
+- Watchlist events **New entity heard** and **New entity or band heard** (scan and Live), switchable right in the
+  Wavelog card (*Report by mail / push / Telegram*).
+- Only active with QSOs in the logbook; the worked index is cached and rebuilt when the QSOs or the country file
+  change.
+- Self-test section 146.
+
 ## 1.8.87 – 2026-12-05
 
 - **Fix – empty column in a section:** a column whose cards are all hidden (e.g. *Radio weather* and *Contests & DX*
