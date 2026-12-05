@@ -5627,7 +5627,7 @@ src = Path(sys.argv[1]); js = (src / "web" / "app.js").read_text(); css = (src /
 assert "p => !p.classList.contains('sub-off') && !p.hidden" in js
 assert "try { applySub(curView, curSub); }" in js and "renderSubTabs(); applySub(curView, curSub);" in js
 assert "body.dragging-card .two-col > .col.col-empty { display: block; min-height: 160px;" in css
-assert "body.dragging-card .two-col.one-col { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }" in css
+assert "body.dragging-card .two-col.one-col:not(.lay-full) { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }" in css   # 1.8.91
 PY
 
 echo "== 146 Gehört, aber noch nicht gearbeitet (Teil D, Schritt 2): Stationen, Filter, Übersicht, Meldung"
@@ -5785,6 +5785,47 @@ finally:
     import shutil; shutil.rmtree(tmp, ignore_errors=True)
 js = (src / "web" / "app.js").read_text(); html = (src / "web" / "index.html").read_text(); wp = (src / "bin" / "webapp.py").read_text()
 assert 'id="panel-prop" data-sub="logbuch" hidden' in html and "[['panel-prop'], () => loadProp()]" in js and 'if path == "/api/logbook/propagation":' in wp
+PY
+
+echo "== 149 Karten in voller oder halber Breite: Abschnitte, Spalte bleibt, schmales Fenster ein Block"
+if command -v node >/dev/null && node -e "require('jsdom')" 2>/dev/null; then
+    node - "$SRC/web/layout.js" <<'JS' && ok "⤢ teilt den Block (darüber/darunter je Spalte), ⤡ fügt zusammen und die Karte kommt in ihre Spalte zurück; Abschnitte und Breite bleiben nach dem Neuladen; schmal ein Block wie früher; Karten außerhalb der Spalten ohne ⤢ (jsdom)" || bad "volle/halbe Breite"
+const { JSDOM } = require('jsdom'); const js = require('fs').readFileSync(process.argv[2], 'utf8');
+function page(saved, wide) {
+  const html = `<section class="view" data-view="sys"><section class="panel" id="R"><h2>R</h2></section><div class="two-col"><div class="col">`
+    + `<section class="panel" id="A"><h2>A</h2></section><section class="panel" id="B"><h2>B</h2></section></div>`
+    + `<div class="col"><section class="panel" id="C"><h2>C</h2></section><section class="panel" id="D"><h2>D</h2></section></div></div></section>`;
+  const d = new JSDOM('<body>' + html + '</body>', { runScripts: 'outside-only', url: 'http://x/' });
+  d.window.localStorage.setItem('layout.v1', JSON.stringify(saved || { order: {}, folded: [], dv: 1 }));
+  d.window.Element.prototype.scrollIntoView = function () {};
+  d.window.matchMedia = () => ({ matches: wide !== false });
+  d.window.eval(js); d.window.document.dispatchEvent(new d.window.Event('DOMContentLoaded'));
+  return d;
+}
+const lay = d => [...d.window.document.querySelectorAll('section.view > .two-col')].map(b => (b.classList.contains('lay-full') ? 'F' : 'H')
+  + '[' + [...b.children].map(c => [...c.children].map(x => x.id).join('')).join('|') + ']').join(' ');
+const fail = (w, d) => { console.log(w, lay(d)); process.exit(1); };
+let d = page();
+if (lay(d) !== 'H[AB|CD]' || d.window.document.querySelector('#R .pt-wide') || !d.window.document.querySelector('#B .pt-wide')) fail('start', d);
+d.window.document.querySelector('#B .pt-wide').click();             // B breit: A darüber, C/D (andere Spalte, ohne Höhe) darunter
+if (lay(d) !== 'H[A|] F[B] H[|CD]' || d.window.document.querySelector('#B .pt-wide').textContent !== '⤡') fail('B voll', d);
+const st = JSON.parse(d.window.localStorage.getItem('layout.v1'));
+if (st.full.join() !== 'B' || st.lay.sys.length !== 3) { console.log(JSON.stringify(st)); process.exit(1); }
+let d2 = page(st);                                                     // neu laden
+if (lay(d2) !== 'H[A|] F[B] H[|CD]') fail('neu', d2);
+d2.window.document.querySelector('#B .pt-wide').click();             // wieder halb: zurück in die linke Spalte, ein Block
+if (lay(d2) !== 'H[AB|CD]') fail('B halb', d2);
+let d3 = page(st, false);                                              // schmal: ein Block, jede Karte in ihrer Spalte
+if (lay(d3) !== 'H[AB|CD]') fail('schmal', d3);
+JS
+fi
+(timeout 30 python3 - "$SRC" <<'PY') && ok "Knopf ⤢ nur am PC, voller Abschnitt immer einspaltig, leerer Abschnitt ausgeblendet, beim Ziehen keine Ablage neben einer breiten Karte" || bad "volle Breite: Oberfläche"
+import sys
+from pathlib import Path
+src = Path(sys.argv[1]); css = (src / "web" / "style.css").read_text(); js = (src / "web" / "app.js").read_text(); lj = (src / "web" / "layout.js").read_text()
+assert ".two-col.lay-full { grid-template-columns: minmax(0, 1fr) !important; }" in css and ".two-col.blk-empty { display: none; }" in css
+assert "@media (max-width: 959px) { .panel-tools .pt-wide { display: none; }" in css and "body.dragging-card .two-col.one-col:not(.lay-full)" in css
+assert "tc.classList.toggle('blk-empty', empty.every(Boolean));" in js and "state.full = state.full || [];" in lj and "function relayout()" in lj
 PY
 
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt

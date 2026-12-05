@@ -119,8 +119,7 @@ shortwave.
   open notices and the Pi – every tile leads to its tab), *Reception* (Scan · Live · Satellites · Events), *Heard* (Hits · Stations · MeshCore · Broadcast & interference),
   *System* (State · Devices & network · Maintenance · Log) and *Settings*. The last section of every tab is kept in
   the view profile; a link to a card (e.g. from a notice) opens its tab and section.
-  If a section has cards in one column only, that column takes the full width; while dragging a card, the empty
-  column shows up as a drop zone.
+  If a section has cards in one column only, that column takes the full width.
   Folded cards load nothing from the Pi; a card loads when it is unfolded, and refreshes only while it is open
   (cards that show a summary in their title line load once when their tab opens).
   *Settings* has four sections – *Station*, *Alerts*, *Services & sharing*, *Access & view* – and a search field on
@@ -148,6 +147,11 @@ shortwave.
   reloaded while the Hits tab is open.
 - **Cards can be moved** with the grip ⠿ (drag with mouse or finger, or tap it and use ↑/↓). On a phone the *Scan*
   page shows its two columns as one list – the order there is kept separately (`scan-flat`).
+- **Full or half width** (PC, from 960 px): ⤢ next to the fold arrow makes a card span the whole width – the cards
+  above it stay above, everything below moves down; ⤡ makes it half width again and it returns to its column.
+  Between full-width cards the half-width ones stand in two columns, each in the column you dragged it to; while
+  dragging, an empty column shows up as a drop zone. In a narrow window and on the phone everything is one block as
+  before (⤢ hidden), each card in its column. Widths and sections are part of the view profile.
 - **View profiles on the Pi (PC and phone):** card layout and folded cards, design, language, hit filters, last
   tab, Live volume and gain, map and history view are stored on the Pi – the same in every browser and in every
   backup, separately for PC and phone. The profile is chosen automatically (phone = touch screen whose shorter

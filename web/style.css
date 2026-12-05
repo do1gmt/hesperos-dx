@@ -1024,7 +1024,7 @@ input[type=date] { font: inherit; color: var(--text); background: var(--panel-2)
 @media (min-width: 960px) { .two-col.one-col { grid-template-columns: minmax(0, 1fr); } }
 /* beim Ziehen einer Karte: die leere Spalte als Ablage zeigen (1.8.87) */
 @media (min-width: 960px) {
-  body.dragging-card .two-col.one-col { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  body.dragging-card .two-col.one-col:not(.lay-full) { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   body.dragging-card .two-col > .col.col-empty { display: block; min-height: 160px; align-self: stretch; border: 2px dashed var(--line); border-radius: var(--radius); }
 }
 
@@ -1088,3 +1088,11 @@ input[type=date] { font: inherit; color: var(--text); background: var(--panel-2)
 /* Ausbreitung (1.8.90) */
 table.pr-heat td.now, table.pr-heat th.now { outline: 2px solid var(--accent); outline-offset: -1px; }
 .pr-now { font-size: .9rem; margin: .3rem 0 .2rem; }
+
+/* Karten in voller oder halber Breite (1.8.91): Abschnitte im Kartenbereich */
+.two-col.lay-full { grid-template-columns: minmax(0, 1fr) !important; }
+.two-col.blk-empty { display: none; }
+.panel-tools .pt-wide { font-size: 1rem; }
+.panel.has-tools:has(> .panel-tools > .pt-wide) > h2 { padding-right: 6.8rem; }
+@media (max-width: 959px) { .panel-tools .pt-wide { display: none; } .panel.has-tools:has(> .panel-tools > .pt-wide) > h2 { padding-right: 4.6rem; } }
+@media (max-width: 640px) { .panel.has-tools:has(> .panel-tools > .pt-wide) > h2 { padding-right: 5.2rem; } }

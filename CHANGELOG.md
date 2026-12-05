@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.8.91 – 2026-12-05
+
+- **Cards in full or half width (PC):** a new button ⤢ next to the fold arrow of every card in the two-column area.
+  ⤢ = full width: the card spans the page, cards above it (in its column, and higher ones in the other) stay above,
+  everything below moves down. ⤡ = half width again: the card goes back to its column and the sections join up.
+  Half-width cards keep the column you drag them to – nothing is rearranged automatically; empty columns show up
+  as drop zones while dragging. Sections, widths and columns are stored in the view profile (`layout.v1`: `lay`,
+  `full`, `home`); the existing layout is taken over unchanged.
+- Narrow windows (below 960 px) and the phone keep one block as before, each card in its column; ⤢ is hidden there.
+  Resizing switches between the two by itself.
+- Self-test section 149.
+
 ## 1.8.90 – 2026-12-05
 
 - **Propagation (part D, step 4):** new card *Heard → Logbook → Propagation*: for a chosen band two heat maps per

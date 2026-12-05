@@ -2042,7 +2042,8 @@
       // sichtbar = im gewählten Unterreiter und nicht ausgeblendet (z. B. Funkwetter/Kalender ohne afu.tools) – 1.8.87
       const empty = cols.map(c => ![...c.querySelectorAll(':scope > .panel')].some(p => !p.classList.contains('sub-off') && !p.hidden));
       cols.forEach((c, i) => c.classList.toggle('col-empty', empty[i]));
-      tc.classList.toggle('one-col', empty.some(Boolean));
+      tc.classList.toggle('one-col', empty.some(Boolean) || tc.classList.contains('lay-full'));
+      tc.classList.toggle('blk-empty', empty.every(Boolean));          // Abschnitt ohne sichtbare Karte (1.8.91)
     });
   }
   function renderSubTabs() {

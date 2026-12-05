@@ -13,6 +13,13 @@
   var state = load();
   state.order = state.order || {};
   state.folded = state.folded || [];
+  // Breite der Karten (1.8.91): halb (zweispaltig, Spalte durch Ziehen) oder voll (⤢). Am PC (ab 960 px) besteht der
+  // Kartenbereich eines Reiters aus Abschnitten: volle Karte über die ganze Breite oder zweispaltiger Block. state.lay je
+  // Reiter: [{f: id} | {c: [[ids links], [ids rechts]]}]; state.home: Spalte einer Karte (für schmale Fenster/Handy).
+  state.lay = state.lay || {};
+  state.full = state.full || [];
+  state.home = state.home || {};
+  var WIDE = function () { return !!(window.matchMedia && window.matchMedia('(min-width: 960px)').matches); };
   // Vorgabe (1.8.38, nach Toms Arbeitsweise): selten gebrauchte Karten zugeklappt – ihr Kurzzustand steht dann in der
   // Überschrift, ein roter Rand zeigt, wenn sie Aufmerksamkeit brauchen. Einmal je Ansicht-Profil; was danach auf-
   // oder zugeklappt wird, bleibt. „Anordnung zurücksetzen“ stellt diese Vorgabe wieder her.
@@ -28,8 +35,9 @@
   function containers() {
     var out = [];
     document.querySelectorAll('section.view').forEach(function (v) {
-      var cols = v.querySelectorAll(':scope > .two-col > .col');
-      cols.forEach(function (c, i) { c.dataset.lkey = v.dataset.view + '-col' + i; c.dataset.lview = v.dataset.view; out.push(c); });
+      var blocks = v.querySelectorAll(':scope > .two-col');
+      var cols = blocks.length === 1 ? blocks[0].querySelectorAll(':scope > .col') : [];   // mehrere Abschnitte: state.lay
+      Array.prototype.forEach.call(cols, function (c, i) { c.dataset.lkey = v.dataset.view + '-col' + i; c.dataset.lview = v.dataset.view; out.push(c); });
       v.dataset.lkey = v.dataset.view + '-root'; v.dataset.lview = v.dataset.view; out.push(v);
     });
     return out;
@@ -66,6 +74,99 @@
       }
     });
     state.folded.forEach(function (id) { var p = document.getElementById(id); if (p) p.classList.add('folded'); });
+    if (WIDE()) document.querySelectorAll('section.view').forEach(function (v) { if (state.lay[v.dataset.view]) build(v, state.lay[v.dataset.view], true); });
+  }
+
+  // ---------- Abschnitte: volle und halbe Karten (1.8.91) ----------
+  function blocksOf(v) { return Array.prototype.slice.call(v.querySelectorAll(':scope > .two-col')); }
+  function isFull(id) { return state.full.indexOf(id) >= 0; }
+  function home(id) { return state.home[id] === 1 ? 1 : 0; }
+  // Abschnitte aus dem, was gerade im Dokument steht: volle Karten teilen einen zweispaltigen Block an ihrer Höhe,
+  // aufeinanderfolgende zweispaltige Blöcke werden eins (eine halb gestellte Karte reiht sich so wieder ein)
+  function readSegs(v) {
+    var segs = [];
+    function half(ci, p) { var l = segs[segs.length - 1]; if (!l || l.f) { l = { c: [[], []] }; segs.push(l); } l.c[ci].push(p.id); state.home[p.id] = ci; }
+    blocksOf(v).forEach(function (b) {
+      var cols = b.querySelectorAll(':scope > .col');
+      if (b.classList.contains('lay-full')) {
+        panelsOf(cols[0]).forEach(function (p) { if (isFull(p.id)) segs.push({ f: p.id }); else half(home(p.id), p); });
+        return;
+      }
+      var items = [];
+      Array.prototype.forEach.call(cols, function (c, ci) { panelsOf(c).forEach(function (p, i) {
+        state.home[p.id] = ci;                                   // Spalte merken – auch für Karten, die gerade breit werden
+        items.push({ p: p, ci: ci, i: i, top: p.getBoundingClientRect().top, vis: !!p.offsetParent }); }); });
+      var fulls = items.filter(function (x) { return isFull(x.p.id); }).sort(function (a, b) { return (a.vis ? a.top : 1e9) - (b.vis ? b.top : 1e9) || a.i - b.i; });
+      var rest = items.filter(function (x) { return !isFull(x.p.id); }), used = [];
+      fulls.forEach(function (f) {
+        rest.forEach(function (x) {
+          // darüber: in derselben Spalte davor; in der anderen Spalte sichtbar höher (unsichtbare bleiben darunter)
+          if (used.indexOf(x) < 0 && (x.ci === f.ci ? x.i < f.i : x.vis && f.vis && x.top < f.top)) { used.push(x); half(x.ci, x.p); }
+        });
+        segs.push({ f: f.p.id });
+      });
+      rest.forEach(function (x) { if (used.indexOf(x) < 0) half(x.ci, x.p); });
+    });
+    return segs.filter(function (s) { return s.f || s.c[0].length || s.c[1].length; });
+  }
+  function mkBlock(full) {
+    var b = document.createElement('div'); b.className = 'two-col' + (full ? ' lay-full one-col' : ' lay-half');
+    for (var i = 0; i < (full ? 1 : 2); i++) { var c = document.createElement('div'); c.className = 'col'; b.appendChild(c); }
+    return b;
+  }
+  // Abschnitte herstellen (wide) – sonst ein Block wie früher, jede Karte in ihrer Spalte (schmales Fenster, Handy)
+  function build(v, segs, wide) {
+    var old = blocksOf(v); if (!old.length) return;
+    var all = []; old.forEach(function (b) { b.querySelectorAll(':scope > .col > .panel[id]').forEach(function (p) { all.push(p); }); });
+    var seen = [], out = [];
+    segs.forEach(function (s) {
+      if (s.f) { var p = document.getElementById(s.f); if (p && all.indexOf(p) >= 0 && seen.indexOf(p) < 0) { seen.push(p); out.push({ f: p }); } return; }
+      var c = [[], []];
+      s.c.forEach(function (l, ci) { l.forEach(function (id) { var q = document.getElementById(id); if (q && all.indexOf(q) >= 0 && seen.indexOf(q) < 0) { seen.push(q); c[ci].push(q); } }); });
+      if (c[0].length || c[1].length) out.push({ c: c });
+    });
+    all.forEach(function (p) {                                  // neue Karten (nach einem Update): in ihre Spalte, hinten
+      if (seen.indexOf(p) >= 0) return;
+      var l = out[out.length - 1]; if (!l || l.f) { l = { c: [[], []] }; out.push(l); }
+      var col = p.parentElement, ci = col && col.parentElement ? Array.prototype.indexOf.call(col.parentElement.children, col) : 0;
+      l.c[ci === 1 ? 1 : 0].push(p);
+    });
+    var blocks = [];
+    if (!wide) {
+      var b = mkBlock(false), cs = b.children;
+      out.forEach(function (s) { if (s.f) cs[home(s.f.id)].appendChild(s.f); else s.c.forEach(function (l, ci) { l.forEach(function (p) { cs[ci].appendChild(p); }); }); });
+      blocks.push(b);
+    } else {
+      out.forEach(function (s) {
+        var b = mkBlock(!!s.f);
+        if (s.f) b.children[0].appendChild(s.f); else s.c.forEach(function (l, ci) { l.forEach(function (p) { b.children[ci].appendChild(p); }); });
+        blocks.push(b);
+      });
+    }
+    blocks.forEach(function (b) { old[0].before(b); });
+    old.forEach(function (b) { b.remove(); });
+    v.querySelectorAll('.panel[id]').forEach(function (p) { var w = p.querySelector(':scope > .panel-tools > .pt-wide'); if (w) wideBtn(p, w); });
+  }
+  function classicSegs(v) {
+    var o = state.order;
+    return [{ c: [o[v.dataset.view + '-col0'] || [], o[v.dataset.view + '-col1'] || []] }];
+  }
+  var wasWide = null;
+  function relayout() {                                          // Fenster schmaler/breiter: Abschnitte oder ein Block
+    var w = WIDE(); if (w === wasWide) return; wasWide = w;
+    document.querySelectorAll('section.view').forEach(function (v) {
+      if (!blocksOf(v).length) return;
+      if (w && state.lay[v.dataset.view]) build(v, state.lay[v.dataset.view], true);
+      else if (!w && blocksOf(v).length > 1) build(v, state.lay[v.dataset.view] || classicSegs(v), false);
+    });
+    document.dispatchEvent(new CustomEvent('layoutchange'));
+  }
+  function wideBtn(p, b) {
+    var full = isFull(p.id);
+    b.textContent = full ? '⤡' : '⤢';
+    b.title = full ? T('Halbe Breite (zweispaltig)', 'Half width (two columns)') : T('Volle Breite – alles darunter rückt nach', 'Full width – everything below moves down');
+    b.setAttribute('aria-label', b.title); b.setAttribute('aria-pressed', full ? 'true' : 'false');
+    p.classList.toggle('lay-wide', full);
   }
   // Handy: auf manchen Reitern lösen sich die Spalten auf (.col mit display: contents) und CSS legt die Reihenfolge
   // mit „order“ fest – dort half Verschieben im Dokument nichts, die Karte blieb sichtbar stehen (bis 1.8.76).
@@ -98,6 +199,16 @@
     });
   }
   function remember() {
+    // am PC: Abschnitte lesen, sauber neu aufbauen und die Spalten fürs schmale Fenster daraus ableiten
+    if (WIDE()) document.querySelectorAll('section.view').forEach(function (v) {
+      if (!blocksOf(v).length) return;
+      var segs = readSegs(v), k = v.dataset.view;
+      state.lay[k] = segs.map(function (x) { return x.f ? { f: x.f } : { c: x.c }; });
+      build(v, segs, true);
+      var c0 = [], c1 = [];
+      segs.forEach(function (x) { if (x.f) (home(x.f) ? c1 : c0).push(x.f); else { c0.push.apply(c0, x.c[0]); c1.push.apply(c1, x.c[1]); } });
+      state.order[k + '-col0'] = c0; state.order[k + '-col1'] = c1;
+    });
     containers().forEach(function (c) { state.order[c.dataset.lkey] = panelsOf(c).map(function (p) { return p.id; }); });
     document.querySelectorAll('section.view').forEach(function (v) {
       var l = visualList(v); if (l.length) state.order[v.dataset.view + '-flat'] = l.map(function (p) { return p.id; });
@@ -121,6 +232,19 @@
         save(state); document.dispatchEvent(new CustomEvent('layoutchange'));
       });
       box.appendChild(f);
+    }
+    if (p.parentElement && p.parentElement.classList.contains('col')) {      // nur im Kartenbereich (zwei Spalten)
+      var w = document.createElement('button'); w.type = 'button'; w.className = 'pt-wide';
+      wideBtn(p, w);
+      w.addEventListener('click', function () {
+        if (!WIDE()) return;
+        if (isFull(p.id)) state.full = state.full.filter(function (x) { return x !== p.id; }); else state.full.push(p.id);
+        wideBtn(p, w);
+        remember();                                          // teilt bzw. fügt die Abschnitte neu zusammen
+        p.classList.add('flash-ok'); setTimeout(function () { p.classList.remove('flash-ok'); }, 900);
+        w.focus();
+      });
+      box.appendChild(w);
     }
     var g = document.createElement('button'); g.type = 'button'; g.className = 'pt-grip';
     g.title = T('Karte verschieben: ziehen – oder antippen und mit ↑/↓ bewegen', 'Move card: drag – or focus and use ↑/↓');
@@ -243,15 +367,16 @@
     restore();
     applyFlat();
     var rz = 0;                                              // Handy quer/hoch, Fenster schmaler/breiter
-    window.addEventListener('resize', function () { clearTimeout(rz); rz = setTimeout(applyFlat, 200); });
+    wasWide = WIDE();
+    window.addEventListener('resize', function () { clearTimeout(rz); rz = setTimeout(function () { relayout(); applyFlat(); }, 200); });
     document.querySelectorAll('section.view .panel[id]').forEach(tools);
     window.HSPLayout = {
       reset: function () {                                       // lädt die Vorgabe neu – erst nachdem das Profil auf dem Pi steht
-        state = { order: {}, folded: [] }; save(state);
+        state = { order: {}, folded: [], lay: {}, full: [], home: {} }; save(state);
         (window.HSPPrefs && HSPPrefs.save ? HSPPrefs.save() : Promise.resolve()).then(function () { location.reload(); });
       },
       customized: function () {
-        return Object.keys(state.order).length > 0 || state.folded.slice().sort().join() !== DEFAULT_FOLDED.slice().sort().join();
+        return Object.keys(state.order).length > 0 || state.full.length > 0 || state.folded.slice().sort().join() !== DEFAULT_FOLDED.slice().sort().join();
       }
     };
   }
