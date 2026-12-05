@@ -495,6 +495,59 @@ def overview(band="", missing="", limit=25, offset=0, heard_days=30):
             "bands": [x["band"] for x in per_band], "heard_days": heard_days}
 
 
+CONTINENTS = ("EU", "NA", "SA", "AF", "AS", "OC", "AN")
+_PROP = {"key": None, "data": None, "t": 0.0}
+
+
+def propagation(band, days=30, local=False):
+    """Ausbreitung für ein Band (1.8.90): je Kontinent und Stunde (UTC bzw. Ortszeit des Pi) die QSOs laut Logbuch
+    (alle Jahre) und die Rufzeichen, die Hesperos in den letzten „days“ Tagen gehört hat. Dazu, wohin es zur jetzigen
+    Stunde laut beiden geht. 10 min zwischengespeichert."""
+    import cty as CTY
+    band = str(band or "").lower()
+    if not _BAND.match(band):
+        raise ValueError("Band unbekannt")
+    days = days if days in (7, 30, 90) else 30
+    key = (band, days, local)
+    if _PROP["key"] == key and time.time() - _PROP["t"] < 600:
+        return _PROP["data"]
+    cdb = CTY.load() or {"entities": {}}
+    ents = cdb.get("entities") or {}
+    T = "datetime(time, 'localtime')" if local else "time"
+    qso = {c: [0] * 24 for c in CONTINENTS}
+    heard = {c: [0] * 24 for c in CONTINENTS}
+    db = _db()
+    try:
+        for ent, cont, h, n in db.execute(f"""SELECT entity, UPPER(cont), CAST(substr({T}, 12, 2) AS INTEGER) h, COUNT(*)
+                                             FROM wl_qso WHERE band = ? GROUP BY entity, UPPER(cont), h""", (band,)):
+            c = cont if cont in qso else (ents.get(ent) or {}).get("cont")
+            if c in qso and h is not None and 0 <= h < 24:
+                qso[c][h] += n
+        since = time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime(time.time() - days * 86400))
+        seen, memo = set(), {}
+        try:
+            rows = db.execute(f"""SELECT call, CAST(substr({T}, 12, 2) AS INTEGER) h FROM heard
+                                  WHERE time >= ? AND band = ? GROUP BY call, h""", (since, band)).fetchall()
+        except sqlite3.Error:
+            rows = []
+        for call, h in rows:
+            if call not in memo:
+                memo[call] = (CTY.lookup(call, cdb) or {}).get("cont") if cdb.get("entities") else None
+            c = memo[call]
+            if c in heard and h is not None and 0 <= h < 24 and (call, h) not in seen:
+                seen.add((call, h))
+                heard[c][h] += 1
+    finally:
+        db.close()
+    now_h = time.localtime().tm_hour if local else time.gmtime().tm_hour
+    rank = lambda m: [c for c in sorted(CONTINENTS, key=lambda c: -m[c][now_h]) if m[c][now_h]]
+    out = {"band": band, "days": days, "local": local, "now_hour": now_h, "qso": qso, "heard": heard,
+           "now_qso": rank(qso), "now_heard": rank(heard), "qso_total": sum(map(sum, qso.values())),
+           "heard_total": sum(map(sum, heard.values()))}
+    _PROP.update(key=key, data=out, t=time.time())
+    return out
+
+
 def _band_order(b):
     m = re.match(r"^(\d+(?:\.\d+)?)(m|cm|mm)$", b or "")
     if not m:

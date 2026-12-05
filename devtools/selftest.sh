@@ -5740,5 +5740,52 @@ assert 'id="panel-logbook" data-sub="logbuch" hidden' in html and "{ view: 'stat
 assert "[['panel-logbook'], () => loadLogbook()]" in js and "$('panel-logbook').hidden = $('stWlBox').hidden;" in js and 'if path == "/api/logbook":' in wp
 PY
 
+echo "== 148 Ausbreitung laut Logbuch und Gehörtem (Teil D, Schritt 4)"
+(cd bin && timeout 120 python3 - "$SRC" <<'PY') && ok "je Kontinent und Stunde: QSOs (Kontinent aus dem QSO, sonst aus der Länderdatei) und gehörte Rufzeichen (je Stunde einmal gezählt, nur Zeitraum und Band); „jetzt“-Rangfolge; Band geprüft; Unterreiter Logbuch" || bad "Ausbreitung"
+import os, socket, subprocess, sys, tempfile, time, urllib.request, sqlite3
+from pathlib import Path
+src = Path(sys.argv[1])
+s = socket.socket(); s.bind(("127.0.0.1", 0)); port = s.getsockname()[1]; s.close()
+fake = subprocess.Popen([sys.executable, str(src / "devtools" / "wavelog_fake.py"), str(port)])
+tmp = Path(tempfile.mkdtemp(prefix="hsp148_"))
+(tmp / "config").mkdir(); (tmp / "data").mkdir()
+os.environ["HSP_BASE"] = str(tmp); os.environ["HSP_CTY_URLS"] = f"http://127.0.0.1:{port}/cty.dat"
+try:
+    for _ in range(50):
+        try:
+            urllib.request.urlopen(f"http://127.0.0.1:{port}/cty.dat", timeout=1).read(10); break
+        except OSError:
+            time.sleep(0.1)
+    import cty as C, wavelog as W
+    assert C.refresh()
+    (tmp / "config" / "web_settings.json").write_text("{}")
+    W.save({"url": f"http://127.0.0.1:{port}", "api_key": "testkey", "stations": [1, 2]})
+    assert W.fetch(full=True)["ok"]
+    db = sqlite3.connect(tmp / "data" / "scanner.db")
+    db.execute("UPDATE wl_qso SET cont = 'NA' WHERE call = 'W1AW'")            # Kontinent aus dem QSO gilt
+    db.execute("UPDATE wl_qso SET cont = '' WHERE call = 'DL1ABC'")            # sonst aus der Länderdatei
+    db.execute("CREATE TABLE heard (id INTEGER PRIMARY KEY, peak_id INTEGER, time TEXT, call TEXT, band TEXT, freq_hz REAL, mode TEXT, grid TEXT, snr REAL, info TEXT)")
+    h = time.gmtime().tm_hour
+    now = time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime())
+    old = time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime(time.time() - 40 * 86400))
+    db.executemany("INSERT INTO heard (time, call, band) VALUES (?,?,?)",
+                   [(now, "K2XX", "20m"), (now, "K2XX", "20m"), (now, "W3YY", "20m"), (now, "DL5A", "20m"), (now, "DL5A", "40m"), (old, "K9OLD", "20m")])
+    db.commit(); db.close()
+    d = W.propagation("20m")
+    assert d["qso"]["EU"][10] == 1 and d["qso"]["NA"][0] == 1 and d["qso_total"] == 2, d["qso"]
+    assert d["heard"]["NA"][h] == 2 and d["heard"]["EU"][h] == 1 and d["heard_total"] == 3, d["heard"]
+    assert d["now_heard"] == ["NA", "EU"] and d["now_hour"] == h
+    assert W.propagation("20m", days=90)["heard"]["NA"][h] == 3                    # 90 Tage: auch der alte
+    try:
+        W.propagation("x"); raise SystemExit("Band ohne Prüfung")
+    except ValueError:
+        pass
+finally:
+    fake.terminate()
+    import shutil; shutil.rmtree(tmp, ignore_errors=True)
+js = (src / "web" / "app.js").read_text(); html = (src / "web" / "index.html").read_text(); wp = (src / "bin" / "webapp.py").read_text()
+assert 'id="panel-prop" data-sub="logbuch" hidden' in html and "[['panel-prop'], () => loadProp()]" in js and 'if path == "/api/logbook/propagation":' in wp
+PY
+
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

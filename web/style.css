@@ -1084,3 +1084,7 @@ input[type=date] { font: inherit; color: var(--text); background: var(--panel-2)
 .lb-stats { margin-bottom: .6rem; }
 .lb-bands td, .lb-bands th { text-align: right; } .lb-bands td:first-child, .lb-bands th:first-child { text-align: left; }
 #lbMissing { margin: .3rem 0 .5rem; }
+
+/* Ausbreitung (1.8.90) */
+table.pr-heat td.now, table.pr-heat th.now { outline: 2px solid var(--accent); outline-offset: -1px; }
+.pr-now { font-size: .9rem; margin: .3rem 0 .2rem; }

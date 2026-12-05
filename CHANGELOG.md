@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.8.90 – 2026-12-05
+
+- **Propagation (part D, step 4):** new card *Heard → Logbook → Propagation*: for a chosen band two heat maps per
+  continent and hour – your QSOs from the logbook (continent from the QSO, otherwise from the country file) and the
+  callsigns Hesperos heard (each callsign once per hour, 7/30/90 days). The current hour is marked; a line says
+  where your QSOs went at this hour and which continents Hesperos hears. Hours follow the time setting (UTC/local).
+  Cached 10 minutes, loads only while open.
+- `GET /api/logbook/propagation?band=&days=`. Self-test section 148.
+
 ## 1.8.89 – 2026-12-05
 
 - **Logbook overview (part D, step 3):** new section *Heard → Logbook* (shown with QSOs from Wavelog): QSOs,

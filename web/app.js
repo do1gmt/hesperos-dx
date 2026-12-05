@@ -300,6 +300,7 @@
     renderWl();
     $('stWlBox').hidden = !((settings.wavelog || {}).summary || {}).qsos;
     $('panel-logbook').hidden = $('stWlBox').hidden;                 // Gehört → Logbuch nur mit QSOs (1.8.89)
+    $('panel-prop').hidden = $('stWlBox').hidden;                    // Ausbreitung (1.8.90)
     const o833 = $('liveStep').querySelector('option[value="8333"]');     // 8,33-kHz-Raster gibt es nur im Flugfunk
     if (o833) o833.hidden = o833.disabled = !settings.allow_restricted;
     renderDeviceSwitch();
@@ -2002,7 +2003,7 @@
     [['panel-psk'], () => loadPsk(), 1], [['panel-services'], () => loadServices()], [['panel-sysupd'], () => loadSysupd(), 1],
     [['panel-stations-1'], () => { fillStationBands(); loadStations(); }], [['panel-stations-4'], () => loadActivity()],
     [['panel-stations-3'], () => loadFm()], [['panel-stations-2'], () => loadInterf()],
-    [['panel-logbook'], () => loadLogbook()], [['panel-sat'], () => loadSatPasses()], [['panel-eibi'], () => eibiList(), 1], [['panel-liveimg'], () => loadLiveImgs(), 1],
+    [['panel-logbook'], () => loadLogbook()], [['panel-prop'], () => loadProp()], [['panel-sat'], () => loadSatPasses()], [['panel-eibi'], () => eibiList(), 1], [['panel-liveimg'], () => loadLiveImgs(), 1],
     [['panel-eibiscan'], () => loadEibiScan(), 1]
   ];   // 1 = Kopfzeile zeigt eine Zusammenfassung: einmal je Öffnen des Reiters laden, auch zugeklappt
   let lazyDone = new Set();
@@ -3038,6 +3039,39 @@
   $('lbPer').addEventListener('change', () => { lb.per = Number($('lbPer').value); localStorage.setItem('logbook.per', String(lb.per)); lb.offset = 0; loadLogbook(); });
   $('lbPrev').addEventListener('click', () => { lb.offset = Math.max(0, lb.offset - lb.per); loadLogbook(); });
   $('lbNext').addEventListener('click', () => { lb.offset += lb.per; loadLogbook(); });
+  // ---------- Ausbreitung laut Logbuch und Gehörtem (1.8.90) ----------
+  const CONT = { EU: ['Europa', 'Europe'], NA: ['Nordamerika', 'North America'], SA: ['Südamerika', 'South America'], AF: ['Afrika', 'Africa'],
+                 AS: ['Asien', 'Asia'], OC: ['Ozeanien', 'Oceania'], AN: ['Antarktis', 'Antarctica'] };
+  async function loadProp() {
+    const bands = (lb.data && lb.data.bands) || [];
+    if (!bands.length) { if (!lb.data) { await loadLogbook(); if ((lb.data || {}).bands) return loadProp(); } return; }
+    const saved = localStorage.getItem('prop.band'), cur = $('prBand').value || saved;
+    const opts = bands.map(b => `<option>${esc(b)}</option>`).join('');
+    if ($('prBand').dataset.h !== opts) { $('prBand').innerHTML = opts; $('prBand').dataset.h = opts; }
+    $('prBand').value = bands.includes(cur) ? cur : (bands.includes('20m') ? '20m' : bands[0]);
+    let d; try { d = await api(`/api/logbook/propagation?band=${encodeURIComponent($('prBand').value)}&days=${$('prDays').value}`); } catch (e) { return; }
+    if (!d.active) return;
+    const H = [...Array(24).keys()], now = d.now_hour;
+    const table = (m, tipWord) => { const max = Math.max(1, ...Object.values(m).flat());
+      const rows = Object.keys(CONT).filter(c => m[c].some(Boolean)).map(c => `<tr><th title="${esc(CONT[c][EN ? 1 : 0])}">${c}</th>${H.map(h => { const v = m[c][h];
+          return v ? `<td class="${h === now ? 'now' : ''}" style="--a:${(0.15 + 0.85 * Math.log(1 + v) / Math.log(1 + max)).toFixed(2)}" title="${esc(CONT[c][EN ? 1 : 0])} · ${String(h).padStart(2, '0')}: ${v} ${tipWord}">${v}</td>`
+            : `<td class="h0${h === now ? ' now' : ''}"></td>`; }).join('')}</tr>`).join('');
+      return rows ? `<tr><th></th>${H.map(h => `<th class="${h === now ? 'now' : ''}">${String(h).padStart(2, '0')}</th>`).join('')}</tr>` + rows
+        : ''; };
+    const none = `<p class="muted">${EN ? 'Nothing yet on this band.' : 'Auf diesem Band noch nichts.'}</p>`;
+    const tq = table(d.qso, 'QSOs'), th = table(d.heard, EN ? 'callsigns' : 'Rufzeichen');
+    $('prQso').innerHTML = tq; $('prQso').parentElement.querySelector('p.muted')?.remove(); if (!tq) $('prQso').insertAdjacentHTML('beforebegin', none);
+    $('prHeard').innerHTML = th; $('prHeard').parentElement.querySelector('p.muted')?.remove(); if (!th) $('prHeard').insertAdjacentHTML('beforebegin', none);
+    const names = l => l.slice(0, 4).map(c => CONT[c][EN ? 1 : 0]).join(', ');
+    const hh = String(now).padStart(2, '0');
+    $('prNow').innerHTML = `<b>${EN ? 'Now' : 'Jetzt'} (${hh} ${d.local ? (EN ? 'local' : 'Ortszeit') : 'UTC'}) ${esc(d.band)}:</b> `
+      + (d.now_qso.length ? (EN ? 'your QSOs at this hour went to ' : 'deine QSOs um diese Stunde gingen nach ') + esc(names(d.now_qso)) : (EN ? 'no QSOs of yours at this hour' : 'um diese Stunde noch keine QSOs'))
+      + ' · ' + (d.now_heard.length ? (EN ? 'Hesperos heard ' : 'Hesperos hörte ') + esc(names(d.now_heard)) : (EN ? 'Hesperos heard nothing at this hour' : 'Hesperos hörte um diese Stunde nichts'));
+    $('prSum').textContent = `· ${esc(d.band)}`;
+    cardStatus('panel-prop', d.band);
+  }
+  $('prBand').addEventListener('change', () => { localStorage.setItem('prop.band', $('prBand').value); loadProp(); });
+  $('prDays').addEventListener('change', loadProp);
   // Locator von afu.tools (1.8.64): Herkunft und Alter für den Hinweis
   function extTip(e) { return EN ? `Location reported by ${e.src}, ${e.age_days} days old (afu.tools) – the station did not send a locator itself.`
     : `Standort laut ${e.src}, ${e.age_days} Tage alt (afu.tools) – die Station hat selbst keinen Locator gesendet.`; }

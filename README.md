@@ -769,6 +769,9 @@ locations appear as ticks – tick the ones that are yours. Hesperos never write
   amber heard by Hesperos in the last 30 days but not worked yet) and **missing details** – QSOs without locator,
   unconfirmed (neither LoTW nor card) or whose entity cannot be assigned, as a list with paging. Read only:
   complete or confirm them in Wavelog, the next fetch brings it in.
+- **Propagation** (same section): for a chosen band, per continent and hour (UTC or local time, as set) your QSOs
+  from the logbook (all years) and, below, the callsigns Hesperos heard in the last 7/30/90 days; the current hour
+  is marked and a line says where your QSOs went at this hour and what Hesperos hears now.
 - Unticking a station location removes its QSOs from the Pi; *Remove key* removes the key and all fetched QSOs;
   another address = another logbook, the fetched QSOs are dropped. Your Wavelog stays untouched in every case.
 - Not reachable: the card shows the reason; after more than a day a notice appears, it clears itself with the next
