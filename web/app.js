@@ -4882,15 +4882,17 @@
     if (s.temp_c >= 80) warn.push('CPU sehr heiß – ab etwa 80 °C drosselt der Pi den Takt.');
     return { html: tiles.join(''), warn };
   }
-  async function sysActTiles(s) {
+  async function sysActTiles(s, onlyPlugged) {     // onlyPlugged: Übersicht – nicht Angestecktes weglassen (1.8.104)
     let hw = (lastStatus && lastStatus.hardware) || null;
     if (!hw) { try { hw = (await api('/api/status')).hardware || null; } catch (e) { /* kommt mit der nächsten Anzeige */ } }
     const at = [];
     at.push(`<div class="stat ${s.activity === 'idle' ? '' : 'act-on'}"><b>${ACT_TEXT[s.activity] || s.activity}</b><span>gerade</span></div>`);
     if (hw) {
       // angesteckt = grün, nicht angesteckt = grau – ein Zustand, kein Fehler (1.8.66: nie mehr rot/gelb)
-      at.push(`<div class="stat ${hw.rtlsdr.present ? 'plugged' : 'idle'}"><b>${hw.rtlsdr.present ? 'steckt' : 'nicht angesteckt'}</b><span>Haupt-Stick${hw.rtlsdr.label ? ': <span class="no-i18n">' + esc(hw.rtlsdr.label) + '</span>' : ''}</span></div>`);
-      at.push(`<div class="stat ${hw.pmsdr.present ? 'plugged' : hw.pmsdr.usb ? 'warn' : 'idle'}"><b>${hw.pmsdr.present ? 'steckt' : hw.pmsdr.usb ? 'ohne Soundkarte' : 'nicht angesteckt'}</b><span>PMSDR (Kurzwelle)</span></div>`);
+      if (hw.rtlsdr.present || !onlyPlugged)
+        at.push(`<div class="stat ${hw.rtlsdr.present ? 'plugged' : 'idle'}"><b>${hw.rtlsdr.present ? 'steckt' : 'nicht angesteckt'}</b><span>Haupt-Stick${hw.rtlsdr.label ? ': <span class="no-i18n">' + esc(hw.rtlsdr.label) + '</span>' : ''}</span></div>`);
+      if (hw.pmsdr.present || hw.pmsdr.usb || !onlyPlugged)       // PMSDR ohne Soundkarte bleibt (das ist ein Problem)
+        at.push(`<div class="stat ${hw.pmsdr.present ? 'plugged' : hw.pmsdr.usb ? 'warn' : 'idle'}"><b>${hw.pmsdr.present ? 'steckt' : hw.pmsdr.usb ? 'ohne Soundkarte' : 'nicht angesteckt'}</b><span>PMSDR (Kurzwelle)</span></div>`);
     }
     return at.join('');
   }
@@ -4899,7 +4901,7 @@
     if (curView !== 'overview') return;
     const nt = sysNowTiles(s);
     $('ovSysAge').textContent = '· ' + tfmt(s.t, { date: false, sec: true });
-    $('ovSysNow').innerHTML = nt.html + await sysActTiles(s);   // eine Reihe: Werte und Geräte
+    $('ovSysNow').innerHTML = nt.html + await sysActTiles(s, true);   // eine Reihe: Werte und Geräte
   }
   async function loadSysLive() {
     let s; try { s = await api('/api/system/live'); } catch (e) { $('sysLiveAge').textContent = '· keine Verbindung'; return; }

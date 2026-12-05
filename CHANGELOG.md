@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.8.104 – 2026-12-06
+
+- Overview, *Raspberry Pi* tile: receivers that are not plugged in are left out (a PMSDR without its sound card
+  still shows, that is a problem). *System → State → Hesperos DX* keeps showing every receiver.
+
 ## 1.8.103 – 2026-12-06
 
 - **MeshCore answer bot – `!ping` as a full signal report:** SNR and RSSI of the received packet, the number of hops
