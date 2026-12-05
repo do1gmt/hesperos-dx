@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.8.72 – 2026-12-05
+
+- **WSJT-X output: own id per band** (*Settings → Station → Share on the network*, on by default): decodes are sent
+  as "*name* 20m", "*name* 40m" … with a heartbeat for every id used in the last 15 minutes. OpenHamClock clears its
+  whole decode list as soon as an id changes band – with the scan hopping between bands the list kept emptying.
+  Logged with `wsjtx_udp_set` (new field `per_band`).
+- **Test packet stayed only 2 seconds in OpenHamClock:** it always reported 14.074 MHz; when the last real decodes
+  were on another band, OpenHamClock saw a band change and cleared everything including the test. The test packet now
+  uses the dial frequency and mode last reported (kept in the RAM folder, `wsjtx_last.json`) and its band id; the
+  result line shows id and frequency.
+- Checkbox with a long label in the WSJT-X box wraps next to the box on phones.
+- Publishing: `TRAILER=… devtools/build_publish.sh` appends lines (e.g. co-author) to the end of the commit message.
+- Self-test section 130.
+
 ## 1.8.71 – 2026-11-26
 
 - **afu.tools, step 6 – line of sight to repeaters** (switched off by default; *Settings → afu.tools*): every

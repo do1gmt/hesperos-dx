@@ -4849,5 +4849,58 @@ assert "'afutools_los': 'afu.tools: Sichtlinie zu Relais berechnet'" in js and "
 PY
 pkill -f "afutools_fake.py 8092" 2>/dev/null; rm -f "$AFL"
 
+echo "== 130 WSJT-X-Ausgabe: Kennung je Band (OpenHamClock leert sonst bei jedem Bandwechsel), Testpaket auf dem letzten Band"
+(cd bin && timeout 60 python3 - "$SRC" <<'PY') && ok "„Name 20m“/„Name 40m“ je Band mit eigenem Heartbeat, abschaltbar, Testpaket auf der zuletzt gemeldeten Frequenz (sonst 20 m), Schalter im Dashboard" || bad "WSJT-X Kennung je Band"
+import json, socket, sys, tempfile, time
+from pathlib import Path
+sys.path.insert(0, "../devtools")
+import wsjtx_read as RD, wsjtx_udp as WX
+assert WX.band_of(14074000) == "20m" and WX.band_of(7074000) == "40m" and WX.band_of(144174000) == "2m" and WX.band_of(27265000) == "11m"
+assert WX.band_of(40680000) == "41MHz" and WX.band_of(None) == ""
+assert WX.ident_for({"ident": "Pi"}, 3573000) == "Pi 80m" and WX.ident_for({"ident": "Pi", "per_band": False}, 3573000) == "Pi"
+tmp = Path(tempfile.mkdtemp()); WX.LAST = tmp / "last.json"; WX.STATE = tmp / "st.json"
+assert WX.last_dial() is None
+rx = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); rx.bind(("127.0.0.1", 0)); rx.settimeout(3)
+port = rx.getsockname()[1]
+conf = {"enabled": True, "targets": f"127.0.0.1:{port}", "ident": "Pi", "my_call": "DO1GMT", "my_locator": "JN59HH", "per_band": True}
+WX.cfg = lambda: dict(conf)
+t = time.time() // 15 * 15
+WX.publish(14074000, "FT8", t, [{"text": "CQ DL1ABC JO31", "snr": -10, "audio_hz": 1200}])
+WX.publish(7074000, "FT8", t, [{"text": "CQ OE3XYZ JN88", "snr": -5, "audio_hz": 900}])
+got = []
+t0 = time.time()
+while time.time() - t0 < 6 and len([g for g in got if g["typ"] == 2]) < 2:
+    try:
+        got.append(RD.read(rx.recv(4096)))
+    except socket.timeout:
+        break
+rx.settimeout(0.5)
+while True:                                            # Rest (Heartbeats) abholen
+    try:
+        got.append(RD.read(rx.recv(4096)))
+    except socket.timeout:
+        break
+ids = {(g["typ"], g["id"]) for g in got}
+assert {(2, "Pi 20m"), (2, "Pi 40m"), (1, "Pi 20m"), (1, "Pi 40m"), (0, "Pi 20m"), (0, "Pi 40m")} <= ids, ids
+dec = {g["id"]: g["msg"] for g in got if g["typ"] == 2}
+assert dec == {"Pi 20m": "CQ DL1ABC JO31", "Pi 40m": "CQ OE3XYZ JN88"}, dec
+assert WX.last_dial() == (7074000, "FT8")
+# Testpaket auf dem zuletzt gemeldeten Band (40 m) – sonst sähe OpenHamClock einen Bandwechsel und leerte die Liste
+rx.settimeout(3)
+r = WX.test(f"127.0.0.1:{port}", "Pi")
+assert r[0]["ok"] and r[0]["ident"] == "Pi 40m" and r[0]["dial"] == 7074000, r
+pk = [RD.read(rx.recv(4096)) for _ in range(3)]
+assert [p["typ"] for p in pk] == [0, 1, 2] and all(p["id"] == "Pi 40m" for p in pk) and pk[1]["dial"] == 7074000 and pk[2]["msg"] == "HESPEROS TEST", pk
+# ohne frühere Meldung: 20 m; Kennung je Band aus: nur der Name
+WX.LAST.unlink(); conf["per_band"] = False
+r = WX.test(f"127.0.0.1:{port}", "Pi")
+assert r[0]["ident"] == "Pi" and r[0]["dial"] == 14074000, r
+src = Path(sys.argv[1])
+html, js, i18n, wa = ((src / f).read_text() for f in ("web/index.html", "web/app.js", "web/i18n.js", "bin/webapp.py"))
+assert 'id="wxPerBand"' in html and "per_band: $('wxPerBand').checked" in js and "c.per_band !== false" in js
+assert '"Eigene Kennung je Band – empfohlen für OpenHamClock": "Own id per band' in i18n
+assert 'c["per_band"] = bool(data["per_band"])' in wa
+PY
+
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

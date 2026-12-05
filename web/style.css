@@ -969,6 +969,10 @@ details:not(.collapsible) > summary b { font-weight: 600; }
 #aftFeatures .check, #aftSpotsRow .check { display: flex; flex-wrap: nowrap; align-items: flex-start; }
 #aftFeatures .check input, #aftSpotsRow .check input { flex: 0 0 auto; margin-top: .15rem; }
 #aftFeatures .check span, #aftSpotsRow .check span { flex: 1 1 auto; }
+/* lange Beschriftung neben einem Haken: bricht neben dem Haken um statt darunter (1.8.72) */
+.check.check-long { display: flex; flex-wrap: nowrap; align-items: flex-start; }
+.check.check-long input { flex: 0 0 auto; margin-top: .15rem; }
+.check.check-long > span { flex: 1 1 auto; }
 
 /* Sichtlinie zum Relais (afu.tools, 1.8.71) */
 .los-chip { white-space: nowrap; min-height: 32px; padding: .1rem .5rem; }

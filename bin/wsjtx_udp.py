@@ -11,6 +11,11 @@ Protokoll: WSJT-X „UDP Server“ (NetworkMessage.hpp, Schema 2): Qt-QDataStrea
 Ziele (Einstellungen → Netzwerk-Ausgabe): eine oder mehrere Adressen „Rechner:Port“, z. B. der Rechner mit
 OpenHamClock auf Port 2237, oder eine Multicast-Gruppe (224.0.0.1:2237), die mehrere Programme gleichzeitig hören.
 
+Kennung je Band (ab 1.8.72, Vorgabe an): „Name 20m“, „Name 40m“ … OpenHamClock leert seine ganze Liste, sobald eine
+Kennung das Band wechselt – der Scan springt aber dauernd zwischen den Bändern. Mit eigener Kennung je Band behält
+jedes Band seine Dekodierungen. Heartbeats gehen an die Kennungen der letzten 15 Minuten. Die zuletzt gemeldete
+Dial-Frequenz liegt im RAM-Ordner (wsjtx_last.json) – das Testpaket meldet sich darauf, statt fest auf 20 m.
+
 Ohne Netz: Senden passiert in einem eigenen Faden mit Warteschlange – Scan und Live warten nie darauf. Namen werden
 mit Zeitgrenze aufgelöst und zwischengespeichert. Klappt ein Ziel nicht (kein Netz, Rechner aus), wird das einmal
 protokolliert, die Dekodierungen der letzten 2 Minuten werden aufgehoben und nachgeschickt, sobald es wieder geht
@@ -37,6 +42,56 @@ SCHEMA = 2
 MODE_CHAR = {"FT8": "~", "FT4": "+"}
 KEEP_S = 120                       # so lange werden Dekodierungen bei Netzausfall aufgehoben
 HEARTBEAT_S = 15
+IDENT_KEEP_S = 900                 # Kennungen (je Band) so lange mit Heartbeats wach halten
+TEST_DIAL = (14_074_000, "FT8")    # Testpaket, wenn noch nie etwas gemeldet wurde
+try:
+    LAST = _RD.path("wsjtx_last.json")
+except Exception:
+    LAST = BASE / "data" / "wsjtx_last.json"
+BANDS = ((1.8e6, 2.0e6, "160m"), (3.5e6, 4.0e6, "80m"), (5.25e6, 5.45e6, "60m"), (7.0e6, 7.3e6, "40m"),
+         (10.1e6, 10.15e6, "30m"), (14.0e6, 14.35e6, "20m"), (18.068e6, 18.168e6, "17m"), (21.0e6, 21.45e6, "15m"),
+         (24.89e6, 24.99e6, "12m"), (26.9e6, 27.5e6, "11m"), (28.0e6, 29.7e6, "10m"), (50.0e6, 54.0e6, "6m"),
+         (70.0e6, 70.5e6, "4m"), (144.0e6, 148.0e6, "2m"), (420.0e6, 450.0e6, "70cm"))
+
+
+def band_of(hz):
+    """Dial-Frequenz -> Bandname („20m“); außerhalb der Amateurbänder die runde MHz-Zahl."""
+    try:
+        hz = float(hz)
+    except (TypeError, ValueError):
+        return ""
+    for lo, hi, name in BANDS:
+        if lo <= hz <= hi:
+            return name
+    return f"{hz / 1e6:.0f}MHz" if hz > 0 else ""
+
+
+def ident_for(c, dial_hz):
+    """Kennung für diese Dial-Frequenz: „Name 20m“ (Vorgabe) oder nur „Name“ (Kennung je Band aus)."""
+    base = str(c.get("ident") or "Hesperos DX")
+    b = band_of(dial_hz) if c.get("per_band", True) else ""
+    return f"{base} {b}" if b else base
+
+
+def last_dial():
+    """(Dial-Frequenz, Betriebsart) der zuletzt gemeldeten Dekodierungen (Scan oder Live) – oder None."""
+    try:
+        d = json.loads(LAST.read_text(encoding="utf-8"))
+        return int(d["dial"]), str(d.get("mode") or "FT8").upper()
+    except Exception:
+        return None
+
+
+def _remember_dial(dial_hz, mode):
+    try:
+        if last_dial() == (int(dial_hz), mode):
+            return
+        LAST.parent.mkdir(parents=True, exist_ok=True)
+        tmp = LAST.with_suffix(f".{threading.get_ident()}.tmp")
+        tmp.write_text(json.dumps({"dial": int(dial_hz), "mode": mode, "t": time.time()}), encoding="utf-8")
+        tmp.replace(LAST)
+    except (OSError, TypeError, ValueError):
+        pass
 
 
 def _u32(v):
@@ -97,6 +152,7 @@ def cfg():
     c = dict(s.get("wsjtx_udp") or {})
     c.setdefault("enabled", False)
     c.setdefault("targets", "")
+    c["per_band"] = c.get("per_band", True) is not False
     if not str(c.get("ident") or "").strip() or c.get("ident") in ("Hesperos DX", "HamScanPi"):
         import station as STN                          # Vorgabe: Name dieser Station (zwei Pis unterscheidbar)
         c["ident"] = STN.name(s)
@@ -132,6 +188,8 @@ class Sender:
         self.state = {"sent": 0, "dropped": 0, "last_ok": None, "last_error": None, "error_since": None, "targets": {}}
         self.sock = None
         self.last_hb = 0.0
+        self.idents = {}               # Kennung -> zuletzt benutzt (Heartbeats nur für diese)
+        self.idents_hb = set()         # Kennungen beim letzten Heartbeat (neue bekommen sofort einen)
         self.th = threading.Thread(target=self._run, daemon=True)
         self.th.start()
 
@@ -202,10 +260,17 @@ class Sender:
             except ValueError:
                 targets = []
             now = time.time()
-            if targets and now - self.last_hb >= HEARTBEAT_S:
+            for it in items:                                   # Kennungen dieses Takts (je Band)
+                if len(it) > 2 and it[2]:
+                    self.idents[ident_for(c, it[2])] = now
+            if targets and (now - self.last_hb >= HEARTBEAT_S or any(k not in self.idents_hb for k in self.idents)):
                 self.last_hb = now
-                for tg in targets:
-                    self._deliver(tg, heartbeat(c["ident"], _version()), None)
+                for k in [k for k, t in self.idents.items() if now - t > IDENT_KEEP_S]:
+                    self.idents.pop(k)
+                self.idents_hb = set(self.idents)
+                for ident in sorted(self.idents) or [c["ident"]]:
+                    for tg in targets:
+                        self._deliver(tg, heartbeat(ident, _version()), None)
             if self.pending and targets:                       # Nachholen, was während des Ausfalls liegen blieb
                 old, self.pending = self.pending, []
                 for k, (t, tg, pkt) in enumerate(old):
@@ -214,7 +279,7 @@ class Sender:
                     elif not self._deliver(tg, pkt, t):         # noch nicht erreichbar: Rest bleibt liegen
                         self.pending.extend(x for x in old[k + 1:] if now - x[0] <= KEEP_S)
                         break
-            for t, pkt_fn in items:
+            for t, pkt_fn, *_ in items:
                 for tg in targets:
                     self._deliver(tg, pkt_fn(c), t)
             if len(self.pending) > 2000:
@@ -265,10 +330,12 @@ def publish(dial_hz, mode, t_slot, messages):
     if not c.get("enabled") or not c.get("targets") or not messages:
         return False
     mode = str(mode).upper()
-    items = [(t_slot, lambda cc, d=dial_hz, m=mode: status(cc["ident"], d, m, cc["my_call"], cc["my_locator"]))]
+    _remember_dial(dial_hz, mode)
+    items = [(t_slot, lambda cc, d=dial_hz, m=mode: status(ident_for(cc, d), d, m, cc["my_call"], cc["my_locator"]),
+              dial_hz)]
     for msg in messages:
-        items.append((t_slot, lambda cc, x=msg: decode(cc["ident"], t_slot, x.get("snr", 0), x.get("dt", 0.0),
-                                                       x.get("audio_hz", 0), mode, x.get("text", ""))))
+        items.append((t_slot, lambda cc, x=msg: decode(ident_for(cc, dial_hz), t_slot, x.get("snr", 0), x.get("dt", 0.0),
+                                                       x.get("audio_hz", 0), mode, x.get("text", "")), dial_hz))
     _get().submit(items)
     return True
 
@@ -291,17 +358,22 @@ TEST_TEXT = "HESPEROS TEST"
 
 
 def test(targets_text, ident="Hesperos DX"):
-    """„Testpaket senden“: Heartbeat, Status und eine Dekodierung direkt (ohne Warteschlange) – Ergebnis je Ziel."""
+    """„Testpaket senden“: Heartbeat, Status und eine Dekodierung direkt (ohne Warteschlange) – Ergebnis je Ziel.
+    Auf der zuletzt gemeldeten Dial-Frequenz (sonst 20 m): ein fremdes Band ließe OpenHamClock seine Liste leeren –
+    samt Testpaket, zwei Sekunden später."""
     out = []
     s = Sender.__new__(Sender)
     s.addr_cache, s.sock = {}, None
     c = cfg()
+    dial, mode = last_dial() or TEST_DIAL
+    mode = mode if mode in MODE_CHAR else "FT8"
+    ident = ident_for(dict(c, ident=ident), dial)
     for tg in parse_targets(targets_text):
         try:
             s._send(tg, heartbeat(ident, _version()))
-            s._send(tg, status(ident, 14_074_000, "FT8", c["my_call"], c["my_locator"]))
-            s._send(tg, decode(ident, time.time() // 15 * 15, -10, 0.2, 1500, "FT8", TEST_TEXT))
-            out.append({"target": f"{tg[0]}:{tg[1]}", "ok": True})
+            s._send(tg, status(ident, dial, mode, c["my_call"], c["my_locator"]))
+            s._send(tg, decode(ident, time.time() // 15 * 15, -10, 0.2, 1500, mode, TEST_TEXT))
+            out.append({"target": f"{tg[0]}:{tg[1]}", "ok": True, "ident": ident, "dial": dial, "mode": mode})
         except OSError as e:
             out.append({"target": f"{tg[0]}:{tg[1]}", "ok": False, "error": f"{type(e).__name__}: {e}"})
     return out

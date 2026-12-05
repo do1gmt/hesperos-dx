@@ -6,6 +6,7 @@
 # dieser Arbeitsstand ein git-Klon sein; verglichen wird mit origin/main (vorher geholt) oder HSP_BASE=<commit>.
 # Die Datei prüft beim Veröffentlichen, ob GitHub noch genau auf diesem Stand ist, und das Ergebnis per Prüfsumme.
 #   FULL=1 bash devtools/build_publish.sh "…"                    → das ganze Projekt (wie früher), passt auf jeden Stand
+#   TRAILER="Co-Authored-By: …" bash devtools/build_publish.sh "…" → Zeilen ans Ende der Commit-Nachricht
 # Aufbau: devtools/publish_head.sh + base64(tar.gz). Delta: .hsp-delta/{BASE,BASE_VERSION,VERSION,TREE,deleted,text.patch,files/}.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -63,8 +64,8 @@ if [ "$KIND" = full ]; then
 fi
 # Commit-Text als Shell-Zeichenkette einsetzen – ohne sed, das „&“ im Text durch die gefundene Zeile ersetzte
 # (1.8.55: aus „Bänder & Betriebsarten“ wurde „Bänder set -e Betriebsarten“)
-{ MSG="$MSG" awk '!d && $0 == "set -e" { print; m = ENVIRON["MSG"]; gsub(/\\/, "\\\\", m); gsub(/"/, "\\\"", m); gsub(/\$/, "\\$", m); gsub(/`/, "\\`", m)
-    print "HSP_MSG=\"" m "\""; d = 1; next } { print }' devtools/publish_head.sh; base64 "$TMP/payload.tgz"; } > "$OUT"
+{ MSG="$MSG" TRAILER="${TRAILER:-}" awk 'function q(m) { gsub(/\\/, "\\\\", m); gsub(/"/, "\\\"", m); gsub(/\$/, "\\$", m); gsub(/`/, "\\`", m); return m }
+    !d && $0 == "set -e" { print; print "HSP_MSG=\"" q(ENVIRON["MSG"]) "\""; print "HSP_TRAILER=\"" q(ENVIRON["TRAILER"]) "\""; d = 1; next } { print }' devtools/publish_head.sh; base64 "$TMP/payload.tgz"; } > "$OUT"
 bash -n "$OUT"
 if [ "$KIND" = delta ]; then
     echo "gebaut: $OUT  (Version $(cat VERSION), nur Änderungen seit $(cat "$TMP/pl/.hsp-delta/BASE_VERSION"): $CHANGED Dateien, $(du -h "$OUT" | cut -f1))"

@@ -226,7 +226,11 @@ can be heard by several programs at once. For OpenHamClock on another computer s
 an unreachable target is logged once (`wsjtx_udp_failed` / `wsjtx_udp_resumed`), decodes of the last 2 minutes
 are sent afterwards, older ones are dropped (useless for a live display). Switch it on with "Send to the network";
 "Send test packet" checks a target right away – it sends the free text `HESPEROS TEST` (not a CQ with your own
-callsign: OpenHamClock and similar programs take that for your own transmission and hide it again).
+callsign: OpenHamClock and similar programs take that for your own transmission and hide it again) on the dial
+frequency last reported (20 m if nothing was reported yet). **Own id per band** (on by default): decodes go out as
+"*name* 20m", "*name* 40m" … – OpenHamClock clears its whole decode list whenever an id changes band, and the scan
+hops between bands all the time; with one id per band every band keeps its decodes. Switch it off for programs
+that should see a single station only.
 
 **Which channels of a satellite are recorded:** if not all selected channels fit into one receive window (e.g.
 ISS 2 m and 70 cm), Hesperos DX takes the group with the best chance of a signal – priority × chance. The chance

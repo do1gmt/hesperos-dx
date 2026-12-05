@@ -3821,17 +3821,23 @@
     const c = d.config || {}, st = d.state || {};
     if (!document.activeElement || !document.activeElement.closest('#wxBox')) {
       $('wxOn').checked = !!c.enabled; $('wxTargets').value = c.targets || ''; $('wxIdent').value = c.ident || settings.station_name || 'Hesperos DX';
+      $('wxPerBand').checked = c.per_band !== false;
     }
+    $('wxPerBandEx').textContent = `(${EN ? 'e.g.' : 'z. B.'} „${$('wxIdent').value || 'Hesperos DX'} 20m“)`;
     $('wxSum').textContent = c.enabled ? `· an ${c.targets}` : '· aus';
     const ago = t => t ? tfmt(t, { date: false, sec: true }) : '–';
     const bad = Object.entries(st.targets || {}).filter(([k, v]) => v.error).map(([k, v]) => `${k}: ${v.error}`);
     $('wxState').textContent = c.enabled ? `Gesendet: ${st.sent || 0} Pakete · zuletzt ${ago(st.last_ok)}${st.pending ? ` · wartend ${st.pending}` : ''}${st.dropped ? ` · verworfen ${st.dropped}` : ''}`
       + (bad.length ? ` · nicht erreichbar: ${bad.join('; ')}` : '') : '';
   }
+  let wxTestShown = 0;
   async function saveWx(test) {
     try {
-      const d = await post('/api/wsjtx-udp', { enabled: $('wxOn').checked, targets: $('wxTargets').value, ident: $('wxIdent').value, test: !!test });
-      note($('wxNote'), test && d.test ? d.test.map(r => r.ok ? `✓ ${r.target}` : `✗ ${r.target}: ${r.error}`).join(' · ') : '✓ gespeichert', !!(d.test && d.test.some(r => !r.ok)));
+      const d = await post('/api/wsjtx-udp', { enabled: $('wxOn').checked, targets: $('wxTargets').value, ident: $('wxIdent').value, per_band: $('wxPerBand').checked, test: !!test });
+      const asTxt = r => r.ident ? ` ${EN ? 'as' : 'als'} „${r.ident}“ ${EN ? 'on' : 'auf'} ${(r.dial / 1e6).toFixed(3)} MHz ${r.mode}` : '';
+      if (!test && Date.now() - wxTestShown < 6000) { loadWx(); return; }   // Testergebnis nicht gleich überschreiben
+      if (test) wxTestShown = Date.now();
+      note($('wxNote'), test && d.test ? d.test.map(r => r.ok ? `✓ ${r.target}${asTxt(r)}` : `✗ ${r.target}: ${r.error}`).join(' · ') : '✓ gespeichert', !!(d.test && d.test.some(r => !r.ok)));
       loadWx();
     } catch (e) { note($('wxNote'), 'Fehler: ' + e.message, true); }
   }

@@ -3633,11 +3633,14 @@ class Handler(BaseHTTPRequestHandler):
                     c["targets"] = ", ".join(f"{h}:{p}" for h, p in tl)
                 if data.get("ident"):
                     c["ident"] = str(data["ident"]).strip()[:32]
+                if "per_band" in data:
+                    c["per_band"] = bool(data["per_band"])
                 if c.get("enabled") and not c.get("targets"):
                     raise ValueError("Mindestens ein Ziel eintragen, z. B. 192.168.178.50:2237")
                 st["wsjtx_udp"] = c
                 write_json(SETTINGS, st)
-                APPLOG.log("INFO", "webapp", "wsjtx_udp_set", enabled=c.get("enabled"), targets=c.get("targets"))
+                APPLOG.log("INFO", "webapp", "wsjtx_udp_set", enabled=c.get("enabled"), targets=c.get("targets"),
+                           per_band=c.get("per_band", True) is not False)
                 res = WX.test(c["targets"], c.get("ident") or "Hesperos DX") if data.get("test") and c.get("targets") else None
                 return self.send_json({"ok": True, "config": WX.cfg(), "test": res})
             if path == "/api/sat/arm":

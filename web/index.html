@@ -741,6 +741,7 @@
           <label class="check"><input type="checkbox" id="wxOn"> Ins Netzwerk senden</label>
           <label class="field"><span>Ziele (Rechner:Port)</span><input id="wxTargets" type="text" placeholder="z. B. 192.168.178.50:2237, 224.0.0.1:2237" autocomplete="off"></label>
           <label class="field" title="So erscheint Hesperos DX im Empfänger (WSJT-X: „Id“)"><span>Kennung</span><input id="wxIdent" type="text" maxlength="32" placeholder="Hesperos DX"></label>
+          <label class="check check-long" title="OpenHamClock leert seine ganze Liste, sobald eine Kennung das Band wechselt – der Scan springt aber dauernd zwischen den Bändern."><input type="checkbox" id="wxPerBand"> <span>Eigene Kennung je Band – empfohlen für OpenHamClock <small class="muted no-i18n" id="wxPerBandEx"></small></span></label>
           <div class="actions"><button type="button" class="btn" id="wxSave" hidden>Speichern</button><button type="button" class="btn" id="wxTest">Testpaket senden</button></div>
           <div class="save-note" id="wxNote" aria-live="polite"></div>
           <p class="hint" id="wxState"></p>
