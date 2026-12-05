@@ -441,6 +441,36 @@
       <thead><tr><th>MHz</th><th>Sender</th><th>PI</th><th>Programmart</th><th>Jetzt / Radiotext</th><th>SNR</th><th>Zuletzt (<span class="tzl">UTC</span>)</th><th title="Anzahl Empfänge">×</th></tr></thead>
       <tbody id="fmTable"></tbody></table></div>
   </section>
+  <section class="panel" id="panel-logbook" data-sub="logbuch" hidden>
+    <h2>Logbuch <small class="muted" id="lbSum"></small></h2>
+    <p class="hint">Aus deinem Wavelog (Einstellungen → Dienste & Teilen). Bestätigt = LoTW oder Karte.</p>
+    <div class="stats stats-mini lb-stats">
+      <div class="stat"><b id="lbQsos">–</b><span>QSOs</span></div>
+      <div class="stat"><b id="lbEnt">–</b><span>Länder gearbeitet</span></div>
+      <div class="stat"><b id="lbEntC">–</b><span>Länder bestätigt</span></div>
+      <div class="stat"><b id="lbGrid">–</b><span>Felder gearbeitet</span></div>
+      <div class="stat"><b id="lbGridC">–</b><span>Felder bestätigt</span></div>
+      <div class="stat"><b id="lbCalls">–</b><span>Rufzeichen</span></div>
+    </div>
+    <div class="table-wrap"><table class="table lb-bands"><thead><tr><th>Band</th><th>QSOs</th><th>Länder</th><th>davon bestätigt</th><th>Felder</th></tr></thead><tbody id="lbBands"></tbody></table></div>
+    <div class="row filter-row">
+      <label class="field"><span>Band</span><select id="lbBand"><option value="">alle</option></select></label>
+    </div>
+    <details class="map-box" id="lbMapBox"><summary>Karte der Locator-Felder</summary>
+      <div id="lbMap" class="st-map"></div>
+      <p class="hint map-legend"><i style="background:#22c55e"></i>bestätigt <i style="background:#2dd4bf"></i>gearbeitet <i style="background:#f5b942"></i>gehört (letzte 30 Tage), noch nicht gearbeitet</p>
+    </details>
+    <h3 class="sub">Fehlende Angaben</h3>
+    <div class="chips" id="lbMissing" role="radiogroup" aria-label="Fehlende Angaben"></div>
+    <div id="lbMissBox" hidden>
+      <div class="table-wrap"><table class="table"><thead><tr><th>Rufzeichen</th><th>Zeit</th><th>Band</th><th>Betriebsart</th><th>Locator</th><th>Bestätigt</th></tr></thead><tbody id="lbItems"></tbody></table></div>
+      <div class="row pager-row">
+        <label class="field"><span>Pro Seite</span><select id="lbPer"><option>5</option><option>10</option><option selected>25</option><option>50</option><option>100</option></select></label>
+        <button type="button" class="btn btn-small" id="lbPrev" aria-label="vorige Seite">◀</button><span class="hint" id="lbPos"></span><button type="button" class="btn btn-small" id="lbNext" aria-label="nächste Seite">▶</button>
+      </div>
+      <p class="hint">Ergänzen oder bestätigen in Wavelog – beim nächsten Abruf (spätestens nachts) steht es hier.</p>
+    </div>
+  </section>
   <section class="panel" id="panel-stations-4" data-sub="stationen">
     <h2>Aktivität</h2>
     <p class="hint">Wann auf welchem Band etwas zu hören war – Treffer je Abstimmung, damit die Zahl der Scans das Bild nicht verfälscht. Stunden in <span class="tzl">UTC</span>.</p>

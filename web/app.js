@@ -299,6 +299,7 @@
     renderAft();
     renderWl();
     $('stWlBox').hidden = !((settings.wavelog || {}).summary || {}).qsos;
+    $('panel-logbook').hidden = $('stWlBox').hidden;                 // Gehört → Logbuch nur mit QSOs (1.8.89)
     const o833 = $('liveStep').querySelector('option[value="8333"]');     // 8,33-kHz-Raster gibt es nur im Flugfunk
     if (o833) o833.hidden = o833.disabled = !settings.allow_restricted;
     renderDeviceSwitch();
@@ -2001,7 +2002,7 @@
     [['panel-psk'], () => loadPsk(), 1], [['panel-services'], () => loadServices()], [['panel-sysupd'], () => loadSysupd(), 1],
     [['panel-stations-1'], () => { fillStationBands(); loadStations(); }], [['panel-stations-4'], () => loadActivity()],
     [['panel-stations-3'], () => loadFm()], [['panel-stations-2'], () => loadInterf()],
-    [['panel-sat'], () => loadSatPasses()], [['panel-eibi'], () => eibiList(), 1], [['panel-liveimg'], () => loadLiveImgs(), 1],
+    [['panel-logbook'], () => loadLogbook()], [['panel-sat'], () => loadSatPasses()], [['panel-eibi'], () => eibiList(), 1], [['panel-liveimg'], () => loadLiveImgs(), 1],
     [['panel-eibiscan'], () => loadEibiScan(), 1]
   ];   // 1 = Kopfzeile zeigt eine Zusammenfassung: einmal je Öffnen des Reiters laden, auch zugeklappt
   let lazyDone = new Set();
@@ -2018,6 +2019,7 @@
     empfang: [{ view: 'scan', sub: 'scan', de: 'Scan', en: 'Scan' }, { view: 'live', de: 'Live', en: 'Live' },
               { view: 'scan', sub: 'sat', de: 'Satelliten', en: 'Satellites' }, { view: 'scan', sub: 'termine', de: 'Termine', en: 'Events' }],
     gehoert: [{ view: 'hits', de: 'Treffer', en: 'Hits' }, { view: 'stations', sub: 'stationen', de: 'Stationen', en: 'Stations' },
+              { view: 'stations', sub: 'logbuch', de: 'Logbuch', en: 'Logbook' },
               { view: 'stations', sub: 'mesh', de: 'MeshCore', en: 'MeshCore' }, { view: 'stations', sub: 'rundfunk', de: 'Rundfunk & Störungen', en: 'Broadcast & interference' }],
     system: [{ view: 'system', sub: 'zustand', de: 'Zustand', en: 'State' }, { view: 'system', sub: 'geraete', de: 'Geräte & Netz', en: 'Devices & network' },
              { view: 'system', sub: 'wartung', de: 'Wartung', en: 'Maintenance' }, { view: 'logs', de: 'Protokoll', en: 'Log' }],
@@ -2981,6 +2983,61 @@
     stLast = d;
     if ($('mapBox').open) drawMap();
   }
+  // ---------- Gehört → Logbuch (Wavelog, 1.8.89) ----------
+  // Kennzahlen, je Band Länder und Felder, Karte der Locator-Felder (bestätigt/gearbeitet/nur gehört) und die QSOs
+  // mit fehlenden Angaben – nur lesen; ergänzt wird in Wavelog.
+  const lb = { missing: '', offset: 0, per: Number(localStorage.getItem('logbook.per')) || 25, data: null, map: null, layer: null };
+  async function loadLogbook() {
+    const q = new URLSearchParams({ band: $('lbBand').value, missing: lb.missing, limit: lb.per, offset: lb.offset });
+    let d; try { d = await api('/api/logbook?' + q); } catch (e) { return; }
+    if (!d.active) return;
+    lb.data = d;
+    const S = d.summary || {}, fmt = n => Number(n || 0).toLocaleString(I18N.locale);
+    $('lbQsos').textContent = fmt(S.qsos); $('lbEnt').textContent = fmt(S.entities); $('lbEntC').textContent = fmt(S.confirmed);
+    $('lbGrid').textContent = fmt(S.grids); $('lbGridC').textContent = fmt(S.grids_confirmed); $('lbCalls').textContent = fmt(S.calls);
+    $('lbSum').textContent = S.last_qso ? (EN ? '· latest QSO ' : '· letztes QSO ') + tfmt(S.last_qso, { date: true }) : '';
+    $('lbBands').innerHTML = d.per_band.map(b => `<tr><td><b>${esc(b.band)}</b></td><td>${fmt(b.qsos)}</td><td>${fmt(b.entities)}</td><td>${fmt(b.confirmed)}</td><td>${fmt(b.grids)}</td></tr>`).join('')
+      || `<tr><td colspan="5" class="muted">${EN ? 'No QSOs yet.' : 'Noch keine QSOs.'}</td></tr>`;
+    const cur = $('lbBand').value, opts = '<option value="">' + (EN ? 'all' : 'alle') + '</option>' + d.bands.map(b => `<option>${esc(b)}</option>`).join('');
+    if ($('lbBand').dataset.h !== opts) { $('lbBand').innerHTML = opts; $('lbBand').dataset.h = opts; $('lbBand').value = d.bands.includes(cur) ? cur : ''; }
+    const L_ = d.missing_labels || {}, C_ = d.missing_counts || {};
+    const lab = { grid: EN ? 'without locator' : 'ohne Locator', unconfirmed: EN ? 'unconfirmed (neither LoTW nor card)' : 'unbestätigt (weder LoTW noch Karte)', entity: EN ? 'entity unknown' : 'Land nicht zuzuordnen' };
+    $('lbMissing').innerHTML = Object.keys(L_).map(k => `<button type="button" class="chip${lb.missing === k ? ' on' : ''}" role="radio" aria-checked="${lb.missing === k}" data-lbm="${k}">${esc(lab[k] || L_[k])} <small>${fmt(C_[k])}</small></button>`).join('');
+    $('lbMissBox').hidden = !lb.missing;
+    if (lb.missing) {
+      $('lbItems').innerHTML = d.items.map(x => `<tr><td><b class="no-i18n">${esc(x.call)}</b>${x.country ? ` <small class="muted">${esc(x.country)}</small>` : ''}</td><td>${fmtTime(x.time)}</td>`
+        + `<td>${esc(x.band)}</td><td>${esc(x.mode)}</td><td>${esc(x.grid || '–')}</td><td>${x.lotw === 'Y' ? 'LoTW' : x.qsl === 'Y' ? (EN ? 'card' : 'Karte') : '–'}</td></tr>`).join('')
+        || `<tr><td colspan="6" class="muted">${EN ? 'Nothing missing.' : 'Nichts fehlt.'}</td></tr>`;
+      const a = d.total ? lb.offset + 1 : 0, b = Math.min(d.total, lb.offset + lb.per);
+      $('lbPos').textContent = `${a}–${b} ${EN ? 'of' : 'von'} ${d.total}`;
+      $('lbPrev').disabled = lb.offset === 0; $('lbNext').disabled = b >= d.total;
+    }
+    cardStatus('panel-logbook', `${fmt(S.qsos)} QSOs · ${fmt(S.entities)} ${EN ? 'entities' : 'Länder'}`);
+    if ($('lbMapBox').open) drawLbMap();
+  }
+  async function drawLbMap() {
+    const d = lb.data; if (!d) return;
+    try { await loadLeaflet(); } catch (e) { $('lbMap').textContent = EN ? 'Map not available – the browser cannot reach cdnjs.cloudflare.com or OpenStreetMap.' : 'Karte nicht verfügbar – der Browser erreicht cdnjs.cloudflare.com bzw. OpenStreetMap nicht.'; return; }
+    if (!lb.map) {
+      lb.map = L.map('lbMap', { worldCopyJump: true, zoomSnap: 0.25, zoomDelta: 0.5 }).setView([50, 10], 3);
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 10, attribution: '© OpenStreetMap' }).addTo(lb.map);
+    }
+    if (lb.layer) lb.layer.remove();
+    lb.layer = L.layerGroup().addTo(lb.map);
+    const rend = L.canvas({ padding: 0.3 }), W_ = { conf: EN ? 'confirmed' : 'bestätigt', worked: EN ? 'worked' : 'gearbeitet' };
+    const cell = (g, color, op, tip) => { const lon0 = (g.charCodeAt(0) - 65) * 20 - 180 + Number(g[2]) * 2, lat0 = (g.charCodeAt(1) - 65) * 10 - 90 + Number(g[3]);
+      L.rectangle([[lat0, lon0], [lat0 + 1, lon0 + 2]], { color, weight: 1, fillColor: color, fillOpacity: op, renderer: rend }).bindTooltip(tip, { sticky: true }).addTo(lb.layer); };
+    for (const [g, st] of Object.entries(d.grids)) cell(g, st === 'conf' ? '#22c55e' : '#2dd4bf', st === 'conf' ? .6 : .35, `<b>${g}</b> · ${W_[st]}`);
+    for (const [g, n] of Object.entries(d.heard_grids || {})) cell(g, '#f5b942', .35, `<b>${g}</b> · ${EN ? 'heard, not worked' : 'gehört, nicht gearbeitet'} · ${n} ${EN ? (n === 1 ? 'station' : 'stations') : (n === 1 ? 'Station' : 'Stationen')}`);
+    setTimeout(() => lb.map.invalidateSize(), 50);
+  }
+  $('lbMapBox').addEventListener('toggle', () => { if ($('lbMapBox').open) drawLbMap(); });
+  $('lbBand').addEventListener('change', () => { lb.offset = 0; loadLogbook(); });
+  $('lbMissing').addEventListener('click', e => { const b = e.target.closest('[data-lbm]'); if (!b) return; lb.missing = lb.missing === b.dataset.lbm ? '' : b.dataset.lbm; lb.offset = 0; loadLogbook(); });
+  $('lbPer').value = String(lb.per);
+  $('lbPer').addEventListener('change', () => { lb.per = Number($('lbPer').value); localStorage.setItem('logbook.per', String(lb.per)); lb.offset = 0; loadLogbook(); });
+  $('lbPrev').addEventListener('click', () => { lb.offset = Math.max(0, lb.offset - lb.per); loadLogbook(); });
+  $('lbNext').addEventListener('click', () => { lb.offset += lb.per; loadLogbook(); });
   // Locator von afu.tools (1.8.64): Herkunft und Alter für den Hinweis
   function extTip(e) { return EN ? `Location reported by ${e.src}, ${e.age_days} days old (afu.tools) – the station did not send a locator itself.`
     : `Standort laut ${e.src}, ${e.age_days} Tage alt (afu.tools) – die Station hat selbst keinen Locator gesendet.`; }

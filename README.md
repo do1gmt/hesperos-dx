@@ -764,6 +764,11 @@ locations appear as ticks – tick the ones that are yours. Hesperos never write
   tap = the filtered station list). *Report by mail / push / Telegram* in the card adds the watchlist event *New
   entity heard* or *New entity or band heard* (30 min quiet time; scan hits and Live). Without QSOs in the logbook
   nothing is marked – otherwise everything would be "new".
+- **Heard → Logbook** (only with QSOs): QSOs, entities and grid squares worked and confirmed, a table per band
+  (QSOs, entities, confirmed, grids), a band filter, a **map of the grid squares** (green confirmed, teal worked,
+  amber heard by Hesperos in the last 30 days but not worked yet) and **missing details** – QSOs without locator,
+  unconfirmed (neither LoTW nor card) or whose entity cannot be assigned, as a list with paging. Read only:
+  complete or confirm them in Wavelog, the next fetch brings it in.
 - Unticking a station location removes its QSOs from the Pi; *Remove key* removes the key and all fetched QSOs;
   another address = another logbook, the fetched QSOs are dropped. Your Wavelog stays untouched in every case.
 - Not reachable: the card shows the reason; after more than a day a notice appears, it clears itself with the next

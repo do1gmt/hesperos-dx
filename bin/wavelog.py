@@ -437,6 +437,72 @@ def new_heard(db, since_iso, limit=5):
     return {"entities": len(ents), "bands": len(bands), "items": items}
 
 
+# ---------------------------------------------------------------- Logbuch-Karte: Felder, Bänder, fehlende Angaben (1.8.89)
+MISSING = {"grid": "ohne Locator", "unconfirmed": "unbestätigt (weder LoTW noch Karte)", "entity": "Land nicht zuzuordnen"}
+_GRID4 = re.compile(r"^[A-R]{2}[0-9]{2}$")
+CONF_SQL = "(lotw = 'Y' OR qsl = 'Y')"
+
+
+def overview(band="", missing="", limit=25, offset=0, heard_days=30):
+    """Für die Karte „Logbuch“ unter Gehört: Kennzahlen, je Band Länder und Felder (gearbeitet/bestätigt), Felder für
+    die Karte (4-stellig, gearbeitet/bestätigt/nur gehört) und eine Liste der QSOs mit fehlenden Angaben."""
+    band = str(band or "").lower()
+    if band and not _BAND.match(band):
+        raise ValueError("Band unbekannt")
+    if missing and missing not in MISSING:
+        raise ValueError("Auswahl unbekannt")
+    db = _db()
+    try:
+        bw, ba = (" AND band = ?", [band]) if band else ("", [])
+        per_band = [{"band": b, "qsos": n, "entities": e, "confirmed": c, "grids": g}
+                    for b, n, e, c, g in db.execute(f"""SELECT band, COUNT(*), COUNT(DISTINCT entity),
+                        COUNT(DISTINCT CASE WHEN {CONF_SQL} THEN entity END), COUNT(DISTINCT substr(UPPER(grid), 1, 4))
+                        FROM wl_qso WHERE band != '' GROUP BY band""")]
+        per_band.sort(key=lambda x: _band_order(x["band"]))
+        grids = {}
+        for g, conf in db.execute(f"""SELECT substr(UPPER(grid), 1, 4) g, MAX({CONF_SQL}) FROM wl_qso
+                                       WHERE grid != ''{bw} GROUP BY g""", ba):
+            if g and _GRID4.match(g):
+                grids[g] = "conf" if conf else "worked"
+        counts = {k: 0 for k in MISSING}
+        counts["grid"] = db.execute(f"SELECT COUNT(*) FROM wl_qso WHERE (grid IS NULL OR grid = ''){bw}", ba).fetchone()[0]
+        counts["unconfirmed"] = db.execute(f"SELECT COUNT(*) FROM wl_qso WHERE NOT {CONF_SQL}{bw}", ba).fetchone()[0]
+        counts["entity"] = db.execute(f"SELECT COUNT(*) FROM wl_qso WHERE entity IS NULL{bw}", ba).fetchone()[0]
+        items, total = [], 0
+        if missing:
+            w = {"grid": "(grid IS NULL OR grid = '')", "unconfirmed": f"NOT {CONF_SQL}", "entity": "entity IS NULL"}[missing]
+            total = counts[missing]
+            items = [dict(zip(("call", "time", "band", "mode", "grid", "country", "lotw", "qsl"), r)) for r in db.execute(
+                f"""SELECT call, time, band, mode, grid, country, lotw, qsl FROM wl_qso WHERE {w}{bw}
+                    ORDER BY time DESC LIMIT ? OFFSET ?""", ba + [max(1, min(int(limit), 250)), max(0, int(offset))])]
+        summ = summary(db)
+        summ["grids"] = db.execute("SELECT COUNT(DISTINCT substr(UPPER(grid), 1, 4)) FROM wl_qso WHERE grid != ''").fetchone()[0]
+        summ["grids_confirmed"] = db.execute(f"SELECT COUNT(DISTINCT substr(UPPER(grid), 1, 4)) FROM wl_qso WHERE grid != '' AND {CONF_SQL}").fetchone()[0]
+        # Felder, die Hesperos gehört hat, aber im Logbuch fehlen (letzte heard_days Tage)
+        heard = {}
+        try:
+            since = time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime(time.time() - heard_days * 86400))
+            for g, n in db.execute(f"""SELECT substr(UPPER(grid), 1, 4) g, COUNT(DISTINCT call) FROM heard
+                                       WHERE time >= ? AND grid IS NOT NULL AND grid != ''{bw} GROUP BY g""", [since] + ba):
+                if g and _GRID4.match(g) and g not in grids:
+                    heard[g] = n
+        except sqlite3.Error:
+            pass                                        # noch nie etwas gehört
+    finally:
+        db.close()
+    return {"summary": summ, "per_band": per_band, "grids": grids, "heard_grids": heard, "missing_counts": counts,
+            "missing_labels": MISSING, "items": items, "total": total, "band": band, "missing": missing,
+            "bands": [x["band"] for x in per_band], "heard_days": heard_days}
+
+
+def _band_order(b):
+    m = re.match(r"^(\d+(?:\.\d+)?)(m|cm|mm)$", b or "")
+    if not m:
+        return 1e9
+    v = float(m.group(1))
+    return -(v if m.group(2) == "m" else v / 100 if m.group(2) == "cm" else v / 1000)
+
+
 # ---------------------------------------------------------------- Zustand und Abruf
 def state():
     try:

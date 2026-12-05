@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.8.89 – 2026-12-05
+
+- **Logbook overview (part D, step 3):** new section *Heard → Logbook* (shown with QSOs from Wavelog): QSOs,
+  entities and grid squares worked/confirmed, a table per band, a band filter, a map of the 4-character grid squares
+  (confirmed, worked, heard in the last 30 days but not worked) and the missing details – QSOs without locator,
+  unconfirmed or without entity – as a paged list (5–100 per page). Loads only while the card is open.
+- `GET /api/logbook?band=&missing=&limit=&offset=`. Self-test section 147.
+
 ## 1.8.88 – 2026-12-05
 
 - **Heard but not worked (part D, step 2):** heard callsigns are compared with the Wavelog logbook through the same

@@ -4978,7 +4978,7 @@ assert "$('meshTabNodes').textContent = d.nodes_total" in js
 for sel in re.findall(r'<label class="field"><span>Pro Seite</span><select id="(\w+)">(.*?)</select>', html):
     opts = re.findall(r"<option[^>]*>(\d+)</option>", sel[1])
     assert opts[:2] == ["5", "10"], sel
-assert len(re.findall(r'<span>Pro Seite</span>', html)) == 7
+assert len(re.findall(r'<span>Pro Seite</span>', html)) == 8          # + Logbuch (1.8.89)
 for key in ("meshmsgs.per", "meshnodes.per", "meshadv.per", "stations.per"):
     assert f"[5, 10, 25, 50, 100, 250].includes(Number(localStorage.getItem('{key}')))" in js, key
 assert "[5, 10, 25, 50, 100, 200].includes(Number(localStorage.getItem('hits.per')))" in js
@@ -5308,7 +5308,7 @@ assert 'id="subTabs"' in html
 def view(v):
     i = html.index(f'<section class="view" data-view="{v}"'); j = html.find('<section class="view"', i + 10)
     return html[i:j if j > 0 else len(html)]
-for v, subs in (("scan", {"scan", "sat", "termine"}), ("stations", {"stationen", "mesh", "rundfunk"}), ("system", {"zustand", "geraete", "wartung"})):
+for v, subs in (("scan", {"scan", "sat", "termine"}), ("stations", {"stationen", "mesh", "rundfunk", "logbuch"}), ("system", {"zustand", "geraete", "wartung"})):
     body = view(v)
     ids = re.findall(r'<section class="panel[^"]*" id="(panel-[\w-]+)"([^>]*)>', body)
     missing = [i for i, rest in ids if "data-sub=" not in rest]
@@ -5689,6 +5689,55 @@ finally:
 js = (src / "web" / "app.js").read_text(); html = (src / "web" / "index.html").read_text(); wp = (src / "bin" / "webapp.py").read_text()
 assert "WL.annotate(out)" in wp and "WL.filter_rows(rows, wl)" in wp and 'str(qs.get("wl", ""))' in wp and '"wavelog").new_heard(db, since)' in wp
 assert 'id="stWl"' in html and 'id="ovLog"' in html and 'id="wlNotify"' in html and "function wlBadge(w)" in js and "o.wl = $('stWl').value" in js
+PY
+
+echo "== 147 Logbuch-Karte (Teil D, Schritt 3): Kennzahlen, je Band, Locator-Felder, fehlende Angaben"
+(cd bin && timeout 120 python3 - "$SRC" <<'PY') && ok "Kennzahlen (Felder gearbeitet/bestätigt), je Band Länder und Felder in Bandreihenfolge, Felder gearbeitet/bestätigt/nur gehört, fehlende Angaben gezählt und seitenweise, Band-Filter, falsche Eingaben abgewiesen; Unterreiter Logbuch nur mit QSOs" || bad "Logbuch-Karte"
+import json, os, socket, subprocess, sys, tempfile, time, urllib.request, sqlite3
+from pathlib import Path
+src = Path(sys.argv[1])
+s = socket.socket(); s.bind(("127.0.0.1", 0)); port = s.getsockname()[1]; s.close()
+fake = subprocess.Popen([sys.executable, str(src / "devtools" / "wavelog_fake.py"), str(port)])
+tmp = Path(tempfile.mkdtemp(prefix="hsp147_"))
+(tmp / "config").mkdir(); (tmp / "data").mkdir()
+os.environ["HSP_BASE"] = str(tmp); os.environ["HSP_CTY_URLS"] = f"http://127.0.0.1:{port}/cty.dat"
+try:
+    for _ in range(50):
+        try:
+            urllib.request.urlopen(f"http://127.0.0.1:{port}/cty.dat", timeout=1).read(10); break
+        except OSError:
+            time.sleep(0.1)
+    import cty as C, wavelog as W
+    assert C.refresh()
+    (tmp / "config" / "web_settings.json").write_text("{}")
+    W.save({"url": f"http://127.0.0.1:{port}", "api_key": "testkey", "stations": [1, 2]})
+    assert W.fetch(full=True)["ok"]
+    db = sqlite3.connect(tmp / "data" / "scanner.db")
+    db.execute("CREATE TABLE IF NOT EXISTS heard (id INTEGER PRIMARY KEY, peak_id INTEGER, time TEXT, call TEXT, band TEXT, freq_hz REAL, mode TEXT, grid TEXT, snr REAL, info TEXT)")
+    now = time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime())
+    db.executemany("INSERT INTO heard (time, call, band, grid) VALUES (?,?,?,?)", [(now, "K2XX", "20m", "FN20xx"), (now, "DL5A", "20m", "jo31"), (now, "OLD", "20m", "")])
+    db.commit(); db.close()
+    o = W.overview()
+    assert o["summary"]["qsos"] == 4 and o["summary"]["grids"] == 2 and o["summary"]["grids_confirmed"] == 1, o["summary"]
+    assert [b["band"] for b in o["per_band"]] == ["40m", "20m", "15m"] and o["per_band"][1]["confirmed"] == 2
+    assert o["grids"] == {"JO31": "conf", "IL18": "worked"} and o["heard_grids"] == {"FN20": 1}       # JO31 schon gearbeitet
+    assert o["missing_counts"] == {"grid": 2, "unconfirmed": 2, "entity": 0} and o["items"] == []
+    m = W.overview(missing="grid", limit=1)
+    assert m["total"] == 2 and len(m["items"]) == 1 and m["items"][0]["call"] == "W1AW"
+    assert W.overview(missing="grid", limit=1, offset=1)["items"][0]["call"] == "IT9ABC"
+    b20 = W.overview(band="20m")
+    assert b20["grids"] == {"JO31": "conf"} and b20["missing_counts"]["unconfirmed"] == 0 and b20["heard_grids"] == {"FN20": 1}
+    for bad in ({"band": "x; DROP"}, {"missing": "nix"}):
+        try:
+            W.overview(**bad); raise SystemExit(f"angenommen: {bad}")
+        except ValueError:
+            pass
+finally:
+    fake.terminate()
+    import shutil; shutil.rmtree(tmp, ignore_errors=True)
+js = (src / "web" / "app.js").read_text(); html = (src / "web" / "index.html").read_text(); wp = (src / "bin" / "webapp.py").read_text()
+assert 'id="panel-logbook" data-sub="logbuch" hidden' in html and "{ view: 'stations', sub: 'logbuch'" in js
+assert "[['panel-logbook'], () => loadLogbook()]" in js and "$('panel-logbook').hidden = $('stWlBox').hidden;" in js and 'if path == "/api/logbook":' in wp
 PY
 
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt

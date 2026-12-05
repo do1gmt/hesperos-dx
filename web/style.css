@@ -1079,3 +1079,8 @@ input[type=date] { font: inherit; color: var(--text); background: var(--panel-2)
 .badge.wl-band { border-color: var(--teal); color: var(--teal); }
 .badge.wl-done { text-transform: none; }
 .ov-wl-row { font-size: .82rem; } .ov-wl-row b { font-family: var(--mono); font-weight: 600; }
+
+/* Gehört → Logbuch (1.8.89) */
+.lb-stats { margin-bottom: .6rem; }
+.lb-bands td, .lb-bands th { text-align: right; } .lb-bands td:first-child, .lb-bands th:first-child { text-align: left; }
+#lbMissing { margin: .3rem 0 .5rem; }
