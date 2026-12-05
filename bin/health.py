@@ -405,15 +405,25 @@ def check_software(st):
         if nid not in have:
             NT.clear(f"sw_{nid}")
     try:
-        tle = BASE / "data" / "tle.json"
-        if tle.exists() and time.time() - tle.stat().st_mtime > 3 * 86400:
+        # nach dem echten Abrufzeitpunkt (1.8.75 – vorher das Dateidatum, das auch ein fehlgeschlagener Versuch
+        # erneuert: dann verschwand die Warnung, obwohl die Daten alt blieben) und nur, wenn Satelliten aufgenommen werden
+        import satellites as SAT
+        ts = SAT.tle_status()
+        try:
+            sat_on = "Satelliten" in (json.loads((BASE / "config" / "web_settings.json").read_text()).get("selected_bands") or [])
+        except Exception:
+            sat_on = True
+        if sat_on and ts["fetched"] and time.time() - ts["fetched"] > 3 * 86400:
+            tf = __import__('timefmt')
+            nxt = f" Nächster Versuch {tf.hm(ts['next_try'])}." if ts.get("next_try") and ts["next_try"] > time.time() else ""
             NT.raise_("tle_old", "warn", "satellite", "Bahndaten veraltet",
-                      f"Zuletzt geholt {__import__('timefmt').fmt(tle.stat().st_mtime)} – "
-                      "Überflugzeiten werden ungenau.", fix="Internetverbindung prüfen; von Hand holen:",
+                      f"Zuletzt geholt {tf.fmt(ts['fetched'])} – Überflugzeiten werden ungenau.{nxt}",
+                      fix="Hesperos DX holt sie von selbst, sobald das Internet da ist. Sofort: Scan → Satelliten → "
+                          "„Bahndaten jetzt holen“, oder auf dem Pi:",
                       cmd="cd ~/HesperosDX && python3 bin/satellites.py fetch")
         else:
             NT.clear("tle_old")
-    except OSError:
+    except Exception:
         pass
     try:                                                       # Treiber und Kurzwelle des Haupt-Sticks
         import sdrcaps as SC

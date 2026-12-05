@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.8.75 – 2026-12-05
+
+- **Orbital elements – "outdated" notice told the wrong story:** it went by the file date, which every *failed*
+  attempt renewed – the notice disappeared while the data stayed old, and "last fetched" showed the time of the
+  failure. It now uses the real fetch time, says when the next attempt comes, and only appears when satellites are
+  switched on.
+- **Faster retry:** after a failed fetch the next attempt comes after 5, 10, then every 30 minutes (before: always
+  30 minutes – after switching on, the first attempt often ran before the network was up).
+- **Button *Fetch orbital elements now*** below the pass list (*Scan → Satellites*), runs in the background, shows the
+  result; the pass list is recalculated with the new data. Logged as `tle_fetch_now`.
+- **A decayed satellite no longer breaks the plan:** SGP4 error 6 (or another propagation error) for one satellite
+  skips just that one – warning in the pass list and notice *No orbit calculation for …* (`satellite_invalid`);
+  before, the whole satellite plan failed (`satellite_failed`) for every satellite.
+- Self-test section 133.
+
 ## 1.8.74 – 2026-12-05
 
 - **MeshCore: one block instead of three** – messages, heard nodes and received adverts sit in one block with a

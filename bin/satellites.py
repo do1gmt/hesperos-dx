@@ -36,7 +36,10 @@ RESULTS_FILE = BASE / "data" / "sat_results.json"
 C = 299792458.0
 
 TLE_MAX_AGE_H = 12.0        # danach neu holen
-TLE_RETRY_S = 1800          # nach einem Fehlschlag frühestens wieder
+TLE_RETRY_S = (300, 600, 1800)   # nach Fehlschlägen: 5, 10, dann alle 30 min (1.8.75 – vorher gleich 30 min; nach dem
+                                 # Einschalten kam der erste Versuch oft vor dem Netz, dann eine halbe Stunde nichts)
+SGP4_ERRORS = {1: "Bahnelemente unbrauchbar", 2: "Bahnelemente unbrauchbar", 3: "Bahnelemente unbrauchbar",
+               4: "Bahnelemente unbrauchbar", 5: "Satellit unterhalb der Erdoberfläche", 6: "Satellit verglüht"}
 TLE_WARN_DAYS = 10          # ältere Bahndaten werden als ungenau gemeldet
 GROUP_SPAN_HZ = 600000      # so weit dürfen gleichzeitig aufgenommene Kanäle auseinander liegen
 PRE_ROLL_S = 15             # Aufnahme beginnt vor dem Aufgang
@@ -252,7 +255,20 @@ def _read_tle_file():
     tle = {k: v for k, v in tle.items() if k.lstrip("-").isdigit() and isinstance(v, list) and len(v) == 3}
     return {"fetched": float(d.get("fetched", 0) or 0), "tried": float(d.get("tried", 0) or 0),
             "tle": tle, "errors": d.get("errors") or {}, "source": d.get("source", ""),
-            "not_found": d.get("not_found") or []}
+            "not_found": d.get("not_found") or [], "fails": int(d.get("fails", 0) or 0)}
+
+
+def retry_after(d):
+    """Sekunden bis zum nächsten Versuch nach Fehlschlägen (5, 10, dann 30 min)."""
+    return TLE_RETRY_S[min(max(int(d.get("fails", 0) or 0) - 1, 0), len(TLE_RETRY_S) - 1)]
+
+
+def tle_status():
+    """Stand der Bahndaten fürs Dashboard und die Gesundheitsprüfung (liest nur die Datei, holt nie)."""
+    d = _read_tle_file()
+    return {"fetched": d["fetched"] or None, "tried": d["tried"] or None, "fails": d["fails"], "source": d["source"],
+            "errors": d["errors"], "count": len(d["tle"]),
+            "next_try": (d["tried"] + retry_after(d)) if d["fails"] and d["tried"] else None}
 
 
 def _write_tle_file(d):
@@ -354,7 +370,7 @@ def load_tles(fetch=True, force=False):
         have = {int(k) for k in dd["tle"]}
         stale = now - dd["fetched"] > TLE_MAX_AGE_H * 3600
         missing = need - have - set(dd["not_found"])
-        return (force or stale or missing) and (force or now - dd["tried"] > TLE_RETRY_S)
+        return (force or stale or missing) and (force or not dd["fails"] or now - dd["tried"] > retry_after(dd))
 
     if fetch and due(d):
         TLE_LOCK.parent.mkdir(parents=True, exist_ok=True)
@@ -373,11 +389,22 @@ def load_tles(fetch=True, force=False):
                     if got:
                         d["fetched"] = now
                         d["source"] = "CelesTrak" if "celestrak_gruppe" not in errors else "AMSAT/CelesTrak einzeln"
+                        d["fails"] = 0
+                    else:
+                        d["fails"] = d.get("fails", 0) + 1
                     _write_tle_file(d)
             except BlockingIOError:
                 pass                                    # der andere Prozess holt gerade – alten Stand nehmen
     tles = {int(k): v for k, v in d["tle"].items()}
     return tles, d
+
+
+class SGP4Error(RuntimeError):
+    """Bahnrechnung unmöglich – meist ist der Satellit verglüht (Fehler 6), seine alten Bahndaten aber noch da."""
+
+    def __init__(self, code):
+        self.code = int(code)
+        super().__init__(f"SGP4-Fehler {code} ({SGP4_ERRORS.get(self.code, 'Bahnrechnung unmöglich')})")
 
 
 class Tracker:
@@ -398,7 +425,7 @@ class Tracker:
         jd, fr = jday(d.year, d.month, d.day, d.hour, d.minute, d.second + d.microsecond / 1e6)
         err, r, v = self.sat.sgp4(jd, fr)
         if err:
-            raise RuntimeError(f"SGP4-Fehler {err}")
+            raise SGP4Error(err)
         T = (jd + fr - 2451545.0) / 36525.0
         gmst = math.radians((280.46061837 + 360.98564736629 * (jd + fr - 2451545.0)
                              + 0.000387933 * T * T - T ** 3 / 38710000.0) % 360.0)
@@ -429,7 +456,7 @@ class Tracker:
         jd, fr = jday(d.year, d.month, d.day, d.hour, d.minute, d.second + d.microsecond / 1e6)
         err, r, _ = self.sat.sgp4(jd, fr)
         if err:
-            raise RuntimeError(f"SGP4-Fehler {err}")
+            raise SGP4Error(err)
         T = (jd + fr - 2451545.0) / 36525.0
         gmst = math.radians((280.46061837 + 360.98564736629 * (jd + fr - 2451545.0)
                              + 0.000387933 * T * T - T ** 3 / 38710000.0) % 360.0)
@@ -923,7 +950,7 @@ def upcoming(selected_ids, locator, hours=24.0, min_el=10.0, fetch=True, past_s=
     for sid in selected_ids:
         if sid in BY_ID and eff_prio(sid, prio) > 0:      # Priorität 0 = nie aufnehmen
             by_norad.setdefault(BY_ID[sid]["norad"], []).append(sid)
-    raw, warnings, no_data = [], [], []
+    raw, warnings, no_data, invalid = [], [], [], []
     beam = antenna_beam()
     for norad, ids in by_norad.items():
         name = OBJECTS[norad]
@@ -935,22 +962,28 @@ def upcoming(selected_ids, locator, hours=24.0, min_el=10.0, fetch=True, past_s=
             warnings.append(f"Bahndaten {name} {age_d:.0f} Tage alt – Zeiten ungenau")
         chosen, dropped = channel_group(ids, prio)
         tr = Tracker(tles[norad], lat, lon)
-        for p in passes(tr, now - past_s, hours + past_s / 3600, min_el):
-            vis = visible_window(tr, p, horizon)
-            if vis is None:                               # kommt nie über den Horizont: gar nicht erst zeigen
-                continue
-            p = dict(p, key=f"{norad}_{int(p['aos']) // 60}", geo_aos=p["aos"], geo_los=p["los"])
-            p["aos"], p["los"] = vis                     # aufgenommen wird nur, was über dem Horizont steht
-            if p["max_el"] < min_max_el:
-                p["below"] = min_max_el
-            raw.append(dict(p, norad=norad, name=name,
-                            channels=chosen, dropped=dropped, prio=max(eff_prio(c, prio) for c in chosen),
-                            base_prio=max(BY_ID[c]["prio"] for c in chosen),
-                            labels=[BY_ID[c]["label"] for c in chosen], kind=BY_ID[chosen[0]]["kind"],
-                            center_hz=BY_ID[chosen[0]]["center_hz"], id=chosen[0]))
-            if beam:
-                raw[-1]["beam"] = dict(beam_window(tr, p, beam, BY_ID[chosen[0]]["center_hz"]),
-                                       prefer=beam["prefer"], az=beam["az"], bw=beam["bw"])
+        try:                                              # ein verglühter Satellit darf den Plan nicht kippen
+            plist = passes(tr, now - past_s, hours + past_s / 3600, min_el)
+            for p in plist:
+                vis = visible_window(tr, p, horizon)
+                if vis is None:                               # kommt nie über den Horizont: gar nicht erst zeigen
+                    continue
+                p = dict(p, key=f"{norad}_{int(p['aos']) // 60}", geo_aos=p["aos"], geo_los=p["los"])
+                p["aos"], p["los"] = vis                     # aufgenommen wird nur, was über dem Horizont steht
+                if p["max_el"] < min_max_el:
+                    p["below"] = min_max_el
+                raw.append(dict(p, norad=norad, name=name,
+                                channels=chosen, dropped=dropped, prio=max(eff_prio(c, prio) for c in chosen),
+                                base_prio=max(BY_ID[c]["prio"] for c in chosen),
+                                labels=[BY_ID[c]["label"] for c in chosen], kind=BY_ID[chosen[0]]["kind"],
+                                center_hz=BY_ID[chosen[0]]["center_hz"], id=chosen[0]))
+                if beam:
+                    raw[-1]["beam"] = dict(beam_window(tr, p, beam, BY_ID[chosen[0]]["center_hz"]),
+                                           prefer=beam["prefer"], az=beam["az"], bw=beam["bw"])
+        except SGP4Error as e:
+            raw = [x for x in raw if x["norad"] != norad]
+            invalid.append({"norad": norad, "name": name, "code": e.code, "text": SGP4_ERRORS.get(e.code, str(e))})
+            warnings.append(f"{name}: keine Bahnrechnung möglich ({SGP4_ERRORS.get(e.code, str(e))}) – übersprungen")
     low = [p for p in raw if p.get("below")]
     plan, recs = make_plan([p for p in raw if not p.get("below")], now)
     for p in low:                                         # zu niedrig: sichtbar in der Liste, aber nicht geplant
@@ -961,7 +994,7 @@ def upcoming(selected_ids, locator, hours=24.0, min_el=10.0, fetch=True, past_s=
     if no_data:
         why = "; ".join(f"{k}: {v}" for k, v in (st.get("errors") or {}).items())
         problem = "keine Bahndaten für " + ", ".join(no_data) + (f" – {why}" if why else "")
-    return {"passes": plan, "recordings": recs, "problem": problem, "warnings": warnings,
+    return {"passes": plan, "recordings": recs, "problem": problem, "warnings": warnings, "invalid": invalid,
             "horizon": horizon, "min_max_el": min_max_el,
             "tle_age_h": round((now - st["fetched"]) / 3600, 1) if st["fetched"] else None,
             "tle_source": st.get("source", ""), "tle_errors": st.get("errors") or {},

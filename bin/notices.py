@@ -185,6 +185,12 @@ EN_EXACT = {
         "The SD card is not affected. Unplug the stick or disk and plug it in again – Hesperos DX mounts it again by itself. If it happens more often: connect it via a powered USB hub, check it on a PC or use another stick.",
     "Nichts zu tun, solange es einzelne sind. Bei vielen: Pi oder Router umstellen, anderen WLAN-Kanal im Router wählen oder ein Netzwerkkabel.":
         "Nothing to do as long as there are only a few. If there are many: move the Pi or the router, choose another Wi-Fi channel in the router, or use a network cable.",
+    "Hesperos DX holt sie von selbst, sobald das Internet da ist. Sofort: Scan → Satelliten → „Bahndaten jetzt holen“, oder auf dem Pi:":
+        "Hesperos DX fetches them by itself as soon as the internet is there. Right now: Scan → Satellites → “Fetch orbital elements now”, or on the Pi:",
+    "Unter Scan → Satelliten → Auswahl abwählen, oder neue Bahndaten holen („Bahndaten jetzt holen“) – vielleicht hat der Satellit eine neue Nummer.":
+        "Deselect it under Scan → Satellites → selection, or fetch new orbital elements (“Fetch orbital elements now”) – the satellite may have a new number.",
+    "Satellit verglüht": "satellite decayed", "Bahnelemente unbrauchbar": "orbital elements unusable",
+    "Satellit unterhalb der Erdoberfläche": "satellite below the earth's surface",
     "Pi oder Router umstellen, einen WLAN-Repeater näher an den Pi bringen, oder ein Netzwerkkabel.":
         "Move the Pi or the router, bring a Wi-Fi repeater closer to the Pi, or use a network cable.",
     "Systemupdate fehlgeschlagen": "System update failed",
@@ -309,6 +315,10 @@ EN_RX = [
     (r"^(\d+) von (\d+) MB zram belegt – als Nächstes muss der Kernel einen Prozess beenden\.$", r"\1 of \2 MB zram used – next the kernel has to end a process."),
     (r"^Der Dienst (\S+) hat sich beendet und wurde von systemd neu gestartet \((\d+)×\)\.$", r"The service \1 exited and was restarted by systemd (\2×)."),
     (r"^Zuletzt geholt (.+) – Überflugzeiten werden ungenau\.$", r"Last fetched \1 – pass times become inaccurate."),
+    (r"^Zuletzt geholt (.+) – Überflugzeiten werden ungenau\. Nächster Versuch (.+)\.$", r"Last fetched \1 – pass times become inaccurate. Next attempt \2."),
+    (r"^Keine Bahnrechnung für (.+)$", r"No orbit calculation for \1"),
+    (r"^Für (.+?) passen die Bahndaten nicht mehr \((.+)\)\. Er wird bei der Planung übersprungen, alle anderen Satelliten laufen normal weiter\.$",
+     r"The orbital elements of \1 no longer work (\2). It is skipped when planning, all other satellites carry on as usual."),
     (r"^(.+) könnte Kurzwelle, der installierte Treiber aber nicht\.$", r"\1 could do HF, but the installed driver cannot."),
     (r"^Eine Satellitenaufnahme lief (\d+) min über ihr Ende hinaus \(Stick lieferte keine Daten mehr\) und wurde beendet, damit Scans und Überflüge weiterlaufen\.$",
      r"A satellite recording ran \1 min past its end (the stick delivered no more data) and was ended so that scans and passes continue."),

@@ -5001,5 +5001,68 @@ meshTab('adv'); if (vis() !== 'adv' || !doc.querySelector('[data-meshtab="adv"]'
 JS
 fi
 
+echo "== 133 Bahndaten: Warnung nach dem echten Abruf, Neuversuch nach 5/10/30 min, Knopf, verglühter Satellit kippt den Plan nicht"
+(cd bin && timeout 60 python3 - "$SRC" <<'PY') && ok "fehlgeschlagener Versuch erneuert die Warnung nicht mehr (Datei-Datum egal), nur mit Satelliten an; Neuversuch 5/10/30 min, Erfolg setzt zurück; SGP4-Fehler 6 überspringt nur diesen Satelliten (Hinweis, Text DE/EN); Knopf im Dashboard" || bad "Bahndaten"
+import json, os, sys, tempfile, time
+from pathlib import Path
+import satellites as SAT, health as HE, notices as NT
+d = Path(tempfile.mkdtemp()); (d / "data").mkdir(); (d / "config").mkdir()
+SAT.TLE_FILE = d / "data" / "tle.json"; SAT.TLE_LOCK = d / "data" / "tle.lock"
+NT.FILE = d / "n.json"; NT.LOCK = d / "n.lock"
+L1 = "1 25544U 98067A   20316.41516162  .00001589  00000+0  36499-4 0  9995"
+L2 = "2 25544  51.6454 339.9628 0001882  94.8340 265.2864 15.49409479254842"
+now = time.time()
+SAT._write_tle_file({"fetched": now - 5 * 86400, "tried": now - 5 * 86400, "tle": {"25544": ["ISS", L1, L2]}, "errors": {}, "source": "CelesTrak", "not_found": []})
+# Abruf scheitert: Zähler steigt, Abstände 5, 10, 30 min
+calls = []
+SAT._fetch_all = lambda need, have: (calls.append(1) or ({}, {"celestrak_gruppe": "URLError: no network"}, []))
+SAT.load_tles(); st = SAT.tle_status()
+assert len(calls) == 1 and st["fails"] == 1 and abs(st["next_try"] - (st["tried"] + 300)) < 1, st
+SAT.load_tles(); assert len(calls) == 1                     # innerhalb von 5 min nicht noch einmal
+d1 = SAT._read_tle_file(); d1["tried"] -= 301; SAT._write_tle_file(d1)
+SAT.load_tles(); assert len(calls) == 2 and SAT.tle_status()["fails"] == 2
+assert SAT.retry_after({"fails": 2}) == 600 and SAT.retry_after({"fails": 3}) == 1800 and SAT.retry_after({"fails": 9}) == 1800
+# Warnung: Datei gerade erst geschrieben (fehlgeschlagener Versuch), Daten aber 5 Tage alt
+assert time.time() - SAT.TLE_FILE.stat().st_mtime < 60
+HE.BASE = d
+(d / "config" / "web_settings.json").write_text(json.dumps({"selected_bands": ["Satelliten"]}))
+src_he = Path("health.py").read_text()
+fn = src_he[src_he.index("    try:\n        # nach dem echten Abrufzeitpunkt"):src_he.index("    try:                                                       # Treiber und Kurzwelle")]
+g = {"NT": NT, "BASE": d, "time": time, "json": json}
+exec("def _tle_check():\n" + fn, g); g["_tle_check"]()
+it = [r for r in NT.listing()["items"] if r["id"] == "tle_old" and r["active"]]
+assert it and "Nächster Versuch" in it[0]["detail"] and "Bahndaten jetzt holen" in it[0]["fix"], it
+assert it[0]["en"]["detail"].startswith("Last fetched") and "Next attempt" in it[0]["en"]["detail"], it[0]["en"]
+(d / "config" / "web_settings.json").write_text(json.dumps({"selected_bands": ["20m"]}))
+g["_tle_check"](); assert not [r for r in NT.listing()["items"] if r["id"] == "tle_old" and r["active"]]
+# Erfolg setzt zurück
+SAT._fetch_all = lambda need, have: ({25544: ["ISS", L1, L2]}, {}, [])
+SAT.load_tles(force=True); st = SAT.tle_status()
+assert st["fails"] == 0 and st["next_try"] is None and now - 5 < st["fetched"], st
+# verglühter Satellit (SGP4-Fehler 6): nur dieser fällt weg, der Plan der anderen steht
+OTHER = next(s for s in SAT.SATELLITES if s["norad"] != 25544)
+L1b, L2b = L1.replace("25544", f"{OTHER['norad']:05d}", 1), L2.replace("25544", f"{OTHER['norad']:05d}", 1)
+SAT.load_tles = lambda fetch=True, force=False: ({25544: ["ISS", L1, L2], OTHER["norad"]: ["X", L1b, L2b]},
+                                                 {"fetched": time.time(), "not_found": [], "errors": {}, "source": "CelesTrak"})
+t0 = time.time() + 3600
+def fake_passes(tr, t_start, hours=24.0, min_el=10.0, step=30.0):
+    if tr.sat.satnum == OTHER["norad"]:
+        raise SAT.SGP4Error(6)
+    return [{"aos": t0, "los": t0 + 600, "max_el": 45.0, "max_t": t0 + 300, "aos_az": 200, "los_az": 30, "min_km": 600}]
+SAT.passes = fake_passes
+SAT.visible_window = lambda tr, p, horizon: (p["aos"], p["los"])
+SAT.antenna_beam = lambda *a, **k: None
+SAT.TLE_WARN_DAYS = 99999
+res = SAT.upcoming(["iss", OTHER["id"]], "JN59HH", hours=8, past_s=0, settings={})
+assert [p["norad"] for p in res["passes"]] == [25544] and res["invalid"][0]["code"] == 6, res.get("invalid")
+assert res["invalid"][0]["text"] == "Satellit verglüht" and any("übersprungen" in w for w in res["warnings"]), res["warnings"]
+assert str(SAT.SGP4Error(6)) == "SGP4-Fehler 6 (Satellit verglüht)" and isinstance(SAT.SGP4Error(6), RuntimeError)
+assert NT.english(f"Keine Bahnrechnung für {OTHER['name'] if 'name' in OTHER else 'X'}").startswith("No orbit calculation for")
+src = Path(sys.argv[1]); js = (src / "web" / "app.js").read_text(); wa = (src / "bin" / "webapp.py").read_text(); sch = (src / "bin" / "scheduler.py").read_text()
+assert 'id="satTleFetch"' in js and "post('/api/sat/tle-fetch'" in js and 'if path == "/api/sat/tle-fetch":' in wa and "def tle_fetch_now():" in wa
+assert 'NT.raise_("sat_invalid"' in sch and 'NT.clear("sat_invalid")' in sch
+assert "'satellite_invalid':" in js and "'tle_fetch_now':" in js
+PY
+
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

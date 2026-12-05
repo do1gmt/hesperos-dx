@@ -2547,7 +2547,36 @@ def sat_passes():
         elif p["los"] < now:
             q["result"] = {"state": "missed", "text": "nicht aufgenommen" if p.get("rec_start") else "übersprungen"}
         passes.append(q)
-    return dict(res, passes=passes, nesdr=bool((st.get("hardware") or {}).get("rtlsdr", {}).get("present")))
+    return dict(res, passes=passes, nesdr=bool((st.get("hardware") or {}).get("rtlsdr", {}).get("present")),
+                tle=SAT.tle_status(), tle_fetching=_tle_fetch["running"], tle_result=_tle_fetch["result"])
+
+
+_tle_fetch = {"running": False, "result": None}
+
+
+def tle_fetch_now():
+    """Knopf „Bahndaten jetzt holen“: im Hintergrund, nie zweimal gleichzeitig; danach Überflüge neu rechnen."""
+    if _tle_fetch["running"]:
+        return False
+
+    def run():
+        import satellites as SAT
+        try:
+            tles, d = SAT.load_tles(force=True)
+            _tle_fetch["result"] = {"t": time.time(), "ok": bool(d.get("fetched") and time.time() - d["fetched"] < 300),
+                                    "count": len(tles), "source": d.get("source", ""),
+                                    "errors": "; ".join(f"{k}: {v}" for k, v in (d.get("errors") or {}).items())}
+            APPLOG.log("INFO" if _tle_fetch["result"]["ok"] else "WARN", "webapp", "tle_fetch_now",
+                       ok=_tle_fetch["result"]["ok"], count=len(tles), errors=_tle_fetch["result"]["errors"] or None)
+        except Exception as e:
+            _tle_fetch["result"] = {"t": time.time(), "ok": False, "count": 0, "errors": f"{type(e).__name__}: {e}"}
+            APPLOG.log("WARN", "webapp", "tle_fetch_now", ok=False, errors=_tle_fetch["result"]["errors"])
+        finally:
+            _sat_cache["t"] = 0.0                          # Überflüge mit den neuen Bahndaten neu rechnen
+            _tle_fetch["running"] = False
+    _tle_fetch["running"] = True
+    threading.Thread(target=run, daemon=True).start()
+    return True
 
 
 def _near_result(results, key, aos=None, los=None, tol_min=3):
@@ -3643,6 +3672,8 @@ class Handler(BaseHTTPRequestHandler):
                            per_band=c.get("per_band", True) is not False)
                 res = WX.test(c["targets"], c.get("ident") or "Hesperos DX") if data.get("test") and c.get("targets") else None
                 return self.send_json({"ok": True, "config": WX.cfg(), "test": res})
+            if path == "/api/sat/tle-fetch":
+                return self.send_json({"ok": True, "started": tle_fetch_now()})
             if path == "/api/sat/arm":
                 # „sofort“: Bedenkzeit beenden
                 write_json(BASE / "data" / "sat_arm.json", {"until": 0})

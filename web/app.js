@@ -1591,6 +1591,8 @@
 
   // ---------- Protokoll ----------
   const EVENT_TEXT = {
+    // 1.8.75
+    'satellite_invalid': 'Satellit ohne Bahnrechnung (verglüht?) – übersprungen', 'tle_fetch_now': 'Bahndaten von Hand geholt',
     // 1.8.73: WLAN (vorher ohne Beschreibung)
     'wifi.wifi_lost': 'WLAN weg (Router antwortet nicht)', 'wifi.wifi_restored': 'WLAN wieder da', 'wifi.wifi_heal': 'WLAN: Reparaturschritt',
     'wifi.wifi_blip': 'WLAN: kurzer Aussetzer (keine Meldung)', 'wifi.wifi_blips_summary': 'WLAN: kurze Aussetzer des Tages',
@@ -2243,11 +2245,26 @@
         <td>${day(p.aos)} ${t(p.aos)}–${t(p.los)}<span class="${tzLabel(toDate(p.aos)) === tzLabel() ? 'tz-m' : 'tz-diff'}"> ${tzLabel(toDate(p.aos))}</span><br><small class="muted">${when}</small></td>
         <td>${Math.round(p.max_el)}°<br><small class="muted">${p.aos_az ?? ''}°→${p.los_az ?? ''}°${p.min_km ? `<br><span title="kürzeste Entfernung (am höchsten Punkt)">↓ ${Number(p.min_km).toLocaleString(I18N.locale)} km</span>` : ''}${beamTxt(p)}</small></td><td>${plan}</td></tr>`;
     }).join('') || '<tr><td colspan="4" class="muted">keine Überflüge</td></tr>';
-    const foot = [];
-    if (d.tle_age_h != null) foot.push(`Bahndaten vor ${d.tle_age_h < 1 ? 'weniger als 1 h' : Math.round(d.tle_age_h) + ' h'} geholt${d.tle_source ? ' (' + esc(d.tle_source) + ')' : ''}`);
-    const errs = Object.entries(d.tle_errors || {}); if (errs.length) foot.push('letzter Abruf: ' + errs.map(([k, v]) => `${k}: ${v}`).join('; '));
-    $('satFoot').textContent = foot.join(' · ');
+    // Stand der Bahndaten mit Knopf „jetzt holen“ (1.8.75)
+    const T = d.tle || {}, foot = [];
+    if (T.fetched) foot.push(EN ? `Orbital elements from ${esc(tfmt(T.fetched, { date: true }))}${T.source ? ' (' + esc(T.source) + ')' : ''}`
+      : `Bahndaten vom ${esc(tfmt(T.fetched, { date: true }))}${T.source ? ' (' + esc(T.source) + ')' : ''}`);
+    else foot.push(EN ? 'No orbital elements yet' : 'Noch keine Bahndaten');
+    if (T.fails && T.next_try) foot.push(EN ? `fetching failed ${T.fails}× – next attempt ${esc(tfmt(T.next_try, { date: false }))}` : `Abruf ${T.fails}× fehlgeschlagen – nächster Versuch ${esc(tfmt(T.next_try, { date: false }))}`);
+    const R = d.tle_result, fresh = R && Date.now() / 1000 - R.t < 120;
+    const errs = Object.entries(T.errors || {});
+    if (errs.length && !(fresh && !R.ok)) foot.push((EN ? 'last attempt: ' : 'letzter Abruf: ') + esc(errs.map(([k, v]) => `${k}: ${v}`).join('; ')));
+    const res = d.tle_fetching ? (EN ? 'fetching …' : 'hole …') : fresh ? (R.ok ? `✓ ${R.count} ${EN ? 'satellites' : 'Satelliten'}` : `✗ ${esc(R.errors || (EN ? 'nothing received' : 'nichts bekommen'))}`) : '';
+    $('satFoot').innerHTML = foot.join(' · ') + ` <button type="button" class="btn btn-small" id="satTleFetch"${d.tle_fetching ? ' disabled' : ''}>${EN ? 'Fetch orbital elements now' : 'Bahndaten jetzt holen'}</button>`
+      + (res ? ` <span class="${fresh && !R.ok ? 'bad' : 'muted'}">${res}</span>` : '');
+    if (d.tle_fetching) setTimeout(loadSatPasses, 3000);
   }
+  $('satFoot').addEventListener('click', async e => {
+    if (!e.target.closest('#satTleFetch')) return;
+    e.target.disabled = true;
+    try { await post('/api/sat/tle-fetch', {}); } catch (err) { toast((EN ? 'Error: ' : 'Fehler: ') + err.message); }
+    setTimeout(loadSatPasses, 1500);
+  });
   function renderSatPrio() {
     const root = $('satPrio'); if (!root || !satData || !satData.satellites) return;
     const sp = (settings && settings.sat_prio) || {}, stats = satData.stats || {};

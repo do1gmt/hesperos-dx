@@ -721,6 +721,24 @@ def next_passes():
         if prob and prob != _sat["problem"]:
             applog("WARN", "scheduler", "satellite_problem", problem=prob)
         _sat["problem"] = prob
+        # Satelliten ohne mögliche Bahnrechnung (meist verglüht): übersprungen, ein Hinweis statt Fehler im Plan
+        inv = res.get("invalid") or []
+        names = ", ".join(sorted(x["name"] for x in inv))
+        try:
+            import notices as NT
+            if inv:
+                NT.raise_("sat_invalid", "warn", "satellite", f"Keine Bahnrechnung für {names}",
+                          f"Für {names} passen die Bahndaten nicht mehr ({', '.join(sorted({x['text'] for x in inv}))}). "
+                          "Er wird bei der Planung übersprungen, alle anderen Satelliten laufen normal weiter.",
+                          fix="Unter Scan → Satelliten → Auswahl abwählen, oder neue Bahndaten holen („Bahndaten jetzt "
+                              "holen“) – vielleicht hat der Satellit eine neue Nummer.", notify=False)
+            else:
+                NT.clear("sat_invalid")
+        except Exception:
+            pass
+        if names and names != _sat.get("invalid"):
+            applog("WARN", "scheduler", "satellite_invalid", satellites=names, codes=[x["code"] for x in inv])
+        _sat["invalid"] = names
         if not detect_hardware()["rtlsdr"]["present"]:
             if _sat["problem"] != "nesdr":
                 applog("WARN", "scheduler", "satellite_problem", problem="RTL-SDR nicht angeschlossen – keine Aufnahme")

@@ -82,7 +82,10 @@ shortwave.
 - Switched on and off with the band chip *Satellites*; passes are only recorded while the RTL-SDR is the
   selected receiver – the selected receiver stands for the antenna that is connected (one antenna
   at a time, e.g. via an antenna switch). With the chip off, satellites never interrupt a scan.
-- Orbital elements from CelesTrak (fallback: AMSAT), pass prediction with SGP4 from your locator.
+- Orbital elements from CelesTrak (fallback: AMSAT), pass prediction with SGP4 from your locator. Fetched when
+  older than 12 h; after a failed attempt again after 5, 10, then every 30 minutes; *Fetch orbital elements now*
+  below the pass list. A satellite whose elements no longer propagate (usually decayed) is skipped with a notice
+  instead of breaking the plan.
 - Recording starts 15 s before AOS; the Doppler shift is corrected every 0.1 s per channel.
 - ISS: SSTV on 437.550 and 145.800 MHz, the 437.800 FM repeater, the 145.825 APRS digipeater.
 - FM and linear-transponder satellites (SO-50, AO-123, AO-91, PO-101, AO-7, FO-29, RS-44, MO-122, …)
