@@ -770,6 +770,15 @@ the button right below the status lines of the server) changes name, position, o
 "read-only guests", sends an advert (*Send advert*), shows the access list (who may read/write, "this Pi")
 and restarts the server.
 
+**Answer bot** (since 1.8.100): *Answer bot* in the MeshCore card lets the node answer short commands – `!ping`
+/ `!test` (pong with the SNR and hops the Pi heard), `!status` (what Hesperos is doing, next scan and pass), `!sat` /
+`!pass` (next 3 passes), `!wetter` / `!wx` (radio weather from afu.tools, if switched on), `!dx` (DX stations heard
+in the last 24 h, `*` = new for the logbook) and `!hilfe` / `!help`. Each command can be switched off. It answers
+direct messages only, or in addition in one channel you choose (the answer goes into that channel). Answers are in
+the dashboard language with times in UTC; at most one answer per sender and command per minute and 10 in 10
+minutes overall; own messages and notice board posts are never answered. It runs on the companion node that is
+already plugged in.
+
 ## Data sources
 
 - Orbital elements: [CelesTrak](https://celestrak.org) (fallback: AMSAT).

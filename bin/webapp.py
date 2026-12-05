@@ -361,6 +361,7 @@ def load_settings():
         "station_hostname": __import__("socket").gethostname(),
         "pskreporter": bool(data.get("pskreporter")),
         "watchlist": data.get("watchlist") or [],
+        "mesh_bot": __import__("meshbot").cfg(data),
         "own_frequencies": own_frequencies_out(data, plan),
         "afutools": __import__("afutools").public_config(data),   # ohne Schlüssel
         "wavelog": __import__("wavelog").public_config(data),     # ohne Schlüssel (1.8.86)
@@ -1499,10 +1500,75 @@ def mesh_notice(kind, port):
 _mesh_alert_seen = {}
 
 
+def _bot_status():
+    act = {3: "sat", 2: "live", 1: "scan", 0: "idle"}.get(SYSMON.activity(), "idle")
+    nxt = None
+    try:
+        n = load_status().get("next_scan_at")
+        nxt = datetime.fromisoformat(n).timestamp() if n else None
+    except Exception:
+        pass
+    return {"activity": act, "next_scan": nxt}
+
+
+def _bot_dx(n):
+    """Zuletzt gehörte Rufzeichen aus anderen Ländern (24 h); Neues fürs Logbuch zuerst und mit Stern."""
+    since = (datetime.now(timezone.utc) - timedelta(hours=24)).isoformat(timespec="seconds")
+    db = db_connect()
+    try:
+        ST.ensure_tables(db)
+        rows = db.execute("""SELECT call, band, MAX(time) last FROM heard WHERE time >= ? GROUP BY call
+                             ORDER BY last DESC LIMIT 300""", (since,)).fetchall()
+        new = set()
+        try:
+            nh = __import__("wavelog").new_heard(db, since, limit=50) or {}
+            new = {x["call"] for x in nh.get("items") or []}
+        except Exception:
+            pass
+    finally:
+        db.close()
+    try:
+        import cty as CTY
+        cdb = CTY.load()
+    except Exception:
+        cdb = None
+    mine = (CTY.lookup(load_settings().get("my_call", ""), cdb) or {}).get("name") if cdb else None
+    out = []
+    for call, band, _last in rows:
+        e = CTY.lookup(call, cdb) if cdb else None
+        if cdb and (not e or e.get("name") == mine):
+            continue                                     # eigenes Land (bzw. unbekannt) ist kein DX
+        out.append({"call": call, "band": band or "", "new": call in new})
+    out.sort(key=lambda x: not x["new"])
+    return out[:n]
+
+
+def mesh_bot(data):
+    """Antwortbot (1.8.100): im eigenen Faden – der Lesefaden des Nodes wartet nie, das Senden wartet auf den Node."""
+    import meshbot as MB
+    st = read_json(SETTINGS, {})
+    if not MB.cfg(st)["enabled"] or not MB.parse(data.get("text")):
+        return
+
+    def run():
+        try:
+            import afutools as AFT
+            ms = MESH.status()
+            MB.handle(data, st, ms.get("channels") or {},
+                      {"status": _bot_status, "passes": lambda n: next_passes(n), "wx": AFT.wx, "dx": _bot_dx},
+                      lambda kw: MESH.command("send", timeout=20, **kw), log=APPLOG.log,
+                      limit_dm=MESH.MAX_DM, limit_chan=MESH.MAX_CHAN, me=(ms.get("self") or {}).get("name") or "")
+        except Exception as e:
+            APPLOG.log("WARN", "mesh", "mesh_bot_failed", error=f"{type(e).__name__}: {e}")
+    threading.Thread(target=run, daemon=True, name="meshbot").start()
+
+
 def mesh_alert(kind, data):
     """Beobachtungsliste für den Mesh-Node (Rückruf aus bin/mesh.py, 1.8.47): Node gemeldet, Stichwort,
     Direktnachricht. Wie bei Live: je Regel und Node/Absender höchstens einmal in der Ruhezeit im Protokoll; die
     Meldung selbst begrenzt notify. Eigener Faden – der Lesefaden des Nodes wartet nie auf Netz oder Datenbank."""
+    if kind == "msg":
+        mesh_bot(data)
     def run():
         try:
             st = load_settings()
@@ -2709,6 +2775,26 @@ _ov_cache = {"t": 0.0, "data": None}
 _ov_lock = threading.Lock()
 
 
+def next_passes(n=3, sp=None):
+    """Die nächsten n Überflüge aller Amateurfunk-Satelliten: gewählte (planned) und übrige gemischt, nach Zeit,
+    ohne Wettersatelliten, je Überflug einmal (Übersicht 1.8.95, MeshCore-Bot 1.8.100)."""
+    sp = sp if sp is not None else sat_passes(others=True)
+    now = time.time()
+    own = [dict(x, planned=True) for x in sp.get("passes", []) if x.get("los", 0) > now
+           and x.get("status") not in ("skipped", "joined")]
+    oth = [dict(x, planned=False) for x in sp.get("others", []) if x.get("los", 0) > now and x.get("kind") != "probe"]
+    nx = []
+    for x in sorted(own + oth, key=lambda x: (x["aos"], not x.get("planned"))):
+        dup = next((y for y in nx if y["norad"] == x.get("norad") and abs(y["aos"] - x["aos"]) < 600), None)
+        if dup:                                          # derselbe Überflug (gewählt und als übriger)
+            dup["planned"] = dup["planned"] or bool(x.get("planned"))
+            continue
+        nx.append({k2: x.get(k2) for k2 in ("name", "aos", "los", "max_el", "norad", "planned")})
+        if len(nx) == n:
+            break
+    return nx
+
+
 def overview():
     """Startreiter „Übersicht“ (1.8.82, umgebaut 1.8.95): Jetzt mit neuesten Treffern, die nächsten 3 Überflüge,
     Hinweise, gehörte Stationen und MeshCore-Nodes, Neues fürs Logbuch; der Pi kommt aus /api/system/live. Nur bereits vorhandene, leichte Abfragen;
@@ -2723,20 +2809,8 @@ def overview():
         except Exception:
             out["hits"] = []
         try:                                                     # nächste 3 Überflüge aller Amateurfunk-Satelliten (1.8.95)
-            import satellites as SAT
-            sp, now = sat_passes(others=True), time.time()
-            own = [dict(x, planned=True) for x in sp.get("passes", []) if x.get("los", 0) > now
-                   and x.get("status") not in ("skipped", "joined")]
-            oth = [dict(x, planned=False) for x in sp.get("others", []) if x.get("los", 0) > now and x.get("kind") != "probe"]
-            nx = []
-            for x in sorted(own + oth, key=lambda x: (x["aos"], not x.get("planned"))):
-                dup = next((y for y in nx if y["norad"] == x.get("norad") and abs(y["aos"] - x["aos"]) < 600), None)
-                if dup:                                          # derselbe Überflug (gewählt und als übriger)
-                    dup["planned"] = dup["planned"] or bool(x.get("planned"))
-                    continue
-                nx.append({k2: x.get(k2) for k2 in ("name", "aos", "los", "max_el", "norad", "planned")})
-                if len(nx) == 3:
-                    break
+            sp = sat_passes(others=True)
+            nx = next_passes(3, sp)
             out["sat"] = {"preview": bool(sp.get("preview")), "next": nx, "pending": bool(sp.get("others_pending")) and len(nx) < 3}
         except Exception:
             out["sat"] = None
@@ -3851,6 +3925,15 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/auth/trusted":
                 AUTH.set_trusted(AUTH.parse_networks(data.get("networks", "")))
                 return self.send_json({"ok": True, "auth": AUTH.status()})
+            if path == "/api/mesh/bot":                       # Antwortbot einstellen (1.8.100) – feste Auswahl
+                import meshbot as MB
+                st = read_json(SETTINGS, {})
+                c = MB.validate(data, st.get("mesh_bot"))
+                st["mesh_bot"] = c
+                write_json(SETTINGS, st)
+                APPLOG.log("INFO", "webapp", "mesh_bot_set", enabled=c["enabled"], where=c["where"],
+                           channel=c["channel"] or None, commands=",".join(c["commands"]) or None)
+                return self.send_json({"ok": True, "mesh_bot": c})
             if path == "/api/mesh/cmd":
                 cmd = str(data.get("cmd", ""))
                 if cmd == "name":

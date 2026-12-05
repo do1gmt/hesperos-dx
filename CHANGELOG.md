@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.8.100 – 2026-12-05
+
+- **MeshCore answer bot:** the companion node can answer commands – `!ping`/`!test` (pong with SNR and hops),
+  `!status`, `!sat`/`!pass` (next 3 passes of all amateur satellites), `!wetter`/`!wx` (afu.tools radio weather),
+  `!dx` (DX heard in 24 h, new for the logbook first) and `!hilfe`/`!help`. Set up under *Heard → MeshCore →
+  Answer bot*: on/off, each command on/off, where to answer – direct messages only, or direct messages and one
+  chosen channel. Respectful of the network: one answer per sender and command per minute, 10 in 10 minutes,
+  answers fit into one message. Runs in its own thread, never blocks reading the node. Logged as
+  *Answer bot replied / quiet time / error*.
+- New `bin/meshbot.py`; `POST /api/mesh/bot`. Self-test section 157.
+
 ## 1.8.99 – 2026-12-05
 
 - **Easy installer `get.sh`:** one command on a fresh Pi

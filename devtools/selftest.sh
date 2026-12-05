@@ -6221,5 +6221,81 @@ if command -v git >/dev/null && bash -n "$SRC/get.sh" && bash -n "$SRC/install.s
 ); then ok "frisch: geprüft, geholt, install.sh mit Sprache und Port; schon da: Update; fremder Ordner: Abbruch ohne Änderung; Eingaben nur als Nummer vom Terminal; install.sh gibt den Stick frei und prüft, ob das Dashboard antwortet"; else bad "Installer get.sh"; fi
 rm -rf "$G"
 
+echo "== 157 MeshCore-Antwortbot: !ping/!status/!sat/!wetter/!dx/!hilfe, nur Direktnachrichten oder dazu ein Kanal, Ruhezeiten, Länge"
+(cd bin && timeout 120 python3 - "$SRC" <<'PY') && ok "Befehle deutsch/englisch erkannt, nur am Anfang; aus = keine Antwort, abgeschaltete Befehle still; Direktnachricht an den Absender, Kanal nur der gewählte (mit/ohne #); 60 s je Absender und Befehl, 10 in 10 min; Antworten passen in eine Nachricht (Kanal samt Name); Texte für alle Befehle; Webserver antwortet über den Node im eigenen Faden" || bad "MeshCore-Antwortbot"
+import json, sys, threading, time
+from pathlib import Path
+import meshbot as MB
+src = Path(sys.argv[1])
+assert MB.parse("!ping") == "ping" and MB.parse("  !WX bitte") == "wx" and MB.parse("!wetter") == "wx" and MB.parse("!pass") == "sat"
+assert MB.parse("!hilfe") == "help" and MB.parse("hallo !ping") is None and MB.parse("!foo") is None and MB.parse("") is None
+on = {"mesh_bot": {"enabled": True, "where": "dm", "commands": ["ping", "status", "sat", "wx", "dx"]}}
+c = MB.cfg(on)
+dm = {"kind": "dm", "sender": "DL1ABC", "sender_key": "a1b2c3d4e5f6", "text": "!ping", "snr": 7.25, "hops": 2}
+assert MB.applies(dm, c, {}) == ("ping", {"to": "a1b2c3d4e5f6"})
+assert MB.applies(dm, MB.cfg({}), {}) is None                                          # aus
+assert MB.applies(dict(dm, text="!dx"), MB.cfg({"mesh_bot": {"enabled": True, "commands": ["ping"]}}), {}) is None   # Befehl aus
+ch = {"kind": "chan", "channel": 2, "sender": "DL1ABC", "text": "!sat"}
+assert MB.applies(ch, c, {"2": "#franken"}) is None                                    # nur Direktnachrichten
+c2 = MB.cfg({"mesh_bot": dict(on["mesh_bot"], where="dm_channel", channel="franken")})
+assert MB.applies(ch, c2, {"2": "#franken"}) == ("sat", {"channel": 2})
+assert MB.applies(dict(ch, channel=0), c2, {"0": "Public", "2": "#franken"}) is None    # anderer Kanal
+assert MB.applies({"kind": "room", "text": "!ping"}, c2, {}) is None
+for bad in ({"where": "all"}, {"commands": ["rm"]}):
+    try:
+        MB.validate(bad); raise SystemExit(f"angenommen: {bad}")
+    except ValueError:
+        pass
+MB._seen.clear(); MB._sent.clear()
+t0 = 1000000.0
+assert MB.allowed("x", "ping", t0) and not MB.allowed("x", "ping", t0 + 30) and MB.allowed("x", "ping", t0 + 61)
+assert MB.allowed("x", "sat", t0 + 62)
+MB._seen.clear(); MB._sent.clear()
+assert all(MB.allowed(f"s{i}", "ping", t0 + i) for i in range(10)) and not MB.allowed("s99", "ping", t0 + 20)
+assert MB.allowed("s99", "ping", t0 + 700)                                               # 10 min später wieder
+MB._seen.clear(); MB._sent.clear()
+now = time.time()
+P = {"status": lambda: {"activity": "scan", "next_scan": now + 600},
+     "passes": lambda n: [{"name": "ISS", "aos": now + 900, "max_el": 54.2}, {"name": "SO-50", "aos": now + 3000, "max_el": 21},
+                          {"name": "AO-91", "aos": now + 6000, "max_el": 33}][:n],
+     "wx": lambda: {"on": True, "head": {"sfi": 152.0, "kp": 2.0, "a": 8.0, "muf_dl": 14.2}, "bands": [{"band": "20m", "jetzt": "gut"}, {"band": "10m", "jetzt": "mittel"}]},
+     "dx": lambda n: [{"call": "Z38DX", "band": "40m", "new": True}, {"call": "EA9AR", "band": "80m", "new": False}][:n]}
+a = lambda cmd, **k: MB.answer(cmd, dict(dm), c, P, **k)
+assert a("ping") == "pong · SNR +7,2 dB · 2 Sprünge" or a("ping") == "pong · SNR +7,3 dB · 2 Sprünge", a("ping")
+assert a("ping", en=True).startswith("pong · SNR +7.") and a("ping", en=True).endswith("2 hops")
+assert a("status").startswith("Hesperos: Scan läuft · nächster Scan ") and "Überflug ISS" in a("status")
+assert a("sat").count("°") == 3 and a("sat").startswith("ISS ")
+assert a("wx") == "SFI 152 · Kp 2 · A 8 · MUF 14,2 MHz · gut: 20m", a("wx")
+assert "MUF 14.2 MHz · good: 20m" in a("wx", en=True)
+assert a("dx") == "DX: Z38DX 40m * · EA9AR 80m"
+assert MB.answer("wx", dm, c, dict(P, wx=lambda: {"on": False}), en=True).startswith("Radio weather not switched on")
+assert a("help") == "Hesperos-Bot: !ping !status !sat !wetter !dx"
+assert len(MB.fit("x" * 400, 150).encode()) <= 150 and MB.fit("ä" * 100, 150).endswith("…") and len(MB.fit("ä" * 100, 150).encode()) <= 150
+sent = []
+r = MB.handle(dict(ch), {"mesh_bot": c2, "ui_lang": "de"}, {"2": "#franken"}, P, lambda kw: (sent.append(kw), {"ok": True})[1],
+              limit_chan=60, me="Hesperos-DL")
+assert sent and sent[0]["channel"] == 2 and len(sent[0]["text"].encode()) <= 60 - len("Hesperos-DL") - 2, sent
+assert MB.handle(dict(ch), {"mesh_bot": c2}, {"2": "#franken"}, P, lambda kw: {"ok": True}) is None   # gleich noch einmal: Ruhezeit
+# Webserver: Nachricht vom Node → Antwort über MESH.command im eigenen Faden
+import webapp as W
+MB._seen.clear(); MB._sent.clear()
+st = W.read_json(W.SETTINGS, {}); st["mesh_bot"] = c; W.write_json(W.SETTINGS, st)
+got, ev = [], threading.Event()
+oc, os_ = W.MESH.command, W.MESH.status
+W.MESH.command = lambda cmd, timeout=15, **kw: (got.append((cmd, kw)), ev.set(), {"ok": True})[2]
+W.MESH.status = lambda: {"channels": {}, "self": {"name": "Hesperos"}}
+try:
+    W.mesh_alert("msg", dict(dm))
+    assert ev.wait(10) and got[0][0] == "send" and got[0][1]["to"] == "a1b2c3d4e5f6" and got[0][1]["text"].startswith("pong")
+    got.clear(); ev.clear()
+    W.mesh_alert("msg", dict(dm, text="guten Abend"))
+    assert not ev.wait(1.5)                                                                # kein Befehl: nichts
+finally:
+    W.MESH.command, W.MESH.status = oc, os_
+    st = W.read_json(W.SETTINGS, {}); st.pop("mesh_bot", None); W.write_json(W.SETTINGS, st)
+assert 'sender_key=m["sender"] if m["kind"] == "dm" else None' in (src / "bin" / "mesh.py").read_text()
+assert 'id="meshBotBox"' in (src / "web" / "index.html").read_text() and "'/api/mesh/bot'" in (src / "web" / "app.js").read_text()
+PY
+
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

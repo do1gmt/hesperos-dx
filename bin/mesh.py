@@ -493,7 +493,8 @@ class Session:
                     m.update(kind="room", channel=-2, channel_name=room["name"] or m["sender"],
                              sender=(a["name"] if a and a["name"] else "?" + m["author"]))
             if store_msg(m):
-                _emit("msg", dict(m, sender=_dm_name(m["sender"]) if m["kind"] == "dm" else m["sender"]))
+                _emit("msg", dict(m, sender=_dm_name(m["sender"]) if m["kind"] == "dm" else m["sender"],
+                                  sender_key=m["sender"] if m["kind"] == "dm" else None))   # Antwortbot (1.8.100)
                 self.log("DEBUG", "mesh", "mesh_msg", kind=m["kind"], channel=m["channel_name"] or m["channel"],
                          sender=m["sender"], hops=m["hops"])
         self.waiting = False
