@@ -2061,6 +2061,11 @@
       return `<button type="button" class="chip${on ? ' on' : ''}" data-sview="${s.view}" data-ssub="${s.sub || ''}" aria-pressed="${on}">${esc(EN ? s.en : s.de)}</button>`;
     }).join('');
   }
+  // Unterreiter neu zeichnen, sobald eine Karte erscheint oder verschwindet (1.8.108): MeshCore, Logbuch usw. werden
+  // erst nach dem Laden ihrer Daten sichtbar – vorher tauchte ihr Unterreiter erst beim nächsten Klick auf.
+  { let t = null;
+    const mo = new MutationObserver(() => { clearTimeout(t); t = setTimeout(renderSubTabs, 50); });
+    document.querySelectorAll('section.view .panel[data-sub]').forEach(p => mo.observe(p, { attributes: true, attributeFilter: ['hidden'] })); }
   // ---------- Einstellungen durchsuchen (1.8.84) ----------
   // Sucht in den Beschriftungen (und ihren Erklärungen) aller Einstellungen – auch der, die bei Empfang und System
   // stehen. Ein Treffer öffnet Reiter, Unterreiter und Karte, klappt sie auf und hebt die Einstellung kurz hervor.
@@ -2130,7 +2135,7 @@
     if (sub) { mem[name] = sub; localStorage.setItem('nav.sub', JSON.stringify(mem)); }
     lazyDone = new Set(); setTimeout(() => lazyRun(), 0);            // nur offene Karten (1.8.83)
     if (name === 'live') setTimeout(() => { eibiNow(true); }, 0);
-    if (name === 'stations') setTimeout(() => { loadMesh(); }, 0);   // entscheidet, ob MeshCore erscheint
+    if (VIEW_MAIN[name] === 'gehoert') setTimeout(() => { loadMesh(); }, 0);   // entscheidet, ob MeshCore erscheint – auch von „Treffer“ aus (1.8.108)
     document.querySelectorAll('.view').forEach(v => v.hidden = v.dataset.view !== name);
     applySub(name, sub);
     const main = VIEW_MAIN[name];

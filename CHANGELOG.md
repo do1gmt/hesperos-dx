@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.8.108 – 2026-12-06
+
+- Fix: the section *MeshCore* (and others that show up only with their data, e.g. *Logbook*) appeared under *Heard*
+  only after clicking another section. The node is now asked as soon as *Heard* opens – also from *Hits* – and the
+  section buttons are redrawn as soon as a card appears or disappears.
+
 ## 1.8.107 – 2026-12-06
 
 - Overview: *Notices* moved to the very top, as one flat row (count, state, the open notices side by side); then the
