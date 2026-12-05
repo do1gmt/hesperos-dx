@@ -4263,23 +4263,32 @@
 
   // ---------- System: Sicherung (bin/backup.py) ----------
   const fmtSize = b => b >= 1e9 ? (b / 1e9).toFixed(1).replace('.', DS) + ' GB' : b >= 1e6 ? (b / 1e6).toFixed(1).replace('.', DS) + ' MB' : Math.max(1, Math.round(b / 1e3)) + ' KB';
+  // Bausteine als Häkchen (1.8.85) – Einstellungen sind immer dabei
+  const BK_PARTS = { data: ['Datenbestände', 'data'], images: ['Bilder', 'images'], protected: ['★-Treffer', '★ hits'], recordings: ['Aufnahmen', 'recordings'], spectra: ['Spektren', 'spectra'] };
+  const bkParts = attr => [...document.querySelectorAll(`[${attr}]`)].filter(x => x.checked).map(x => x.getAttribute(attr));
+  const bkPartsText = (parts, scope) => !parts ? ({ settings: 'Einstellungen', data: 'Einstellungen + Datenbestände', all: 'Einstellungen + Datenbestände + Aufnahmen' }[scope] || scope || '')
+    : [EN ? 'Settings' : 'Einstellungen', ...parts.map(k => (BK_PARTS[k] || [k])[EN ? 1 : 0])].join(' + ');
   function bkLink() {
-    const scope = (document.querySelector('input[name=bkScope]:checked') || {}).value || 'data';
-    $('bkDownload').href = `/api/backup/download?scope=${scope}&secrets=${$('bkSecrets').value}`;
+    const parts = bkParts('data-bp');
+    try { localStorage.setItem('bk.parts', parts.join(',') || '-'); } catch (e) { /* egal */ }
+    $('bkDownload').href = `/api/backup/download?parts=${parts.join(',')}&secrets=${$('bkSecrets').value}`;
   }
+  try { const v = localStorage.getItem('bk.parts'); if (v) { const on = v === '-' ? [] : v.split(','); document.querySelectorAll('[data-bp]').forEach(x => { x.checked = on.includes(x.dataset.bp); }); } } catch (e) { /* egal */ }
   function bkShowUpload(m) {
     $('bkUploaded').hidden = !m;
     if (!m) return;
-    const scope = { settings: 'Einstellungen', data: 'Einstellungen + Datenbestände', all: 'Einstellungen + Datenbestände + Aufnahmen' }[m.scope] || m.scope;
+    const scope = bkPartsText(m.parts, m.scope);
     $('bkInfo').innerHTML = `<b>Sicherung vom ${esc(tfmt(m.created, { date: true, year: true }))}</b> · Version ${esc(m.version)} · ${esc(m.call || '–')} ${esc(m.locator || '')}<br>`
-      + `<small class="muted">${esc(scope)} · ${m.files} Dateien · ${fmtSize(m.size)} · ${{ encrypted: 'Zugangsdaten verschlüsselt', plain: 'Zugangsdaten im Klartext (alte Sicherung)', none: 'ohne Zugangsdaten' }[m.secrets] || 'ohne Zugangsdaten'} · Rechner ${esc(m.host || '?')}</small>`;
+      + `<small class="muted"><span class="no-i18n">${esc(scope)}</span> · ${m.files} Dateien · ${fmtSize(m.size)} · ${{ encrypted: 'Zugangsdaten verschlüsselt', plain: 'Zugangsdaten im Klartext (alte Sicherung)', none: 'ohne Zugangsdaten' }[m.secrets] || 'ohne Zugangsdaten'} · Rechner ${esc(m.host || '?')}</small>`;
     $('bkPassBox').hidden = !m.secrets_enc; $('bkPass').value = '';
   }
   function renderAutoBackup(d) {
     const c = d.auto || {}, st = d.auto_state || {};
     if (document.activeElement && document.activeElement.closest && document.activeElement.closest('#panel-backup .filter-grid, #abDir')) return;
     $('abOn').checked = !!c.enabled; $('abInterval').value = c.interval || 'daily'; $('abHour').value = c.hour ?? 3;
-    $('abScope').value = c.scope || 'data'; $('abKeep').value = c.keep || 7; $('abDir').value = c.dir || ''; $('abSecrets').value = c.secrets === 'encrypted' ? 'encrypted' : 'none';
+    const ap = c.parts || ({ settings: [], all: Object.keys(BK_PARTS) }[c.scope] || ['data', 'images', 'protected']);
+    document.querySelectorAll('[data-abp]').forEach(x => { x.checked = ap.includes(x.dataset.abp); });
+    $('abKeep').value = c.keep || 7; $('abDir').value = c.dir || ''; $('abSecrets').value = c.secrets === 'encrypted' ? 'encrypted' : 'none';
     if ('key_set' in d) bkKey(d.key_set);
     if (c.dir && !(c.target || {}).kind) $('abDir').closest('details').open = true;   // bisher eigener Ordner eingetragen
     $('abDirs').innerHTML = (d.candidates || []).map(x => `<option value="${esc(x.dir)}">${esc(x.dir)} – ${x.free_gb} GB frei</option>`).join('');
@@ -4289,14 +4298,14 @@
       + (st.error ? ` · zuletzt fehlgeschlagen: ${st.error}` : '') : (st.error ? 'Fehlgeschlagen: ' + st.error : '');
   }
   async function abPost(extra) {
-    const body = Object.assign({ enabled: $('abOn').checked, interval: $('abInterval').value, hour: Number($('abHour').value), scope: $('abScope').value,
+    const body = Object.assign({ enabled: $('abOn').checked, interval: $('abInterval').value, hour: Number($('abHour').value), parts: bkParts('data-abp'),
                                  keep: Number($('abKeep').value), secrets: $('abSecrets').value }, extra || {});
     if ($('abDir').closest('details').open) body.dir = $('abDir').value.trim();   // eigener Ordner nur, wenn aufgeklappt
     const d = await post('/api/backup/auto', body);
     renderAutoBackup(Object.assign({}, d, { candidates: [...$('abDirs').options].map(o => ({ dir: o.value, free_gb: '' })) }));
     return d;
   }
-  autoSave($('panel-backup'), () => $('abSave').click(), el => !el.closest('#abOn, #abInterval, #abHour, #abScope, #abKeep, #abDir'));
+  autoSave($('panel-backup'), () => $('abSave').click(), el => !el.closest('#abOn, #abInterval, #abHour, #abParts, #abKeep, #abDir'));
   // Zugangsdaten: nie im Klartext – auf Wunsch verschlüsselt mit eigenem Passwort (nur auf dem Pi)
   let bkKeySet = false;
   function bkKey(set) {
@@ -4333,7 +4342,9 @@
   let bkWaiting = null;
   async function loadBackup() {
     let d; try { d = await api('/api/backup/info'); } catch (e) { return; }
-    for (const [k, v] of Object.entries(d.sizes || {})) { const el = document.querySelector(`[data-bs=${k}]`); if (el) el.textContent = '≈ ' + fmtSize(v); }
+    const sz = d.sizes || {};
+    { const el = document.querySelector('[data-bs=settings]'); if (el && sz.settings != null) el.textContent = '≈ ' + fmtSize(sz.settings); }
+    for (const [k, v] of Object.entries(sz.parts || {})) { const el = document.querySelector(`[data-bsp=${k}]`); if (el) el.textContent = v ? '≈ ' + fmtSize(v) : (EN ? '(empty)' : '(leer)'); }
     bkShowUpload(d.upload);
     renderAutoBackup(d);
     loadStorage();
@@ -4376,7 +4387,7 @@
     const bks = d.backups || [];
     $('stoBackupsWrap').hidden = !bks.length;
     $('stoBackups').innerHTML = bks.slice(0, 30).map(b => `<tr><td class="no-i18n">${esc(tfmt(b.mtime, { date: true, year: true }))}</td>
-      <td>${esc(b.where)}${b.host && b.host !== d.host ? ` · <span class="no-i18n">${esc(b.host)}</span>` : ''}</td><td>${{ settings: 'Einstellungen', data: '+ Daten', all: '+ Aufnahmen' }[b.scope] || ''}</td>
+      <td>${esc(b.where)}${b.host && b.host !== d.host ? ` · <span class="no-i18n">${esc(b.host)}</span>` : ''}</td><td>${{ settings: 'Einstellungen', data: '+ Daten', all: '+ Aufnahmen', custom: 'Auswahl' }[b.scope] || ''}</td>
       <td>${fmtSize(b.size)}</td><td><button class="btn btn-small" type="button" data-sto-restore="${esc(b.path)}">Prüfen …</button></td></tr>`).join('');
   }
   $('stoDrives').addEventListener('click', async e => {
@@ -4410,7 +4421,7 @@
     catch (err) { note($('bkNote'), 'Fehler: ' + err.message, true); }
   });
   setInterval(() => { if (panelOpen('panel-backup')) loadStorage(); }, 15000);
-  document.querySelectorAll('input[name=bkScope]').forEach(r => r.addEventListener('change', bkLink));
+  document.querySelectorAll('[data-bp]').forEach(r => r.addEventListener('change', bkLink));
   $('bkSecrets').addEventListener('change', bkLink);   // Auswahl (none/encrypted)
   bkLink();
   $('bkUpload').addEventListener('click', () => {

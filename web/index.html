@@ -751,9 +751,12 @@
         <h2>Sicherung</h2>
         <p class="hint">Alles Wichtige in einer Datei – zum Aufbewahren auf dem PC, einem USB-Stick oder in der Cloud. Nach einem Kartenverlust: neu installieren, Sicherung hier einspielen, fertig.</p>
         <div class="backup-scopes" id="backupScopes">
-          <label class="check"><input type="radio" name="bkScope" value="settings"> Einstellungen <small class="muted" data-bs="settings"></small></label>
-          <label class="check"><input type="radio" name="bkScope" value="data" checked> + Datenbestände (Treffer, Stationen, Verlauf, SSTV-Bilder) <small class="muted" data-bs="data"></small></label>
-          <label class="check"><input type="radio" name="bkScope" value="all"> + Aufnahmen (Ton, I/Q, Wasserfälle, Bilder) <small class="muted" data-bs="all"></small></label>
+          <p class="hint">Immer dabei: Einstellungen, Ansicht-Profile, Antennen und Sticks <small class="muted" data-bs="settings"></small></p>
+          <label class="check"><input type="checkbox" data-bp="data" checked> Datenbestände: Treffer, Stationen, MeshCore, Verlauf, Dekodierungen, SSTV-Bilder und -Termine <small class="muted" data-bsp="data"></small></label>
+          <label class="check"><input type="checkbox" data-bp="images" checked> Bilder: aus Live, von Satelliten, Wasserfälle <small class="muted" data-bsp="images"></small></label>
+          <label class="check"><input type="checkbox" data-bp="protected" checked> ★-geschützte Treffer und Live-Mitschnitte mit Ton/I/Q <small class="muted" data-bsp="protected"></small></label>
+          <label class="check"><input type="checkbox" data-bp="recordings"> alle übrigen Aufnahmen (Ton, I/Q) – groß <small class="muted" data-bsp="recordings"></small></label>
+          <label class="check"><input type="checkbox" data-bp="spectra"> Spektrumbilder der Treffer <small class="muted" data-bsp="spectra"></small></label>
         </div>
         <label class="field" title="Mail-Passwort, Telegram-/ntfy-Token, Anwendungspasswort der Webseite und Zugangsschutz"><span>Zugangsdaten</span>
           <select id="bkSecrets"><option value="none">nicht mitsichern</option><option value="encrypted">verschlüsselt mitsichern</option></select></label>
@@ -777,8 +780,15 @@
         <div class="filter-grid">
           <label class="field"><span>Wann</span><select id="abInterval"><option value="daily">täglich</option><option value="weekly">wöchentlich (sonntags)</option></select></label>
           <label class="field"><span>um (Uhr)</span><input id="abHour" type="number" min="0" max="23" value="3" inputmode="numeric"></label>
-          <label class="field"><span>Umfang</span><select id="abScope"><option value="settings">Einstellungen</option><option value="data" selected>+ Datenbestände</option><option value="all">+ Aufnahmen</option></select></label>
           <label class="field"><span>behalten (Anzahl)</span><input id="abKeep" type="number" min="1" max="60" value="7" inputmode="numeric"></label>
+        </div>
+        <div class="backup-scopes" id="abParts" role="group" aria-label="Umfang der automatischen Sicherung">
+          <p class="hint">Umfang (Einstellungen sind immer dabei):</p>
+          <label class="check"><input type="checkbox" data-abp="data" checked> Datenbestände: Treffer, Stationen, MeshCore, Verlauf, Dekodierungen, SSTV-Bilder und -Termine</label>
+          <label class="check"><input type="checkbox" data-abp="images" checked> Bilder: aus Live, von Satelliten, Wasserfälle</label>
+          <label class="check"><input type="checkbox" data-abp="protected" checked> ★-geschützte Treffer und Live-Mitschnitte mit Ton/I/Q</label>
+          <label class="check"><input type="checkbox" data-abp="recordings"> alle übrigen Aufnahmen (Ton, I/Q) – groß</label>
+          <label class="check"><input type="checkbox" data-abp="spectra"> Spektrumbilder der Treffer</label>
         </div>
         <details class="sto-adv"><summary>Zielordner selbst eintragen (für Fortgeschrittene)</summary>
         <label class="field" title="Nur nötig, wenn das Ziel nicht oben unter „Wohin sichern“ gewählt wird – etwa ein selbst eingehängtes Laufwerk. Nicht die Speicherkarte selbst."><span>Zielordner</span><input id="abDir" type="text" list="abDirs" placeholder="wird oben gewählt" autocomplete="off"><datalist id="abDirs"></datalist></label>

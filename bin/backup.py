@@ -16,7 +16,8 @@ Passwort hat, hat die Zugangsdaten. Das Passwort liegt nur auf dem Pi (config/.b
 lesbar), nie in einer Sicherung. Beim Einspielen ohne (richtiges) Passwort bleiben die Zugangsdaten des Pi erhalten.
 
 Kommandozeile
-  python3 bin/backup.py create [--scope settings|data|all] [--secrets none|encrypted] [-o datei.tar.gz]
+  python3 bin/backup.py create [--scope settings|data|all | --parts data,images,protected,recordings,spectra]
+                                [--secrets none|encrypted] [-o datei.tar.gz]
   python3 bin/backup.py info datei.tar.gz
   python3 bin/backup.py restore datei.tar.gz [--yes] [--password]
 Beim Wiederherstellen wird gewartet, bis kein Scan und kein Überflug läuft (Stick-Sperre); der bisherige
@@ -45,6 +46,11 @@ SECRET_KEYS = ("smtp_pass", "tg_token", "ntfy_token")
 DATA_SMALL = ("sticks.json", "sat_stats.json", "sat_results.json", "fm_gain.json", "pskreporter_state.json", "live_state.json", "antennas.json",
               "notify_state.json", "tle.json", "ui_prefs.json", "live_keep.json")
 DATABASES = ("scanner.db", "sysmon.db")
+# Bausteine einer Sicherung (1.8.85: Häkchen statt drei Stufen). Einstellungen sind immer dabei.
+PARTS = ("data", "images", "protected", "recordings", "spectra")
+DEFAULT_PARTS = ("data", "images", "protected")
+SCOPE_PARTS = {"settings": (), "data": DEFAULT_PARTS, "all": PARTS}      # frühere Stufen → Bausteine
+DATA_USER = ("sstv_events.json", "publish_log.json")                       # selbst Eingetragenes, Upload-Liste
 SKIP_SUFFIX = (".lock", ".pid", ".tmp", ".trigger")
 ALLOWED_TOP = ("config/", "data/", "recordings/", "reports/")
 UPLOAD = BASE / "data" / "restore_upload.tar.gz"
@@ -233,15 +239,88 @@ def _walk(top):
     return sorted(out)
 
 
+def parts_of(scope=None, parts=None):
+    """Bausteine aus einer Liste (Häkchen) oder einer früheren Stufe (settings/data/all), in fester Reihenfolge."""
+    if parts is not None:
+        if isinstance(parts, str):
+            parts = [x for x in parts.split(",") if x]
+        bad = [x for x in parts if x not in PARTS]
+        if bad:
+            raise ValueError(f"Baustein unbekannt: {', '.join(bad)} – möglich: {', '.join(PARTS)}")
+        return tuple(x for x in PARTS if x in parts)
+    if scope not in SCOPES:
+        raise ValueError(f"Umfang: {', '.join(SCOPES)}")
+    return SCOPE_PARTS[scope]
+
+
+def label(parts):
+    """Kurzname für Dateiname und Liste: settings, data, all oder custom."""
+    parts = tuple(parts)
+    return next((k for k, v in SCOPE_PARTS.items() if v == parts), "custom")
+
+
+def _eibi_own():
+    """Selbst hochgeladene EiBi-Datei mitsichern (eine heruntergeladene holt der Pi wieder)."""
+    try:
+        st = json.loads((BASE / "data" / "eibi" / "state.json").read_text(encoding="utf-8"))
+    except Exception:
+        return []
+    return _walk("data/eibi") if st.get("source") == "upload" else []
+
+
+def _protected_stems():
+    """Namensstämme der Aufnahmen von ★-geschützten Treffern (Ton, I/Q und was dazugehört)."""
+    db = BASE / "data" / "scanner.db"
+    if not db.exists():
+        return set()
+    try:
+        c = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=10)
+        try:
+            rows = c.execute("SELECT recording_path FROM peak WHERE COALESCE(protected,0)=1 AND recording_path IS NOT NULL").fetchall()
+        finally:
+            c.close()
+    except sqlite3.Error:
+        return set()
+    return {Path(r[0]).stem for r in rows if r[0]}
+
+
+def _classify():
+    """Alle Dateien unter recordings/ und reports/ je Baustein: {part: [(arcname, Pfad)]}.
+    data: Dekodierungen und SSTV-Bilder (fürs Hörer-Log); images: alle übrigen Bilder außer Spektren (Live,
+    Satelliten, Wasserfälle); protected: Aufnahmen der ★-Treffer und Live-Mitschnitte; spectra: Spektrumbilder und
+    was sonst in reports/ liegt; recordings: alle übrigen Aufnahmen."""
+    out = {k: [] for k in PARTS}
+    stems = _protected_stems()
+    for arc, p in _walk("reports"):
+        n = p.name
+        if n.endswith(("_decode.json", "_sstv.png")):
+            out["data"].append((arc, p))
+        elif n.endswith(".png") and "_spectrum" not in n:
+            out["images"].append((arc, p))
+        else:
+            out["spectra"].append((arc, p))
+    for arc, p in _walk("recordings"):
+        if arc.startswith("recordings/live/") or any(p.name.startswith(st) for st in stems):
+            out["protected"].append((arc, p))
+        else:
+            out["recordings"].append((arc, p))
+    return out
+
+
+def _data_files():
+    return [(f"data/{f}", BASE / "data" / f) for f in DATA_USER if (BASE / "data" / f).exists()] + _eibi_own()
+
+
 def sizes():
-    """Ungefähre Größe je Umfang in Bytes (für die Anzeige im Dashboard)."""
-    s = sum(p.stat().st_size for _, p in _config_files(True) if isinstance(p, Path))
-    s += sum((BASE / "data" / f).stat().st_size for f in DATA_SMALL if (BASE / "data" / f).exists())
-    d = sum((BASE / "data" / f).stat().st_size for f in DATABASES if (BASE / "data" / f).exists())
-    rep = _walk("reports")
-    r = sum(p.stat().st_size for _, p in _walk("recordings") + rep)
-    sv = sum(p.stat().st_size for n, p in rep if n.endswith("_sstv.png"))
-    return {"settings": s, "data": s + d + sv, "all": s + d + r}
+    """Ungefähre Größe in Bytes: Einstellungen (immer) und je Baustein; dazu die früheren Stufen."""
+    size = lambda lst: sum(p.stat().st_size for _, p in lst if isinstance(p, Path) and p.exists())
+    s = size(_config_files(True)) + sum((BASE / "data" / f).stat().st_size for f in DATA_SMALL if (BASE / "data" / f).exists())
+    cl = _classify()
+    out = {"settings": s, "parts": {k: size(v) for k, v in cl.items()}}
+    out["parts"]["data"] += sum((BASE / "data" / f).stat().st_size for f in DATABASES if (BASE / "data" / f).exists()) + size(_data_files())
+    out["data"] = s + sum(out["parts"][k] for k in DEFAULT_PARTS)
+    out["all"] = s + sum(out["parts"].values())
+    return out
 
 
 def _db_snapshot(name, tmpdir):
@@ -260,11 +339,11 @@ def _db_snapshot(name, tmpdir):
     return dst
 
 
-def write(fileobj, scope="data", secrets="none", stream=False):
+def write(fileobj, scope="data", secrets="none", stream=False, parts=None):
     """Sicherung als tar.gz in fileobj schreiben (stream=True: ohne Zurückspulen, für die direkte Ausgabe).
-    secrets: „none“ oder „encrypted“ (braucht das Passwort unter System → Sicherung)."""
-    if scope not in SCOPES:
-        raise ValueError(f"Umfang: {', '.join(SCOPES)}")
+    parts: Bausteine (PARTS), sonst aus der früheren Stufe scope. secrets: „none“ oder „encrypted“."""
+    parts = parts_of(scope, parts)
+    scope = label(parts)
     mode = secrets_mode(secrets)
     enc = None
     if mode == "encrypted":
@@ -275,18 +354,18 @@ def write(fileobj, scope="data", secrets="none", stream=False):
     files = _config_files()
     files += [(f"data/{f}", BASE / "data" / f) for f in DATA_SMALL if (BASE / "data" / f).exists()]
     with tempfile.TemporaryDirectory(dir=BASE / "data") as td:
-        if scope in ("data", "all"):
+        if "data" in parts:
             for name in DATABASES:
                 snap = _db_snapshot(name, td)
                 if snap:
                     files.append((f"data/{name}", snap))
-        if scope == "all":
-            files += _walk("recordings") + _walk("reports")
-        elif scope == "data":                           # SSTV-Bilder immer mit (klein, selten, fürs Hörer-Log) – 1.8.80
-            files += [x for x in _walk("reports") if x[0].endswith("_sstv.png")]
+            files += _data_files()
+        cl = _classify()
+        for k in parts:
+            files += cl[k]
         manifest = {"format": FORMAT, "app": "Hesperos DX", "version": _version(),
                     "created": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "host": socket.gethostname(),
-                    "call": st.get("my_call", ""), "locator": st.get("my_locator", ""), "scope": scope,
+                    "call": st.get("my_call", ""), "locator": st.get("my_locator", ""), "scope": scope, "parts": list(parts),
                     "secrets": mode, "files": len(files)}
         with tarfile.open(fileobj=fileobj, mode="w|gz" if stream else "w:gz") as tar:
             data = json.dumps(manifest, indent=2, ensure_ascii=False).encode("utf-8")
@@ -452,6 +531,10 @@ def auto_cfg(settings=None):
     c.setdefault("hour", 3)
     c.setdefault("dir", "")
     c.setdefault("scope", "data")
+    try:                                                # Bausteine (1.8.85); früher nur die Stufe
+        c["parts"] = list(parts_of(c.get("scope"), c.get("parts")))
+    except ValueError:
+        c["parts"] = list(DEFAULT_PARTS)
     c["secrets"] = secrets_mode(c.get("secrets"))       # seit 1.8.22: none | encrypted (nie mehr Klartext)
     c.setdefault("keep", 7)
     c.setdefault("target", {})
@@ -559,11 +642,14 @@ def run_auto(cfg=None, log=print):
     if err:
         raise RuntimeError(err)
     d = Path(cfg["dir"])
-    scope = cfg.get("scope") if cfg.get("scope") in SCOPES else "data"
-    out = d / filename(scope)
+    try:
+        parts = parts_of(cfg.get("scope") if cfg.get("scope") in SCOPES else "data", cfg.get("parts"))
+    except ValueError:
+        parts = DEFAULT_PARTS
+    out = d / filename(label(parts))
     tmp = out.with_suffix(".part")
     with open(tmp, "wb") as f:
-        man = write(f, scope, secrets_mode(cfg.get("secrets")))
+        man = write(f, secrets=secrets_mode(cfg.get("secrets")), parts=parts)
     os.replace(tmp, out)
     st = {"last": time.time(), "file": str(out), "size": out.stat().st_size, "files": man["files"], "error": None}
     keep = max(1, int(cfg.get("keep", 7)))
@@ -654,6 +740,7 @@ def main():
     sub = ap.add_subparsers(dest="cmd", required=True)
     c = sub.add_parser("create", help="Sicherung erstellen")
     c.add_argument("--scope", choices=SCOPES, default="data")
+    c.add_argument("--parts", help="Bausteine statt --scope, mit Komma: " + ",".join(PARTS))
     c.add_argument("--secrets", choices=SECRET_MODES, default="none",
                    help="Zugangsdaten verschlüsselt mitsichern (Passwort unter System → Sicherung festlegen)")
     c.add_argument("--no-secrets", action="store_true", help=argparse.SUPPRESS)       # bis 1.8.21
@@ -666,10 +753,11 @@ def main():
     r.add_argument("--password", action="store_true", help="nach dem Passwort der verschlüsselten Zugangsdaten fragen")
     a = ap.parse_args()
     if a.cmd == "create":
-        out = Path(a.output or filename(a.scope))
+        parts = parts_of(a.scope, a.parts)
+        out = Path(a.output or filename(label(parts)))
         with open(out, "wb") as f:
-            man = write(f, a.scope, "none" if a.no_secrets else a.secrets)
-        print(f"{out}  ({out.stat().st_size / 1e6:.1f} MB, {man['files']} Dateien, Umfang {a.scope}, "
+            man = write(f, secrets="none" if a.no_secrets else a.secrets, parts=parts)
+        print(f"{out}  ({out.stat().st_size / 1e6:.1f} MB, {man['files']} Dateien, Bausteine {', '.join(parts) or 'nur Einstellungen'}, "
               f"{'Zugangsdaten verschlüsselt' if man['secrets'] == 'encrypted' else 'ohne Zugangsdaten'})")
     elif a.cmd == "info":
         print(json.dumps(info(a.file), indent=2, ensure_ascii=False))

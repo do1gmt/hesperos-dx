@@ -103,7 +103,7 @@ shortwave.
   suggestions from earlier entries and stations heard on that band around that time) – the hit is then protected.
   *↓ ADIF* at an event (running or ended) downloads the SSTV images with callsign of that period (ground stations: on
   its frequencies) as an SWL log, e.g. for a certificate. SSTV images are kept when cleaning up (*System → Cleanup →
-  Keep SSTV images*, on by default) and are part of every backup from *+ data* upwards and what was received
+  Keep SSTV images*, on by default) and are part of every backup with *Data* ticked and what was received
   here in the last 48 h. **Alert to your phone:** before an event (15 min – 2 h, default 30 min, chosen in the card)
   and when it starts, once per event, by mail/push – always at once, never collected into a digest; switchable under
   *Settings → Alerts → Notifications → "SSTV event"*. If "Satellites" is off in *Bands & modes*, the message says that
@@ -547,9 +547,21 @@ largest process per minute to find the cause.
 
 ### Backup and restore
 
-*System → Backup* downloads everything important as one file – settings; optionally with the data (hits,
-stations, FM stations, interference lines, system history) and the recordings (audio, I/Q, waterfalls,
-images, can be large). The databases are copied consistently even while a scan is writing.
+*System → Backup* downloads everything important as one file. Settings (with view profiles, antennas, sticks) are
+always included; ticks add the rest, each with its current size:
+
+| Tick | Contains | Default |
+|---|---|---|
+| **Data** | hits, stations, MeshCore, FM stations, interference lines, system history; the decodes of every hit, SSTV images, your SSTV events, the list of images sent to your website, an EiBi file you uploaded yourself | on |
+| **Images** | images from Live, satellite images (LRPT) and pass waterfalls | on |
+| **★ hits** | audio and I/Q of ★-protected hits and the Live recordings | on |
+| **Recordings** | all other audio and I/Q – can be large | off |
+| **Spectra** | spectrum images of the hits and whatever else is in `reports/` | off |
+
+Left out on purpose: lock and pending files, the stop after a power cut, afu.tools caches (fetched again) and the
+line-of-sight result (it reveals your exact location). The automatic backup has the same ticks; the former choice
+(*settings / + data / + recordings*) is taken over. The databases are copied consistently even while a scan is
+writing.
 **Credentials** (mail password, Telegram/ntfy token, website application password, dashboard password) are
 never stored in plain text. By default they are left out; on request they go in **encrypted** (`secrets.enc`,
 AES-256 via openssl with PBKDF2) with a password of your own, set under *Credentials in the backup* – at your own
@@ -582,7 +594,7 @@ card fails. A failed backup becomes a notice.
 From the command line, e.g. after losing the card (fresh install, then):
 
 ```
-python3 bin/backup.py create --scope data          # settings | data | all, --secrets none|encrypted, -o file
+python3 bin/backup.py create --parts data,images,protected   # or --scope settings|data|all, --secrets none|encrypted, -o file
 python3 bin/backup.py info hesperosdx-backup-….tar.gz
 python3 bin/backup.py restore hesperosdx-backup-….tar.gz   # --password: also the encrypted credentials
 sudo systemctl restart hesperosdx-scheduler hesperosdx-web

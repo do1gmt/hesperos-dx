@@ -5456,5 +5456,77 @@ console.log('ok'); process.exit(0);
 JS
 fi
 
+echo "== 143 Sicherung mit Häkchen: Datenbestände, Bilder, ★-Treffer, übrige Aufnahmen, Spektren – Einstellungen immer"
+(cd bin && timeout 60 python3 - "$SRC" <<'PY') && ok "Bausteine richtig zugeordnet (Dekodierungen, SSTV-Termine, Upload-Liste, eigene EiBi-Datei bei den Daten; Live-/Satellitenbilder; ★-Ton und Live-Mitschnitte; Rest und Spektren nur auf Wunsch); frühere Stufen ergeben dieselben Inhalte, automatische Sicherung übernimmt die Stufe; Dateiname „custom“ für eigene Auswahl" || bad "Sicherung mit Häkchen"
+import io, json, shutil, sys, tarfile
+from pathlib import Path
+import backup as BK, storage as STO, webapp as W
+B = BK.BASE
+W.ensure_schema()
+made, saved = [], {}
+def mk(rel, data=b"x"):
+    p = B / rel
+    if p.exists():
+        saved[rel] = p.read_bytes()
+    p.parent.mkdir(parents=True, exist_ok=True); p.write_bytes(data); made.append(p)
+eibi_existed = (B / "data" / "eibi").exists()
+mk("reports/t143_a_decode.json"); mk("reports/t143_a_sstv.png"); mk("reports/live_sstv_20261205_101010.png")
+mk("reports/t143_sat_waterfall.png"); mk("reports/t143_a_spectrum3.png"); mk("reports/t143_note.txt")
+mk("recordings/t143_a.wav"); mk("recordings/t143_a.cu8"); mk("recordings/t143_b.wav"); mk("recordings/live/live_t143.wav")
+mk("data/sstv_events.json", b'{"events": []}'); mk("data/publish_log.json", b"[]")
+mk("data/eibi/state.json", json.dumps({"source": "upload"}).encode()); mk("data/eibi/sked.csv", b"kHz;Time")
+db = W.db_connect()
+sid = db.execute("INSERT INTO scan (time, band, center_hz, noise_db, rms_i, rms_q) VALUES ('2026-12-05T10:00:00+00:00','2m',145e6,0,0,0)").lastrowid
+pa = db.execute("INSERT INTO peak (scan_id, rf_hz, offset_hz, level_db, snr_db, recording_path, protected) VALUES (?,?,?,?,?,?,1)", (sid, 145.5e6, 0, 1, 1, "recordings/t143_a.wav")).lastrowid
+pb = db.execute("INSERT INTO peak (scan_id, rf_hz, offset_hz, level_db, snr_db, recording_path, protected) VALUES (?,?,?,?,?,?,0)", (sid, 145.6e6, 0, 1, 1, "recordings/t143_b.wav")).lastrowid
+db.commit(); db.close()
+def names(**kw):
+    f = io.BytesIO(); man = BK.write(f, **kw); f.seek(0)
+    with tarfile.open(fileobj=f, mode="r:gz") as t:
+        return {n for n in t.getnames() if "t143" in n or n.startswith(("data/eibi", "data/sstv_events", "data/publish_log", "data/scanner.db", "reports/live_sstv_2026"))}, man
+try:
+    n, man = names(scope="data")
+    assert man["parts"] == ["data", "images", "protected"] and man["scope"] == "data"
+    for x in ("reports/t143_a_decode.json", "reports/t143_a_sstv.png", "reports/live_sstv_20261205_101010.png", "reports/t143_sat_waterfall.png",
+              "recordings/t143_a.wav", "recordings/t143_a.cu8", "recordings/live/live_t143.wav", "data/sstv_events.json", "data/publish_log.json",
+              "data/eibi/sked.csv", "data/scanner.db"):
+        assert x in n, (x, sorted(n))
+    for x in ("recordings/t143_b.wav", "reports/t143_a_spectrum3.png", "reports/t143_note.txt"):
+        assert x not in n, x
+    n, man = names(parts=[])
+    assert man["scope"] == "settings" and not n, n                       # nur Einstellungen
+    n, man = names(parts=["data"])
+    assert man["scope"] == "custom" and "reports/t143_a_sstv.png" in n and "reports/live_sstv_20261205_101010.png" not in n and "recordings/t143_a.wav" not in n
+    n, man = names(scope="all")
+    assert {"recordings/t143_b.wav", "reports/t143_a_spectrum3.png", "reports/t143_note.txt"} <= n and man["parts"] == list(BK.PARTS)
+    (B / "data/eibi/state.json").write_text(json.dumps({"source": "eibi.info"}))
+    n, _ = names(parts=["data"]); assert "data/eibi/sked.csv" not in n      # heruntergeladene EiBi-Datei holt der Pi wieder
+    try:
+        BK.parts_of(parts=["data", "x"]); raise SystemExit("unbekannter Baustein angenommen")
+    except ValueError:
+        pass
+    assert BK.parts_of(parts="images,data") == ("data", "images") and BK.label(()) == "settings" and BK.label(BK.PARTS) == "all"
+    assert STO.BACKUP_RE.match(BK.filename("custom")) and BK.auto_cfg({"auto_backup": {"scope": "all"}})["parts"] == list(BK.PARTS)
+    assert BK.auto_cfg({})["parts"] == ["data", "images", "protected"] and BK.auto_cfg({"auto_backup": {"parts": ["images"]}})["parts"] == ["images"]
+    sz = BK.sizes(); assert set(sz["parts"]) == set(BK.PARTS) and sz["all"] >= sz["data"] >= sz["settings"]
+finally:
+    for p in made:
+        rel = p.relative_to(B).as_posix()
+        if rel in saved:
+            p.write_bytes(saved[rel])
+        else:
+            p.unlink(missing_ok=True)
+    shutil.rmtree(B / "recordings" / "live", ignore_errors=True) if not any((B / "recordings" / "live").glob("*")) else None
+    if not eibi_existed:
+        shutil.rmtree(B / "data" / "eibi", ignore_errors=True)
+    db = W.db_connect(); db.execute("DELETE FROM peak WHERE id IN (?,?)", (pa, pb)); db.execute("DELETE FROM scan WHERE id = ?", (sid,)); db.commit(); db.close()
+src = Path(sys.argv[1]); html = (src / "web" / "index.html").read_text(); js = (src / "web" / "app.js").read_text(); wp = (src / "bin" / "webapp.py").read_text()
+assert 'name="bkScope"' not in html and 'id="abScope"' not in html
+assert re.findall(r'data-bp="(\w+)"', html) == list(BK.PARTS) if (re := __import__("re")) else False
+assert re.findall(r'data-abp="(\w+)"', html) == list(BK.PARTS)
+assert "/api/backup/download?parts=${parts.join(',')}" in js and "parts: bkParts('data-abp')" in js and "#abParts" in js
+assert 'BK.parts_of(qs.get("scope", "data"), qs.get("parts") if "parts" in qs else None)' in wp and "'bk.parts'," in (src / "web" / "prefs.js").read_text()
+PY
+
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

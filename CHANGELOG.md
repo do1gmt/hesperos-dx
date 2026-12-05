@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.8.85 – 2026-12-05
+
+- **Backup with ticks instead of three levels:** settings are always included; ticks add *Data*, *Images*, *★ hits*
+  (on by default), *Recordings* and *Spectra* (off), each with its current size. The same ticks for the automatic
+  backup; the former level is taken over (*+ data* → the three default ticks, *+ recordings* → all). Old backups
+  restore as before.
+- **More in the data part:** besides the databases now also the decodes of every hit (`*_decode.json` – the text of
+  FT8/APRS/RTTY …), the SSTV events you entered yourself, the list of images sent to your website (no double upload
+  after a restore) and an EiBi file you uploaded yourself. Images from Live and satellite images (LRPT, waterfalls)
+  and the audio/I/Q of ★-protected hits plus the Live recordings were only in *+ recordings* before – now each has
+  its own tick.
+- Download link `/api/backup/download?parts=data,images,protected` (`scope=` still works), CLI `--parts`; a backup
+  with an own selection is named `…-custom.tar.gz` and listed as *selection*.
+- Self-test section 143.
+
 ## 1.8.84 – 2026-12-05
 
 - **New structure, step 4 – settings in groups, with search:** *Settings* gets four sections like the other tabs:

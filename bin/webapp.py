@@ -3440,10 +3440,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(STO.status(read_json(SETTINGS, {})))
             if path == "/api/backup/download":
                 # Sicherung direkt in die Antwort schreiben (kein Zwischenstand auf der Karte, auch bei GB)
-                scope = qs.get("scope", "data")
+                # Bausteine als Häkchen (parts=data,images,…), früher eine Stufe (scope=settings|data|all)
+                parts = BK.parts_of(qs.get("scope", "data"), qs.get("parts") if "parts" in qs else None)
+                scope = BK.label(parts)
                 secrets = BK.secrets_mode(qs.get("secrets"))          # none | encrypted (nie Klartext)
-                if scope not in BK.SCOPES:
-                    raise ValueError("Umfang: settings, data oder all")
                 if secrets == "encrypted" and not BK.key_set():
                     raise ValueError("Für verschlüsselte Zugangsdaten zuerst ein Passwort festlegen")
                 self.send_response(200)
@@ -3453,8 +3453,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_header("Connection", "close")
                 self.end_headers()
                 self.close_connection = True
-                man = BK.write(self.wfile, scope, secrets, stream=True)
-                APPLOG.log("INFO", "webapp", "backup_downloaded", scope=scope, secrets=secrets, files=man["files"])
+                man = BK.write(self.wfile, secrets=secrets, stream=True, parts=parts)
+                APPLOG.log("INFO", "webapp", "backup_downloaded", scope=scope, parts=",".join(parts) or None, secrets=secrets, files=man["files"])
                 return
             if path == "/api/system/history":
                 return self.send_json(SYSMON.history(int(qs.get("hours", 24) or 24)))
@@ -4290,6 +4290,10 @@ class Handler(BaseHTTPRequestHandler):
                     c["keep"] = max(1, min(60, int(data["keep"] or 7)))
                 if data.get("scope") in ("settings", "data", "all"):
                     c["scope"] = data["scope"]
+                    c["parts"] = list(BK.parts_of(data["scope"]))
+                if "parts" in data:                      # Häkchen (1.8.85)
+                    c["parts"] = list(BK.parts_of(parts=data["parts"] or []))
+                    c["scope"] = BK.label(c["parts"])
                 if "dir" in data and str(data["dir"] or "").strip() != c["dir"]:
                     c["dir"] = str(data["dir"] or "").strip()
                     c["target"] = {}                     # eigener Ordner statt USB-Stick/Freigabe
@@ -4305,7 +4309,7 @@ class Handler(BaseHTTPRequestHandler):
                 res = None
                 if data.get("run_now"):
                     res = BK.run_auto(c, log=lambda m: APPLOG.log("INFO", "backup", "backup_now", detail=m))
-                APPLOG.log("INFO", "webapp", "auto_backup_set", **{k: c[k] for k in ("enabled", "interval", "hour", "dir", "scope", "keep", "secrets")})
+                APPLOG.log("INFO", "webapp", "auto_backup_set", **{k: c[k] for k in ("enabled", "interval", "hour", "dir", "scope", "keep", "secrets")}, parts=",".join(c.get("parts") or []) or None)
                 return self.send_json({"ok": True, "auto": c, "auto_state": BK.auto_state(), "result": res, "key_set": BK.key_set()})
             if path == "/api/publish":
                 # Webseite (SSTV-Bilder): Anwendungspasswort nur bei echter Eingabe ändern, nie zurückgeben

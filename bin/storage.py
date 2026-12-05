@@ -37,7 +37,7 @@ FS_OK = ("vfat", "exfat", "ntfs", "ext2", "ext3", "ext4", "btrfs", "xfs")
 FS_NAME = {"vfat": "FAT32", "exfat": "exFAT", "ntfs": "NTFS"}
 NAS_RETRY_S = 600
 # Dateien heißen seit 1.8.18 hesperosdx-backup-…, vorher hamscanpi-backup-… – beide gelten
-BACKUP_RE = re.compile(r"^(?:hesperosdx|hamscanpi)-backup-(\d{8}-\d{4})-(settings|data|all)\.tar\.gz$")
+BACKUP_RE = re.compile(r"^(?:hesperosdx|hamscanpi)-backup-(\d{8}-\d{4})-(settings|data|all|custom)\.tar\.gz$")
 
 
 def backup_stamp(name):
