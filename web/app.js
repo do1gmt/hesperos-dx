@@ -277,6 +277,7 @@
       sel.value = (settings.scan_raster || {})[dev] || 'normal';
     }
     $('cleanupAuto').value = String(settings.cleanup_auto_days || 0);
+    $('cleanupKeepSstv').checked = settings.cleanup_keep_sstv !== false;
     cleanupState.auto = settings.cleanup_auto_days || 0; cleanupStatus();
     document.querySelectorAll('[data-follow]').forEach(el => { const v = (settings.follow || {})[el.dataset.follow]; el.value = v == null ? '' : v; });
     // Verstärkung für Satelliten: Stufen des R820T/R860 (rtl_sdr nimmt sonst die nächstgelegene)
@@ -1001,6 +1002,10 @@
       const fname = `hesperosdx_${h.band}_${fmtMHz(h.rf_hz)}MHz_${stamp}Z.png`.replace(/[^A-Za-z0-9_.-]/g, '_');
       html += `<img class="sstv-img" src="${f.sstv}" alt="SSTV-Bild" loading="lazy">
         <div class="actions sstv-dl"><a class="btn btn-small" href="${f.sstv}" download="${fname}">↓ Bild herunterladen (PNG)</a>${pubCell(h.pub)}</div>`;
+      if (h.mode === 'sstv') html += `<div class="sstv-call-row"><label class="field"><span>${EN ? 'Callsign on the image (listeners log)' : 'Rufzeichen auf dem Bild (Hörer-Log)'}</span>`
+        + `<input type="text" class="sstv-call no-i18n" list="sstvCalls-${h.id}" maxlength="15" autocomplete="off" autocapitalize="characters" spellcheck="false" value="${esc(h.sstv_call || '')}"></label>`
+        + `<datalist id="sstvCalls-${h.id}"></datalist><button type="button" class="btn btn-small" data-act="sstvcall">${EN ? 'Take over' : 'Übernehmen'}</button>`
+        + `${h.sstv_call ? `<small class="ok">✓ ${EN ? 'in the listeners log, protected' : 'im Hörer-Log, geschützt'}</small>` : ''}</div>`;
     }
     // Spektrum zunächst verdeckt: erst hören und überlegen, dann aufdecken (Übungsgelände zum Signale lernen).
     // Das Bild wird erst beim Aufdecken geladen; Abhören und Abstimmen funktionieren auch verdeckt.
@@ -1137,6 +1142,26 @@
         toast('✓ Bild vorgemerkt – geht in der nächsten Minute auf die Webseite');
       } catch (e) { b.disabled = false; toast('Nicht hochgeladen: ' + e.message, 6000, true); }
     });
+    const sc = body.querySelector('[data-act=sstvcall]');
+    if (sc) {
+      const inp = body.querySelector('.sstv-call');
+      // Vorschläge (früher eingetragen, um diese Zeit auf dem Band gehört) erst beim Antippen holen
+      inp.addEventListener('focus', async () => {
+        const dl = body.querySelector('datalist'); if (dl.dataset.done) return; dl.dataset.done = '1';
+        try { const r = await api(`/api/sstv-call/suggest?peak_id=${h.id}`); dl.innerHTML = (r.calls || []).map(c => `<option value="${esc(c)}">`).join(''); } catch (e) { /* ohne Vorschläge */ }
+      });
+      sc.addEventListener('click', async () => {
+        try { const r = await post('/api/sstv-call', { peak_id: h.id, call: inp.value });
+          toast(r.call ? (EN ? `✓ ${r.call} – in the listeners log, protected` : `✓ ${r.call} – im Hörer-Log, geschützt`) : (EN ? '✓ callsign removed' : '✓ Rufzeichen entfernt'));
+          h.sstv_call = r.call; inp.value = r.call;
+          if (r.call) { h.protected = true; const pb = body.querySelector('[data-act=protect]'); if (pb) pb.textContent = EN ? '☆ Remove protection' : '☆ Schutz aufheben'; }
+          const row = body.querySelector('.sstv-call-row'); row.querySelector('small.ok')?.remove();
+          if (r.call) row.insertAdjacentHTML('beforeend', `<small class="ok">✓ ${EN ? 'in the listeners log, protected' : 'im Hörer-Log, geschützt'}</small>`);
+          loadHits(); }
+        catch (err) { toast((EN ? 'Error: ' : 'Fehler: ') + err.message); }
+      });
+      inp.addEventListener('keydown', e => { if (e.key === 'Enter') sc.click(); });
+    }
     body.querySelector('[data-act=protect]').addEventListener('click', async () => { try { await post('/api/protect-hit', { peak_id: h.id, protected: !h.protected }); toast(h.protected ? 'Schutz aufgehoben' : 'Treffer wird behalten'); loadHits(); loadStats(); } catch (e) { toast('Fehler: ' + e.message); } });
     body.querySelector('[data-act=delete]').addEventListener('click', async () => { if (!confirm(`Treffer ${fmtMHz(h.rf_hz)} MHz löschen?`)) return; try { await post('/api/delete-hit', { peak_id: h.id }); toast('Gelöscht'); loadHits(); loadStats(); loadDeletionLog(); } catch (e) { toast('Fehler: ' + e.message); } });
     body.querySelector('[data-act=note]').addEventListener('click', async () => { try { await post('/api/note', { peak_id: h.id, note: body.querySelector('.note').value }); toast('Notiz gespeichert'); loadHits(); } catch (e) { toast('Fehler: ' + e.message); } });
@@ -1610,6 +1635,8 @@
 
   // ---------- Protokoll ----------
   const EVENT_TEXT = {
+    // 1.8.80
+    'sstv_call_set': 'SSTV-Bild: Rufzeichen eingetragen', 'sstv_adif_downloaded': 'SSTV-Hörer-Log heruntergeladen', 'cleanup_keep_sstv_set': 'Aufräumen: SSTV-Bilder behalten eingestellt',
     // 1.8.78
     'held_after_power_loss': 'Nach Stromausfall angehalten', 'hold_released': 'Freigegeben – läuft wieder nach Plan',
     'scheduler.held': 'Zeitplaner wartet auf Freigabe', 'hold_ended': 'Zeitplaner läuft wieder', 'powerhold_failed': 'Anhalten nach Stromausfall: Fehler',
@@ -2386,9 +2413,13 @@
       const fq = e.freqs && e.freqs.length ? e.freqs : (e.freq ? [e.freq] : []);
       const det = [fq.length ? (fq.length > 6 ? fq.slice(0, 6).join(', ') + ` +${fq.length - 6}` : fq.join(', ')) + ' MHz' : '', e.mode === 'verschiedene' && EN ? 'various modes' : e.mode].filter(Boolean).join(' · ');
       const links = (e.links || []).map((l, i) => `<a href="${esc(l)}" target="_blank" rel="noopener">${EN ? 'announcement' : 'Ankündigung'}${e.links.length > 1 ? ' ' + (i + 1) : ''} ↗</a>`).join('');
+      const adq = new URLSearchParams({ start: String(Math.floor(e.start)), end: String(Math.ceil(e.end)), name: nm(e) });
+      if (e.kind === 'ground' && fq.length) adq.set('freqs', fq.join(','));
+      if (e.kind !== 'ground' && e.sat) adq.set('sat', '1');
+      const adif = e.state !== 'upcoming' ? `<a class="btn btn-small" href="/api/sstv.adi?${adq}" download title="${EN ? 'Listeners log (ADIF) of the SSTV images with callsign in this period – e.g. for the certificate' : 'Hörer-Log (ADIF) der SSTV-Bilder mit Rufzeichen in diesem Zeitraum – z. B. für die Urkunde'}">↓ ADIF</a>` : '';
       const del = (e.sources || []).includes('manual') && e.manual_index != null ? ` <button type="button" class="btn btn-small btn-danger" data-sedel="${e.manual_index}" title="${EN ? 'Delete own entry' : 'Eigenen Eintrag löschen'}">✕</button>` : '';
       return `<div class="se-ev ${e.state}">${st}<span class="se-when"><b class="no-i18n">${esc(nm(e))}</b>${e.sat && e.title && !/SSTV.*\d{4}-\d{2}-\d{2}|^\s*ISS Slow Scan/i.test(e.title) ? ` <small class="muted no-i18n">${esc(e.title)}</small>` : ''}${e.kind === 'ground' ? ` <small class="muted">${EN ? 'ground stations' : 'Bodenstationen'}</small>` : ''}<br>${when}${det ? ` · <span class="no-i18n">${esc(det)}</span>` : ''}</span>`
-        + `<span class="se-links">${links}${e.received ? `<small class="se-ok">✓ ${e.received} ${EN ? 'images received' : 'Bilder empfangen'}</small>` : ''}<small class="muted">${(e.sources || []).map(s => srcName[s] || s).join(', ')}</small>${del}</span></div>`;
+        + `<span class="se-links">${links}${adif}${e.received ? `<small class="se-ok">✓ ${e.received} ${EN ? 'images received' : 'Bilder empfangen'}</small>` : ''}<small class="muted">${(e.sources || []).map(s => srcName[s] || s).join(', ')}</small>${del}</span></div>`;
     }).join('') : `<p class="muted">${EN ? 'No SSTV event announced at the moment.' : 'Gerade ist kein SSTV-Termin angekündigt.'}</p>`;
     const rx = d.received || [];
     $('seRx').innerHTML = rx.length ? `<p class="hint se-rx"><b>${EN ? 'Received here in the last 48 h' : 'Hier empfangen in den letzten 48 h'}:</b> ${rx.map(r => `${esc(r.label)} – ${r.n} ${EN ? (r.n === 1 ? 'image' : 'images') : (r.n === 1 ? 'Bild' : 'Bilder')}, ${EN ? 'last' : 'zuletzt'} ${fmtRel(r.last)}`).join(' · ')}</p>` : '';
@@ -4471,6 +4502,10 @@
   setInterval(() => { if (sysVisible()) loadSysLive(); }, 5000);
   setInterval(() => { if (sysVisible()) loadHistory(); }, 60000);
   document.addEventListener('visibilitychange', () => { if (sysVisible()) { loadSysLive(); loadHistory(); loadSystem(); loadSticks(); } });
+  $('cleanupKeepSstv').addEventListener('change', async e => {
+    try { await post('/api/cleanup/keep-sstv', { on: e.target.checked }); settings.cleanup_keep_sstv = e.target.checked; toast(EN ? '✓ saved' : '✓ gespeichert'); }
+    catch (err) { toast((EN ? 'Error: ' : 'Fehler: ') + err.message); }
+  });
   $('cleanupAuto').addEventListener('change', async e => {
     try { const d = await post('/api/settings', { cleanup_auto_days: Number(e.target.value) }); settings.cleanup_auto_days = d.settings.cleanup_auto_days;
           note($('cleanupNote'), Number(e.target.value) ? '✓ gespeichert – wird alle 15 min geprüft, geschützte Treffer (★) bleiben' : '✓ automatisches Löschen aus'); }

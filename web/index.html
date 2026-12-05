@@ -667,6 +667,7 @@
           <div class="cf-text"><b id="cleanupJoke"></b><span class="cf-morse no-i18n" id="cleanupMorse"></span>
             <div class="cf-bar"><span id="cleanupBar"></span></div><small class="muted" id="cleanupProg"></small></div>
         </div>
+        <label class="check check-long"><input type="checkbox" id="cleanupKeepSstv"> <span>SSTV-Bilder beim Aufräumen behalten (einmal und automatisch) – sie sind selten, klein und oft fürs Hörer-Log oder eine Urkunde gebraucht</span></label>
         <h3>Automatisch löschen</h3>
         <label class="field"><span>Ungeschützte Treffer, täglich</span>
           <select id="cleanupAuto">
@@ -683,7 +684,7 @@
         <p class="hint">Alles Wichtige in einer Datei – zum Aufbewahren auf dem PC, einem USB-Stick oder in der Cloud. Nach einem Kartenverlust: neu installieren, Sicherung hier einspielen, fertig.</p>
         <div class="backup-scopes" id="backupScopes">
           <label class="check"><input type="radio" name="bkScope" value="settings"> Einstellungen <small class="muted" data-bs="settings"></small></label>
-          <label class="check"><input type="radio" name="bkScope" value="data" checked> + Datenbestände (Treffer, Stationen, Verlauf) <small class="muted" data-bs="data"></small></label>
+          <label class="check"><input type="radio" name="bkScope" value="data" checked> + Datenbestände (Treffer, Stationen, Verlauf, SSTV-Bilder) <small class="muted" data-bs="data"></small></label>
           <label class="check"><input type="radio" name="bkScope" value="all"> + Aufnahmen (Ton, I/Q, Wasserfälle, Bilder) <small class="muted" data-bs="all"></small></label>
         </div>
         <label class="field" title="Mail-Passwort, Telegram-/ntfy-Token, Anwendungspasswort der Webseite und Zugangsschutz"><span>Zugangsdaten</span>

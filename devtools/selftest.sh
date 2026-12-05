@@ -5232,5 +5232,70 @@ assert 'id="seFrom"' not in form and 'id="seFreq"' not in form and 'data-sekind=
 assert "freqs: [...seSel]" in js and "function seForm(reset)" in js and '"choices": {"sats": SE.sat_choices()' in (src / "bin" / "webapp.py").read_text()
 PY
 
+echo "== 138 SSTV fürs Hörer-Log: Rufzeichen am Bild (schützt), beim Aufräumen behalten, in jeder Sicherung, ADIF je Termin"
+(cd bin && timeout 60 python3 - "$SRC" <<'PY') && ok "Rufzeichen geprüft, setzt Schutz; Vorschläge aus früheren und gehörten; Aufräumen lässt SSTV-Bilder (abschaltbar); Umfang „+ Datenbestände“ nimmt SSTV-Bilder mit, Ton nicht; ADIF mit CALL/SSTV/SWL nur Bilder mit Rufzeichen, Zeitraum und Frequenzen" || bad "SSTV-Hörer-Log"
+import io, json, sys, tarfile, tempfile, time
+from datetime import datetime, timezone, timedelta
+from pathlib import Path
+import webapp as W, backup as BK
+W.ensure_schema(); db = W.db_connect()
+t_old = (datetime.now(timezone.utc) - timedelta(days=20)).isoformat(timespec="seconds")
+t_new = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat(timespec="seconds")
+sid1 = db.execute("INSERT INTO scan (time, band, center_hz, noise_db, rms_i, rms_q) VALUES (?,?,?,?,?,?)", (t_old, "20m", 14230000, 0, 0, 0)).lastrowid
+sid2 = db.execute("INSERT INTO scan (time, band, center_hz, noise_db, rms_i, rms_q) VALUES (?,?,?,?,?,?)", (t_new, "20m", 14230000, 0, 0, 0)).lastrowid
+ins = lambda sid, rf, mode, rec: db.execute("INSERT INTO peak (scan_id, rf_hz, offset_hz, level_db, snr_db, recording_path, mode) VALUES (?,?,?,?,?,?,?)",
+                                            (sid, rf, 0, 10, 12.4, rec, mode)).lastrowid
+p_sstv_old = ins(sid1, 14231000, "sstv", "x/t138_a.wav"); p_ft8_old = ins(sid1, 14074000, "ft8", "x/t138_b.wav")
+p_sstv_new = ins(sid2, 14230500, "sstv", "x/t138_c.wav"); p_sstv_far = ins(sid2, 7171000, "sstv", "x/t138_d.wav")
+db.commit(); db.close()
+try:
+    # Rufzeichen
+    for bad_ in ("ABC", "DL1ABC<script>", "X" * 16):
+        try:
+            W.set_sstv_call(p_sstv_new, bad_); raise SystemExit(f"angenommen: {bad_}")
+        except ValueError:
+            pass
+    try:
+        W.set_sstv_call(p_ft8_old, "DL1ABC"); raise SystemExit("FT8-Treffer angenommen")
+    except ValueError:
+        pass
+    assert W.set_sstv_call(p_sstv_new, " rk3dsw ") == "RK3DSW" and W.set_sstv_call(p_sstv_far, "UA9XYZ/P") == "UA9XYZ/P"
+    db = W.db_connect(); r = db.execute("SELECT sstv_call, protected FROM peak WHERE id=?", (p_sstv_new,)).fetchone(); db.close()
+    assert r["sstv_call"] == "RK3DSW" and r["protected"] == 1
+    assert "RK3DSW" in W.sstv_call_suggest(p_sstv_old)
+    h = [x for x in W.list_hits({"mode": "sstv", "limit": 200}) if x["id"] == p_sstv_new]
+    assert h and h[0]["sstv_call"] == "RK3DSW"
+    # Aufräumen: alte SSTV-Bilder bleiben (Vorgabe), FT8 geht; abgeschaltet gehen sie mit
+    ids, kept = W.delete_candidates(7)
+    assert p_ft8_old in ids and p_sstv_old not in ids and p_sstv_old in kept, (ids, kept)
+    W.load_settings = (lambda orig: (lambda: dict(orig(), cleanup_keep_sstv=False)))(W.load_settings)
+    ids, kept = W.delete_candidates(7)
+    assert p_sstv_old in ids
+    # ADIF: nur mit Rufzeichen, im Zeitraum, auf den Frequenzen
+    now = time.time()
+    adi, n = W.sstv_adif(now - 7200, now, ["14.230"])
+    assert n == 1 and "<CALL:6>RK3DSW" in adi and "<MODE:4>SSTV" in adi and "<SWL:1>Y" in adi and "UA9XYZ" not in adi, adi
+    adi, n = W.sstv_adif(now - 7200, now)
+    assert n == 2 and "<CALL:8>UA9XYZ/P" in adi
+    assert W.sstv_adif(now - 7200, now, sat="1")[1] == 0
+finally:
+    db = W.db_connect(); db.execute("DELETE FROM peak WHERE id IN (?,?,?,?)", (p_sstv_old, p_ft8_old, p_sstv_new, p_sstv_far))
+    db.execute("DELETE FROM scan WHERE id IN (?,?)", (sid1, sid2)); db.commit(); db.close()
+# Sicherung: „+ Datenbestände“ nimmt SSTV-Bilder mit, keine Tonaufnahmen
+rep = BK.BASE / "reports"; rep.mkdir(exist_ok=True)
+png, wav = rep / "t138_zz_sstv.png", rep / "t138_zz_usb.wav"
+png.write_bytes(b"\x89PNG test"); wav.write_bytes(b"RIFF test")
+try:
+    buf = io.BytesIO(); BK.write(buf, scope="data")
+    names = tarfile.open(fileobj=io.BytesIO(buf.getvalue())).getnames()
+    assert "reports/t138_zz_sstv.png" in names and "reports/t138_zz_usb.wav" not in names, [n for n in names if n.startswith("reports")]
+    buf = io.BytesIO(); BK.write(buf, scope="settings")
+    assert not any(n.startswith("reports/") for n in tarfile.open(fileobj=io.BytesIO(buf.getvalue())).getnames())
+finally:
+    png.unlink(); wav.unlink()
+src = Path(sys.argv[1]); js = (src / "web" / "app.js").read_text(); html = (src / "web" / "index.html").read_text()
+assert 'id="cleanupKeepSstv"' in html and "data-act=\"sstvcall\"" in js and "/api/sstv.adi?" in js and "/api/sstv-call/suggest?peak_id=" in js
+PY
+
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

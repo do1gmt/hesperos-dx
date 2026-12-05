@@ -146,6 +146,7 @@ def ensure_schema():
         ("segment_id", "TEXT"), ("mode", "TEXT"), ("sideband", "TEXT"),
         ("carrier_delta_hz", "REAL"), ("note", "TEXT"), ("rec_center_hz", "REAL"),
         ("audio", "TEXT"), ("audio_score", "REAL"),
+        ("sstv_call", "TEXT"),                                   # Rufzeichen auf dem SSTV-Bild (1.8.80, SWL-Log)
     ):
         try:
             db.execute(f"ALTER TABLE peak ADD COLUMN {col} {typ}")
@@ -812,7 +813,7 @@ def list_hits(params, with_total=False):
             seg_index[(b["name"], sg["id"])] = (sg, b["device"])
 
     sql = """SELECT p.id, p.rf_hz, p.snr_db, p.level_db, p.recording_path,
-                    COALESCE(p.protected,0) AS protected, p.segment_id, p.mode, p.sideband,
+                    COALESCE(p.protected,0) AS protected, p.segment_id, p.mode, p.sideband, p.sstv_call,
                     p.carrier_delta_hz, p.note, s.time, s.band, s.center_hz, s.noise_db, p.rec_center_hz,
                     p.audio, p.audio_score, COALESCE(p.interference, 0) AS interference,
                     (SELECT group_concat(w.label, ' · ') FROM watch_hit w WHERE w.peak_id = p.id) AS watch,
@@ -871,6 +872,7 @@ def list_hits(params, with_total=False):
     # Antenne je Scanfenster gibt es erst ab 1.7.18 (Spalte legt der Scanner an) – ältere Treffer: leer
     has_ant = "antenna" in {c[1] for c in db.execute("PRAGMA table_info(scan)")}
     sql = sql.replace("{ant}", "s.antenna" if has_ant else "NULL")
+    _ensure_sstv_call(db)
     rows = db.execute(sql, args).fetchall()
     total = None
     if with_total:
@@ -920,7 +922,7 @@ def list_hits(params, with_total=False):
             "segment_id": r["segment_id"], "mode": mode_v,
             "mode_label": MODE_LABELS.get(mode_v, mode_v),
             "sideband": r["sideband"], "carrier_delta_hz": r["carrier_delta_hz"],
-            "protected": bool(r["protected"]), "note": r["note"] or "",
+            "protected": bool(r["protected"]), "note": r["note"] or "", "sstv_call": r["sstv_call"] or "",
             "is_new": bool(new_from and r["band"] != "Satelliten" and new_from <= r["time"] < new_to),
             "files": files, "decodes": decode_summary(r["recording_path"]),
             "rec": Path(r["recording_path"]).stem if r["recording_path"] else "",
@@ -1843,13 +1845,39 @@ def delete_hit(peak_id, action="manual"):
             pass
 
 
+_sstv_col = [False]
+
+
+def _ensure_sstv_call(db):
+    """Spalte sstv_call (1.8.80) auch in Datenbanken, die ohne ensure_schema entstanden sind (Scanner, Tests)."""
+    if _sstv_col[0]:
+        return
+    try:
+        db.execute("ALTER TABLE peak ADD COLUMN sstv_call TEXT")
+        db.commit()
+    except sqlite3.OperationalError:
+        pass
+    _sstv_col[0] = True
+
+
+def keep_sstv(settings=None):
+    """„SSTV-Bilder beim Aufräumen behalten“ (1.8.80, Vorgabe an): selten, klein, oft für Diplome gebraucht."""
+    st = settings if settings is not None else load_settings()
+    return st.get("cleanup_keep_sstv", True) is not False
+
+
+def _kept(row, keep):
+    return bool(row["protected"]) or (keep and row["mode"] == "sstv")
+
+
 def delete_candidates(days):
     cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat(timespec="seconds")
+    keep = keep_sstv()
     db = db_connect()
-    rows = db.execute("""SELECT p.id, COALESCE(p.protected,0) AS protected, s.time
+    rows = db.execute("""SELECT p.id, COALESCE(p.protected,0) AS protected, p.mode, s.time
                          FROM peak p JOIN scan s ON s.id=p.scan_id WHERE s.time < ?""", (cutoff,)).fetchall()
     db.close()
-    return [r["id"] for r in rows if not r["protected"]], [r["id"] for r in rows if r["protected"]]
+    return [r["id"] for r in rows if not _kept(r, keep)], [r["id"] for r in rows if _kept(r, keep)]
 
 
 def bulk_delete(days):
@@ -1876,10 +1904,12 @@ def cleanup_start(days):
         if days:
             ids, kept = delete_candidates(days)
         else:
+            keep = keep_sstv()
             db = db_connect()
-            ids = [r[0] for r in db.execute("SELECT id FROM peak WHERE COALESCE(protected,0)=0").fetchall()]
-            kept = [r[0] for r in db.execute("SELECT id FROM peak WHERE COALESCE(protected,0)=1").fetchall()]
+            rows = db.execute("SELECT id, COALESCE(protected,0) AS protected, mode FROM peak").fetchall()
             db.close()
+            ids = [r["id"] for r in rows if not _kept(r, keep)]
+            kept = [r["id"] for r in rows if _kept(r, keep)]
         CLEANUP.update(running=True, done=0, total=len(ids), deleted=None, kept=len(kept), days=days, error=None,
                        started=time.time(), finished=None)
     action = f"older_than_{days}d" if days else "all_unprotected"
@@ -1905,12 +1935,100 @@ def cleanup_start(days):
 
 
 def delete_all_unprotected():
+    keep = keep_sstv()
     db = db_connect()
-    ids = [r[0] for r in db.execute("SELECT id FROM peak WHERE COALESCE(protected,0)=0").fetchall()]
+    ids = [r["id"] for r in db.execute("SELECT id, COALESCE(protected,0) AS protected, mode FROM peak").fetchall()
+           if not _kept(r, keep)]
     db.close()
     for pid in ids:
         delete_hit(pid, action="all_unprotected")
     return len(ids)
+
+
+CALL_RX = re.compile(r"^(?=.*\d)(?=.*[A-Z])[A-Z0-9]{1,4}(?:/[A-Z0-9]{1,8}){0,2}$|^(?=.*\d)[A-Z0-9]{3,8}(?:/[A-Z0-9]{1,4})?$")
+
+
+def set_sstv_call(peak_id, call):
+    """Rufzeichen auf dem SSTV-Bild eintragen (leer = entfernen). Mit Rufzeichen ist der Treffer geschützt – was ins
+    Hörer-Log soll, darf das Aufräumen nicht wegnehmen."""
+    call = str(call or "").strip().upper().replace(" ", "")
+    if call and (len(call) > 15 or not CALL_RX.match(call)):
+        raise ValueError(f"Rufzeichen unklar: {call}")
+    db = db_connect()
+    _ensure_sstv_call(db)
+    try:
+        r = db.execute("SELECT mode FROM peak WHERE id=?", (int(peak_id),)).fetchone()
+        if not r:
+            raise ValueError("Treffer nicht gefunden")
+        if r["mode"] != "sstv":
+            raise ValueError("Nur bei SSTV-Bildern")
+        if call:
+            db.execute("UPDATE peak SET sstv_call=?, protected=1 WHERE id=?", (call, int(peak_id)))
+        else:
+            db.execute("UPDATE peak SET sstv_call=NULL WHERE id=?", (int(peak_id),))
+        db.commit()
+    finally:
+        db.close()
+    APPLOG.log("INFO", "webapp", "sstv_call_set", peak_id=int(peak_id), call=call or None)
+    return call
+
+
+def sstv_call_suggest(peak_id):
+    """Vorschläge fürs Rufzeichen: früher eingetragene SSTV-Rufzeichen und Stationen, die um diese Zeit auf dem
+    Band gehört wurden (±3 h) – antippen statt tippen."""
+    db = db_connect()
+    _ensure_sstv_call(db)
+    try:
+        r = db.execute("SELECT s.time, s.band FROM peak p JOIN scan s ON s.id=p.scan_id WHERE p.id=?", (int(peak_id),)).fetchone()
+        if not r:
+            return []
+        prev = [x[0] for x in db.execute("""SELECT sstv_call, COUNT(*) n FROM peak WHERE sstv_call IS NOT NULL
+                                             GROUP BY sstv_call ORDER BY n DESC LIMIT 15""")]
+        heard = []
+        try:
+            t = datetime.fromisoformat(r["time"].replace("Z", "+00:00"))
+            if t.tzinfo is None:
+                t = t.replace(tzinfo=timezone.utc)
+            a, b = (t - timedelta(hours=3)).isoformat(timespec="seconds"), (t + timedelta(hours=3)).isoformat(timespec="seconds")
+            ST.ensure_tables(db)
+            heard = [x[0] for x in db.execute("""SELECT call FROM heard WHERE band=? AND time BETWEEN ? AND ?
+                                                 GROUP BY call ORDER BY MAX(time) DESC LIMIT 20""", (r["band"], a, b))]
+        except Exception:
+            pass
+        out = []
+        for c in prev + heard:
+            if c and c not in out:
+                out.append(c)
+        return out[:25]
+    finally:
+        db.close()
+
+
+def sstv_adif(start, end, freqs=None, sat=""):
+    """Hörer-Log (ADIF) der SSTV-Bilder mit Rufzeichen in einem Zeitraum – z. B. für die Urkunde eines Marathons.
+    freqs (MHz): nur Bilder auf diesen Frequenzen (±5 kHz); sat: nur Satelliten-Bilder."""
+    a = datetime.fromtimestamp(float(start), timezone.utc).isoformat(timespec="seconds")
+    b = datetime.fromtimestamp(float(end), timezone.utc).isoformat(timespec="seconds")
+    db = db_connect()
+    _ensure_sstv_call(db)
+    try:
+        rows = db.execute("""SELECT p.id, p.rf_hz, p.snr_db, p.sstv_call, p.note, s.time, s.band FROM peak p
+                             JOIN scan s ON s.id=p.scan_id WHERE p.mode='sstv' AND p.sstv_call IS NOT NULL
+                             AND s.time BETWEEN ? AND ? ORDER BY s.time""", (a, b)).fetchall()
+    finally:
+        db.close()
+    fq = [float(f) * 1e6 for f in (freqs or []) if str(f).strip()]
+    out = []
+    for r in rows:
+        if fq and not any(abs(r["rf_hz"] - f) <= 5000 for f in fq):
+            continue
+        if sat and r["band"] != "Satelliten":
+            continue
+        t = str(r["time"]).replace("+00:00", "")
+        out.append({"call": r["sstv_call"], "time": t, "freq_hz": r["rf_hz"], "mode": "SSTV", "grid": "",
+                    "snr": r["snr_db"], "comment": (r["note"] or "").strip()})
+    st = load_settings()
+    return ST.adif(out, st.get("my_call", ""), st.get("my_locator", "")), len(out)
 
 
 def set_protected(peak_id, value):
@@ -3015,6 +3133,22 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(fm_stations(int(qs.get("days", 0) or 0)))
             if path == "/api/activity":
                 return self.send_json(activity(max(1, min(int(qs.get("days", 30) or 30), 365))))
+            if path == "/api/sstv.adi":
+                # Hörer-Log der SSTV-Bilder mit Rufzeichen eines Zeitraums (SSTV-Termine → ↓ ADIF, 1.8.80)
+                body_s, n_ = sstv_adif(float(qs.get("start", 0)), float(qs.get("end", time.time())),
+                                       [f for f in str(qs.get("freqs", "")).split(",") if f], qs.get("sat", ""))
+                body = body_s.encode("utf-8")
+                name = re.sub(r"[^A-Za-z0-9_-]+", "_", str(qs.get("name") or "sstv"))[:40].strip("_") or "sstv"
+                self.send_response(200)
+                self.send_header("Content-Type", "text/plain; charset=utf-8")
+                self.send_header("Content-Disposition", f'attachment; filename="hesperosdx_{name}_swl.adi"')
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                APPLOG.log("INFO", "webapp", "sstv_adif_downloaded", count=n_)
+                return
+            if path == "/api/sstv-call/suggest":
+                return self.send_json({"calls": sstv_call_suggest(int(qs.get("peak_id", 0)))})
             if path == "/api/stations.adi":
                 days = _period_days(qs, 30)
                 body = stations_adif(days, qs.get("q", ""), qs.get("band", "")).encode("utf-8")
@@ -3953,6 +4087,14 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/live/state":
                 # Frequenz/Betriebsart/Raster und „Zuletzt gehört“ merken (auch ohne laufenden Empfang)
                 return self.send_json({"ok": True, "state": live_state_update(data, force=bool(data.get("history")))})
+            if path == "/api/sstv-call":
+                return self.send_json({"ok": True, "call": set_sstv_call(data.get("peak_id"), data.get("call", ""))})
+            if path == "/api/cleanup/keep-sstv":
+                st = read_json(SETTINGS, {})
+                st["cleanup_keep_sstv"] = bool(data.get("on", True))
+                write_json(SETTINGS, st)
+                APPLOG.log("INFO", "webapp", "cleanup_keep_sstv_set", on=st["cleanup_keep_sstv"])
+                return self.send_json({"ok": True, "on": st["cleanup_keep_sstv"]})
             if path == "/api/protect-hit":
                 set_protected(int(data["peak_id"]), bool(data.get("protected", True)))
                 return self.send_json({"ok": True})

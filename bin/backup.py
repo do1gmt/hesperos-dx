@@ -3,7 +3,7 @@
 
 Umfang
   settings  config/ (ohne Vorlagen), Geräteregister, Satelliten-Statistik und -Ergebnisse, kleine Zustände
-  data      + Datenbanken (Treffer, Stationen, UKW-Sender, Störlinien, Systemverlauf)
+  data      + Datenbanken (Treffer, Stationen, UKW-Sender, Störlinien, Systemverlauf) und die SSTV-Bilder (ab 1.8.80)
   all       + recordings/ und reports/ (Ton, I/Q, Wasserfälle, SSTV-Bilder – kann groß sein)
 
 Die Datenbanken werden über die Sicherungsfunktion von SQLite kopiert: stimmig, auch wenn gerade
@@ -238,8 +238,10 @@ def sizes():
     s = sum(p.stat().st_size for _, p in _config_files(True) if isinstance(p, Path))
     s += sum((BASE / "data" / f).stat().st_size for f in DATA_SMALL if (BASE / "data" / f).exists())
     d = sum((BASE / "data" / f).stat().st_size for f in DATABASES if (BASE / "data" / f).exists())
-    r = sum(p.stat().st_size for top in ("recordings", "reports") for _, p in _walk(top))
-    return {"settings": s, "data": s + d, "all": s + d + r}
+    rep = _walk("reports")
+    r = sum(p.stat().st_size for _, p in _walk("recordings") + rep)
+    sv = sum(p.stat().st_size for n, p in rep if n.endswith("_sstv.png"))
+    return {"settings": s, "data": s + d + sv, "all": s + d + r}
 
 
 def _db_snapshot(name, tmpdir):
@@ -280,6 +282,8 @@ def write(fileobj, scope="data", secrets="none", stream=False):
                     files.append((f"data/{name}", snap))
         if scope == "all":
             files += _walk("recordings") + _walk("reports")
+        elif scope == "data":                           # SSTV-Bilder immer mit (klein, selten, fürs Hörer-Log) – 1.8.80
+            files += [x for x in _walk("reports") if x[0].endswith("_sstv.png")]
         manifest = {"format": FORMAT, "app": "Hesperos DX", "version": _version(),
                     "created": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "host": socket.gethostname(),
                     "call": st.get("my_call", ""), "locator": st.get("my_locator", ""), "scope": scope,

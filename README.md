@@ -95,7 +95,12 @@ shortwave.
   AMSAT-UK (dates, times, frequency, mode, link to the announcement), plus your own entries – for a satellite (chosen
   from the list, its frequencies preselected) or for **ground stations** on HF/VHF such as the *NY SSTV Marathon*
   (title, any number of frequencies tapped from the usual SSTV frequencies incl. the MP-N ones, or added by hand;
-  date and time with pickers, empty time = whole day; images received on those frequencies ±5 kHz are counted) and what was received
+  date and time with pickers, empty time = whole day; images received on those frequencies ±5 kHz are counted).
+  **Listeners log for SSTV:** the callsign on an image is entered in the hit card (*Callsign on the image*, with
+  suggestions from earlier entries and stations heard on that band around that time) – the hit is then protected.
+  *↓ ADIF* at an event (running or ended) downloads the SSTV images with callsign of that period (ground stations: on
+  its frequencies) as an SWL log, e.g. for a certificate. SSTV images are kept when cleaning up (*System → Cleanup →
+  Keep SSTV images*, on by default) and are part of every backup from *+ data* upwards and what was received
   here in the last 48 h. **Alert to your phone:** before an event (15 min – 2 h, default 30 min, chosen in the card)
   and when it starts, once per event, by mail/push – always at once, never collected into a digest; switchable under
   *Settings → Notifications → "SSTV event"*. If "Satellites" is off in *Bands & modes*, the message says that

@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.8.80 – 2026-12-05
+
+- **SSTV for the listeners log:** SSTV hit cards get a field *Callsign on the image* (suggestions: earlier entries and
+  stations heard on that band ±3 h); entering a callsign protects the hit. *↓ ADIF* at every running or ended SSTV
+  event downloads the images with callsign of that period as an SWL log (CALL, date, time, band, frequency, MODE SSTV,
+  SWL Y, the image mode as comment; ground-station events only their frequencies ±5 kHz) – e.g. for the certificate
+  of the NY SSTV Marathon. Logged as `sstv_call_set`, `sstv_adif_downloaded`.
+- **SSTV images no longer disappear when cleaning up:** new option *Keep SSTV images when cleaning up* (on by
+  default) for the automatic and the one-off cleanup. Before, an automatic cleanup after 7 days also took the images
+  of an event still running.
+- **Backups: SSTV images are now part of *+ data*** (before only of *+ recordings*); audio and I/Q stay with
+  *+ recordings*. The size shown for *+ data* includes them.
+- Self-test section 138.
+
 ## 1.8.79 – 2026-12-05
 
 - **SSTV events for ground stations** (e.g. *NY SSTV Marathon*, 14–31 Dec, all HF/VHF SSTV frequencies): *Add an event

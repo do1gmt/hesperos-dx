@@ -454,7 +454,7 @@ def adif(rows, my_call="", my_grid=""):
                + _f("FREQ", f"{float(r['freq_hz'] or 0) / 1e6:.6f}") + _f("GRIDSQUARE", r["grid"] or "")
                + (_f("RST_RCVD", f"{int(round(r['snr'])):+d}") if r["snr"] is not None else "")
                + _f("STATION_CALLSIGN", my_call) + _f("MY_GRIDSQUARE", my_grid) + _f("SWL", "Y")
-               + _f("COMMENT", "SWL Hesperos DX") + "<EOR>\n")
+               + _f("COMMENT", ("SWL Hesperos DX" + (f" · {r['comment']}" if r.get("comment") else ""))[:200]) + "<EOR>\n")
         out.append(rec)
     return "".join(out)
 
