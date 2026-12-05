@@ -6198,5 +6198,28 @@ assert "return SIO.read(path, default)" in w and "SIO.write(path, data)" in w
 assert "SIO.write(path, st)" in (src / "bin" / "wavelog.py").read_text() and "SIO.update(p, fix)" in (src / "bin" / "backup.py").read_text()
 PY
 
+echo "== 156 Einfacher Installer get.sh: prüfen, nur Auswahl-Nummern, git, holen, einrichten bzw. aktualisieren; install.sh prüft das Dashboard"
+G="$(mktemp -d)"
+if command -v git >/dev/null && bash -n "$SRC/get.sh" && bash -n "$SRC/install.sh" && (
+    set -e
+    mkdir -p "$G/src" "$G/bin"
+    cp "$SRC/get.sh" "$G/src/"; mkdir -p "$G/src/bin"
+    printf '#!/bin/bash\necho "INSTALL $*" > "%s/ran"\n' "$G" > "$G/src/install.sh"
+    printf '#!/bin/bash\necho "UPDATE" > "%s/ran"\n' "$G" > "$G/src/bin/update.sh"
+    chmod +x "$G/src/install.sh"
+    git -C "$G/src" init -q && git -C "$G/src" add -A && git -C "$G/src" -c user.email=t@t -c user.name=t commit -qm t
+    printf '#!/bin/bash\n[ "$1" = -v ] && exit 0\nexec "$@"\n' > "$G/bin/sudo"; chmod +x "$G/bin/sudo"
+    out="$(PATH="$G/bin:$PATH" HSP_GET_TEST=1 HSP_REPO_URL="$G/src" HSP_DIR="$G/home/HesperosDX" bash "$G/src/get.sh" --yes --lang de --no-upgrade 2>&1 < /dev/null)"
+    echo "$out" | grep -q "Hesperos DX geholt" && grep -q "INSTALL --lang de --port 8080" "$G/ran" && [ -d "$G/home/HesperosDX/.git" ]
+    out="$(PATH="$G/bin:$PATH" HSP_GET_TEST=1 HSP_REPO_URL="$G/src" HSP_DIR="$G/home/HesperosDX" bash "$G/src/get.sh" --yes --lang en --no-upgrade 2>&1 < /dev/null)"
+    echo "$out" | grep -q "already here" && grep -q "UPDATE" "$G/ran"                      # schon da: aktualisieren
+    mkdir -p "$G/other"
+    ! PATH="$G/bin:$PATH" HSP_GET_TEST=1 HSP_REPO_URL="$G/src" HSP_DIR="$G/other" bash "$G/src/get.sh" --yes --lang de --no-upgrade >/dev/null 2>&1 < /dev/null   # fremder Ordner: Abbruch
+    grep -q 'read -r -p "  \[$def\] > " a < "$TTY"' "$SRC/get.sh"                              # Eingaben vom Terminal, nur Nummern
+    grep -q '/api/ping' "$SRC/install.sh" && grep -q 'modprobe -r dvb_usb_rtl28xxu' "$SRC/install.sh"
+    grep -q 'get.sh' "$SRC/README.md"
+); then ok "frisch: geprüft, geholt, install.sh mit Sprache und Port; schon da: Update; fremder Ordner: Abbruch ohne Änderung; Eingaben nur als Nummer vom Terminal; install.sh gibt den Stick frei und prüft, ob das Dashboard antwortet"; else bad "Installer get.sh"; fi
+rm -rf "$G"
+
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

@@ -428,14 +428,21 @@ FT8/FT4, CW/RTTY and SSTV detection as with the PMSDR. There is no gain control 
 Imager), network (cable recommended, Wi-Fi works) and an RTL-SDR stick. Set user, password, Wi-Fi and SSH in the
 Imager before writing the card, then log in by SSH.
 
-**1. Bring the system up to date and install git** (git is not part of the Lite image):
+**The easy way – one command** (since 1.8.99):
+```bash
+curl -fsSL https://raw.githubusercontent.com/do1gmt/hesperos-dx/main/get.sh -o get.sh && bash get.sh
+```
+`get.sh` first checks that everything fits – system, 64 bit, memory, at least 2 GB free, internet, whether an
+RTL-SDR stick is plugged in – and stops with a plain explanation if something is missing. Then it asks only with
+numbers to choose from: language, whether to update Raspberry Pi OS first (recommended on a fresh system), and the
+port (8080, 8090, 8000 or 8888 – ports in use are marked). It installs git if needed, fetches Hesperos DX into
+`~/HesperosDX` and runs `./install.sh`. If Hesperos DX is already there, it offers to bring it up to date or to set
+the system up again (settings and data stay). Without questions: `bash get.sh --yes --lang de`.
+
+**By hand** (same result):
 ```bash
 sudo apt update && sudo apt full-upgrade -y
 sudo apt install -y git
-```
-
-**2. Get Hesperos DX and install it:**
-```bash
 git clone https://github.com/do1gmt/hesperos-dx.git HesperosDX
 cd HesperosDX
 ./install.sh            # asks once for the language (Deutsch / English); ./install.sh --lang de asks nothing
@@ -445,7 +452,8 @@ The installer asks only for the language – messages and the dashboard are set 
 Everything it sets up on the system is in `bin/setup_system.sh`, which runs again on every update. It
 - installs the Debian packages: Python with numpy, scipy, matplotlib, Pillow, soundfile, sgp4; `rtl-sdr` (programs
   and USB access for the stick – **no separate driver is needed**), `multimon-ng` (APRS, POCSAG), sqlite3,
-  alsa-utils, avahi (name in the network), build tools and `iw`;
+  alsa-utils, avahi (name in the network), build tools, `iw`, cifs-utils/ntfs-3g (backup to a share or stick) and
+  `rclone` (backup to a server or cloud);
 - blacklists the DVB-T TV driver of the kernel that would otherwise grab the stick;
 - builds **ft8_lib** for FT8/FT4 (shortwave, 6 m, 2 m, 70 cm) in `~/ft8_lib`;
 - creates `config/scanner.json` and `config/web_settings.json`;
@@ -461,9 +469,11 @@ Everything it sets up on the system is in `bin/setup_system.sh`, which runs agai
 For the PMSDR the set-up builds its control program from the bundled source (GPL-3) and sets up its service with
 hotplug – plug in the PMSDR and it is ready (see [docs/pmsdr.md](docs/pmsdr.md)).
 
-**3. Re-plug the stick** (or reboot) – until then the old TV driver may still hold it.
+**The stick:** if the old TV driver holds a stick that was already plugged in, the installer releases it; only if
+that fails does it ask you to re-plug the stick (or reboot). At the end it checks that the dashboard answers and
+shows its address – or says that it does not answer yet and where to look.
 
-**4. Open the dashboard:** `http://hesperosdx.local:8080/` or `http://<IP-of-the-Pi>:8080/` (Android phones often do
+**Open the dashboard:** `http://hesperosdx.local:8080/` or `http://<IP-of-the-Pi>:8080/` (Android phones often do
 not resolve `.local` – use the IP there; `hostname -I` on the Pi shows it). Then, all in the dashboard:
 - *Settings → Station*: locator, callsign, country/band plan (language: *Settings → Access & view*);
 - *Settings → Access & view → Access protection*: a password (recommended – without it everyone in your network can use it);
@@ -472,7 +482,7 @@ not resolve `.local` – use the IP there; `hostname -I` on the Pi shows it). Th
 - *Settings → Alerts → Notifications*: mail or push, if wanted;
 - choose bands and satellites on the *Scan* page and start a scan.
 
-**Check the installation** (optional): `bash devtools/selftest.sh` runs about 40 checks against simulated signals
+**Check the installation** (optional): `bash devtools/selftest.sh` runs more than 150 checks against simulated signals
 in a temporary copy – your installation is not touched. Everything it needs is installed or bundled.
 
 **Updates** come from GitHub: *System → Status → "Update now"* in the dashboard, or `bin/update.sh` by SSH. Both
@@ -510,6 +520,7 @@ shrunk with `devtools/shrink_screenshots.sh` before they go in (git keeps every 
 
 | Path | Content |
 |---|---|
+| `get.sh`, `install.sh` | installer for a fresh Pi (checks, choices, fetch) and the set-up it runs |
 | `config/scanner.default.json` | default band plan and receiver settings (copied to `config/scanner.json` on first start) |
 | `config/scanner.json` | your local copy – PPM correction, gain, sound card, `allow_restricted_bands`; HF receiver name and antenna are set under *System → Devices* (stored here as `device_labels`/`antennas`), the antenna of each RTL stick in its device entry |
 | `config/web_settings.json` | dashboard settings, locator, mail account (**contains your SMTP password, never commit it**) |

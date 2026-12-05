@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.8.99 – 2026-12-05
+
+- **Easy installer `get.sh`:** one command on a fresh Pi
+  (`curl -fsSL https://raw.githubusercontent.com/do1gmt/hesperos-dx/main/get.sh -o get.sh && bash get.sh`).
+  It checks system, 64 bit, memory, free space (at least 2 GB), internet and whether a stick is plugged in, and
+  stops with a plain explanation when something is missing. Questions only as numbers to choose from: language,
+  update Raspberry Pi OS first (recommended), port (8080/8090/8000/8888, ports in use are marked and refused).
+  Installs git when missing, fetches Hesperos DX and runs `./install.sh`; if it is already installed: bring it up to
+  date or set the system up again. Without questions: `--yes`.
+- **`install.sh`:** releases a stick that the old TV driver still holds (no re-plugging needed), and at the end checks
+  that the dashboard really answers on its port – „Done – Hesperos DX is running“ with the address, or a clear note
+  where to look.
+- README: installation rewritten around `get.sh`; self-test section 156.
+
 ## 1.8.98 – 2026-12-05
 
 - **Settings no longer overwrite each other:** every change of `config/web_settings.json` goes through the new
