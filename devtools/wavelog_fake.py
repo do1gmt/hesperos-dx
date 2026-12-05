@@ -2,6 +2,10 @@
 """Nachgestelltes Wavelog für Tests (Selbsttest, Oberfläche): api/version, api/station_info/<key>, api/get_contacts_adif
 und eine kleine Länderdatei unter /cty.dat. Schlüssel: „testkey“. Aufruf: python3 devtools/wavelog_fake.py PORT
 
+API v2 (1.8.97): /api/v2/token, /api/v2/station, /api/v2/qso?format=adif (since_id, per_page) mit Bearer-Schlüssel
+„wl2_testtoken“ (Rechte qso:read, station:read; läuft in 5 Tagen ab), „wl2_noscope“ (nur qso:read) und
+„wl2_expired“ (abgelaufen). PER_PAGE_MAX kann ein Test kleiner setzen, um das Seitenweise-Holen zu prüfen.
+
 QSOs: Station 1 hat drei (DL, Kanaren, Sizilien), Station 2 eins (USA). fetchfromid liefert nur QSOs mit größerer
 ID. Mit /add?station=1&call=XYZ&lotw=Y kommt ein weiteres dazu (für Abruf „nur neue“)."""
 import json
@@ -10,6 +14,8 @@ import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 KEY = "testkey"
+V2 = {"wl2_testtoken": ["qso:read", "station:read", "lookup:read"], "wl2_noscope": ["qso:read"]}
+PER_PAGE_MAX = 5000
 QSOS = [
     {"id": 10, "station": 1, "call": "DL1ABC", "qso_date": "20261201", "time_on": "101500", "band": "20m", "mode": "FT8",
      "gridsquare": "JO31", "dxcc": "230", "country": "Federal Republic of Germany", "lotw_qsl_rcvd": "Y"},
@@ -57,8 +63,40 @@ class H(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(b)
 
+    def _v2(self, u):
+        auth = self.headers.get("Authorization") or ""
+        tok = auth[7:] if auth.startswith("Bearer ") else ""
+        if tok == "wl2_expired":
+            return self._json({"error": {"code": "token_expired", "message": "Token expired", "details": {}}}, 401)
+        if tok not in V2:
+            return self._json({"error": {"code": "invalid_token", "message": "Invalid token", "details": {}}}, 401)
+        res = u.path[len("/index.php/api/v2/"):]
+        q = dict(urllib.parse.parse_qsl(u.query))
+        meta = {"timestamp": "2026-12-05T20:00:00Z", "resource": res, "method": "GET"}
+        if res == "token":
+            import time as _t
+            exp = _t.strftime("%Y-%m-%d %H:%M:%S", _t.gmtime(_t.time() + 5 * 86400))
+            return self._json({"data": {"id": 1, "name": "hesperos", "owner": "DL0TST", "user_id": 1, "scopes": V2[tok],
+                                        "expires_at": exp}, "meta": meta})
+        need = {"station": "station:read", "qso": "qso:read"}.get(res)
+        if not need:
+            return self._json({"error": {"code": "not_found", "message": "not found", "details": {}}}, 404)
+        if need not in V2[tok]:
+            return self._json({"error": {"code": "insufficient_scope", "message": f"Token is missing the required scope: {need}", "details": {}}}, 403)
+        if res == "station":
+            return self._json({"data": [{"id": 1, "uuid": "a", "name": "Home", "callsign": "DL0TST", "gridsquare": "JO31", "active": True},
+                                        {"id": 2, "uuid": "b", "name": "Portable", "callsign": "DL0TST/P", "gridsquare": "JO40", "active": False}],
+                               "meta": meta})
+        sids = {int(x) for x in str(q.get("station_id") or "1,2").split(",") if x.isdigit()}
+        start, per = int(q.get("since_id") or 0), min(int(q.get("per_page") or 1000), PER_PAGE_MAX)
+        rows = sorted((x for x in QSOS if x["station"] in sids and x["id"] > start), key=lambda x: x["id"])[:per]
+        return self._json({"data": {"exported": len(rows), "lastfetchedid": max([x["id"] for x in rows], default=start),
+                                    "adif": adif(rows) if rows else None}, "meta": meta})
+
     def do_GET(self):
         u = urllib.parse.urlsplit(self.path)
+        if u.path.startswith("/index.php/api/v2/"):
+            return self._v2(u)
         if u.path == "/cty.dat":
             b = cty().encode("latin-1")
             self.send_response(200)

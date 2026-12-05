@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.8.97 – 2026-12-05
+
+- **Wavelog API v2:** a key starting with `wl2_` (Wavelog 3.1 or later) is detected automatically and used with the
+  v2 API – Bearer header, token check (rights *qso:read* and *station:read*, expiry), station locations from
+  `/api/v2/station`, QSOs as ADIF from `/api/v2/qso` page by page from the last ID. Other keys keep using v1.
+  Clear messages for a missing right, an expired, an invalid key and rate limiting. The logbook card shows until
+  when the key is valid; a notice two weeks before it expires, gone again with a new key.
+- Fix: typing the key while the address was still being saved could empty the key field again („enter address and
+  key first“). Two saves of the logbook settings at the same time no longer overwrite each other.
+- `devtools/wavelog_fake.py` speaks API v2 too. Self-test section 154.
+
 ## 1.8.96 – 2026-12-05
 
 - **Overview without half-empty tiles (PC):** fixed arrangement in six columns – *Now* and *Next passes* side by

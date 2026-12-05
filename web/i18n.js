@@ -336,6 +336,17 @@
     'Passwort gesetzt': 'Password set', 'Zugangsschutz ausgeschaltet': 'Access protection switched off',
     // 1.8.63
     "afu.tools": "afu.tools", "Relais in der Nähe": "Repeaters nearby", "Relais": "Repeater", "Ort": "Location", "Ausgabe": "Output", "Ton": "Tone", "Schlüssel": "Key", "Umkreis": "Radius", "Jetzt abrufen": "Fetch now", "Schlüssel entfernen": "Remove key", "Offene Datenquelle für Amateurfunk (afu.tools/api). Mit einem kostenlosen Schlüssel aus deinem afu.tools-Konto holt Hesperos DX einmal am Tag die Relais im Umkreis deines Locators: Treffer auf einer Relaisausgabe zeigen dann Rufzeichen und Standort des Relais, und unter „Eigene Frequenzen“ lassen sich Relais in der Nähe mit einem Klick übernehmen. Außerdem fragt er für gehörte Stationen, die selbst keinen Locator senden, deren Standort nach (aus PSK Reporter und RBN) – so bekommen sie Entfernung und Kartenpunkt. Der Schlüssel bleibt auf dem Pi – er wird nie angezeigt, nicht protokolliert und nicht ins einfache Backup geschrieben.": "Open data source for amateur radio (afu.tools/api). With a free key from your afu.tools account Hesperos DX fetches the repeaters around your locator once a day: hits on a repeater output then show the repeater's callsign and site, and under “Own frequencies” nearby repeaters can be added with one click. For heard stations that do not send a locator themselves it also asks for their location (from PSK Reporter and RBN) – so they get a distance and a point on the map. The key stays on the Pi – it is never shown, not logged and not written into the simple backup.", "Tonangaben stammen aus den Freitextfeldern der Quellen und sind von den Betreibern gepflegt. Nicht jeder Eintrag ist aktuell.": "Tone details come from the free-text fields of the sources and are maintained by the operators. Not every entry is up to date.", "afu.tools: Einstellung geändert": "afu.tools: setting changed", "afu.tools: Relais abgerufen": "afu.tools: repeaters fetched", "afu.tools: Abruf fehlgeschlagen": "afu.tools: fetch failed", "Schlüssel ungültig oder abgelaufen (afu.tools: 401)": "Key invalid or expired (afu.tools: 401)", "kein Zugriff (afu.tools: 403)": "no access (afu.tools: 403)", "zu viele Abfragen – später wieder (afu.tools: 429)": "too many requests – try again later (afu.tools: 429)", "Schlüssel sieht nicht richtig aus (eine Zeile ohne Leerzeichen)": "The key does not look right (one line without spaces)",
+    // 1.8.97
+    'Schlüssel ungültig (Wavelog API v2)': 'Key invalid (Wavelog API v2)',
+    'Schlüssel abgelaufen – in Wavelog (Benutzermenü → API) einen neuen anlegen': 'Key expired – create a new one in Wavelog (user menu → API)',
+    'Schlüssel ohne die nötigen Rechte – in Wavelog „qso:read“ und „station:read“ ankreuzen': 'Key lacks the required rights – tick “qso:read” and “station:read” in Wavelog',
+    'Schlüssel darf diesen Stationsstandort nicht lesen': 'Key may not read this station location',
+    'keine Wavelog-API v2 unter dieser Adresse (Wavelog ab 3.1 nötig)': 'no Wavelog API v2 at this address (Wavelog 3.1 or later needed)',
+    '). Ab Wavelog 3.1 geht auch ein Schlüssel der API v2 (beginnt mit': '). From Wavelog 3.1 on, an API v2 key works too (starts with',
+    'anlegen (Benutzermenü →': 'key (user menu →', 'Dein eigenes': 'Your own', ', Rechte': ', rights', 'und': 'and', ') – Hesperos erkennt ihn von selbst.': ') – Hesperos detects it by itself.', 'Schlüssel API v2': 'API v2 key',
+    'unerwartete Antwort von Wavelog API v2': 'unexpected answer from Wavelog API v2', 'Wavelog-Schlüssel erneuert': 'Wavelog key renewed',
+    'Danach holt Hesperos keine QSOs mehr aus dem Logbuch.': 'After that Hesperos fetches no more QSOs from the logbook.',
+    'In Wavelog (Benutzermenü → API) einen neuen v2-Schlüssel mit „qso:read“ und „station:read“ anlegen und unter Einstellungen → Dienste & Teilen → Logbuch (Wavelog) eintragen.': 'Create a new v2 key with “qso:read” and “station:read” in Wavelog (user menu → API) and enter it under Settings → Services & sharing → Logbook (Wavelog).',
     // 1.8.95
     'Nächste Überflüge': 'Next passes', 'MeshCore-Nodes': 'MeshCore nodes', 'wird berechnet …': 'calculating …', 'am Himmel': 'in the sky',
     'Eine Sicherung läuft gerade – bitte warten': 'A backup is running – please wait', 'Sicherung von Hand fehlgeschlagen': 'Manual backup failed',
@@ -539,6 +550,9 @@
 
   // Textteile mit eingesetzten Werten (Reihenfolge zählt)
   const P = [
+    [/^Schlüssel ohne die nötigen Rechte – in Wavelog noch (.+) ankreuzen$/, (m, x) => 'Key lacks the required rights – also tick ' + x.replace(/ und /g, ' and ') + ' in Wavelog'],
+    [/^Wavelog bremst die Abfragen \(wieder in (\d+) s\)$/, 'Wavelog is rate-limiting (again in $1 s)'], [/^Wavelog bremst die Abfragen$/, 'Wavelog is rate-limiting'],
+    [/^Wavelog-Schlüssel läuft am (.+) ab$/, 'Wavelog key expires on $1'],
     [/^Nodes bekannt · (\d+) Nachrichten in 24 h$/, 'nodes known · $1 messages in 24 h'],
     [/^✓ gesichert: (.+)$/, '✓ backed up: $1'],
     [/^✓ Sicherungen gehen per (.+) auf ?$/, '✓ Backups go via $1 to'], [/^ zuletzt nicht erreichbar \((.*)\)\.$/, ' last not reachable ($1).'],

@@ -773,6 +773,12 @@ address (as in the browser, e.g. `https://log.example.org`; without `https://` i
 API key that is **read only** (Wavelog: user menu → API), then *Check connection*. Wavelog's version and your station
 locations appear as ticks – tick the ones that are yours. Hesperos never writes anything to the logbook.
 
+**API v2** (since 1.8.97, Wavelog 3.1 or later): a key that starts with `wl2_` is recognised by itself and used with
+the v2 API (`Authorization: Bearer`, `/api/v2/token`, `/api/v2/station`, `/api/v2/qso?format=adif` page by page from
+`since_id`); any other key keeps using v1. A v2 key needs the rights *qso:read* and *station:read* – a missing right,
+an expired or an invalid key is reported in plain words. The card shows until when the key is valid; two weeks
+before it expires a notice appears, and it goes away once a new key is entered.
+
 - **Fetching:** every 15 minutes, hourly (default), every 3 hours, once a day or not at all – each time only the
   QSOs since the last fetch (`api/get_contacts_adif` with `fetchfromid`, per station location). Once a night
   (02–05 local time of the Pi) everything again, so confirmations (LoTW, card, eQSL), corrections and deleted

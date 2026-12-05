@@ -5,6 +5,10 @@ Hesperos holt die QSOs der gewählten Stationsstandorte über die Lese-API von W
 sie in die Tabelle wl_qso der Datenbank. Gebraucht wird ein Schlüssel „nur lesen“ (Wavelog → API); Hesperos schreibt
 nie etwas ins Logbuch.
 
+API v2 (1.8.97, ab Wavelog 3.1): Beginnt der Schlüssel mit „wl2_“, spricht Hesperos die v2-API an (Authorization: Bearer,
+/api/v2/token, /api/v2/station, /api/v2/qso?format=adif mit since_id) – sonst wie bisher v1. Ein v2-Schlüssel braucht
+die Rechte qso:read und station:read; läuft er ab, kommt zwei Wochen vorher ein Hinweis.
+
 * Abruf je nach Einstellung alle 15 min, stündlich, alle 3 h oder einmal am Tag – jeweils nur die QSOs seit dem
   letzten Abruf (lastfetchedid je Standort).
 * Einmal in der Nacht (2–5 Uhr Ortszeit des Pi) alles neu: so kommen Bestätigungen (LoTW, Karte, eQSL), Korrekturen
@@ -83,18 +87,38 @@ def check_key(k):
     return k
 
 
+def api_version(key):
+    """„v2“ für einen Schlüssel der API v2 (wl2_…), sonst „v1“ – Wavelog nimmt keinen der beiden für die andere API."""
+    return "v2" if str(key or "").startswith("wl2_") else "v1"
+
+
+V2_SCOPES = ("qso:read", "station:read")
+EXPIRY_WARN_S = 14 * 86400
+
+
 def public_config(settings=None):
     """Fürs Dashboard: ohne Schlüssel, nur ob einer gesetzt ist; dazu der Stand des Abrufs."""
     c = config(settings)
     st = state()
     return {"url": c["url"], "has_key": bool(c["api_key"]), "stations": c["stations"], "interval": c["interval"],
             "intervals": list(INTERVALS), "station_list": st.get("station_list") or [], "version": st.get("version"),
+            "api": api_version(c["api_key"]) if c["api_key"] else None, "expires": st.get("expires") if c["api_key"] else None,
             "last": st.get("last"), "last_full": st.get("last_full"), "error": st.get("error"),
             "error_since": st.get("error_since"), "fetching": _LOCK.locked(), "summary": st.get("summary"),
             "cty": __import__("cty").info()}
 
 
+_SAVE_LOCK = threading.Lock()
+
+
 def save(data, settings_path=None):
+    """Wie _save, aber nacheinander: Adresse und Schlüssel kommen oft gleichzeitig (Feld verlassen + Knopf) – ohne Sperre
+    überschrieb die eine Anfrage die andere (1.8.97)."""
+    with _SAVE_LOCK:
+        return _save(data, settings_path)
+
+
+def _save(data, settings_path=None):
     """Einstellungen → Logbuch (Wavelog). Schlüssel nur bei echter Eingabe (leer bleibt der alte), clear_key entfernt
     ihn samt abgeholten QSOs; andere Adresse = anderes Logbuch (QSOs verworfen); Standorte ab-/zugewählt: deren QSOs
     weg bzw. beim nächsten Abruf alle. Rückgabe (Einstellungen, Liste der Änderungen fürs Protokoll – ohne Werte)."""
@@ -118,6 +142,12 @@ def save(data, settings_path=None):
     elif str(data.get("api_key") or "").strip():
         c["api_key"] = check_key(data["api_key"])
         changed.append("Schlüssel gesetzt")
+        ws = state()
+        if ws.pop("expires", None) is not None or ws.pop("expires_checked", None) is not None:
+            ws.pop("expires_checked", None)
+            _save_state(ws)                              # neuer Schlüssel: Ablauf beim nächsten Abruf neu lesen
+        if api_version(c["api_key"]) == "v1":
+            _expiry_notice(None)
     if "interval" in data:
         iv = int(data.get("interval") or 0)
         if iv not in INTERVALS:
@@ -158,7 +188,7 @@ def save(data, settings_path=None):
 def remember_test(res):
     """Ergebnis von „Verbindung prüfen“ (Version, Standorte) für die Auswahl im Dashboard merken."""
     ws = state()
-    ws.update(version=res.get("version"), station_list=res.get("stations") or [], tested=time.time())
+    ws.update(version=res.get("version"), station_list=res.get("stations") or [], tested=time.time(), expires=res.get("expires"))
     _save_state(ws)
 
 
@@ -186,8 +216,72 @@ def _api(url, name, payload=None, timeout=60):
         raise RuntimeError("keine Antwort von Wavelog (Adresse prüfen – kommt eine Anmeldeseite?)") from None
 
 
+_V2_ERR = {"invalid_token": "Schlüssel ungültig (Wavelog API v2)", "unauthorized": "Schlüssel ungültig (Wavelog API v2)",
+           "token_expired": "Schlüssel abgelaufen – in Wavelog (Benutzermenü → API) einen neuen anlegen",
+           "insufficient_scope": "Schlüssel ohne die nötigen Rechte – in Wavelog „qso:read“ und „station:read“ ankreuzen",
+           "forbidden": "Schlüssel darf diesen Stationsstandort nicht lesen", "not_found": "keine Wavelog-API v2 unter dieser Adresse (Wavelog ab 3.1 nötig)"}
+
+
+def _api2(url, path, key, params=None, timeout=60):
+    """Anfrage an die Wavelog-API v2 (GET, Schlüssel im Kopf). Rückgabe (data, meta). Fehler ohne Schlüssel und Adresse."""
+    q = ("?" + urllib.parse.urlencode(params)) if params else ""
+    req = urllib.request.Request(f"{url}/index.php/api/v2/{path}{q}", method="GET",
+                                 headers={"User-Agent": UA, "Accept": "application/json", "Authorization": f"Bearer {key}"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            raw = r.read(200_000_000)
+    except urllib.error.HTTPError as e:
+        try:
+            err = (json.loads(e.read(100_000).decode("utf-8", "replace")) or {}).get("error") or {}
+        except Exception:
+            err = {}
+        code = str(err.get("code") or "")
+        if code == "rate_limited":
+            ra = (err.get("details") or {}).get("retry_after")
+            raise RuntimeError(f"Wavelog bremst die Abfragen (wieder in {ra} s)" if ra else "Wavelog bremst die Abfragen") from None
+        why = _V2_ERR.get(code) or {401: _V2_ERR["invalid_token"], 404: _V2_ERR["not_found"]}.get(e.code)
+        raise RuntimeError(why or f"Wavelog antwortet mit {e.code}" + (f" ({code})" if code else "")) from None
+    except urllib.error.URLError as e:
+        raise RuntimeError(f"Wavelog nicht erreichbar ({e.reason})") from None
+    except (TimeoutError, OSError) as e:
+        raise RuntimeError(f"Wavelog nicht erreichbar ({type(e).__name__})") from None
+    try:
+        d = json.loads(raw.decode("utf-8", "replace"))
+    except json.JSONDecodeError:
+        raise RuntimeError("keine Antwort von Wavelog (Adresse prüfen – kommt eine Anmeldeseite?)") from None
+    if not isinstance(d, dict) or "data" not in d:
+        raise RuntimeError("unerwartete Antwort von Wavelog API v2")
+    return d["data"], d.get("meta") or {}
+
+
+def _token2(url, key):
+    """Rechte und Ablauf des v2-Schlüssels (whoami). Fehlt ein Recht: verständlicher Fehler."""
+    t, _m = _api2(url, "token", key, timeout=20)
+    t = t if isinstance(t, dict) else {}
+    missing = [x for x in V2_SCOPES if x not in (t.get("scopes") or [])]
+    if missing:
+        raise RuntimeError("Schlüssel ohne die nötigen Rechte – in Wavelog noch " + " und ".join(f"„{x}“" for x in missing) + " ankreuzen")
+    exp = None
+    if t.get("expires_at"):
+        try:
+            from datetime import datetime, timezone
+            exp = datetime.strptime(str(t["expires_at"])[:19], "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc).timestamp()
+        except ValueError:
+            exp = None
+    return exp
+
+
 def test(url, key):
     """Verbindung prüfen: Version und Stationsstandorte. Rückgabe {version, stations: [{id, name, call, grid, active}]}."""
+    if api_version(key) == "v2":
+        exp = _token2(url, key)
+        sl, _m = _api2(url, "station", key, timeout=20)
+        if not isinstance(sl, list):
+            raise RuntimeError("Wavelog liefert keine Stationsstandorte")
+        out = [{"id": int(s.get("id")), "name": str(s.get("name") or "")[:60], "call": str(s.get("callsign") or "")[:20],
+                "grid": str(s.get("gridsquare") or "")[:10], "active": s.get("active") in (True, 1, "1", "true")}
+               for s in sl if str(s.get("id") or "").isdigit()]
+        return {"version": "API v2", "stations": out, "expires": exp}
     v = _api(url, "version", {"key": key}, timeout=20)
     if not isinstance(v, dict) or v.get("status") != "ok":
         raise RuntimeError("Schlüssel abgelehnt" + (f" ({v.get('reason') or v.get('message')})" if isinstance(v, dict) and (v.get("reason") or v.get("message")) else ""))
@@ -737,6 +831,7 @@ def forget():
             STATE.unlink()
         except FileNotFoundError:
             pass
+    _expiry_notice(None)                                # kein Schlüssel mehr: Ablauf-Hinweis weg
 
 
 def due(settings=None, now=None):
@@ -770,22 +865,30 @@ def fetch(settings=None, log=None, full=False):
         cdb = CTY.load()
         got, db = 0, _db()
         try:
+            v2 = api_version(c["api_key"]) == "v2"
+            if v2 and (full or not st.get("expires_checked") or now - st["expires_checked"] > 20 * 3600):
+                st.update(expires=_token2(c["url"], c["api_key"]), expires_checked=now)    # Rechte noch da? Ablauf?
             for sid in c["stations"]:
                 start = 0 if full else int(marks.get(str(sid), 0))
-                r = _api(c["url"], "get_contacts_adif", {"key": c["api_key"], "station_id": str(sid), "fetchfromid": start},
-                         timeout=300 if full or not start else 60)
-                if not isinstance(r, dict) or ("adif" not in r and r.get("exported_qsos") not in (0, "0")):
-                    raise RuntimeError("Wavelog: " + str((r or {}).get("message") or "unerwartete Antwort")[:120])
-                rows = [x for x in (_row(sid, q, cdb) for q in parse_adif(r.get("adif") or "")) if x]
+                if v2:
+                    rows, last = _fetch2(c["url"], c["api_key"], sid, start, cdb, timeout=300 if full or not start else 60)
+                else:
+                    r = _api(c["url"], "get_contacts_adif", {"key": c["api_key"], "station_id": str(sid), "fetchfromid": start},
+                             timeout=300 if full or not start else 60)
+                    if not isinstance(r, dict) or ("adif" not in r and r.get("exported_qsos") not in (0, "0")):
+                        raise RuntimeError("Wavelog: " + str((r or {}).get("message") or "unerwartete Antwort")[:120])
+                    rows = [x for x in (_row(sid, q, cdb) for q in parse_adif(r.get("adif") or "")) if x]
+                    last = int(r["lastfetchedid"]) if str(r.get("lastfetchedid") or "").isdigit() else 0
                 _store(db, sid, rows, full)
                 got += len(rows)
-                if str(r.get("lastfetchedid") or "").isdigit() and int(r["lastfetchedid"]) > 0:
-                    marks[str(sid)] = int(r["lastfetchedid"])
+                if last > 0:
+                    marks[str(sid)] = last
             db.commit()
             summ = summary(db)
         finally:
             db.close()
         st.update(marks=marks, last=now, error=None, error_since=None, summary=summ)
+        _expiry_notice(st.get("expires") if api_version(c["api_key"]) == "v2" else None)
         if full:
             st["last_full"] = now
         _save_state(st)
@@ -806,6 +909,37 @@ def fetch(settings=None, log=None, full=False):
         return {"ok": False, "error": msg}
     finally:
         _LOCK.release()
+
+
+def _fetch2(url, key, sid, start, cdb, timeout=60):
+    """API v2: ADIF ab since_id, seitenweise (höchstens 5000 je Abruf), bis nichts mehr kommt. Rückgabe (Zeilen, letzte ID)."""
+    rows, last = [], start
+    for _ in range(1000):                               # Notbremse: 5 Mio. QSOs
+        d, _m = _api2(url, "qso", key, {"station_id": sid, "since_id": last, "format": "adif", "per_page": 5000}, timeout=timeout)
+        d = d if isinstance(d, dict) else {}
+        n = int(d.get("exported") or 0)
+        rows += [x for x in (_row(sid, q, cdb) for q in parse_adif(d.get("adif") or "")) if x]
+        nxt = int(d["lastfetchedid"]) if str(d.get("lastfetchedid") or "").isdigit() else last
+        if n == 0 or nxt <= last:                       # bis eine leere Seite kommt – auch falls Wavelog weniger als
+            return rows, max(last, nxt)                  # 5000 je Seite liefert (Vorgabe für ADIF: 1000)
+        last = nxt
+    return rows, last
+
+
+def _expiry_notice(exp):
+    """v2-Schlüssel mit Ablaufdatum: zwei Wochen vorher ein Hinweis, danach von selbst wieder weg (neuer Schlüssel)."""
+    try:
+        import notices as NT
+        if exp and exp - time.time() < EXPIRY_WARN_S:
+            day = time.strftime("%d.%m.%Y", time.gmtime(exp))
+            NT.raise_("wavelog_token", "warn", "software", f"Wavelog-Schlüssel läuft am {day} ab",
+                      detail="Danach holt Hesperos keine QSOs mehr aus dem Logbuch.",
+                      fix="In Wavelog (Benutzermenü → API) einen neuen v2-Schlüssel mit „qso:read“ und „station:read“ anlegen und "
+                          "unter Einstellungen → Dienste & Teilen → Logbuch (Wavelog) eintragen.")
+        elif NT.is_active("wavelog_token"):
+            NT.clear("wavelog_token", "Wavelog-Schlüssel erneuert")
+    except Exception:
+        pass
 
 
 def tick(settings=None, log=None):

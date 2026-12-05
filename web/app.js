@@ -3819,6 +3819,10 @@
       else parts.push(EN ? 'Not fetched yet.' : 'Noch nicht abgeholt.');
       if (s.last_qso) parts.push((EN ? 'latest QSO ' : 'letztes QSO ') + esc(tfmt(s.last_qso, { date: true })));
     }
+    if (w.has_key && w.api === 'v2') {                       // API v2 (1.8.97): Schlüssel mit Ablaufdatum
+      const soon = w.expires && w.expires * 1000 - Date.now() < 14 * 864e5;
+      parts.push(`<span class="${soon ? 'warn-text' : ''}">${EN ? 'API v2 key' : 'Schlüssel API v2'} – ${w.expires ? (EN ? 'valid until ' : 'gültig bis ') + esc(tfmt(w.expires, { date: true, year: true })) : (EN ? 'does not expire' : 'läuft nicht ab')}</span>`);
+    }
     $('wlState').innerHTML = parts.join(' · ') + (w.error ? ` <span class="warn-text">${EN ? 'Last attempt failed: ' : 'Letzter Abruf fehlgeschlagen: '}${esc(I18N.t(w.error))}</span>` : '');
     const c = w.cty || {};
     $('wlCty').innerHTML = !w.has_key ? '' : c.have ? (EN ? `Country file CTY.DAT by AD1C (<a href="https://www.country-files.com" target="_blank" rel="noopener">country-files.com</a>)${c.version ? ', ' + esc(c.version) : ''} · ${c.entities} entities`
@@ -3828,7 +3832,9 @@
     if (w.fetching) setTimeout(() => api('/api/settings').then(x => { settings = x; renderWl(); }).catch(() => {}), 3000);
   }
   async function wlPost(body, okText) {
-    try { const d = await post('/api/wavelog', body); settings.wavelog = d.wavelog; $('wlKey').value = ''; renderWl(); if (okText) note($('wlNote'), okText); return d; }
+    try { const d = await post('/api/wavelog', body); settings.wavelog = d.wavelog;
+      if (body.api_key && $('wlKey').value.trim() === body.api_key) $('wlKey').value = '';   // nur den gerade gespeicherten Schlüssel leeren
+      renderWl(); if (okText) note($('wlNote'), okText); return d; }
     catch (e) { note($('wlNote'), (EN ? 'Error: ' : 'Fehler: ') + I18N.t(e.message), true); return null; }
   }
   $('wlUrl').addEventListener('change', () => wlPost({ url: $('wlUrl').value.trim() }, EN ? '✓ saved' : '✓ gespeichert'));

@@ -6102,5 +6102,63 @@ assert 'id="ovPassList"' in ov and 'id="ovMeshList"' in ov and 'id="ovSysNow"' i
 assert '"now now now pass pass pass"' in css and ".ov-grid:has(#ovLog[hidden])" in css and "#ovPassList { flex: 1;" in css   # 1.8.96: feste Anordnung am PC
 PY
 
+echo "== 154 Wavelog API v2: Schlüssel wl2_ erkannt, Rechte und Ablauf, Standorte, QSOs seitenweise ab since_id, verständliche Fehler"
+(cd bin && timeout 120 python3 - "$SRC" <<'PY') && ok "wl2_-Schlüssel nimmt API v2 (Bearer, nie in der Adresse), v1 bleibt; fehlende Rechte, abgelaufener und falscher Schlüssel klar gemeldet; Standorte aus /api/v2/station; Abruf seitenweise bis alles da ist, danach nur neue; Hinweis zwei Wochen vor Ablauf" || bad "Wavelog API v2"
+import json, os, socket, subprocess, sys, tempfile, time, urllib.request
+from pathlib import Path
+src = Path(sys.argv[1])
+s = socket.socket(); s.bind(("127.0.0.1", 0)); port = s.getsockname()[1]; s.close()
+tmp = Path(tempfile.mkdtemp(prefix="hsp154_"))
+(tmp / "config").mkdir(); (tmp / "data").mkdir()
+# Testserver mit kleiner Seitengröße (2 je Seite), damit das Seitenweise-Holen geprüft wird
+runner = tmp / "fake.py"
+runner.write_text(f"import sys; sys.path.insert(0, {str(src / 'devtools')!r}); import wavelog_fake as F; F.PER_PAGE_MAX = 2\n"
+                  f"from http.server import ThreadingHTTPServer; ThreadingHTTPServer(('127.0.0.1', {port}), F.H).serve_forever()\n")
+fake = subprocess.Popen([sys.executable, str(runner)])
+os.environ["HSP_BASE"] = str(tmp); os.environ["HSP_CTY_URLS"] = f"http://127.0.0.1:{port}/cty.dat"
+try:
+    for _ in range(50):
+        try:
+            urllib.request.urlopen(f"http://127.0.0.1:{port}/cty.dat", timeout=1).read(10); break
+        except OSError:
+            time.sleep(0.1)
+    import cty as C, wavelog as W
+    import notices as NT
+    C.refresh()
+    url = f"http://127.0.0.1:{port}"
+    assert W.api_version("wl2_abc") == "v2" and W.api_version("abc") == "v1" and W.api_version("") == "v1"
+    for key, want in (("wl2_falsch", "Schlüssel ungültig"), ("wl2_expired", "Schlüssel abgelaufen"), ("wl2_noscope", "„station:read“")):
+        try:
+            W.test(url, key); raise SystemExit(f"angenommen: {key}")
+        except RuntimeError as e:
+            assert want in str(e) and key not in str(e) and url not in str(e), (key, str(e))
+    res = W.test(url, "wl2_testtoken")
+    assert res["version"] == "API v2" and [x["id"] for x in res["stations"]] == [1, 2] and res["stations"][0]["active"] and not res["stations"][1]["active"]
+    assert res["expires"] and 4 * 86400 < res["expires"] - time.time() < 6 * 86400
+    (tmp / "config" / "web_settings.json").write_text("{}")
+    W.save({"url": url, "api_key": "wl2_testtoken", "stations": [1, 2]})
+    W.remember_test(res)
+    pc = W.public_config()
+    assert pc["api"] == "v2" and pc["expires"] == res["expires"] and "wl2_testtoken" not in json.dumps(pc)
+    r = W.fetch(log=lambda *a, **k: None)
+    assert r and r["ok"] and r["qsos"] == 4, r                              # Station 1: 3 QSOs auf 2 Seiten, Station 2: 1
+    st = W.state()
+    assert st["marks"] == {"1": 12, "2": 20} and st["expires"] and NT.is_active("wavelog_token")   # läuft in 5 Tagen ab
+    urllib.request.urlopen(f"{url}/add?station=1&call=G4NEW", timeout=5).read()
+    r = W.fetch(log=lambda *a, **k: None)
+    assert r["ok"] and r["qsos"] == 1 and W.state()["marks"]["1"] == 21      # nur neue
+    r = W.fetch(log=lambda *a, **k: None, full=True)
+    assert r["ok"] and r["summary"]["qsos"] == 5
+    W._expiry_notice(time.time() + 90 * 86400); assert not NT.is_active("wavelog_token")      # neuer Schlüssel: Hinweis weg
+    W._expiry_notice(None); assert not NT.is_active("wavelog_token")                          # läuft nie ab
+    # v1 unverändert
+    W.save({"api_key": "testkey"})
+    assert W.public_config()["api"] == "v1" and W.test(url, "testkey")["version"] == "2.1"
+finally:
+    fake.terminate()
+    __import__("shutil").rmtree(tmp, ignore_errors=True)
+assert "Authorization" in (src / "bin" / "wavelog.py").read_text() and "w.api === 'v2'" in (src / "web" / "app.js").read_text()
+PY
+
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi
