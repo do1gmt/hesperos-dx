@@ -776,6 +776,12 @@ locations appear as ticks – tick the ones that are yours. Hesperos never write
 - **Propagation** (same section): for a chosen band, per continent and hour (UTC or local time, as set) your QSOs
   from the logbook (all years) and, below, the callsigns Hesperos heard in the last 7/30/90 days; the current hour
   is marked and a line says where your QSOs went at this hour and what Hesperos hears now.
+- **Awards & contests** (same section): progress from the logbook for DXCC (100), 5BDXCC (80/40/20/15/10 m),
+  WAZ (40 CQ zones), WAC (6 continents), WAS (50 US states, with US QSOs) and VUCC grid squares on 6 m / 2 m /
+  70 cm – confirmed (LoTW or card) against the target, worked as a lighter bar, what is missing and what is worked
+  but not confirmed. **Heard now** marks entities, zones and continents you still need that Hesperos heard in the
+  last 24 h (tooltip: the callsigns). Closest to completion first. With the afu.tools contest calendar switched on,
+  the contests of the next 7 days on the bands you work are listed below.
 - Unticking a station location removes its QSOs from the Pi; *Remove key* removes the key and all fetched QSOs;
   another address = another logbook, the fetched QSOs are dropped. Your Wavelog stays untouched in every case.
 - Not reachable: the card shows the reason; after more than a day a notice appears, it clears itself with the next

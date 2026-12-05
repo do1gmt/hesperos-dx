@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.8.92 – 2026-12-05
+
+- **Awards & contests (part D, step 5):** new card *Heard → Logbook → Awards & contests*: DXCC, 5BDXCC, WAZ, WAC,
+  WAS and VUCC (6 m / 2 m / 70 cm) from the Wavelog logbook – confirmed (LoTW or card) and worked against the target
+  as a bar, missing items and worked-but-unconfirmed ones to unfold, closest to completion first. CQ zone and
+  continent come from the QSO, otherwise from the country file. **Heard now**: what you still need and Hesperos
+  heard in the last 24 h. Contests of the next 7 days on the bands you work (afu.tools calendar, if switched on).
+- `GET /api/logbook/awards`. Self-test section 150.
+
 ## 1.8.91 – 2026-12-05
 
 - **Cards in full or half width (PC):** a new button ⤢ next to the fold arrow of every card in the two-column area.

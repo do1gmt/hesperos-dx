@@ -496,6 +496,159 @@ def overview(band="", missing="", limit=25, offset=0, heard_days=30):
 
 
 CONTINENTS = ("EU", "NA", "SA", "AF", "AS", "OC", "AN")
+# ---------------------------------------------------------------- Diplome und Contests (1.8.92, Teil D Schritt 5)
+US_STATES = ("AL AK AZ AR CA CO CT DE FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND "
+             "OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY").split()
+US_ENTITIES = ("K", "KL", "KH6")                 # Festland, Alaska, Hawaii (Präfixe der Länderdatei)
+DXCC_BANDS = ("160m", "80m", "40m", "30m", "20m", "17m", "15m", "12m", "10m", "6m")
+_AW = {"key": None, "data": None}
+
+
+def _award_rows():
+    """Je QSO: (call, band, entity, cq, cont, state, conf) – CQ-Zone und Kontinent aus dem QSO, sonst aus der
+    Länderdatei (genaues Rufzeichen kann eine eigene Zone haben). Zwischengespeichert wie der Index."""
+    import cty as CTY
+    cdb = CTY.load()
+    db = _db()
+    try:
+        key = (db.execute("SELECT COUNT(*), MAX(id), SUM(lotw = 'Y' OR qsl = 'Y') FROM wl_qso").fetchone(),
+               CTY.FILE.stat().st_mtime if CTY.FILE.exists() else None)
+        if _AW["key"] == key:
+            return _AW["data"]
+        rows = []
+        for call, band, ent, cqz, cont, st, lw, ql in db.execute(
+                "SELECT call, band, entity, cqz, UPPER(cont), UPPER(state), lotw, qsl FROM wl_qso"):
+            e = CTY.lookup(call, cdb) if cdb and (not cqz or not cont) else None
+            rows.append((call, band, ent, cqz or (e or {}).get("cq"), cont if cont in CONTINENTS else (e or {}).get("cont"),
+                         st or "", lw == "Y" or ql == "Y"))
+    finally:
+        db.close()
+    _AW.update(key=key, data=rows)
+    return rows
+
+
+def _heard_now(hours=24):
+    """Was Hesperos in den letzten Stunden gehört hat: Gebiet, Zone, Kontinent je Rufzeichen (für „gerade hörbar“)."""
+    import cty as CTY
+    cdb = CTY.load()
+    if not cdb:
+        return []
+    since = time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime(time.time() - hours * 3600))
+    db = _db()
+    try:
+        try:
+            calls = db.execute("SELECT call, group_concat(DISTINCT band), MAX(time) FROM heard WHERE time >= ? GROUP BY call", (since,)).fetchall()
+        except sqlite3.Error:
+            calls = []
+    finally:
+        db.close()
+    out = []
+    for call, bands, last in calls:
+        e = CTY.lookup(call, cdb)
+        if e:
+            out.append({"call": call, "bands": (bands or "").split(","), "entity": e["prefix"], "name": e["name"],
+                        "cq": e["cq"], "cont": e["cont"], "last": last})
+    return out
+
+
+def awards():
+    """Diplom-Stand aus dem Logbuch: DXCC (100), DXCC je Band (5BDXCC), WAZ (40 Zonen), WAC (6 Kontinente),
+    WAS (50 US-Staaten), Locator-Felder (VUCC 6 m / 2 m: 100 bzw. 100 Felder). Je Diplom: gearbeitet, bestätigt,
+    Ziel, was fehlt (kurz) und was davon Hesperos in den letzten 24 h gehört hat. Sortiert: am nächsten dran zuerst."""
+    rows = _award_rows()
+    heard = _heard_now()
+    def tally(keyf, flt=lambda r: True):
+        w, c = set(), set()
+        for r in rows:
+            if not flt(r):
+                continue
+            k = keyf(r)
+            if k in (None, ""):
+                continue
+            w.add(k)
+            if r[6]:
+                c.add(k)
+        return w, c
+    out = []
+    # DXCC
+    w, c = tally(lambda r: r[2])
+    hn = sorted({(h["entity"], h["name"]) for h in heard if h["entity"] not in w})
+    out.append({"id": "dxcc", "name": "DXCC", "what": "Länder", "target": 100, "worked": len(w), "confirmed": len(c),
+                "missing": None, "heard": [{"key": k, "label": n, "calls": [h["call"] for h in heard if h["entity"] == k][:5]} for k, n in hn][:20],
+                "unconfirmed": sorted(w - c)[:40]})
+    # DXCC je Band (5BDXCC: 80/40/20/15/10)
+    per = []
+    for b in DXCC_BANDS:
+        wb, cb = tally(lambda r: r[2], lambda r, b=b: r[1] == b)
+        if wb:
+            per.append({"band": b, "worked": len(wb), "confirmed": len(cb),
+                        "heard": sorted({h["entity"] for h in heard if b in h["bands"] and h["entity"] not in wb})[:10]})
+    if per:
+        five = [x for x in per if x["band"] in ("80m", "40m", "20m", "15m", "10m")]
+        out.append({"id": "5bdxcc", "name": "5BDXCC", "what": "Länder je Band (80/40/20/15/10 m)", "target": 500,
+                    "worked": sum(min(100, x["worked"]) for x in five), "confirmed": sum(min(100, x["confirmed"]) for x in five),
+                    "bands": per, "missing": None, "heard": []})
+    # WAZ
+    w, c = tally(lambda r: r[3])
+    miss = [z for z in range(1, 41) if z not in w]
+    out.append({"id": "waz", "name": "WAZ", "what": "CQ-Zonen", "target": 40, "worked": len(w), "confirmed": len(c),
+                "missing": [str(z) for z in miss],
+                "heard": [{"key": str(z), "label": f"Zone {z}", "calls": [h["call"] for h in heard if h["cq"] == z][:5]}
+                          for z in miss if any(h["cq"] == z for h in heard)],
+                "unconfirmed": [str(z) for z in sorted(w - c)]})
+    # WAC
+    six = ("EU", "NA", "SA", "AF", "AS", "OC")
+    w, c = tally(lambda r: r[4] if r[4] in six else None)
+    miss = [x for x in six if x not in w]
+    out.append({"id": "wac", "name": "WAC", "what": "Kontinente", "target": 6, "worked": len(w), "confirmed": len(c),
+                "missing": miss, "heard": [{"key": x, "label": x, "calls": [h["call"] for h in heard if h["cont"] == x][:5]}
+                                           for x in miss if any(h["cont"] == x for h in heard)],
+                "unconfirmed": sorted(w - c)})
+    # WAS (nur sinnvoll mit US-QSOs)
+    w, c = tally(lambda r: r[5] if r[5] in US_STATES else None, lambda r: r[2] in US_ENTITIES)
+    if w:
+        out.append({"id": "was", "name": "WAS", "what": "US-Staaten", "target": 50, "worked": len(w), "confirmed": len(c),
+                    "missing": [x for x in US_STATES if x not in w], "heard": [], "unconfirmed": sorted(w - c)})
+    # Locator-Felder auf 6 m und 2 m (VUCC: 100 Felder)
+    db = _db()
+    try:
+        for b in ("6m", "2m", "70cm"):
+            g = db.execute(f"""SELECT COUNT(DISTINCT substr(UPPER(grid), 1, 4)), COUNT(DISTINCT CASE WHEN {CONF_SQL}
+                               THEN substr(UPPER(grid), 1, 4) END) FROM wl_qso WHERE band = ? AND grid != ''""", (b,)).fetchone()
+            if g[0]:
+                out.append({"id": f"vucc_{b}", "name": f"VUCC {b}", "what": "Locator-Felder", "target": 100 if b != "70cm" else 50,
+                            "worked": g[0], "confirmed": g[1], "missing": None, "heard": []})
+    finally:
+        db.close()
+    for x in out:
+        x["progress"] = round(min(1.0, x["confirmed"] / x["target"]), 3) if x["target"] else 0
+        x["done"] = x["confirmed"] >= x["target"]
+    # Vorschlag: nicht erreicht, am nächsten dran zuerst (gearbeitet zählt halb mit)
+    out.sort(key=lambda x: (x["done"], -((x["confirmed"] + 0.5 * (x["worked"] - x["confirmed"])) / x["target"])))
+    return {"awards": out, "heard_calls": len(heard)}
+
+
+def contests():
+    """Laufende und kommende Contests (afu.tools-Kalender, 7 Tage) auf den Bändern, auf denen du laut Logbuch arbeitest."""
+    try:
+        import afutools as AFT
+        cv = AFT.calendar_view()
+    except Exception:
+        cv = {"on": False}
+    if not cv.get("on"):
+        return {"on": False}
+    db = _db()
+    try:
+        mine = {r[0] for r in db.execute("SELECT DISTINCT band FROM wl_qso WHERE band != ''")}
+    finally:
+        db.close()
+    out = []
+    for x in cv.get("contests") or []:
+        bands = [str(b).lower() for b in x.get("bands") or []]
+        hit = [b for b in bands if b in mine]
+        if hit or not bands:
+            out.append({k: x.get(k) for k in ("name", "start", "end", "mode", "url", "running")} | {"bands": hit or bands})
+    return {"on": True, "contests": out, "my_bands": sorted(mine, key=_band_order), "attribution": cv.get("attribution")}
 _PROP = {"key": None, "data": None, "t": 0.0}
 
 

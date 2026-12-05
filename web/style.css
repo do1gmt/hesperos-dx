@@ -1096,3 +1096,20 @@ table.pr-heat td.now, table.pr-heat th.now { outline: 2px solid var(--accent); o
 .panel.has-tools:has(> .panel-tools > .pt-wide) > h2 { padding-right: 6.8rem; }
 @media (max-width: 959px) { .panel-tools .pt-wide { display: none; } .panel.has-tools:has(> .panel-tools > .pt-wide) > h2 { padding-right: 4.6rem; } }
 @media (max-width: 640px) { .panel.has-tools:has(> .panel-tools > .pt-wide) > h2 { padding-right: 5.2rem; } }
+
+/* Diplome (1.8.92) */
+.aw-list { display: grid; gap: .55rem; }
+.aw-row { background: var(--panel-2); border-radius: 8px; padding: .55rem .7rem; }
+.aw-head { display: flex; justify-content: space-between; gap: .6rem; flex-wrap: wrap; align-items: baseline; }
+.aw-head b { font-size: 1rem; } .aw-head .aw-num { font-family: var(--mono); font-size: .85rem; }
+.aw-bar { position: relative; height: .55rem; border-radius: 4px; background: var(--line); margin: .35rem 0 .3rem; overflow: hidden; }
+.aw-bar i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 4px; }
+.aw-bar i.w { background: var(--teal); opacity: .45; } .aw-bar i.c { background: var(--green); }
+.aw-row.done .aw-head b::after { content: " ✓"; color: var(--green); }
+.aw-heard { display: flex; flex-wrap: wrap; gap: .3rem; margin-top: .25rem; font-size: .8rem; }
+.aw-heard .badge { text-transform: none; }
+.aw-row details { font-size: .8rem; margin-top: .2rem; } .aw-row details summary { cursor: pointer; color: var(--muted); }
+.aw-bands { font-size: .78rem; margin-top: .3rem; } .aw-bands td, .aw-bands th { padding: .1rem .4rem; text-align: right; } .aw-bands th:first-child, .aw-bands td:first-child { text-align: left; }
+.aw-row details { border: 0; padding: 0; background: none; display: inline-block; margin-right: .8rem; vertical-align: top; }
+.aw-row details[open] { display: block; }
+.aw-row details summary { padding: .1rem 0; font-weight: 500; }

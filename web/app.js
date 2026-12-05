@@ -301,6 +301,7 @@
     $('stWlBox').hidden = !((settings.wavelog || {}).summary || {}).qsos;
     $('panel-logbook').hidden = $('stWlBox').hidden;                 // Gehört → Logbuch nur mit QSOs (1.8.89)
     $('panel-prop').hidden = $('stWlBox').hidden;                    // Ausbreitung (1.8.90)
+    $('panel-awards').hidden = $('stWlBox').hidden;                  // Diplome & Contests (1.8.92)
     const o833 = $('liveStep').querySelector('option[value="8333"]');     // 8,33-kHz-Raster gibt es nur im Flugfunk
     if (o833) o833.hidden = o833.disabled = !settings.allow_restricted;
     renderDeviceSwitch();
@@ -2003,7 +2004,7 @@
     [['panel-psk'], () => loadPsk(), 1], [['panel-services'], () => loadServices()], [['panel-sysupd'], () => loadSysupd(), 1],
     [['panel-stations-1'], () => { fillStationBands(); loadStations(); }], [['panel-stations-4'], () => loadActivity()],
     [['panel-stations-3'], () => loadFm()], [['panel-stations-2'], () => loadInterf()],
-    [['panel-logbook'], () => loadLogbook()], [['panel-prop'], () => loadProp()], [['panel-sat'], () => loadSatPasses()], [['panel-eibi'], () => eibiList(), 1], [['panel-liveimg'], () => loadLiveImgs(), 1],
+    [['panel-logbook'], () => loadLogbook()], [['panel-prop'], () => loadProp()], [['panel-awards'], () => loadAwards()], [['panel-sat'], () => loadSatPasses()], [['panel-eibi'], () => eibiList(), 1], [['panel-liveimg'], () => loadLiveImgs(), 1],
     [['panel-eibiscan'], () => loadEibiScan(), 1]
   ];   // 1 = Kopfzeile zeigt eine Zusammenfassung: einmal je Öffnen des Reiters laden, auch zugeklappt
   let lazyDone = new Set();
@@ -3070,6 +3071,35 @@
       + ' · ' + (d.now_heard.length ? (EN ? 'Hesperos heard ' : 'Hesperos hörte ') + esc(names(d.now_heard)) : (EN ? 'Hesperos heard nothing at this hour' : 'Hesperos hörte um diese Stunde nichts'));
     $('prSum').textContent = `· ${esc(d.band)}`;
     cardStatus('panel-prop', d.band);
+  }
+  // ---------- Diplome und Contests laut Logbuch (1.8.92) ----------
+  const AW_WHAT = { dxcc: ['Länder', 'entities'], '5bdxcc': ['Länder je Band (80/40/20/15/10 m)', 'entities per band (80/40/20/15/10 m)'], waz: ['CQ-Zonen', 'CQ zones'],
+                    wac: ['Kontinente', 'continents'], was: ['US-Staaten', 'US states'] };
+  async function loadAwards() {
+    let d; try { d = await api('/api/logbook/awards'); } catch (e) { return; }
+    if (!d.active) return;
+    const fmt = n => Number(n || 0).toLocaleString(I18N.locale);
+    $('awList').innerHTML = d.awards.map(a => {
+      const what = AW_WHAT[a.id] ? AW_WHAT[a.id][EN ? 1 : 0] : (EN ? 'grid squares' : 'Locator-Felder');
+      const pw = Math.min(100, 100 * a.worked / a.target), pc = Math.min(100, 100 * a.confirmed / a.target);
+      const heard = (a.heard || []).length ? `<div class="aw-heard"><span class="muted">${EN ? 'heard now:' : 'gerade gehört:'}</span>${a.heard.map(h => `<span class="badge wl-new" title="${esc(h.calls.join(', '))}">${esc(h.label)}</span>`).join('')}</div>` : '';
+      const miss = a.missing && a.missing.length && a.missing.length <= 60 ? `<details><summary>${EN ? 'missing' : 'fehlt'} (${a.missing.length})</summary><span class="mono no-i18n">${esc(a.missing.join(' · '))}</span></details>` : '';
+      const unc = (a.unconfirmed || []).length ? `<details><summary>${EN ? 'worked, not confirmed' : 'gearbeitet, nicht bestätigt'} (${a.worked - a.confirmed})</summary><span class="mono no-i18n">${esc(a.unconfirmed.join(' · '))}${a.worked - a.confirmed > a.unconfirmed.length ? ' …' : ''}</span></details>` : '';
+      const bands = a.bands ? `<table class="aw-bands"><tr><th></th>${a.bands.map(b => `<th>${esc(b.band)}</th>`).join('')}</tr>`
+        + `<tr><td>${EN ? 'worked' : 'gearbeitet'}</td>${a.bands.map(b => `<td>${b.worked}</td>`).join('')}</tr><tr><td>${EN ? 'confirmed' : 'bestätigt'}</td>${a.bands.map(b => `<td>${b.confirmed}</td>`).join('')}</tr></table>` : '';
+      return `<div class="aw-row${a.done ? ' done' : ''}"><div class="aw-head"><span><b class="no-i18n">${esc(a.name)}</b> <small class="muted">${esc(what)}</small></span>`
+        + `<span class="aw-num">${fmt(a.confirmed)} / ${fmt(a.target)} ${EN ? 'confirmed' : 'bestätigt'} · ${fmt(a.worked)} ${EN ? 'worked' : 'gearbeitet'}</span></div>`
+        + `<div class="aw-bar" title="${Math.round(pc)} %"><i class="w" style="width:${pw}%"></i><i class="c" style="width:${pc}%"></i></div>${heard}${bands}${miss}${unc}</div>`;
+    }).join('') || `<p class="muted">${EN ? 'No QSOs yet.' : 'Noch keine QSOs.'}</p>`;
+    const c = d.contests || {};
+    $('awContests').innerHTML = !c.on ? `<p class="hint">${EN ? 'Switch on the contest and DX calendar under Settings → Services & sharing → afu.tools to see contests on your bands here.' : 'Den Contest- und DX-Kalender unter Einstellungen → Dienste & Teilen → afu.tools einschalten – dann stehen hier die Contests auf deinen Bändern.'}</p>`
+      : (c.contests.length ? c.contests.map(x => `<div class="cal-row${x.running ? ' cal-now' : ''}"><span class="cal-when mono-num">${x.running ? `<b>${EN ? 'now' : 'jetzt'}</b> · ${EN ? 'until' : 'bis'} ${calTime(x.end)}` : calTime(x.start)}</span>`
+        + `<span class="cal-what"><b class="no-i18n">${x.url ? `<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.name)}</a>` : esc(x.name)}</b> <small class="muted">${esc(x.mode || '')}</small></span>`
+        + `<small class="cal-extra">${esc((x.bands || []).join(' '))}</small></div>`).join('') : `<p class="muted">${EN ? 'No contest on your bands in the next 7 days.' : 'In den nächsten 7 Tagen kein Contest auf deinen Bändern.'}</p>`)
+        + (c.on && c.attribution ? `<p class="hint src-note">${aftSrc(c.attribution)}</p>` : '');
+    const near = d.awards.find(a => !a.done);
+    $('awSum').textContent = near ? `· ${near.name} ${near.confirmed}/${near.target}` : '';
+    cardStatus('panel-awards', near ? `${near.name} ${near.confirmed}/${near.target}` : '');
   }
   $('prBand').addEventListener('change', () => { localStorage.setItem('prop.band', $('prBand').value); loadProp(); });
   $('prDays').addEventListener('change', loadProp);

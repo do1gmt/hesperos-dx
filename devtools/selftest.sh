@@ -5828,5 +5828,51 @@ assert "@media (max-width: 959px) { .panel-tools .pt-wide { display: none; }" in
 assert "tc.classList.toggle('blk-empty', empty.every(Boolean));" in js and "state.full = state.full || [];" in lj and "function relayout()" in lj
 PY
 
+echo "== 150 Diplome und Contests laut Logbuch (Teil D, Schritt 5)"
+(cd bin && timeout 120 python3 - "$SRC" <<'PY') && ok "DXCC/5BDXCC/WAZ/WAC/WAS/VUCC aus dem Logbuch (Zone und Kontinent aus dem QSO oder der Länderdatei), bestätigt = LoTW/Karte, fehlend und gerade gehört; am nächsten dran zuerst; Contests nur auf eigenen Bändern, ohne Kalender Hinweis" || bad "Diplome"
+import os, socket, subprocess, sys, tempfile, time, urllib.request, sqlite3
+from pathlib import Path
+src = Path(sys.argv[1])
+s = socket.socket(); s.bind(("127.0.0.1", 0)); port = s.getsockname()[1]; s.close()
+fake = subprocess.Popen([sys.executable, str(src / "devtools" / "wavelog_fake.py"), str(port)])
+tmp = Path(tempfile.mkdtemp(prefix="hsp150_"))
+(tmp / "config").mkdir(); (tmp / "data").mkdir()
+os.environ["HSP_BASE"] = str(tmp); os.environ["HSP_CTY_URLS"] = f"http://127.0.0.1:{port}/cty.dat"
+try:
+    for _ in range(50):
+        try:
+            urllib.request.urlopen(f"http://127.0.0.1:{port}/cty.dat", timeout=1).read(10); break
+        except OSError:
+            time.sleep(0.1)
+    import cty as C, wavelog as W
+    assert C.refresh()
+    (tmp / "config" / "web_settings.json").write_text("{}")
+    W.save({"url": f"http://127.0.0.1:{port}", "api_key": "testkey", "stations": [1, 2]})
+    assert W.fetch(full=True)["ok"]                                       # DL (Y), EA8, IT9, W1AW (Y)
+    db = sqlite3.connect(tmp / "data" / "scanner.db")
+    db.execute("UPDATE wl_qso SET state = 'CT' WHERE call = 'W1AW'")
+    db.execute("UPDATE wl_qso SET cqz = 20 WHERE call = 'IT9ABC'")          # Zone aus dem QSO gilt vor der Länderdatei
+    db.execute("CREATE TABLE heard (id INTEGER PRIMARY KEY, peak_id INTEGER, time TEXT, call TEXT, band TEXT, freq_hz REAL, mode TEXT, grid TEXT, snr REAL, info TEXT)")
+    now = time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime())
+    db.executemany("INSERT INTO heard (time, call, band) VALUES (?,?,?)", [(now, "EA2AA", "20m"), (now, "DL9ZZ", "40m")])
+    db.commit(); db.close()
+    a = {x["id"]: x for x in W.awards()["awards"]}
+    assert (a["dxcc"]["worked"], a["dxcc"]["confirmed"]) == (4, 2) and a["dxcc"]["target"] == 100
+    assert [h["label"] for h in a["dxcc"]["heard"]] == ["Spain"] and a["dxcc"]["heard"][0]["calls"] == ["EA2AA"]
+    assert (a["waz"]["worked"], a["waz"]["confirmed"]) == (4, 2) and "20" not in a["waz"]["missing"] and "15" in a["waz"]["missing"]
+    assert [h["key"] for h in a["waz"]["heard"]] == ["14"] or not [h for h in a["waz"]["heard"] if h["key"] == "15"]
+    assert (a["wac"]["worked"], a["wac"]["confirmed"]) == (3, 2) and a["wac"]["missing"] == ["SA", "AS", "OC"]
+    assert (a["was"]["worked"], a["was"]["confirmed"], len(a["was"]["missing"])) == (1, 1, 49)
+    assert {b["band"] for b in a["5bdxcc"]["bands"]} == {"20m", "15m", "40m"}
+    order = [x["id"] for x in W.awards()["awards"]]
+    assert order.index("wac") < order.index("dxcc") and order.index("was") > order.index("wac")   # am nächsten dran zuerst
+    assert W.contests() == {"on": False}
+finally:
+    fake.terminate()
+    import shutil; shutil.rmtree(tmp, ignore_errors=True)
+js = (src / "web" / "app.js").read_text(); html = (src / "web" / "index.html").read_text(); wp = (src / "bin" / "webapp.py").read_text()
+assert 'id="panel-awards" data-sub="logbuch" hidden' in html and "[['panel-awards'], () => loadAwards()]" in js and 'if path == "/api/logbook/awards":' in wp
+PY
+
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

@@ -3253,6 +3253,11 @@ class Handler(BaseHTTPRequestHandler):
                                                     max(1, min(int(qs.get("alimit", 25)), 250)), max(0, int(qs.get("aoffset", 0)))))
             if path == "/api/stations/map":
                 return self.send_json(stations_map(_period_days(qs, 0), qs.get("q", ""), qs.get("band", "")))
+            if path == "/api/logbook/awards":                    # Diplome und Contests (Wavelog, 1.8.92)
+                import wavelog as WL
+                if not WL.active():
+                    return self.send_json({"active": False})
+                return self.send_json(dict(WL.awards(), contests=WL.contests(), active=True))
             if path == "/api/logbook/propagation":               # Ausbreitung laut Logbuch und Gehörtem (1.8.90)
                 import wavelog as WL
                 if not WL.active():
