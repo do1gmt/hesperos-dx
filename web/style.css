@@ -1093,10 +1093,29 @@ input[type=date] { font: inherit; color: var(--text); background: var(--panel-2)
 #ovMeshList .ov-line > span:nth-child(2) { color: var(--muted); font-size: .75rem; flex: none; }
 .ov-line > .muted { margin-left: auto; font-size: .75rem; white-space: nowrap; }
 .ov-line > span:nth-child(2) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ov-pass { font-size: .85rem; display: flex; gap: .4rem; align-items: baseline; }
-.ov-pass b { font-weight: 600; color: var(--muted); } .ov-pass b.teal { color: var(--teal); }
-.ov-pass .muted { margin-left: auto; white-space: nowrap; font-size: .75rem; }
+.ov-pass { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 .7rem; align-items: baseline; font-size: .85rem;
+  background: var(--panel-2); border-radius: 6px; padding: .4rem .55rem; min-height: 2.2rem; }
+.ov-pass > b { font-weight: 600; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .ov-pass > b.teal { color: var(--teal); }
+.ov-pass > .ov-when { font-weight: 600; white-space: nowrap; text-align: right; }
+.ov-pass > .ov-det { grid-column: 1 / -1; font-size: .75rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Übersicht am PC (1.8.96): feste Anordnung, damit keine Kachel halb leer neben einer Lücke steht */
+@media (min-width: 1000px) {
+  .ov-grid { grid-template-columns: repeat(6, minmax(0, 1fr));
+    grid-template-areas: "now now now pass pass pass" "heard heard heard heard note note" "heard heard heard heard log log" "pi pi pi pi pi pi"; }
+  .ov-grid:has(#ovLog[hidden]) { grid-template-areas: "now now now pass pass pass" "heard heard heard heard note note" "pi pi pi pi pi pi"; }
+}
+@media (min-width: 600px) and (max-width: 999px) {
+  .ov-grid { grid-template-columns: 1fr; grid-template-areas: "now" "pass" "note" "heard" "log" "pi"; }
+  .ov-grid:has(#ovLog[hidden]) { grid-template-areas: "now" "pass" "note" "heard" "pi"; }
+}
+@media (min-width: 600px) {
+  #ovTNow { grid-area: now; } #ovTPass { grid-area: pass; } #ovTNote { grid-area: note; } #ovHeard { grid-area: heard; }
+  #ovLog { grid-area: log; } #ovTPi { grid-area: pi; }
+  .ov-grid .ov-wide { grid-column: auto; }
+}
 .ov-tile .sysgrid { margin-top: .2rem; }
+#ovSysNow.sysgrid { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+#ovPassList { flex: 1; display: flex; flex-direction: column; gap: .15rem; } #ovPassList .ov-pass { flex: 1; align-content: center; }   /* füllt die Kachel neben „Jetzt“ */
 .ov-wl-row { font-size: .82rem; } .ov-wl-row b { font-family: var(--mono); font-weight: 600; }
 
 /* Gehört → Logbuch (1.8.89) */

@@ -41,16 +41,16 @@
 <section class="view" data-view="overview">
   <div class="ov-head"><h2 class="ov-title">Übersicht</h2><span class="hint" id="ovStamp"></span></div>
   <div class="ov-grid" id="ovGrid">
-    <div class="ov-tile ov-wide">
+    <div class="ov-tile ov-wide" id="ovTNow">
       <h3>Jetzt <button type="button" class="btn btn-small" data-ov="hits">Alle Treffer</button></h3>
       <div class="ov-now" data-ov="scan:scan" role="button" tabindex="0" title="Zu Empfang → Scan"><b class="ov-big" id="ovState">–</b><span class="ov-sub"><span>Nächster Scan:</span> <span id="ovNext"></span></span></div>
       <div class="ov-list" id="ovHitList"></div>
     </div>
-    <div class="ov-tile" data-ov="scan:sat" role="button" tabindex="0" title="Zu Empfang → Satelliten">
+    <div class="ov-tile" id="ovTPass" data-ov="scan:sat" role="button" tabindex="0" title="Zu Empfang → Satelliten">
       <h3>Nächste Überflüge</h3><div class="ov-list" id="ovPassList"></div>
       <span class="ov-sub hint" id="ovPassNote" hidden>nur Vorschau – Satelliten werden gerade nicht aufgenommen</span>
     </div>
-    <div class="ov-tile" data-ov="system:zustand:panel-notices" role="button" tabindex="0" title="Zu System → Zustand">
+    <div class="ov-tile" id="ovTNote" data-ov="system:zustand:panel-notices" role="button" tabindex="0" title="Zu System → Zustand">
       <h3>Hinweise</h3><b class="ov-big" id="ovNotes">–</b><span class="ov-sub" id="ovNotesLbl"></span><ul class="ov-notes" id="ovNoteList"></ul>
     </div>
     <div class="ov-tile ov-wide ov-heard" id="ovHeard">
@@ -64,10 +64,9 @@
     <div class="ov-tile" id="ovLog" data-ov="stations:stationen" data-wl="new" role="button" tabindex="0" title="Zu Gehört → Stationen, nur Neues fürs Logbuch" hidden>
       <h3>Neu fürs Logbuch</h3><b class="ov-big" id="ovLogN">–</b><span class="ov-sub" id="ovLogLbl"></span><div class="ov-list" id="ovLogList"></div>
     </div>
-    <div class="ov-tile ov-wide" data-ov="system:zustand" role="button" tabindex="0" title="Zu System → Zustand">
+    <div class="ov-tile ov-wide" id="ovTPi" data-ov="system:zustand" role="button" tabindex="0" title="Zu System → Zustand">
       <h3>Raspberry Pi <small class="muted no-i18n" id="ovSysAge"></small></h3>
-      <div class="sysgrid" id="ovSysNow"><div class="muted">–</div></div>
-      <div class="sysgrid" id="ovSysAct"></div>
+      <div class="sysgrid ov-sys" id="ovSysNow"><div class="muted">–</div></div>
     </div>
   </div>
 </section>

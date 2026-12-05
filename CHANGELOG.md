@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.8.96 – 2026-12-05
+
+- **Overview without half-empty tiles (PC):** fixed arrangement in six columns – *Now* and *Next passes* side by
+  side at the same width, *Stations heard* (callsigns and MeshCore nodes) next to *Notices* with *New for the
+  logbook* below it, the *Raspberry Pi* across the full width with all its blocks in one row. Pass rows show the
+  maximum elevation, start–end and length and fill the tile. Medium widths stack the tiles one below the other,
+  phones keep their layout. Up to 10 callsigns and nodes, up to 5 open notices.
+
 ## 1.8.95 – 2026-12-05
 
 - **Overview rebuilt:** *Now* and *Latest hits* are one tile; *Next passes* lists the next 3 passes of all amateur

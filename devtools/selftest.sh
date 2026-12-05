@@ -6099,6 +6099,7 @@ assert ".btn.busy::after" in css and ".save-note.busy::before" in css
 html = (src / "web" / "index.html").read_text()
 ov = html[html.index('<section class="view" data-view="overview"'):html.index('<section class="view" data-view="hits"')]
 assert 'id="ovPassList"' in ov and 'id="ovMeshList"' in ov and 'id="ovSysNow"' in ov and "Letzte 24 h" not in ov
+assert '"now now now pass pass pass"' in css and ".ov-grid:has(#ovLog[hidden])" in css and "#ovPassList { flex: 1;" in css   # 1.8.96: feste Anordnung am PC
 PY
 
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt

@@ -1937,8 +1937,10 @@
   function renderOverview(d) {
     // nächste Überflüge (1.8.95): die nächsten 3 aller Amateurfunk-Satelliten – gewählte (werden aufgenommen) farbig
     const now = Date.now() / 1000, sat = d.sat, ps = (sat && sat.next) || [];
+    const hm = t => tfmt(new Date(t * 1000).toISOString(), { date: false });
     $('ovPassList').innerHTML = ps.length ? ps.map(n => `<div class="ov-pass"><b class="${n.planned ? 'teal' : ''} no-i18n">${esc(n.name.split(' (')[0])}</b>`
-      + `<span>${Math.round(n.max_el)}°</span><span class="muted">${n.aos <= now ? (n.planned && !sat.preview ? 'läuft' : 'am Himmel') : esc(ovRel(n.aos))} · ${esc(tfmt(new Date(n.aos * 1000).toISOString(), { date: 'auto' }))}</span></div>`).join('')
+      + `<span class="ov-when">${n.aos <= now ? (n.planned && !sat.preview ? 'läuft' : 'am Himmel') : esc(ovRel(n.aos))}</span>`
+      + `<span class="ov-det">${EN ? 'max.' : 'höchstens'} ${Math.round(n.max_el)}° · ${esc(tfmt(new Date(n.aos * 1000).toISOString(), { date: 'auto', label: false }))}–${esc(hm(n.los))} · ${Math.round((n.los - n.aos) / 60)} min</span></div>`).join('')
       + (ps.some(n => !n.planned) ? `<span class="ov-sub">${EN ? 'coloured: recorded · grey: not selected' : 'farbig: wird aufgenommen · grau: nicht gewählt'}</span>` : '')
       : `<span class="ov-sub">${!sat ? 'Satelliten nicht verfügbar' : sat.pending ? 'wird berechnet …' : 'kein Überflug geplant'}</span>`;
     $('ovPassNote').hidden = !(sat && sat.preview && ps.some(n => n.planned));
@@ -4790,8 +4792,7 @@
     if (curView !== 'overview') return;
     const nt = sysNowTiles(s);
     $('ovSysAge').textContent = '· ' + tfmt(s.t, { date: false, sec: true });
-    $('ovSysNow').innerHTML = nt.html;
-    $('ovSysAct').innerHTML = await sysActTiles(s);
+    $('ovSysNow').innerHTML = nt.html + await sysActTiles(s);   // eine Reihe: Werte und Geräte
   }
   async function loadSysLive() {
     let s; try { s = await api('/api/system/live'); } catch (e) { $('sysLiveAge').textContent = '· keine Verbindung'; return; }

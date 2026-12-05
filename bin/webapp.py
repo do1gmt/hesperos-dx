@@ -2740,7 +2740,7 @@ def overview():
             ST.ensure_tables(db)
             n = db.execute("SELECT COUNT(DISTINCT call) FROM heard WHERE time >= ?", (since,)).fetchone()[0]
             last = [dict(r) for r in db.execute("""SELECT call, MAX(time) last, GROUP_CONCAT(DISTINCT band) bands FROM heard
-                                                   WHERE time >= ? GROUP BY call ORDER BY last DESC LIMIT 8""", (since,))]
+                                                   WHERE time >= ? GROUP BY call ORDER BY last DESC LIMIT 10""", (since,))]
             db.close()
             out["heard"] = {"calls": n, "last": last}
         except Exception:
@@ -2764,7 +2764,7 @@ def overview():
                 db.close()
             out["mesh"] = {"state": ms.get("state"), "messages": msgs, "packets_hour": ms.get("packets_hour", 0),
                            "nodes": ms.get("nodes_known", 0),
-                           "last": [{k: n.get(k) for k in ("name", "type", "last_seen")} for n in MESH.nodes(limit=8)]
+                           "last": [{k: n.get(k) for k in ("name", "type", "last_seen")} for n in MESH.nodes(limit=10)]
                            } if ms.get("state") in ("connected", "error") else None   # nur mit Node
         except Exception:
             out["mesh"] = None
@@ -2774,7 +2774,7 @@ def overview():
             act = [r for r in nl["items"] if r.get("active")]
             out["notices"] = {"open": nl["open"], "active": len(act), "worst": nl["worst"],
                               "top": [{"level": r.get("level"), "title": r.get("title"), "en": (r.get("en") or {}).get("title")}
-                                      for r in act[:3]]}
+                                      for r in act[:5]]}
         except Exception:
             out["notices"] = None
         _ov_cache.update(t=time.time(), data=out)
