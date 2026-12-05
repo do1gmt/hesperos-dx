@@ -971,6 +971,29 @@
         </div>
         <div class="save-note" id="aftNote" aria-live="polite"></div>
       </section>
+      <section class="panel" id="panel-wavelog" data-sub="dienste">
+        <h2>Logbuch (Wavelog) <small class="muted" id="wlSum"></small></h2>
+        <p class="hint">Dein eigenes <a href="https://www.wavelog.org" target="_blank" rel="noopener">Wavelog</a>: Hesperos DX liest die QSOs der gewählten Stationsstandorte – nur lesen, im Logbuch wird nie etwas geändert. Damit weiß Hesperos, welche Länder, Locatoren und Rufzeichen du schon gearbeitet und bestätigt hast. In Wavelog einen Schlüssel <b>„nur lesen“</b> anlegen (Benutzermenü → <i>API</i>).</p>
+        <div class="mesh-set-row">
+          <label class="field"><span>Adresse des Wavelog</span><input type="text" inputmode="url" id="wlUrl" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="z. B. https://log.example.org" data-autosave="blur"></label>
+          <label class="field"><span>API-Schlüssel (nur lesen)</span><input type="password" id="wlKey" autocomplete="new-password" placeholder="aus Wavelog → API"></label>
+          <button type="button" class="btn btn-small" id="wlTest">Verbindung prüfen</button>
+          <button type="button" class="btn btn-small btn-danger" id="wlClear" hidden>Schlüssel entfernen</button>
+        </div>
+        <div id="wlStationsBox" hidden>
+          <p class="hint">Welche Stationsstandorte gehören zu dir (Antippen = abholen):</p>
+          <div id="wlStations" class="check-list"></div>
+          <div class="mesh-set-row">
+            <label class="field"><span>Abholen</span><select id="wlInterval"><option value="15">alle 15 Minuten</option><option value="60">stündlich</option><option value="180">alle 3 Stunden</option><option value="1440">einmal am Tag</option><option value="0">nicht abholen</option></select></label>
+            <button type="button" class="btn btn-small" id="wlFetch">Jetzt abholen</button>
+            <button type="button" class="btn btn-small" id="wlFull">Alles neu holen</button>
+          </div>
+          <p class="hint">Abgeholt werden jeweils nur neue QSOs; einmal in der Nacht alles neu – so kommen auch Bestätigungen (LoTW, Karte) und Korrekturen an.</p>
+        </div>
+        <p class="hint" id="wlState"></p>
+        <p class="hint src-note" id="wlCty"></p>
+        <div class="save-note" id="wlNote" aria-live="polite"></div>
+      </section>
       <section class="panel" id="panel-raster" data-sub="station">
         <h2>Frequenzraster</h2>
         <p class="hint">Abstand der Empfangsfenster beim Absuchen ganzer Bänder. Feiner = die Fenster überlappen mehr, an den Fensterrändern und in der Mitte (Gleichanteil) entgehen weniger Signale – der Scan dauert dafür länger. Einzelkanäle (PMR, Freenet, Relais) sind davon nicht betroffen.</p>

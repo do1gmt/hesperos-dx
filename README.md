@@ -731,10 +731,36 @@ and restarts the server.
 ## Data sources
 
 - Orbital elements: [CelesTrak](https://celestrak.org) (fallback: AMSAT).
+- Callsign → DXCC entity: the country file CTY.DAT by Jim Reisert AD1C, [country-files.com](https://www.country-files.com)
+  (only with the Wavelog logbook connected; fetched once a month).
 - Repeaters and locators of heard stations (optional, with your own free key): [afu.tools](https://afu.tools/api),
   compiled from [repeatermap.de](https://repeatermap.de), [FM-FunkNetz](https://fm-funknetz.de),
   [PSK Reporter](https://pskreporter.info/) and the [Reverse Beacon Network](https://www.reversebeacon.net/). The
   sources each answer names are shown wherever the data appears (hit card, repeater list, stations, map).
+
+### Logbook: Wavelog (optional)
+
+*Settings → Services & sharing → Logbook (Wavelog)* connects your own [Wavelog](https://www.wavelog.org): enter its
+address (as in the browser, e.g. `https://log.example.org`; without `https://` it tries https and then http) and an
+API key that is **read only** (Wavelog: user menu → API), then *Check connection*. Wavelog's version and your station
+locations appear as ticks – tick the ones that are yours. Hesperos never writes anything to the logbook.
+
+- **Fetching:** every 15 minutes, hourly (default), every 3 hours, once a day or not at all – each time only the
+  QSOs since the last fetch (`api/get_contacts_adif` with `fetchfromid`, per station location). Once a night
+  (02–05 local time of the Pi) everything again, so confirmations (LoTW, card, eQSL), corrections and deleted
+  QSOs arrive too. *Fetch now* and *Fetch everything again* do it at once.
+- The QSOs are kept in the table `wl_qso` of the database (call, time, band, mode, locator, DXCC, zones, state,
+  county, IOTA/POTA/SOTA/WWFF, satellite, confirmations …); each gets its DXCC entity from the country file
+  CTY.DAT (fetched once a month to `data/cty.dat`) – the same assignment the heard stations will get, so "heard
+  but not worked" (next steps) matches. WAE/CQ-only entities (Sicily, Shetland …) count for their DXCC country.
+- The card title shows QSOs, entities worked and confirmed (LoTW or card).
+- Unticking a station location removes its QSOs from the Pi; *Remove key* removes the key and all fetched QSOs;
+  another address = another logbook, the fetched QSOs are dropped. Your Wavelog stays untouched in every case.
+- Not reachable: the card shows the reason; after more than a day a notice appears, it clears itself with the next
+  successful fetch.
+
+The key is handled like the afu.tools key: never shown in the dashboard, never logged, not written into the simple
+backup (only into the encrypted credentials). The address of the Wavelog is not logged either.
 
 ### afu.tools (optional)
 

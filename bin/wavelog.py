@@ -1,0 +1,445 @@
+#!/usr/bin/env python3
+"""Wavelog-Logbuch lesen (selbst betriebenes Wavelog, https://www.wavelog.org), 1.8.86 – Teil D, Schritt 1.
+
+Hesperos holt die QSOs der gewählten Stationsstandorte über die Lese-API von Wavelog (api/get_contacts_adif) und legt
+sie in die Tabelle wl_qso der Datenbank. Gebraucht wird ein Schlüssel „nur lesen“ (Wavelog → API); Hesperos schreibt
+nie etwas ins Logbuch.
+
+* Abruf je nach Einstellung alle 15 min, stündlich, alle 3 h oder einmal am Tag – jeweils nur die QSOs seit dem
+  letzten Abruf (lastfetchedid je Standort).
+* Einmal in der Nacht (2–5 Uhr Ortszeit des Pi) alles neu: so kommen Bestätigungen (LoTW, Karte, eQSL), Korrekturen
+  und gelöschte QSOs an, die ein Abruf „nur neue“ nicht sieht.
+* Jedem QSO wird sein DXCC-Gebiet über die Länderdatei zugeordnet (bin/cty.py) – dieselbe Zuordnung wie bei gehörten
+  Stationen, damit „gehört, aber noch nicht gearbeitet“ später stimmt.
+
+Der Schlüssel liegt in config/web_settings.json unter wavelog.api_key: nie ans Dashboard, nie ins Protokoll, nicht ins
+einfache Backup (nur verschlüsselt) – wie der von afu.tools. Die Adresse des Wavelog steht nicht im Protokoll.
+"""
+import json
+import os
+import re
+import sqlite3
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+BASE = Path(os.environ.get("HSP_BASE", Path(__file__).resolve().parent.parent))
+SETTINGS = BASE / "config" / "web_settings.json"
+STATE = BASE / "data" / "wavelog_state.json"
+DB = BASE / "data" / "scanner.db"
+UA = "HesperosDX (Wavelog API; https://github.com/do1gmt/hesperos-dx)"
+INTERVALS = (0, 15, 60, 180, 1440)             # Minuten; 0 = aus
+FULL_HOURS = range(2, 6)                        # nachts alles neu (Ortszeit des Pi)
+FULL_MIN_S = 20 * 3600
+RETRY_S = 900                                   # nach einem Fehler frühestens wieder (Schleife läuft alle 15 min)
+NOTICE_AFTER_S = 24 * 3600                      # so lange nicht erreichbar → Hinweis
+_LOCK = threading.Lock()
+FIELDS = {"call": "call", "band": "band", "mode": "mode", "submode": "submode", "freq": "freq", "gridsquare": "grid",
+          "dxcc": "dxcc", "country": "country", "cqz": "cqz", "ituz": "ituz", "cont": "cont", "state": "state",
+          "cnty": "cnty", "iota": "iota", "pota_ref": "pota", "sota_ref": "sota", "wwff_ref": "wwff", "sig": "sig",
+          "sig_info": "sig_info", "sat_name": "sat_name", "prop_mode": "prop_mode", "lotw_qsl_rcvd": "lotw",
+          "qsl_rcvd": "qsl", "eqsl_qsl_rcvd": "eqsl", "contest_id": "contest_id", "station_callsign": "station_call",
+          "my_gridsquare": "my_grid", "rst_sent": "rst_sent", "rst_rcvd": "rst_rcvd"}
+COLS = ("station_id", "time") + tuple(FIELDS.values()) + ("entity",)
+
+
+# ---------------------------------------------------------------- Einstellungen
+def config(settings=None):
+    if settings is None:
+        try:
+            settings = json.loads(SETTINGS.read_text(encoding="utf-8"))
+        except Exception:
+            settings = {}
+    c = settings.get("wavelog") if isinstance(settings.get("wavelog"), dict) else {}
+    iv = c.get("interval", 60)
+    return {"url": str(c.get("url") or ""), "api_key": str(c.get("api_key") or ""),
+            "stations": [int(x) for x in (c.get("stations") or []) if str(x).isdigit()],
+            "interval": iv if iv in INTERVALS else 60}
+
+
+def clean_url(u):
+    """Adresse prüfen und vereinheitlichen: http(s)://rechner[:port][/pfad], ohne /index.php und ohne Zugangsdaten."""
+    u = str(u or "").strip()
+    if not u:
+        return ""
+    if not re.match(r"^https?://", u, re.I):
+        u = "https://" + u
+    p = urllib.parse.urlsplit(u)
+    if p.username or p.password:
+        raise ValueError("Adresse ohne Benutzer und Passwort eintragen – Wavelog braucht nur den API-Schlüssel")
+    if not p.hostname or p.query or p.fragment or len(u) > 300:
+        raise ValueError("Adresse so eintragen wie im Browser, z. B. https://log.example.org oder http://192.168.1.20/wavelog")
+    path = re.sub(r"/(index\.php)?/?$", "", p.path or "", flags=re.I).rstrip("/")
+    return urllib.parse.urlunsplit((p.scheme.lower(), p.netloc, path, "", ""))
+
+
+def check_key(k):
+    k = str(k or "").strip()
+    if not k or len(k) > 200 or not k.isprintable() or " " in k:
+        raise ValueError("Schlüssel sieht nicht richtig aus (eine Zeile ohne Leerzeichen)")
+    return k
+
+
+def public_config(settings=None):
+    """Fürs Dashboard: ohne Schlüssel, nur ob einer gesetzt ist; dazu der Stand des Abrufs."""
+    c = config(settings)
+    st = state()
+    return {"url": c["url"], "has_key": bool(c["api_key"]), "stations": c["stations"], "interval": c["interval"],
+            "intervals": list(INTERVALS), "station_list": st.get("station_list") or [], "version": st.get("version"),
+            "last": st.get("last"), "last_full": st.get("last_full"), "error": st.get("error"),
+            "error_since": st.get("error_since"), "fetching": _LOCK.locked(), "summary": st.get("summary"),
+            "cty": __import__("cty").info()}
+
+
+def save(data, settings_path=None):
+    """Einstellungen → Logbuch (Wavelog). Schlüssel nur bei echter Eingabe (leer bleibt der alte), clear_key entfernt
+    ihn samt abgeholten QSOs; andere Adresse = anderes Logbuch (QSOs verworfen); Standorte ab-/zugewählt: deren QSOs
+    weg bzw. beim nächsten Abruf alle. Rückgabe (Einstellungen, Liste der Änderungen fürs Protokoll – ohne Werte)."""
+    path = settings_path or SETTINGS
+    try:
+        st = json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        st = {}
+    c = dict(st.get("wavelog") or {})
+    changed, drop_all = [], False
+    if "url" in data:
+        u = clean_url(data.get("url"))
+        if u != c.get("url", ""):
+            c["url"] = u
+            changed.append("Adresse")
+            drop_all = bool(config({"wavelog": dict(st.get("wavelog") or {})})["url"])
+    if data.get("clear_key"):
+        if c.pop("api_key", None):
+            changed.append("Schlüssel entfernt")
+        drop_all = True
+    elif str(data.get("api_key") or "").strip():
+        c["api_key"] = check_key(data["api_key"])
+        changed.append("Schlüssel gesetzt")
+    if "interval" in data:
+        iv = int(data.get("interval") or 0)
+        if iv not in INTERVALS:
+            raise ValueError("Abruf: aus, 15 min, 1 h, 3 h oder 1 Tag")
+        if iv != c.get("interval", 60):
+            c["interval"] = iv
+            changed.append("Abruf")
+    if "stations" in data:
+        new = sorted({int(x) for x in (data.get("stations") or []) if str(x).isdigit()})
+        old = config({"wavelog": c})["stations"]
+        if new != sorted(old):
+            c["stations"] = new
+            changed.append("Standorte")
+            if not drop_all:
+                gone = [x for x in old if x not in new]
+                ws = state()
+                marks = ws.get("marks") or {}
+                for x in gone:
+                    marks.pop(str(x), None)
+                ws["marks"] = marks
+                _save_state(ws)
+                if gone:
+                    db = _db()
+                    try:
+                        db.executemany("DELETE FROM wl_qso WHERE station_id = ?", [(x,) for x in gone])
+                        db.commit()
+                    finally:
+                        db.close()
+    st["wavelog"] = c
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(st, indent=2, ensure_ascii=False), encoding="utf-8")
+    os.replace(tmp, path)
+    if drop_all and changed:
+        forget()
+    return st, changed
+
+
+def remember_test(res):
+    """Ergebnis von „Verbindung prüfen“ (Version, Standorte) für die Auswahl im Dashboard merken."""
+    ws = state()
+    ws.update(version=res.get("version"), station_list=res.get("stations") or [], tested=time.time())
+    _save_state(ws)
+
+
+# ---------------------------------------------------------------- API
+def _api(url, name, payload=None, timeout=60):
+    """Anfrage an Wavelog (POST mit JSON, sonst GET). Fehlermeldungen ohne Schlüssel und ohne Adresse."""
+    full = f"{url}/index.php/api/{name}"
+    data = json.dumps(payload).encode("utf-8") if payload is not None else None
+    req = urllib.request.Request(full, data=data, method="POST" if data else "GET",
+                                 headers={"User-Agent": UA, "Accept": "application/json", "Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            raw = r.read(200_000_000)
+    except urllib.error.HTTPError as e:
+        why = {401: "Schlüssel ungültig (Wavelog: 401)", 403: "Schlüssel ohne Rechte oder ungültig (Wavelog: 403)",
+               404: "keine Wavelog-API unter dieser Adresse (404)"}.get(e.code)
+        raise RuntimeError(why or f"Wavelog antwortet mit {e.code}") from None
+    except urllib.error.URLError as e:
+        raise RuntimeError(f"Wavelog nicht erreichbar ({e.reason})") from None
+    except (TimeoutError, OSError) as e:
+        raise RuntimeError(f"Wavelog nicht erreichbar ({type(e).__name__})") from None
+    try:
+        return json.loads(raw.decode("utf-8", "replace"))
+    except json.JSONDecodeError:
+        raise RuntimeError("keine Antwort von Wavelog (Adresse prüfen – kommt eine Anmeldeseite?)") from None
+
+
+def test(url, key):
+    """Verbindung prüfen: Version und Stationsstandorte. Rückgabe {version, stations: [{id, name, call, grid, active}]}."""
+    v = _api(url, "version", {"key": key}, timeout=20)
+    if not isinstance(v, dict) or v.get("status") != "ok":
+        raise RuntimeError("Schlüssel abgelehnt" + (f" ({v.get('reason') or v.get('message')})" if isinstance(v, dict) and (v.get("reason") or v.get("message")) else ""))
+    sl = _api(url, "station_info/" + urllib.parse.quote(key, safe=""), timeout=20)
+    if not isinstance(sl, list):
+        raise RuntimeError("Wavelog liefert keine Stationsstandorte (Schlüssel „nur lesen“ genügt)")
+    out = [{"id": int(s.get("station_id")), "name": str(s.get("station_profile_name") or "")[:60],
+            "call": str(s.get("station_callsign") or "")[:20], "grid": str(s.get("station_gridsquare") or "")[:10],
+            "active": str(s.get("station_active") or "") in ("1", "true", "True")}
+           for s in sl if str(s.get("station_id") or "").isdigit()]
+    return {"version": str(v.get("version") or ""), "stations": out}
+
+
+# ---------------------------------------------------------------- ADIF
+_TAG = re.compile(rb"<([A-Za-z0-9_]+)(?::(\d+)(?::[A-Za-z])?)?>")
+
+
+def parse_adif(text):
+    """ADIF (.adi) in eine Liste von Feld-Dicts (Feldnamen klein). Längen zählen in Bytes (wie Wavelog/PHP)."""
+    b = text.encode("utf-8") if isinstance(text, str) else text
+    eoh = re.search(rb"<eoh>", b, re.I)
+    i = eoh.end() if eoh else 0
+    out, cur = [], {}
+    while True:
+        m = _TAG.search(b, i)
+        if not m:
+            break
+        name = m.group(1).decode("ascii").lower()
+        if name == "eor":
+            if cur:
+                out.append(cur)
+            cur, i = {}, m.end()
+            continue
+        if m.group(2) is None:
+            i = m.end()
+            continue
+        n = int(m.group(2))
+        cur[name] = b[m.end():m.end() + n].decode("utf-8", "replace").strip()
+        i = m.end() + n
+    return out
+
+
+def _row(station_id, r, cty_db):
+    import cty as CTY
+    call = r.get("call", "").upper()
+    d, t = r.get("qso_date", ""), (r.get("time_on", "") + "000000")[:6]
+    if not call or not re.fullmatch(r"\d{8}", d):
+        return None
+    iso = f"{d[:4]}-{d[4:6]}-{d[6:8]}T{t[:2]}:{t[2:4]}:{t[4:6]}+00:00"
+    v = {"station_id": station_id, "time": iso}
+    for k, col in FIELDS.items():
+        x = r.get(k, "")
+        if col in ("dxcc", "cqz", "ituz"):
+            v[col] = int(x) if x.isdigit() else None
+        elif col == "freq":
+            try:
+                v[col] = float(x)
+            except ValueError:
+                v[col] = None
+        elif col in ("band", "mode", "submode", "grid", "lotw", "qsl", "eqsl", "cont"):
+            v[col] = x.upper() if col not in ("band",) else x.lower()
+        else:
+            v[col] = x
+    v["call"] = call
+    e = CTY.lookup(call, cty_db) if cty_db else None
+    v["entity"] = e["prefix"] if e else None
+    return v
+
+
+# ---------------------------------------------------------------- Datenbank
+def ensure_tables(db):
+    db.execute(f"""CREATE TABLE IF NOT EXISTS wl_qso (id INTEGER PRIMARY KEY, station_id INTEGER, time TEXT,
+        {", ".join(f"{c} {'INTEGER' if c in ('dxcc', 'cqz', 'ituz') else 'REAL' if c == 'freq' else 'TEXT'}" for c in FIELDS.values())},
+        entity TEXT, UNIQUE(station_id, call, time, band, mode))""")
+    db.execute("CREATE INDEX IF NOT EXISTS wl_qso_call ON wl_qso(call)")
+    db.execute("CREATE INDEX IF NOT EXISTS wl_qso_entity ON wl_qso(entity, band)")
+
+
+def _db():
+    db = sqlite3.connect(DB, timeout=30)
+    db.execute("PRAGMA busy_timeout=30000")
+    ensure_tables(db)
+    return db
+
+
+def _store(db, station_id, rows, full):
+    if full:
+        db.execute("DELETE FROM wl_qso WHERE station_id = ?", (station_id,))
+    q = f"INSERT OR REPLACE INTO wl_qso ({', '.join(COLS)}) VALUES ({', '.join('?' * len(COLS))})"
+    db.executemany(q, [tuple(r[c] for c in COLS) for r in rows])
+
+
+def summary(db=None):
+    """Kennzahlen: QSOs, Gebiete gearbeitet/bestätigt, letztes QSO."""
+    own = db is None
+    db = db or _db()
+    try:
+        n, last = db.execute("SELECT COUNT(*), MAX(time) FROM wl_qso").fetchone()
+        worked = db.execute("SELECT COUNT(DISTINCT entity) FROM wl_qso WHERE entity IS NOT NULL").fetchone()[0]
+        conf = db.execute("""SELECT COUNT(DISTINCT entity) FROM wl_qso WHERE entity IS NOT NULL
+                             AND (lotw = 'Y' OR qsl = 'Y')""").fetchone()[0]
+        calls = db.execute("SELECT COUNT(DISTINCT call) FROM wl_qso").fetchone()[0]
+    finally:
+        if own:
+            db.close()
+    return {"qsos": n, "calls": calls, "entities": worked, "confirmed": conf, "last_qso": last}
+
+
+def reassign_entities(log=None):
+    """Nach einer neuen Länderdatei: Gebiete aller QSOs neu zuordnen."""
+    import cty as CTY
+    cdb = CTY.load()
+    if not cdb:
+        return 0
+    db = _db()
+    try:
+        rows = db.execute("SELECT id, call FROM wl_qso").fetchall()
+        upd = [((CTY.lookup(c, cdb) or {}).get("prefix"), i) for i, c in rows]
+        db.executemany("UPDATE wl_qso SET entity = ? WHERE id = ?", upd)
+        db.commit()
+    finally:
+        db.close()
+    return len(rows)
+
+
+# ---------------------------------------------------------------- Zustand und Abruf
+def state():
+    try:
+        return json.loads(STATE.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+
+
+def _save_state(st):
+    STATE.parent.mkdir(parents=True, exist_ok=True)
+    tmp = STATE.with_suffix(".tmp")
+    tmp.write_text(json.dumps(st), encoding="utf-8")
+    os.replace(tmp, STATE)
+
+
+def forget():
+    """Schlüssel entfernt oder anderes Wavelog: abgeholte QSOs und Stand verwerfen."""
+    with _LOCK:
+        db = _db()
+        try:
+            db.execute("DELETE FROM wl_qso")
+            db.commit()
+        finally:
+            db.close()
+        try:
+            STATE.unlink()
+        except FileNotFoundError:
+            pass
+
+
+def due(settings=None, now=None):
+    """Welcher Abruf fällig ist: None, "delta" oder "full"."""
+    c = config(settings)
+    if not (c["url"] and c["api_key"] and c["stations"] and c["interval"]):
+        return None
+    st, now = state(), now or time.time()
+    if st.get("error") and now - st.get("tried", 0) < RETRY_S:
+        return None
+    hour = time.localtime(now).tm_hour
+    if not st.get("last_full") or (hour in FULL_HOURS and now - st["last_full"] > FULL_MIN_S):
+        return "full"
+    if now - st.get("last", 0) >= c["interval"] * 60 - 30:
+        return "delta"
+    return None
+
+
+def fetch(settings=None, log=None, full=False):
+    """Abruf je gewähltem Standort. full: alles neu (Bestätigungen, Korrekturen, Gelöschtes)."""
+    import cty as CTY
+    c = config(settings)
+    if not (c["url"] and c["api_key"] and c["stations"]):
+        return None
+    if not _LOCK.acquire(blocking=False):
+        return None                                     # läuft schon
+    try:
+        st, now = state(), time.time()
+        st["tried"] = now
+        marks = st.get("marks") or {}
+        cdb = CTY.load()
+        got, db = 0, _db()
+        try:
+            for sid in c["stations"]:
+                start = 0 if full else int(marks.get(str(sid), 0))
+                r = _api(c["url"], "get_contacts_adif", {"key": c["api_key"], "station_id": str(sid), "fetchfromid": start},
+                         timeout=300 if full or not start else 60)
+                if not isinstance(r, dict) or ("adif" not in r and r.get("exported_qsos") not in (0, "0")):
+                    raise RuntimeError("Wavelog: " + str((r or {}).get("message") or "unerwartete Antwort")[:120])
+                rows = [x for x in (_row(sid, q, cdb) for q in parse_adif(r.get("adif") or "")) if x]
+                _store(db, sid, rows, full)
+                got += len(rows)
+                if str(r.get("lastfetchedid") or "").isdigit() and int(r["lastfetchedid"]) > 0:
+                    marks[str(sid)] = int(r["lastfetchedid"])
+            db.commit()
+            summ = summary(db)
+        finally:
+            db.close()
+        st.update(marks=marks, last=now, error=None, error_since=None, summary=summ)
+        if full:
+            st["last_full"] = now
+        _save_state(st)
+        _notice_clear()
+        if log:
+            log("INFO", "wavelog", "wavelog_full" if full else "wavelog_fetched", qsos=got, total=summ["qsos"],
+                entities=summ["entities"], confirmed=summ["confirmed"])
+        return {"ok": True, "qsos": got, "summary": summ}
+    except Exception as e:
+        msg = str(e)[:300]
+        st = state()
+        st.update(tried=time.time(), error=msg, error_since=st.get("error_since") or time.time())
+        _save_state(st)
+        if log:
+            log("WARN", "wavelog", "wavelog_failed", error=msg)
+        if time.time() - st["error_since"] > NOTICE_AFTER_S:
+            _notice_raise(msg)
+        return {"ok": False, "error": msg}
+    finally:
+        _LOCK.release()
+
+
+def tick(settings=None, log=None):
+    """Aus der Viertelstunden-Schleife des Webservers: Länderdatei und fälliger Abruf."""
+    import cty as CTY
+    if config(settings)["api_key"] and CTY.refresh(log=log) and CTY.load():
+        n = reassign_entities()
+        if log and n:
+            log("INFO", "wavelog", "wavelog_entities", qsos=n)
+    kind = due(settings)
+    if kind:
+        return fetch(settings, log, full=kind == "full")
+    return None
+
+
+def _notice_raise(msg):
+    try:
+        import notices as NT
+        NT.raise_("wavelog", "warn", "software", "Wavelog seit über einem Tag nicht erreichbar", detail=msg,
+                  fix="Adresse und Schlüssel unter Einstellungen → Dienste & Teilen → Logbuch (Wavelog) prüfen – "
+                      "läuft das Wavelog, und erreicht der Pi es im Netz?")
+    except Exception:
+        pass
+
+
+def _notice_clear():
+    try:
+        import notices as NT
+        if NT.is_active("wavelog"):
+            NT.clear("wavelog", "Wavelog wieder erreichbar")
+    except Exception:
+        pass
+

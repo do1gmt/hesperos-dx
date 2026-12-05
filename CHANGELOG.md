@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.8.86 – 2026-12-05
+
+- **Logbook from Wavelog (part D, step 1):** new card *Settings → Services & sharing → Logbook (Wavelog)*. Address and
+  a read-only API key, *Check connection* (Wavelog version and station locations as ticks; without `https://` it
+  falls back to http by itself), then the QSOs of the ticked locations are fetched – only new ones every 15 min /
+  hourly / every 3 h / daily, everything again once a night (confirmations, corrections, deleted QSOs). Stored in
+  the table `wl_qso`; the card title shows QSOs, entities worked and confirmed. Nothing is ever written to Wavelog.
+- **Country file CTY.DAT** (AD1C, country-files.com) for callsign → DXCC entity: fetched once a month while the
+  logbook is connected (`data/cty.dat`), exact calls, prefixes, `/P`, `EA8/DL…`, `…/EA8`, `/MM` without entity,
+  WAE/CQ-only entities counted for their DXCC country. The same assignment will be used for heard stations.
+- The Wavelog key is handled like the afu.tools key: never in the dashboard, never in the log, only encrypted in a
+  backup; the address is not logged. Not reachable for more than a day → notice (clears itself).
+- `devtools/wavelog_fake.py`: a stand-in Wavelog (and country file) for tests. Self-test section 144.
+
 ## 1.8.85 – 2026-12-05
 
 - **Backup with ticks instead of three levels:** settings are always included; ticks add *Data*, *Images*, *★ hits*

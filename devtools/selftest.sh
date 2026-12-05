@@ -5528,5 +5528,96 @@ assert "/api/backup/download?parts=${parts.join(',')}" in js and "parts: bkParts
 assert 'BK.parts_of(qs.get("scope", "data"), qs.get("parts") if "parts" in qs else None)' in wp and "'bk.parts'," in (src / "web" / "prefs.js").read_text()
 PY
 
+echo "== 144 Wavelog-Logbuch lesen (Teil D, Schritt 1): Verbindung, Standorte, Abruf nur neue und nachts alles, Länderdatei"
+(cd bin && timeout 120 python3 - "$SRC" <<'PY') && ok "Länderdatei (Präfix, genau, /P, EA8/…, WAE-Gebiet → Land, /MM ohne Gebiet, Version); Adresse geprüft (ohne Zugangsdaten, /index.php weg); Verbindung prüfen mit Version und Standorten, falscher Schlüssel klar gemeldet; Abruf nur neue je Standort, nachts alles neu bringt Bestätigungen; abgewählter Standort und entfernter Schlüssel löschen die QSOs; Schlüssel nie im Dashboard, nicht im einfachen Backup, verschlüsselt ja" || bad "Wavelog-Logbuch"
+import json, os, socket, subprocess, sys, tempfile, time, urllib.request
+from pathlib import Path
+src = Path(sys.argv[1])
+s = socket.socket(); s.bind(("127.0.0.1", 0)); port = s.getsockname()[1]; s.close()
+fake = subprocess.Popen([sys.executable, str(src / "devtools" / "wavelog_fake.py"), str(port)])
+tmp = Path(tempfile.mkdtemp(prefix="hsp144_"))
+(tmp / "config").mkdir(); (tmp / "data").mkdir()
+os.environ["HSP_BASE"] = str(tmp); os.environ["HSP_CTY_URLS"] = f"http://127.0.0.1:{port}/nothing http://127.0.0.1:{port}/cty.dat"
+try:
+    for _ in range(50):
+        try:
+            urllib.request.urlopen(f"http://127.0.0.1:{port}/cty.dat", timeout=1).read(10); break
+        except OSError:
+            time.sleep(0.1)
+    import cty as C, wavelog as W
+    logs = []
+    L = lambda *a, **k: logs.append((a, k))
+    assert C.refresh(log=L) and C.info()["version"] == "VER20261201" and C.info()["entities"] > 300
+    assert not C.refresh(log=L)                                            # frisch: nicht noch einmal
+    look = lambda c: (C.lookup(c) or {}).get("prefix")
+    assert look("DL1ABC") == "DL" and look("dl1abc/p") == "DL" and look("EA8XYZ") == "EA8" and look("EA8/DL1ABC") == "EA8"
+    assert look("DL1ABC/EA8") == "EA8" and look("IT9ABC") == "I" and look("W1ABC/4") == "K" and look("K1ABC/MM") is None
+    assert C.lookup("DL0TEST")["cq"] == 15 and C.lookup("IT9ABC")["cq"] == 15 and look("XX9X") is None
+    (tmp / "config" / "web_settings.json").write_text("{}")
+    for bad in ("http://u:p@log.example.org", "https://log.example.org/?x=1"):
+        try:
+            W.save({"url": bad}); raise SystemExit(f"angenommen: {bad}")
+        except ValueError:
+            pass
+    assert W.clean_url("log.example.org/wavelog/index.php/") == "https://log.example.org/wavelog"
+    st, ch = W.save({"url": f"http://127.0.0.1:{port}/index.php", "api_key": "testkey"})
+    assert ch == ["Adresse", "Schlüssel gesetzt"] and W.config()["url"] == f"http://127.0.0.1:{port}"
+    try:
+        W.test(W.config()["url"], "falsch"); raise SystemExit("falscher Schlüssel angenommen")
+    except RuntimeError as e:
+        assert "401" in str(e) and "falsch" not in str(e)
+    res = W.test(W.config()["url"], "testkey")
+    assert res["version"] == "2.1" and [x["id"] for x in res["stations"]] == [1, 2] and res["stations"][0]["active"]
+    W.remember_test(res)
+    assert W.due() is None                                                 # noch kein Standort gewählt
+    W.save({"stations": [1, 2]})
+    assert W.due() == "full"
+    r = W.fetch(log=L, full=True)
+    assert r["ok"] and r["qsos"] == 4 and r["summary"]["entities"] == 4 and r["summary"]["confirmed"] == 2, r
+    db = W._db(); rows = dict(db.execute("SELECT call, entity FROM wl_qso").fetchall()); db.close()
+    assert rows == {"DL1ABC": "DL", "EA8XYZ": "EA8", "IT9ABC": "I", "W1AW": "K"}, rows
+    urllib.request.urlopen(f"http://127.0.0.1:{port}/add?station=1&call=DL2XYZ").read()
+    urllib.request.urlopen(f"http://127.0.0.1:{port}/confirm?call=EA8XYZ").read()
+    r = W.fetch(log=L)
+    assert r["qsos"] == 1 and r["summary"]["qsos"] == 5 and r["summary"]["confirmed"] == 2     # nur neue: Bestätigung fehlt noch
+    r = W.fetch(log=L, full=True)
+    assert r["qsos"] == 5 and r["summary"]["confirmed"] == 3 and r["summary"]["qsos"] == 5     # alles neu: Bestätigung da, nichts doppelt
+    assert W.state()["marks"] == {"1": 21, "2": 20}
+    t3 = time.mktime((2026, 12, 6, 3, 0, 0, 0, 0, -1))
+    ws = W.state(); ws.update(last_full=t3 - 21 * 3600, last=t3 - 10); W._save_state(ws)
+    assert W.due(now=t3) == "full" and W.due(now=t3 + 4 * 3600) in ("delta", None)
+    W.save({"stations": [1]})
+    assert W.summary()["qsos"] == 4 and "2" not in W.state()["marks"]         # Standort 2 abgewählt: dessen QSOs weg
+    pub = W.public_config()
+    assert pub["has_key"] and "api_key" not in json.dumps(pub) and "testkey" not in json.dumps(pub)
+    assert all("testkey" not in json.dumps(x) for x in logs) and all(f":{port}" not in json.dumps(x) for x in logs)
+    # Fehler: Wavelog weg → Meldung ohne Schlüssel, erst nach einem Tag ein Hinweis
+    W.save({"url": "http://127.0.0.1:9"})
+    r = W.fetch(log=L)
+    assert not r["ok"] and "nicht erreichbar" in r["error"] and W.state()["error_since"] and W.due() is None
+    # Backup: Schlüssel nie im Klartext, verschlüsselt ja
+    import backup as BK
+    BK.BASE = tmp
+    names = [a for a, _ in BK._config_files()]
+    cfg = json.loads(dict(BK._config_files())["config/web_settings.json"])
+    assert "api_key" not in cfg.get("wavelog", {}) and cfg["wavelog"]["url"]
+    assert BK.current_secrets()["wavelog"] == {"api_key": "testkey"}
+    (tmp / "config" / "web_settings.json").write_text(json.dumps({"wavelog": {"url": "x"}}))
+    BK.apply_secrets({"wavelog": {"api_key": "testkey"}})
+    assert json.loads((tmp / "config" / "web_settings.json").read_text())["wavelog"]["api_key"] == "testkey"
+    st, ch = W.save({"clear_key": True})
+    assert ch == ["Schlüssel entfernt"] and W.summary()["qsos"] == 0 and not W.state()
+finally:
+    fake.terminate()
+    import shutil; shutil.rmtree(tmp, ignore_errors=True)
+js = (src / "web" / "app.js").read_text(); html = (src / "web" / "index.html").read_text(); wp = (src / "bin" / "webapp.py").read_text()
+blk = wp[wp.index('if path == "/api/wavelog":'):wp.index('if path == "/api/afutools":')]
+assert "load_settings()" not in blk and '"wavelog": __import__("wavelog").public_config(data)' in wp and '__import__("wavelog").tick(' in wp
+assert 'id="panel-wavelog" data-sub="dienste"' in html and 'id="wlKey"' in html and 'type="password" id="wlKey"' in html
+for ev in ("wavelog_set", "wavelog_fetched", "wavelog_full", "wavelog_failed", "cty_updated", "cty_failed"):
+    assert f"'{ev}':" in js, ev
+assert '"wavelog"' in (src / "bin" / "backup.py").read_text()
+PY
+
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

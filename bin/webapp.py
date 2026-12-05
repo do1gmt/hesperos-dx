@@ -357,6 +357,7 @@ def load_settings():
         "watchlist": data.get("watchlist") or [],
         "own_frequencies": own_frequencies_out(data, plan),
         "afutools": __import__("afutools").public_config(data),   # ohne Schlüssel
+        "wavelog": __import__("wavelog").public_config(data),     # ohne Schlüssel (1.8.86)
         "own_modes": __import__("bandplan").OWN_MODES,
         "schedules": data.get("schedules") or [],
         "watch_events": ST.EVENTS,
@@ -3816,6 +3817,45 @@ class Handler(BaseHTTPRequestHandler):
                                what=cmd, **{k: v for k, v in data.items() if k in ("name", "where", "index")},
                                **({"error": res.get("error")} if not res.get("ok") else {}))
                 return self.send_json(dict(res, status=MESH.status()), 200 if res.get("ok") else 400)
+            if path == "/api/wavelog":                         # Einstellungen → Logbuch (Wavelog), 1.8.86
+                import wavelog as WL
+                act = str(data.get("action") or "save")
+                if act == "test":                                # Verbindung prüfen: Version und Standorte
+                    c = WL.config(read_json(SETTINGS, {}))
+                    url = WL.clean_url(data["url"]) if data.get("url") else c["url"]
+                    key = WL.check_key(data["api_key"]) if str(data.get("api_key") or "").strip() else c["api_key"]
+                    if not url or not key:
+                        raise ValueError("Erst Adresse und Schlüssel eintragen")
+                    try:
+                        res = WL.test(url, key)
+                    except RuntimeError as e:
+                        # ohne „https“ eingetragen und das Wavelog spricht nur http (im Heimnetz üblich): damit versuchen
+                        alt = "http://" + url[len("https://"):] if url.startswith("https://") and "SSL" in str(e) else None
+                        try:
+                            if not alt:
+                                raise
+                            res = WL.test(alt, key)
+                            WL.save({"url": alt}, SETTINGS)
+                            url = alt
+                        except RuntimeError:
+                            APPLOG.log("WARN", "wavelog", "wavelog_test_failed", error=str(e))
+                            return self.send_json({"ok": False, "error": str(e)}, 400)
+                    if WL.config(read_json(SETTINGS, {}))["url"] != url:
+                        WL.save({"url": url}, SETTINGS)
+                    WL.remember_test(res)
+                    APPLOG.log("INFO", "wavelog", "wavelog_test_ok", version=res["version"] or None, stations=len(res["stations"]))
+                    return self.send_json({"ok": True, "test": res, "wavelog": WL.public_config(read_json(SETTINGS, {}))})
+                if act == "fetch":                               # jetzt abholen (full: alles neu)
+                    threading.Thread(target=WL.fetch, args=(read_json(SETTINGS, {}), APPLOG.log), kwargs={"full": bool(data.get("full"))},
+                                     daemon=True).start()
+                    return self.send_json({"ok": True, "wavelog": dict(WL.public_config(read_json(SETTINGS, {})), fetching=True)})
+                st, changed = WL.save(data, SETTINGS)
+                if changed:
+                    APPLOG.log("INFO", "wavelog", "wavelog_set", what=", ".join(changed))
+                    c = WL.config(st)
+                    if c["url"] and c["api_key"] and c["stations"] and any(x in changed for x in ("Standorte", "Schlüssel gesetzt", "Adresse")):
+                        threading.Thread(target=WL.tick, args=(st, APPLOG.log), daemon=True).start()
+                return self.send_json({"ok": True, "wavelog": WL.public_config(st)})
             if path == "/api/afutools":                        # Einstellungen → afu.tools
                 import afutools as AFT
                 try:
@@ -4481,6 +4521,10 @@ def main():
                 __import__("afutools").cal_refresh(read_json(SETTINGS, {}), APPLOG.log)
             except Exception as e:
                 APPLOG.log("WARN", "afutools", "afutools_failed", what="Kalender", error=f"{type(e).__name__}: {e}")
+            try:                                             # Wavelog: Länderdatei und Abruf des Logbuchs (1.8.86)
+                __import__("wavelog").tick(read_json(SETTINGS, {}), APPLOG.log)
+            except Exception as e:
+                APPLOG.log("WARN", "wavelog", "wavelog_failed", error=f"{type(e).__name__}: {e}")
             try:                                             # afu.tools: Locator zu gehörten Rufzeichen (bis 100 je 15 min)
                 __import__("afutools").qth_refresh(db_connect, read_json(SETTINGS, {}), APPLOG.log)
             except Exception as e:

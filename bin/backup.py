@@ -95,6 +95,8 @@ def _config_files(secrets=False):
             if isinstance(d.get("afutools"), dict):         # Schlüssel für afu.tools (1.8.63)
                 d["afutools"].pop("api_key", None)
                 d["afutools"].pop("los_locator", None)       # genauer Standort nur im verschlüsselten Teil (1.8.71)
+            if isinstance(d.get("wavelog"), dict):          # Schlüssel fürs Wavelog-Logbuch (1.8.86)
+                d["wavelog"].pop("api_key", None)
             out.append((f"config/{p.name}", json.dumps(d, indent=2, ensure_ascii=False).encode("utf-8")))
             continue
         out.append((f"config/{p.name}", p))
@@ -147,6 +149,9 @@ def current_secrets():
     aft = st.get("afutools") if isinstance(st.get("afutools"), dict) else {}
     if aft.get("api_key") or aft.get("los_locator"):
         out["afutools"] = {k: aft[k] for k in ("api_key", "los_locator") if aft.get(k)}
+    wl = st.get("wavelog") if isinstance(st.get("wavelog"), dict) else {}
+    if wl.get("api_key"):
+        out["wavelog"] = {"api_key": wl["api_key"]}
     try:
         out["auth"] = (BASE / "config" / "auth.json").read_text(encoding="utf-8")
     except OSError:
@@ -205,6 +210,12 @@ def apply_secrets(sec, only_missing=False):
             if isinstance(aft, dict) and not (only_missing and aft.get(key)):
                 aft[key] = ak
                 changed = True
+    wk = ((sec or {}).get("wavelog") or {}).get("api_key")
+    if wk:
+        wl = st.setdefault("wavelog", {})
+        if isinstance(wl, dict) and not (only_missing and wl.get("api_key")):
+            wl["api_key"] = wk
+            changed = True
     if changed:
         tmp = p.with_suffix(".tmp")
         tmp.write_text(json.dumps(st, indent=2, ensure_ascii=False), encoding="utf-8")

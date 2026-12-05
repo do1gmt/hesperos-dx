@@ -168,6 +168,11 @@ def is_active(nid):
 import re as _re
 
 EN_EXACT = {
+    # 1.8.86
+    "Wavelog seit über einem Tag nicht erreichbar": "Wavelog not reachable for more than a day",
+    "Adresse und Schlüssel unter Einstellungen → Dienste & Teilen → Logbuch (Wavelog) prüfen – läuft das Wavelog, und erreicht der Pi es im Netz?":
+        "Check address and key under Settings → Services & sharing → Logbook (Wavelog) – is the Wavelog running, and can the Pi reach it on the network?",
+    "Wavelog wieder erreichbar": "Wavelog reachable again",
     # 1.8.45
     "Kein Zugriff auf den Mesh-Node": "No access to the mesh node",
     "Benutzer in die Gruppe dialout aufnehmen und den Pi neu starten:": "Add the user to the group dialout and restart the Pi:",
@@ -256,6 +261,8 @@ EN_EXACT = {
     "Router, WLAN bzw. Netzwerkkabel prüfen.": "Check the router, Wi-Fi or network cable.",
 }
 EN_RX = [
+    (r"^Wavelog nicht erreichbar \((.+)\)$", r"Wavelog not reachable (\1)"),    # 1.8.86
+    (r"^Wavelog antwortet mit (\d+)$", r"Wavelog answers with \1"),
     (r"^(.+) – Hesperos DX darf die serielle Schnittstelle nicht öffnen\.$", r"\1 – Hesperos DX may not open the serial port."),
     # 1.8.41: Neustart, SSTV-Termine, Stickwechsel, Update-Prüfung, USB-Datenträger, WLAN
     (r"^(Neuer Kernel (\S+) ist installiert, es läuft noch (\S+)\.|Das Systemupdate hat Kernel, Firmware oder Systembibliotheken erneuert\.) "
