@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.8.79 – 2026-12-05
+
+- **SSTV events for ground stations** (e.g. *NY SSTV Marathon*, 14–31 Dec, all HF/VHF SSTV frequencies): *Add an event
+  yourself* now asks first *Satellite* or *Ground stations (HF/VHF)*. Ground stations need a title instead of a
+  satellite and take **several frequencies**; images received on one of them (±5 kHz) during the event count as own
+  reception. Ground-station events are never merged with other events; their messages name the title and the
+  frequencies and leave out the "Satellites is switched off" warning.
+- **Picking instead of typing:** satellite from a list (its SSTV frequencies preselected, *other satellite …* for
+  the rest), date and time with the browser's pickers (empty time = whole day), mode from a list (incl. MP-73N,
+  MP-110N, MP-140N, *various*), frequencies as buttons (usual SSTV frequencies and the MP-N ones); only the title,
+  an unusual frequency and the link are typed. Frequencies may be given in kHz or MHz.
+- Self-test section 137.
+
 ## 1.8.78 – 2026-12-05
 
 - **After a power cut or crash everything waits for you:** when the Pi started again without shutting down, no

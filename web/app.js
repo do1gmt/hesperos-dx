@@ -2372,8 +2372,9 @@
     const evs = d.events || [], run = evs.filter(e => e.state === 'running');
     $('seSum').textContent = run.length ? (EN ? '· running now' : '· läuft gerade') : evs.some(e => e.state === 'upcoming') ? (EN ? '· announced' : '· angekündigt') : '';
     const nxt = evs.filter(e => e.state === 'upcoming').sort((a, b) => a.start - b.start)[0];
-    cardStatus('panel-sstvev', run.length ? (EN ? `now: ${run[0].sat} until ${tfmt(run[0].end, { date: true })}` : `jetzt: ${run[0].sat} bis ${tfmt(run[0].end, { date: true })}`)
-      : nxt ? (EN ? `next: ${nxt.sat} ${nxt.dates_only ? seDay(nxt.start) : tfmt(nxt.start, { date: true })}` : `nächster: ${nxt.sat} ${nxt.dates_only ? seDay(nxt.start) : tfmt(nxt.start, { date: true })}`)
+    const nm = e => e.name || e.sat || e.title;
+    cardStatus('panel-sstvev', run.length ? (EN ? `now: ${nm(run[0])} until ${tfmt(run[0].end, { date: true })}` : `jetzt: ${nm(run[0])} bis ${tfmt(run[0].end, { date: true })}`)
+      : nxt ? (EN ? `next: ${nm(nxt)} ${nxt.dates_only ? seDay(nxt.start) : tfmt(nxt.start, { date: true })}` : `nächster: ${nm(nxt)} ${nxt.dates_only ? seDay(nxt.start) : tfmt(nxt.start, { date: true })}`)
       : (EN ? 'none announced' : 'keiner angekündigt'), run.length > 0);
     const srcName = { libre: 'Libre Space', amsatuk: 'AMSAT-UK', manual: EN ? 'own entry' : 'eigener Eintrag' };
     $('seList').innerHTML = evs.length ? evs.map(e => {
@@ -2382,10 +2383,11 @@
         : `<span class="se-badge">${EN ? 'ended' : 'vorbei'}</span>`;
       const when = e.dates_only ? `${seDay(e.start)} – ${seDay(e.end)} <small class="muted">(${EN ? 'times not announced yet' : 'Uhrzeiten noch offen'})</small>`
         : `${tfmt(e.start, { date: true })} – ${tfmt(e.end, { date: true })}`;
-      const det = [e.freq ? e.freq + ' MHz' : '', e.mode].filter(Boolean).join(' · ');
+      const fq = e.freqs && e.freqs.length ? e.freqs : (e.freq ? [e.freq] : []);
+      const det = [fq.length ? (fq.length > 6 ? fq.slice(0, 6).join(', ') + ` +${fq.length - 6}` : fq.join(', ')) + ' MHz' : '', e.mode === 'verschiedene' && EN ? 'various modes' : e.mode].filter(Boolean).join(' · ');
       const links = (e.links || []).map((l, i) => `<a href="${esc(l)}" target="_blank" rel="noopener">${EN ? 'announcement' : 'Ankündigung'}${e.links.length > 1 ? ' ' + (i + 1) : ''} ↗</a>`).join('');
       const del = (e.sources || []).includes('manual') && e.manual_index != null ? ` <button type="button" class="btn btn-small btn-danger" data-sedel="${e.manual_index}" title="${EN ? 'Delete own entry' : 'Eigenen Eintrag löschen'}">✕</button>` : '';
-      return `<div class="se-ev ${e.state}">${st}<span class="se-when"><b class="no-i18n">${esc(e.sat)}</b>${e.title && !/SSTV.*\d{4}-\d{2}-\d{2}|^\s*ISS Slow Scan/i.test(e.title) ? ` <small class="muted no-i18n">${esc(e.title)}</small>` : ''}<br>${when}${det ? ` · <span class="no-i18n">${esc(det)}</span>` : ''}</span>`
+      return `<div class="se-ev ${e.state}">${st}<span class="se-when"><b class="no-i18n">${esc(nm(e))}</b>${e.sat && e.title && !/SSTV.*\d{4}-\d{2}-\d{2}|^\s*ISS Slow Scan/i.test(e.title) ? ` <small class="muted no-i18n">${esc(e.title)}</small>` : ''}${e.kind === 'ground' ? ` <small class="muted">${EN ? 'ground stations' : 'Bodenstationen'}</small>` : ''}<br>${when}${det ? ` · <span class="no-i18n">${esc(det)}</span>` : ''}</span>`
         + `<span class="se-links">${links}${e.received ? `<small class="se-ok">✓ ${e.received} ${EN ? 'images received' : 'Bilder empfangen'}</small>` : ''}<small class="muted">${(e.sources || []).map(s => srcName[s] || s).join(', ')}</small>${del}</span></div>`;
     }).join('') : `<p class="muted">${EN ? 'No SSTV event announced at the moment.' : 'Gerade ist kein SSTV-Termin angekündigt.'}</p>`;
     const rx = d.received || [];
@@ -2394,6 +2396,7 @@
     $('seFoot').innerHTML = (EN ? 'Sources: ' : 'Quellen: ') + (s.sources || []).map(x => `<a href="${esc(x.url.replace(/\.rss$|feed\/$/, ''))}" target="_blank" rel="noopener">${esc(x.name)}</a> ${x.error ? `<span class="warn" title="${esc(x.error)}">✗ ${EN ? 'not reachable' : 'nicht erreichbar'}</span>` : x.ok_at ? `✓ ${tfmt(x.ok_at, { date: true })}` : '–'}`).join(' · ')
       + (EN ? '. There is no official list – dates come from announcements and can change at short notice (crew duties).' : '. Eine offizielle Liste gibt es nicht – die Termine stammen aus Ankündigungen und können sich kurzfristig ändern (Dienste der Besatzung).');
     $('seFetch').checked = d.fetch_on !== false;
+    if (d.choices) { seChoices = d.choices; seForm(false); }
     if (document.activeElement !== $('seAlert') && d.alert_before != null) $('seAlert').value = String(d.alert_before);
   }
   $('seAlert').addEventListener('change', async e => {
@@ -2404,10 +2407,64 @@
     const b = e.target.closest('[data-sedel]'); if (!b) return;
     try { await post('/api/sstv-events', { delete: Number(b.dataset.sedel) }); loadSstvEvents(); } catch (err) { toast(err.message); }
   });
+  // Eintragen (1.8.79): Art, Satellit und Betriebsart zum Auswählen, Datum/Uhrzeit mit Auswahlfeldern, Frequenzen
+  // zum Antippen – eintippen nur, wo es nicht anders geht (Bezeichnung, eine andere Frequenz, Link)
+  let seChoices = null, seKind = 'sat', seSel = new Set(), seExtra = [], seFormInit = false;
+  function seForm(reset) {
+    const c = seChoices; if (!c) return;
+    if (!seFormInit || reset) {
+      seFormInit = true;
+      $('seSat').innerHTML = c.sats.map(s => `<option value="${esc(s.name)}">${esc(s.name)}</option>`).join('')
+        + `<option value="__other">${EN ? 'other satellite …' : 'anderer Satellit …'}</option>`;
+      $('seMode').innerHTML = `<option value="">${EN ? '– unknown –' : '– unbekannt –'}</option>`
+        + c.modes.map(m => `<option value="${esc(m)}">${esc(m === 'verschiedene' ? (EN ? 'various' : 'verschiedene') : m)}</option>`).join('');
+      const today = new Date().toISOString().slice(0, 10);
+      $('seFromD').value = today; $('seToD').value = today; $('seFromT').value = ''; $('seToT').value = '';
+      ['seTitle', 'seLink', 'seSatOther', 'seFreqOther'].forEach(id => { $(id).value = ''; });
+      seExtra = []; seSel = new Set(seKind === 'sat' ? (c.sats[0] || { freqs: [] }).freqs : []);
+    }
+    document.querySelectorAll('#seKind [data-sekind]').forEach(b => { const on = b.dataset.sekind === seKind; b.classList.toggle('on', on); b.setAttribute('aria-checked', on ? 'true' : 'false'); });
+    document.querySelectorAll('.se-add [data-seonly]').forEach(el => { el.hidden = el.dataset.seonly !== seKind; });
+    $('seSatOtherBox').hidden = !(seKind === 'sat' && $('seSat').value === '__other');
+    const sat = c.sats.find(s => s.name === $('seSat').value);
+    const base = seKind === 'sat' ? (sat ? sat.freqs : []) : c.ground;
+    const mpn = seKind === 'ground' ? c.ground_mpn : [];
+    const all = [...base, ...mpn, ...seExtra.filter(f => !base.includes(f) && !mpn.includes(f))];
+    $('seFreqs').innerHTML = all.map(f => `<button type="button" class="chip${seSel.has(f) ? ' on' : ''}" data-sefreq="${f}" aria-pressed="${seSel.has(f)}">${f.replace('.', DS)}${mpn.includes(f) ? ' <span class="n">MP-N</span>' : ''}</button>`).join('')
+      || `<span class="muted">${EN ? 'no preset – add one below' : 'keine Vorgabe – unten eine dazunehmen'}</span>`;
+  }
+  $('seKind').addEventListener('click', e => {
+    const b = e.target.closest('[data-sekind]'); if (!b || b.dataset.sekind === seKind) return;
+    seKind = b.dataset.sekind;
+    const sat = seChoices && seChoices.sats.find(s => s.name === $('seSat').value);
+    seSel = new Set(seKind === 'sat' && sat ? sat.freqs : []);
+    seForm(false);
+  });
+  $('seSat').addEventListener('change', () => {
+    const sat = seChoices && seChoices.sats.find(s => s.name === $('seSat').value);
+    seSel = new Set(sat ? sat.freqs : []); seForm(false);
+  });
+  $('seFreqs').addEventListener('click', e => {
+    const b = e.target.closest('[data-sefreq]'); if (!b) return;
+    const f = b.dataset.sefreq; if (seSel.has(f)) seSel.delete(f); else seSel.add(f);
+    seForm(false);
+  });
+  $('seFreqAdd').addEventListener('click', () => {
+    let v = parseFloat(String($('seFreqOther').value).replace(',', '.'));
+    if (!(v > 0)) { note($('seNote'), EN ? 'Frequency in MHz, e.g. 14.230' : 'Frequenz in MHz, z. B. 14,230', true); return; }
+    if (v > 1000) v /= 1000;                                 // in kHz eingegeben
+    const f = v.toFixed(3);
+    if (!seExtra.includes(f)) seExtra.push(f);
+    seSel.add(f); $('seFreqOther').value = ''; seForm(false);
+  });
   $('seAdd').addEventListener('click', async () => {
+    const dt = (d, t) => d ? seToUtc(t ? `${d} ${t}` : d) : '';
+    const sat = $('seSat').value === '__other' ? $('seSatOther').value : $('seSat').value;
     try {
-      await post('/api/sstv-events', { add: { sat: $('seSat').value, title: $('seTitle').value, from: seToUtc($('seFrom').value), to: seToUtc($('seTo').value), freq: $('seFreq').value, mode: $('seMode').value, link: $('seLink').value } });
-      ['seSat', 'seTitle', 'seFrom', 'seTo', 'seFreq', 'seMode', 'seLink'].forEach(id => $(id).value = '');
+      await post('/api/sstv-events', { add: { kind: seKind, sat: seKind === 'sat' ? sat : '', title: $('seTitle').value,
+        from: dt($('seFromD').value, $('seFromT').value), to: dt($('seToD').value, $('seToT').value),
+        freqs: [...seSel], mode: $('seMode').value, link: $('seLink').value } });
+      seForm(true);
       note($('seNote'), EN ? '✓ entered' : '✓ eingetragen'); loadSstvEvents();
     } catch (err) { note($('seNote'), (EN ? 'Error: ' : 'Fehler: ') + err.message, true); }
   });

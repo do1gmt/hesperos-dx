@@ -158,14 +158,24 @@
         <div id="seList"><p class="muted">lade …</p></div>
         <div id="seRx"></div>
         <details class="se-add"><summary>Termin selbst eintragen</summary>
+          <div class="chips se-kind" id="seKind" role="radiogroup" aria-label="Art des Termins">
+            <button type="button" class="chip on" role="radio" aria-checked="true" data-sekind="sat">Satellit</button>
+            <button type="button" class="chip" role="radio" aria-checked="false" data-sekind="ground">Bodenstationen (Kurzwelle/UKW)</button>
+          </div>
           <div class="filter-grid">
-            <label class="field"><span>Satellit</span><input id="seSat" type="text" maxlength="40" placeholder="z. B. ISS, UmKA-1" autocomplete="off"></label>
-            <label class="field"><span>Bezeichnung</span><input id="seTitle" type="text" maxlength="80" placeholder="z. B. ARISS Serie 35" autocomplete="off"></label>
-            <label class="field"><span>Beginn (<span class="tzl">UTC</span>)</span><input id="seFrom" type="text" placeholder="2026-11-20 oder 2026-11-20 10:30" autocomplete="off"></label>
-            <label class="field"><span>Ende (<span class="tzl">UTC</span>)</span><input id="seTo" type="text" placeholder="2026-11-24 oder 2026-11-24 18:00" autocomplete="off"></label>
-            <label class="field"><span>Frequenz (MHz)</span><input id="seFreq" type="text" placeholder="437.550" autocomplete="off"></label>
-            <label class="field"><span>Betriebsart</span><input id="seMode" type="text" placeholder="Robot 36, PD120 …" autocomplete="off"></label>
+            <label class="field" data-seonly="sat"><span>Satellit</span><select id="seSat"></select></label>
+            <label class="field" id="seSatOtherBox" hidden><span>Name des Satelliten</span><input id="seSatOther" type="text" maxlength="40" autocomplete="off"></label>
+            <label class="field"><span>Bezeichnung</span><input id="seTitle" type="text" maxlength="80" placeholder="z. B. ARISS Serie 35 · NY SSTV Marathon" autocomplete="off"></label>
+            <label class="field"><span>Beginn (<span class="tzl">UTC</span>)</span><span class="se-dt"><input id="seFromD" type="date" aria-label="Beginn Datum"><input id="seFromT" type="time" aria-label="Beginn Uhrzeit"></span></label>
+            <label class="field"><span>Ende (<span class="tzl">UTC</span>)</span><span class="se-dt"><input id="seToD" type="date" aria-label="Ende Datum"><input id="seToT" type="time" aria-label="Ende Uhrzeit"></span></label>
+            <label class="field"><span>Betriebsart</span><select id="seMode"></select></label>
             <label class="field se-wide"><span>Link zur Ankündigung</span><input id="seLink" type="url" placeholder="https://…" autocomplete="off"></label>
+          </div>
+          <p class="hint">Uhrzeit leer lassen = ganzer Tag. Frequenzen antippen (mehrere möglich):</p>
+          <div class="chips se-freqs" id="seFreqs"></div>
+          <div class="mesh-set-row se-freq-other">
+            <label class="field"><span>andere Frequenz (MHz)</span><input id="seFreqOther" type="text" inputmode="decimal" placeholder="z. B. 14.230" autocomplete="off"></label>
+            <button type="button" class="btn btn-small" id="seFreqAdd">＋ dazunehmen</button>
           </div>
           <div class="actions"><button type="button" class="btn" id="seAdd">Eintragen</button></div>
         </details>

@@ -3100,7 +3100,9 @@ class Handler(BaseHTTPRequestHandler):
                 finally:
                     db.close()
                 return self.send_json({"events": evs, "received": rec, "status": SE.status(), "alert_before": SE.alert_before(st),
-                                       "fetch_on": st.get("sstv_events_fetch", True)})
+                                       "fetch_on": st.get("sstv_events_fetch", True),
+                                       "choices": {"sats": SE.sat_choices(), "ground": SE.GROUND_FREQS,
+                                                   "ground_mpn": SE.GROUND_FREQS_MPN, "modes": SE.MODES}})
             if path == "/api/eibi/now":
                 import eibi as EI
                 return self.send_json({"items": EI.on_air(float(qs.get("khz", 0) or 0), float(qs.get("tol", 5) or 5))[:12],
@@ -3459,11 +3461,12 @@ class Handler(BaseHTTPRequestHandler):
                     if len(man) >= 50:
                         raise ValueError("Höchstens 50 eigene Termine")
                     man.append(SE.clean_manual(data["add"]))
-                    APPLOG.log("INFO", "webapp", "sstv_event_added", sat=man[-1]["sat"])
+                    APPLOG.log("INFO", "webapp", "sstv_event_added", sat=man[-1]["sat"] or man[-1]["title"],
+                               kind=man[-1]["kind"], freqs=len(man[-1]["freqs"]))
                 if "delete" in data:
                     i = int(data["delete"])
                     if 0 <= i < len(man):
-                        APPLOG.log("INFO", "webapp", "sstv_event_deleted", sat=man[i].get("sat"))
+                        APPLOG.log("INFO", "webapp", "sstv_event_deleted", sat=man[i].get("sat") or man[i].get("title"))
                         man.pop(i)
                 if "add" in data or "delete" in data or "fetch_on" in data or "alert_before" in data:
                     st["sstv_events_manual"] = man

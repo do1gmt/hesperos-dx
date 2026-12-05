@@ -5187,5 +5187,50 @@ assert 'id="holdBanner"' in html and 'id="holdRelease"' in html and 'id="afterPo
 assert "post('/api/hold', { release: true })" in js and "holdBanner(s);" in js
 PY
 
+echo "== 137 SSTV-Termine: Bodenstationen mit mehreren Frequenzen, Auswahlfelder, eigener Empfang auf den Frequenzen"
+(cd bin && timeout 30 python3 - "$SRC" <<'PY') && ok "Marathon (Bodenstationen, 7 Frequenzen, kHz oder MHz, Datum+Uhrzeit) gespeichert und angezeigt, nie mit anderen zusammengelegt; Meldung mit Bezeichnung und Frequenzen ohne Satelliten-Hinweis; Empfang zählt SSTV-Treffer ±5 kHz; Satellit aus der Liste; Formular ohne Freitext für Datum" || bad "SSTV-Termine Bodenstationen"
+import json, sqlite3, sys, tempfile, time
+from pathlib import Path
+import sstv_events as SE
+d = Path(tempfile.mkdtemp()); SE.FILE = d / "ev.json"; SE.ALERTS = d / "al.json"
+m = SE.clean_manual({"kind": "ground", "title": "NY SSTV Marathon", "from": "2026-12-14 00:00", "to": "2026-12-31 23:59",
+                     "freqs": ["3.730", "7165", "14,230", "14.230", "21.340", "28.680", "144.500"], "mode": "verschiedene", "link": "https://example.org/x"})
+assert m["kind"] == "ground" and m["sat"] == "" and m["freqs"] == ["3.730", "7.165", "14.230", "21.340", "28.680", "144.500"] and not m["dates_only"], m
+for bad_ in ({"kind": "ground", "from": "2026-12-14", "to": "2026-12-15"},                      # ohne Bezeichnung
+             {"kind": "sat", "sat": "", "from": "2026-12-14", "to": "2026-12-15"},                # ohne Satellit
+             {"kind": "ground", "title": "x", "from": "2026-12-14", "to": "2026-12-15", "freqs": ["0.5"]}):
+    try:
+        SE.clean_manual(bad_); raise SystemExit(f"angenommen: {bad_}")
+    except ValueError:
+        pass
+iss = SE.clean_manual({"sat": "ISS", "from": "2026-12-20", "to": "2026-12-22", "freqs": ["145.800"]})
+other = SE.clean_manual({"kind": "ground", "title": "Anderes", "from": "2026-12-15", "to": "2026-12-16", "freqs": ["14.230"]})
+st = {"sstv_events_manual": [m, iss, other], "selected_bands": ["20m"]}
+now = m["start"] + 3600
+evs = SE.events(now=now, settings=st)
+mar = [e for e in evs if e.get("title") == "NY SSTV Marathon"]
+assert len(mar) == 1 and mar[0]["name"] == "NY SSTV Marathon" and mar[0]["kind"] == "ground" and mar[0]["state"] == "running", evs
+assert any(e.get("title") == "Anderes" for e in evs)                     # zwei Bodenstationen-Termine bleiben getrennt
+assert any(e["sat"] == "ISS" and e["freqs"] == ["145.800"] for e in evs)
+got = []
+SE.alert_tick(now=now, settings=st, raise_event=lambda *a, **k: got.append((a, k)))
+mt = [g for g in got if "NY SSTV Marathon" in g[0][3]]
+assert mt and mt[0][0][3] == "SSTV läuft jetzt: NY SSTV Marathon" and "3.730, 7.165" in mt[0][0][4] and "Satelliten" not in mt[0][0][4] and mt[0][1].get("fix") == "", mt
+# eigener Empfang: SSTV-Treffer auf 14.2318 MHz (±5 kHz) im Zeitraum zählt, 14.240 nicht, ein Treffer davor nicht
+db = sqlite3.connect(":memory:")
+db.executescript("CREATE TABLE scan (id INTEGER PRIMARY KEY, time TEXT, band TEXT); CREATE TABLE peak (id INTEGER PRIMARY KEY, scan_id INT, rf_hz REAL, mode TEXT, segment_id TEXT);")
+T = lambda t: time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(t))
+db.execute("INSERT INTO scan VALUES (1, ?, '20m'), (2, ?, '20m')", (T(now), T(m["start"] - 86400)))
+db.execute("INSERT INTO peak (scan_id, rf_hz, mode) VALUES (1, 14231800, 'sstv'), (1, 14240000, 'sstv'), (2, 14230000, 'sstv'), (1, 14230000, 'ft8')")
+assert SE.received_in(db, mar[0]) == 1
+ch = SE.sat_choices(); assert ch[0]["name"] == "ISS" and "145.800" in ch[0]["freqs"] and "437.550" in ch[0]["freqs"], ch[:2]
+assert "14.230" in SE.GROUND_FREQS and "10.132" in SE.GROUND_FREQS_MPN and "MP-73N" in SE.MODES
+src = Path(sys.argv[1]); html = (src / "web" / "index.html").read_text(); js = (src / "web" / "app.js").read_text()
+form = html[html.index('<details class="se-add">'):html.index('</details>', html.index('<details class="se-add">'))]
+assert 'type="date"' in form and 'type="time"' in form and '<select id="seSat">' in form and '<select id="seMode">' in form
+assert 'id="seFrom"' not in form and 'id="seFreq"' not in form and 'data-sekind="ground"' in form
+assert "freqs: [...seSel]" in js and "function seForm(reset)" in js and '"choices": {"sats": SE.sat_choices()' in (src / "bin" / "webapp.py").read_text()
+PY
+
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

@@ -1002,3 +1002,7 @@ details:not(.collapsible) > summary b { font-weight: 600; }
 /* nach Stromausfall angehalten (1.8.78) */
 .hold-banner { border-color: var(--red); }
 .hold-banner .dot { background: var(--red); }
+/* SSTV-Termin eintragen (1.8.79): Datum und Uhrzeit nebeneinander, Art und Frequenzen als Knöpfe */
+.se-dt { display: flex; gap: .4rem; } .se-dt input[type=date] { flex: 1 1 auto; min-width: 0; } .se-dt input[type=time] { flex: 0 0 7.5rem; min-width: 0; }
+input[type=date] { font: inherit; color: var(--text); background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; min-height: var(--tap); padding: .4rem .7rem; color-scheme: dark; }
+.se-kind { margin: .4rem 0 .6rem; } .se-freqs { margin: .2rem 0 .5rem; } .se-freq-other .field { max-width: 14rem; }

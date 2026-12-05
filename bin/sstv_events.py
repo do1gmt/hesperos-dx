@@ -8,7 +8,9 @@ dazu die eigenen Einträge und den eigenen Empfang:
     „ISS SSTV Event - from 2026-05-08 to 2026-05-12“ – verlässliche Tage, keine Uhrzeiten.
   - AMSAT-UK (WordPress-RSS): „An SSTV event on the ISS is scheduled to begin on Thursday October 22, 2026 around
     15:10 UTC and will end on Monday October 26, 2026 at 17:45 UTC.“ – mit Uhrzeiten.
-  - eigene Einträge (Einstellungen „sstv_events_manual“), z. B. für Aktionen anderer Satelliten.
+  - eigene Einträge (Einstellungen „sstv_events_manual“), z. B. für Aktionen anderer Satelliten – oder (ab 1.8.79)
+    für Bodenstationen auf Kurzwelle/UKW wie den „NY SSTV Marathon“: Art „ground“, Bezeichnung statt Satellit,
+    mehrere Frequenzen („freqs“); eigener Empfang zählt dann SSTV-Treffer auf diesen Frequenzen.
   - eigener Empfang: SSTV-Bilder der letzten 48 h je Satellitenkanal („läuft gerade“, auch ohne Ankündigung).
 
 Termine derselben Quelle bzw. desselben Satelliten, die sich überschneiden, werden zusammengeführt: Uhrzeiten aus der
@@ -157,7 +159,10 @@ PARSERS = {"libre": parse_libre, "amsatuk": parse_amsatuk}
 
 # ---------------------------------------------------------------- Zusammenführen
 def _same(a, b):
-    """Derselbe Termin: derselbe Satellit (ISS ~ ISS), Zeiträume überschneiden sich (Tagesgrenzen großzügig)."""
+    """Derselbe Termin: derselbe Satellit (ISS ~ ISS), Zeiträume überschneiden sich (Tagesgrenzen großzügig).
+    Termine von Bodenstationen (ohne Satellit) werden nie zusammengelegt."""
+    if not a.get("sat") or not b.get("sat"):
+        return False
     na, nb = a["sat"].upper().split()[0] if a["sat"] else "", b["sat"].upper().split()[0] if b["sat"] else ""
     return na == nb and a["start"] <= b["end"] + 86400 and b["start"] <= a["end"] + 86400
 
@@ -177,8 +182,36 @@ def merge(events):
         else:
             out.append(dict(e, sources=[e.get("source")]))
     for e in out:
-        e["id"] = f"{e['sat'].split()[0].lower() if e['sat'] else 'x'}-{time.strftime('%Y%m%d', time.gmtime(e['start']))}"
+        key = e["sat"].split()[0].lower() if e["sat"] else re.sub(r"\W+", "", (e.get("title") or "x").lower())[:20] or "x"
+        e["id"] = f"{key}-{time.strftime('%Y%m%d', time.gmtime(e['start']))}"
+        e["name"] = e["sat"] or e.get("title") or "SSTV"           # Anzeige: Satellit oder Bezeichnung
+        e.setdefault("kind", "sat" if e["sat"] else "ground")
+        e.setdefault("freqs", [e["freq"]] if e.get("freq") else [])
     return out
+
+
+# Anrufrufrequenzen für SSTV am Boden (kHz-genau, in MHz) – Auswahl im Dashboard; MP-N nur auf den Sonderfrequenzen
+GROUND_FREQS = ["3.730", "3.733", "7.165", "7.171", "14.227", "14.230", "14.233", "14.235", "21.337", "21.340",
+                "28.680", "50.300", "144.500", "433.700"]
+GROUND_FREQS_MPN = ["10.132", "10.144", "18.117", "24.927"]
+MODES = ["PD120", "PD180", "PD90", "Robot 36", "Robot 72", "Martin 1", "Martin 2", "Scottie 1", "Scottie 2",
+         "Scottie DX", "MP-73N", "MP-110N", "MP-140N", "verschiedene"]
+
+
+def sat_choices():
+    """Satelliten mit SSTV für die Auswahl beim Eintragen: [{name, freqs}] (ISS: 145.800 und 437.550)."""
+    try:
+        import satellites as SAT
+    except Exception:
+        return [{"name": "ISS", "freqs": ["145.800", "437.550"]}]
+    out = {}
+    for c in SAT.SATELLITES:
+        if not c.get("sstv"):
+            continue
+        name = SAT.OBJECTS.get(c["norad"], c["id"])
+        name = "ISS" if c["norad"] == 25544 else name
+        out.setdefault(name, []).append(f"{c['center_hz'] / 1e6:.3f}")
+    return [{"name": k, "freqs": sorted(set(v), key=float)} for k, v in out.items()]
 
 
 # ---------------------------------------------------------------- Abrufen und Lesen
@@ -226,20 +259,40 @@ def manual(settings=None):
     out = []
     for i, m in enumerate(settings.get("sstv_events_manual") or []):
         try:
-            out.append({"sat": m.get("sat") or "ISS", "start": float(m["start"]), "end": float(m["end"]),
-                        "dates_only": bool(m.get("dates_only")), "freq": m.get("freq", ""), "mode": m.get("mode", ""),
-                        "title": m.get("title") or "", "links": [m["link"]] if m.get("link") else [],
-                        "source": "manual", "manual_index": i})
+            ground = m.get("kind") == "ground"
+            freqs = [str(f) for f in (m.get("freqs") or ([m["freq"]] if m.get("freq") else []))]
+            out.append({"sat": "" if ground else (m.get("sat") or "ISS"), "kind": "ground" if ground else "sat",
+                        "start": float(m["start"]), "end": float(m["end"]),
+                        "dates_only": bool(m.get("dates_only")), "freq": freqs[0] if freqs else "", "freqs": freqs,
+                        "mode": m.get("mode", ""), "title": m.get("title") or "",
+                        "links": [m["link"]] if m.get("link") else [], "source": "manual", "manual_index": i})
         except (KeyError, TypeError, ValueError):
             continue
     return out
 
 
+def _freq(v):
+    """„14230“ (kHz), „14,230“ oder „14.230“ (MHz) → „14.230“ (MHz, drei Stellen)."""
+    try:
+        f = float(str(v).strip().replace(",", ".").replace(" ", ""))
+    except ValueError:
+        raise ValueError(f"Frequenz unklar: {v}")
+    if f > 1000:                                            # in kHz eingegeben
+        f /= 1000.0
+    if not 1.0 <= f <= 1300.0:
+        raise ValueError(f"Frequenz außerhalb 1–1300 MHz: {v}")
+    return f"{f:.3f}"
+
+
 def clean_manual(item):
-    """Eintrag aus dem Dashboard prüfen: Satellit, Beginn/Ende (UTC, Datum oder Datum+Uhrzeit), Frequenz, Modus, Link."""
-    sat = str(item.get("sat") or "").strip()[:40]
-    if not sat:
+    """Eintrag aus dem Dashboard prüfen: Art (Satellit/Bodenstation), Satellit bzw. Bezeichnung, Beginn/Ende (UTC,
+    Datum oder Datum+Uhrzeit), Frequenzen, Modus, Link."""
+    ground = item.get("kind") == "ground"
+    sat = "" if ground else str(item.get("sat") or "").strip()[:40]
+    if not ground and not sat:
         raise ValueError("Satellit fehlt")
+    if ground and not str(item.get("title") or "").strip():
+        raise ValueError("Bezeichnung fehlt (z. B. NY SSTV Marathon)")
 
     def ts(v, end=False):
         v = str(v or "").strip()
@@ -254,8 +307,22 @@ def clean_manual(item):
     link = str(item.get("link") or "").strip()
     if link and not re.fullmatch(r"https?://\S{3,300}", link):
         raise ValueError("Link muss mit http:// oder https:// beginnen")
-    freq, mode = _details(f"{item.get('freq', '')} MHz {item.get('mode', '')}")
-    return {"sat": sat, "start": s, "end": e, "dates_only": s_day and e_day, "freq": freq or "", "mode": mode or _mode_name(str(item.get("mode") or "")[:20]),
+    raw = item.get("freqs")
+    if raw is None:
+        raw = [item.get("freq")] if str(item.get("freq") or "").strip() else []
+    if isinstance(raw, str):
+        raw = re.split(r"[;\s]+|,(?=\s)", raw)
+    freqs = []
+    for f in raw:
+        if str(f).strip():
+            f = _freq(f)
+            if f not in freqs:
+                freqs.append(f)
+    if len(freqs) > 30:
+        raise ValueError("Höchstens 30 Frequenzen")
+    mode = str(item.get("mode") or "").strip()[:20]
+    return {"kind": "ground" if ground else "sat", "sat": sat, "start": s, "end": e, "dates_only": s_day and e_day,
+            "freq": freqs[0] if freqs else "", "freqs": freqs, "mode": _mode_name(mode) if mode else "",
             "title": str(item.get("title") or "")[:80], "link": link}
 
 
@@ -301,7 +368,25 @@ def received(db, hours=48, now=None):
 
 
 def received_in(db, ev):
-    """Wie viele SSTV-Bilder habe ich während dieses Termins selbst empfangen (gleicher Satellit)?"""
+    """Wie viele SSTV-Bilder habe ich während dieses Termins selbst empfangen (gleicher Satellit; bei Bodenstationen:
+    SSTV-Treffer auf einer der Frequenzen, ±5 kHz)?"""
+    if ev.get("kind") == "ground" or not ev.get("sat"):
+        fq = []
+        for f in ev.get("freqs") or []:
+            try:
+                fq.append(float(f) * 1e6)
+            except ValueError:
+                pass
+        if not fq:
+            return 0
+        a = time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(ev["start"]))
+        b = time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(ev["end"]))
+        cond = " OR ".join("ABS(p.rf_hz - ?) <= 5000" for _ in fq)
+        try:
+            return db.execute(f"""SELECT COUNT(*) FROM peak p JOIN scan s ON s.id = p.scan_id WHERE p.mode = 'sstv'
+                                  AND s.time BETWEEN ? AND ? AND ({cond})""", (a, b, *fq)).fetchone()[0]
+        except Exception:
+            return 0
     sat = (ev.get("sat") or "").upper().split()[0] if ev.get("sat") else ""
     try:
         import satellites as SAT
@@ -344,7 +429,7 @@ def _settings():
 
 
 def _ekey(e):
-    return f"{e.get('sat')}|{int(e['start'])}"
+    return f"{e.get('sat') or e.get('title')}|{int(e['start'])}"
 
 
 def _when(t, dates_only=False):
@@ -381,22 +466,28 @@ def alert_tick(now=None, settings=None, raise_event=None, log=None):
             continue
         k = _ekey(e)
         d = done.get(k) or {}
-        det = " · ".join(x for x in (e.get("title") if e.get("title") and e.get("title") != e.get("sat") else "",
-                                      f"{e['freq']} MHz" if e.get("freq") else "", e.get("mode") or "") if x)
-        rec = "" if sat_on else (" Achtung: „Satelliten“ ist bei Bänder & Betriebsarten aus – Hesperos DX nimmt so "
-                                 "nichts auf.")
+        ground = e.get("kind") == "ground" or not e.get("sat")
+        fq = e.get("freqs") or ([e["freq"]] if e.get("freq") else [])
+        fqt = (", ".join(fq[:6]) + (" …" if len(fq) > 6 else "") + " MHz") if fq else ""
+        det = " · ".join(x for x in (e.get("title") if e.get("title") and e.get("title") != e.get("sat") and not ground else "",
+                                      fqt, e.get("mode") or "") if x)
+        name = e.get("sat") or e.get("title") or "SSTV"
+        # Satelliten-Hinweis nur bei Satelliten-Terminen (Bodenstationen hört der Kurzwellen-Scan bzw. Live)
+        rec = "" if sat_on or ground else (" Achtung: „Satelliten“ ist bei Bänder & Betriebsarten aus – Hesperos DX "
+                                           "nimmt so nichts auf.")
+        fix_sat = "" if sat_on or ground else "Scan → Bänder & Betriebsarten: „Satelliten“ einschalten."
         if e["state"] == "running" and not d.get("start"):
-            raise_event("sstv", "info", "satellite", f"SSTV läuft jetzt: {e['sat']}",
+            raise_event("sstv", "info", "satellite", f"SSTV läuft jetzt: {name}",
                         f"{det + ' · ' if det else ''}bis {_when(e['end'], e.get('dates_only')).rstrip('.')}.{rec}",
-                        fix="" if sat_on else "Scan → Bänder & Betriebsarten: „Satelliten“ einschalten.")
+                        fix=fix_sat)
             d["start"] = int(now); d.setdefault("pre", int(now))
             sent.append(("start", e)); changed = True
         elif e["state"] == "upcoming" and before and not d.get("pre") and not e.get("dates_only") \
                 and e["start"] - now <= before * 60:
             mins = max(1, round((e["start"] - now) / 60))
-            raise_event("sstv", "info", "satellite", f"SSTV in {mins} min: {e['sat']}",
+            raise_event("sstv", "info", "satellite", f"SSTV in {mins} min: {name}",
                         f"Beginn {_when(e['start'])}{' · ' + det if det else ''}.{rec}",
-                        fix="" if sat_on else "Scan → Bänder & Betriebsarten: „Satelliten“ einschalten.")
+                        fix=fix_sat)
             d["pre"] = int(now)
             sent.append(("pre", e)); changed = True
         if d:
@@ -413,7 +504,7 @@ def alert_tick(now=None, settings=None, raise_event=None, log=None):
             pass
         if log:
             for kind, e in sent:
-                log("INFO", "sstv_events", "sstv_alert", kind=kind, sat=e.get("sat"))
+                log("INFO", "sstv_events", "sstv_alert", kind=kind, sat=e.get("sat") or e.get("title"))
     return sent
 
 if __name__ == "__main__":

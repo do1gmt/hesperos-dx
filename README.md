@@ -92,7 +92,10 @@ shortwave.
   and SSTV CubeSats (UmKA-1, VIZARD-meteo, Lobachevsky, QMR-KWT-2, SONATE-2, …).
 - SSTV decoder: Robot 36/72, Martin 1/2, Scottie 1/2/DX, PD 90–290.
 - SSTV events: when the ISS and other satellites send pictures – read once a day from the Libre Space forum and
-  AMSAT-UK (dates, times, frequency, mode, link to the announcement), plus your own entries and what was received
+  AMSAT-UK (dates, times, frequency, mode, link to the announcement), plus your own entries – for a satellite (chosen
+  from the list, its frequencies preselected) or for **ground stations** on HF/VHF such as the *NY SSTV Marathon*
+  (title, any number of frequencies tapped from the usual SSTV frequencies incl. the MP-N ones, or added by hand;
+  date and time with pickers, empty time = whole day; images received on those frequencies ±5 kHz are counted) and what was received
   here in the last 48 h. **Alert to your phone:** before an event (15 min – 2 h, default 30 min, chosen in the card)
   and when it starts, once per event, by mail/push – always at once, never collected into a digest; switchable under
   *Settings → Notifications → "SSTV event"*. If "Satellites" is off in *Bands & modes*, the message says that
