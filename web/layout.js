@@ -67,8 +67,41 @@
     });
     state.folded.forEach(function (id) { var p = document.getElementById(id); if (p) p.classList.add('folded'); });
   }
+  // Handy: auf manchen Reitern lösen sich die Spalten auf (.col mit display: contents) und CSS legt die Reihenfolge
+  // mit „order“ fest – dort half Verschieben im Dokument nichts, die Karte blieb sichtbar stehen (bis 1.8.76).
+  // Dann gilt eine eigene, flache Reihenfolge je Reiter („<reiter>-flat“ im Ansicht-Profil), gesetzt als style.order.
+  function flatPanels(v) {
+    if (!v) return [];
+    var cols = v.querySelectorAll(':scope > .two-col > .col');
+    if (!cols.length || getComputedStyle(cols[0]).display !== 'contents') return [];
+    return Array.prototype.slice.call(v.querySelectorAll(':scope > .two-col > .col > .panel[id]'));
+  }
+  function flatOf(p) { var c = p.parentElement; return c && c.classList.contains('col') && getComputedStyle(c).display === 'contents'; }
+  function visualList(v) {
+    var ps = flatPanels(v);
+    return ps.map(function (p, i) { return [Number(getComputedStyle(p).order) || 0, i, p]; })
+      .sort(function (a, b) { return a[0] - b[0] || a[1] - b[1]; }).map(function (x) { return x[2]; });
+  }
+  function setFlat(list) { list.forEach(function (p, i) { p.style.order = String(i + 1); }); }
+  function applyFlat() {
+    document.querySelectorAll('section.view').forEach(function (v) {
+      var all = v.querySelectorAll(':scope > .two-col > .col > .panel[id]');
+      var ps = flatPanels(v);
+      if (!ps.length) { Array.prototype.forEach.call(all, function (p) { p.style.order = ''; }); return; }   // PC: Spalten
+      var saved = state.order[v.dataset.view + '-flat'];
+      if (!saved) return;                                           // Vorgabe aus dem CSS
+      Array.prototype.forEach.call(all, function (p) { p.style.order = ''; });
+      var cur = visualList(v), want = [];
+      saved.forEach(function (id) { var p = document.getElementById(id); if (p && cur.indexOf(p) >= 0 && want.indexOf(p) < 0) want.push(p); });
+      cur.forEach(function (p) { if (want.indexOf(p) < 0) want.push(p); });   // neue Karten dahinter
+      setFlat(want);
+    });
+  }
   function remember() {
     containers().forEach(function (c) { state.order[c.dataset.lkey] = panelsOf(c).map(function (p) { return p.id; }); });
+    document.querySelectorAll('section.view').forEach(function (v) {
+      var l = visualList(v); if (l.length) state.order[v.dataset.view + '-flat'] = l.map(function (p) { return p.id; });
+    });
     save(state);
     document.dispatchEvent(new CustomEvent('layoutchange'));
   }
@@ -96,6 +129,11 @@
     g.addEventListener('keydown', function (e) {
       if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
       e.preventDefault();
+      if (flatOf(p)) {                                     // Handy mit aufgelösten Spalten: in der sichtbaren Reihenfolge
+        var l = visualList(p.closest('section.view')), i = l.indexOf(p), j = i + (e.key === 'ArrowUp' ? -1 : 1);
+        if (j >= 0 && j < l.length) { l.splice(i, 1); l.splice(j, 0, p); setFlat(l); g.focus(); p.scrollIntoView({ block: 'nearest' }); remember(); }
+        return;
+      }
       var sib = e.key === 'ArrowUp' ? prevPanel(p) : nextPanel(p);
       if (sib) { if (e.key === 'ArrowUp') sib.before(p); else sib.after(p); g.focus(); p.scrollIntoView({ block: 'nearest' }); remember(); }
     });
@@ -111,7 +149,8 @@
   function startDrag(e, p, g) {
     if (e.button !== undefined && e.button !== 0) return;
     e.preventDefault();
-    drag = { p: p, g: g, view: viewOf(p), root: p.parentElement.classList.contains('view'), x: e.clientX, y: e.clientY, dir: 0, moved: false, raf: 0 };
+    drag = { p: p, g: g, view: viewOf(p), root: p.parentElement.classList.contains('view'), x: e.clientX, y: e.clientY, dir: 0, moved: false, raf: 0,
+             flat: flatOf(p) };
     // am Fenster lauschen, nicht am Griff: wandert die Karte im Dokument, verliert der Griff sonst die Maus
     // am Bildschirmrand stehen bleiben scrollt weiter (auch ohne Bewegung)
     drag.timer = setInterval(function () {
@@ -154,6 +193,14 @@
     p.style.visibility = '';
     if (!el) return;
     var tgt = el.closest('.panel[id]');
+    if (drag.flat) {                                       // Handy, aufgelöste Spalten: sichtbare Reihenfolge umstellen
+      var l = visualList(p.closest('section.view')), ti = tgt ? l.indexOf(tgt) : -1, pi = l.indexOf(p);
+      if (ti < 0 || tgt === p) return;
+      var rr = tgt.getBoundingClientRect(), mm = Math.min(rr.height / 2, p.getBoundingClientRect().height, 120);
+      if (ti < pi && drag.dir < 0 && y < rr.bottom - mm) { l.splice(pi, 1); l.splice(ti, 0, p); setFlat(l); }
+      else if (ti > pi && drag.dir > 0 && y > rr.top + mm) { l.splice(pi, 1); l.splice(ti, 0, p); setFlat(l); }
+      return;
+    }
     if (tgt && tgt !== p && viewOf(tgt) === drag.view && tgt.parentElement.classList.contains('view') === drag.root) {
       // Schwelle höchstens eine Kartenhöhe tief: auch an sehr hohen Karten (Bänder) vorbei, ohne Hin- und Herspringen
       // Karte wandert nur in Zugrichtung (kein Hin- und Herspringen) – sobald der Finger ein Stück in die Nachbarkarte
@@ -194,6 +241,9 @@
 
   function init() {
     restore();
+    applyFlat();
+    var rz = 0;                                              // Handy quer/hoch, Fenster schmaler/breiter
+    window.addEventListener('resize', function () { clearTimeout(rz); rz = setTimeout(applyFlat, 200); });
     document.querySelectorAll('section.view .panel[id]').forEach(tools);
     window.HSPLayout = {
       reset: function () {                                       // lädt die Vorgabe neu – erst nachdem das Profil auf dem Pi steht

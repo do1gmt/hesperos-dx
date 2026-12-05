@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.8.77 – 2026-12-05
+
+- **Phone: moving cards on the *Scan* page did nothing** – the card turned green but stayed put. On phones that page
+  dissolves its two columns into one list whose order comes from the style sheet, so moving the card in the page
+  had no visible effect. There the order is now set directly (drag and ↑/↓), kept in the view profile
+  (`scan-flat`) and restored after reloading; on a PC (two columns) nothing changes.
+- **Messages always at the top** – the pop-up feedback ("✓ saved", errors) now appears at the top on PCs too, where
+  the system notices are (before: bottom on PCs, top on phones).
+- Self-test section 135.
+
 ## 1.8.76 – 2026-12-05
 
 - **Status card stayed on old values** (e.g. *Clock synchronised: no* long after NTP had synchronised): the card was

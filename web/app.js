@@ -149,7 +149,7 @@
     if (!err) toastTimer = setTimeout(() => t.classList.remove('show'), ms);
   }
   $('toast').addEventListener('click', () => $('toast').classList.remove('show'));
-  // Rückmeldung zu Einstellungen: steht am Bereich UND unten als Einblendung (immer im Blick, auch wenn der Bereich
+  // Rückmeldung zu Einstellungen: steht am Bereich UND oben als Einblendung (immer im Blick, auch wenn der Bereich
   // gerade außer Sicht ist). Das zuletzt geänderte Feld wird kurz grün (gespeichert) oder bleibt rot (Fehler).
   let lastChg = null;
   document.addEventListener('change', e => { lastChg = { el: e.target, t: Date.now() }; }, true);

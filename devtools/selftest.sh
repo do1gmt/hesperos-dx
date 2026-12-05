@@ -5094,5 +5094,47 @@ for ev in ("document.addEventListener('visibilitychange', comeBack)", "window.ad
 assert "document.addEventListener('hsp:back', () => loadSatPasses())" in js
 PY
 
+echo "== 135 Handy: Karten verschieben, wo die Spalten aufgelöst sind (Scan); Einblendungen oben"
+(timeout 30 python3 - "$SRC" <<'PY') && ok "flache Reihenfolge je Reiter als style.order (Ziehen und ↑/↓), im Ansicht-Profil, am PC ohne Wirkung; Einblendung oben auf allen Bildschirmen" || bad "Handy-Verschieben/Einblendung"
+import re, sys
+from pathlib import Path
+src = Path(sys.argv[1]); lj = (src / "web" / "layout.js").read_text(); css = (src / "web" / "style.css").read_text()
+assert "function visualList(v)" in lj and "flat: flatOf(p)" in lj and "if (drag.flat) {" in lj and "applyFlat();" in lj
+assert "state.order[v.dataset.view + '-flat']" in lj and "window.addEventListener('resize'" in lj
+base = re.search(r"^\.toast \{[^}]*\}", css, re.M).group(0)
+assert "top: calc(.6rem + env(safe-area-inset-top))" in base and "bottom:" not in base, base
+PY
+if command -v node >/dev/null && node -e "require('jsdom')" 2>/dev/null; then
+    node - "$SRC/web/layout.js" <<'JS' && ok "aufgelöste Spalten: ↑/↓ stellt die sichtbare Reihenfolge um, bleibt nach dem Neuladen; Spalten normal: keine order-Werte (jsdom)" || bad "flache Reihenfolge"
+const { JSDOM } = require('jsdom'); const js = require('fs').readFileSync(process.argv[2], 'utf8');
+function page(contents, saved) {
+  const disp = contents ? ' style="display: contents"' : '';
+  const html = `<section class="view" data-view="scan"><div class="two-col"><div class="col"${disp}>`
+    + `<section class="panel" id="A" style="order: 2"><h2>A</h2></section><section class="panel" id="B" style="order: 4"><h2>B</h2></section></div>`
+    + `<div class="col"${disp}><section class="panel" id="C" style="order: 1"><h2>C</h2></section><section class="panel" id="D" style="order: 3"><h2>D</h2></section></div></div></section>`;
+  const d = new JSDOM('<body>' + html + '</body>', { runScripts: 'outside-only', url: 'http://x/' });
+  d.window.localStorage.setItem('layout.v1', JSON.stringify(saved || { order: {}, folded: [], dv: 1 }));
+  d.window.Element.prototype.scrollIntoView = function () {};
+  d.window.eval(js); d.window.document.dispatchEvent(new d.window.Event('DOMContentLoaded'));
+  return d;
+}
+const vis = d => [...d.window.document.querySelectorAll('.panel')].map(p => [Number(p.style.order) || 0, p.id]).sort((a, b) => a[0] - b[0]).map(x => x[1]).join('');
+let d = page(true);
+if (vis(d) !== 'CADB') { console.log('start', vis(d)); process.exit(1); }
+// A (sichtbar 2.) mit ↓ eins nach unten: C D A B – ohne die Karte im Dokument zu verschieben
+const g = d.window.document.querySelector('#A .pt-grip');
+g.dispatchEvent(new d.window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+if (vis(d) !== 'CDAB' || d.window.document.querySelector('#A').parentElement.querySelector('.panel').id !== 'A') { console.log('nach ↓', vis(d)); process.exit(1); }
+const st = JSON.parse(d.window.localStorage.getItem('layout.v1'));
+if ((st.order['scan-flat'] || []).join('') !== 'CDAB') { console.log(st.order); process.exit(1); }
+// neu laden: gleiche Reihenfolge
+d = page(true, st);
+if (vis(d) !== 'CDAB') { console.log('neu', vis(d)); process.exit(1); }
+// PC (Spalten normal): gespeicherte flache Reihenfolge wirkt nicht, inline-order bleibt die aus dem HTML
+d = page(false, st);
+if (d.window.document.querySelector('#A').style.order !== '') { console.log('PC', d.window.document.querySelector('#A').style.order); process.exit(1); }
+JS
+fi
+
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

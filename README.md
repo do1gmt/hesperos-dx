@@ -124,6 +124,8 @@ shortwave.
   the last run failed, restart needed, Wi-Fi lost, card almost full, …). *Notices* only appears when there is one.
   Unfold with ▸ – your choice is kept; *Reset arrangement* brings back this default. The hit list is only
   reloaded while the Hits tab is open.
+- **Cards can be moved** with the grip ⠿ (drag with mouse or finger, or tap it and use ↑/↓). On a phone the *Scan*
+  page shows its two columns as one list – the order there is kept separately (`scan-flat`).
 - **View profiles on the Pi (PC and phone):** card layout and folded cards, design, language, hit filters, last
   tab, Live volume and gain, map and history view are stored on the Pi – the same in every browser and in every
   backup, separately for PC and phone. The profile is chosen automatically (phone = touch screen whose shorter

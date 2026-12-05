@@ -206,7 +206,8 @@ summary { cursor: pointer; min-height: var(--tap); display: flex; align-items: c
 .plain li { padding: .2rem 0; border-bottom: 1px solid var(--line); }
 .log { font: .75rem/1.4 var(--mono); background: var(--log-bg); border-radius: 8px; padding: .6rem; overflow-x: auto; max-height: 300px; color: var(--log-text); }
 
-.toast { position: fixed; left: 50%; bottom: calc(1rem + env(safe-area-inset-bottom)); transform: translateX(-50%) translateY(20px); background: var(--panel-2); border: 2px solid var(--accent); color: var(--text); padding: .75rem 1.2rem; border-radius: 14px; opacity: 0; transition: .25s; pointer-events: none; z-index: 1100; max-width: min(92vw, 640px); font-size: 1rem; font-weight: 600; box-shadow: 0 8px 28px rgba(0,0,0,.5); }
+/* Einblendungen immer oben – dort schaut man ohnehin hin, wo die Hinweise des Systems stehen (1.8.77, vorher am PC unten) */
+.toast { position: fixed; left: 50%; top: calc(.6rem + env(safe-area-inset-top)); transform: translateX(-50%) translateY(-20px); background: var(--panel-2); border: 2px solid var(--accent); color: var(--text); padding: .75rem 1.2rem; border-radius: 14px; opacity: 0; transition: .25s; pointer-events: none; z-index: 1100; max-width: min(92vw, 640px); font-size: 1rem; font-weight: 600; box-shadow: 0 8px 28px rgba(0,0,0,.5); }
 .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 
