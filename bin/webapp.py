@@ -3762,6 +3762,18 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json({"ok": False, "error": "Anfrage von einer fremden Webseite abgewiesen"}, 403)
             if not self.gate(path):
                 return
+            if path == "/api/wifi/adapter":                   # welcher WLAN-Adapter (1.8.101) – setzt die Prüfung jede Minute durch
+                import netheal as NH
+                n = int(self.headers.get("Content-Length") or 0)
+                data = json.loads(self.rfile.read(n) or b"{}") if n else {}
+                mode = data.get("mode")
+                if mode not in NH.ADAPTER_MODES:
+                    raise ValueError("WLAN-Adapter: beide, Stick bevorzugen oder internes")
+                st = read_json(SETTINGS, {})
+                st["wifi_adapter"] = mode
+                write_json(SETTINGS, st)
+                APPLOG.log("INFO", "webapp", "wifi_adapter_set", mode=mode)
+                return self.send_json({"ok": True, "adapter_mode": mode, "adapters": NH.adapters()})
             if path in ("/api/wifi/add", "/api/wifi/remove"):
                 import netheal as NH
                 n = int(self.headers.get("Content-Length") or 0)

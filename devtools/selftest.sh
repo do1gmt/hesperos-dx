@@ -6297,5 +6297,82 @@ assert 'sender_key=m["sender"] if m["kind"] == "dm" else None' in (src / "bin" /
 assert 'id="meshBotBox"' in (src / "web" / "index.html").read_text() and "'/api/mesh/bot'" in (src / "web" / "app.js").read_text()
 PY
 
+echo "== 158 Zwei WLAN-Adapter: Stick bevorzugen oder internes, erst parken wenn der gewünschte im Netz ist, nie ohne Netz"
+(cd bin && timeout 120 python3 - "$SRC" <<'PY') && ok "beide: nichts angefasst; Stick bevorzugt: erst verbinden, dann das interne parken; Stick 3 min ohne Netz: internes wieder frei mit Hinweis, neuer Versuch nach 5 min; Stick abgezogen: alles frei; internes bevorzugt parkt den Stick; Prüfung kümmert sich um den verbundenen Adapter; Dashboard ohne MAC; Root-Helfer use/park/release" || bad "Zwei WLAN-Adapter"
+import json, os, sys, tempfile
+from pathlib import Path
+import netheal as NH
+src = Path(sys.argv[1])
+root = Path(tempfile.mkdtemp(prefix="hsp158_"))
+net, devs = root / "net", root / "devices"
+def mk(name, path, usb_product=None, up=False):
+    d = devs / path; d.mkdir(parents=True, exist_ok=True)
+    (d / "driver").mkdir(exist_ok=True)
+    if usb_product:
+        (d.parent / "product").write_text(usb_product + "\n")
+    n = net / name; n.mkdir(parents=True, exist_ok=True)
+    if not (n / "device").exists():
+        (n / "device").symlink_to(d)
+    (n / "operstate").write_text("up\n" if up else "down\n")
+    (n / "address").write_text("aa:bb:cc:dd:ee:ff\n")
+mk("wlan0", "platform/soc/mmc1/mmc1:0001/mmc1:0001:1", up=True)
+mk("wlan1", "platform/scb/usb1/1-1/1-1.3/1-1.3:1.0", usb_product="AWUS036ACM")
+NH.SYS_NET = net
+calls, logs = [], []
+NH.helper = lambda *a, **k: (calls.append(a), (True, ""))[1]
+NH._applog = lambda lvl, ev, **d: logs.append(ev)
+NH.link = lambda n: {"connected": NH._up(n), "ssid": "home" if NH._up(n) else None, "dbm": -60 if NH._up(n) else None}
+NH._has_ip = lambda n: NH._up(n)
+NH.gateway_ok = lambda n: (NH._up(n), "x")
+class NT:
+    def __init__(s): s.active = {}
+    def raise_(s, key, *a, **k): s.active[key] = a
+    def clear(s, key, *a, **k): s.active.pop(key, None)
+    def event(s, *a, **k): pass
+nt = NT()
+up = lambda n, v: (net / n / "operstate").write_text("up\n" if v else "down\n")
+w, t = {}, 1000.0
+NH.adapter_check(w, t, nt, {"wifi_adapter": "both"}); assert calls == []                       # wie bisher
+assert NH.wifi_iface("both") == "wlan0" and NH.wifi_iface("usb") == "wlan0"                     # verbunden ist das interne
+NH.adapter_check(w, t, nt, {"wifi_adapter": "usb"})
+assert calls == [("use", "wlan1")] and w["adapter"]["parked"] == [], calls                     # erst verbinden, nichts parken
+up("wlan1", True); calls.clear()
+NH.adapter_check(w, t + 60, nt, {"wifi_adapter": "usb"})
+assert calls == [("park", "wlan0")] and w["adapter"]["parked"] == ["wlan0"]
+up("wlan0", False)
+assert NH.wifi_iface("usb") == "wlan1"
+calls.clear(); NH.adapter_check(w, t + 120, nt, {"wifi_adapter": "usb"}); assert calls == []    # läuft: nichts zu tun
+up("wlan1", False); calls.clear()
+NH.adapter_check(w, t + 400, nt, {"wifi_adapter": "usb"})                                     # Stick weg vom Netz
+assert ("use", "wlan1") in calls and "wifi_adapter" not in nt.active and w["adapter"]["parked"] == ["wlan0"]
+calls.clear(); NH.adapter_check(w, t + 400 + 181, nt, {"wifi_adapter": "usb"})                 # 3 min: internes wieder frei
+assert ("release", "wlan0") in calls and w["adapter"]["parked"] == [] and "wifi_adapter" in nt.active
+calls.clear(); NH.adapter_check(w, t + 400 + 240, nt, {"wifi_adapter": "usb"}); assert calls == []          # nicht jede Minute
+calls.clear(); NH.adapter_check(w, t + 400 + 301, nt, {"wifi_adapter": "usb"}); assert calls == [("use", "wlan1")]   # 5 min: neu versuchen
+up("wlan1", True); up("wlan0", True); calls.clear()
+NH.adapter_check(w, t + 1000, nt, {"wifi_adapter": "usb"})
+assert calls == [("park", "wlan0")] and "wifi_adapter" not in nt.active
+# Stick abgezogen: alles frei
+import shutil
+shutil.rmtree(net / "wlan1"); calls.clear()
+NH.adapter_check(w, t + 1100, nt, {"wifi_adapter": "usb"})
+assert calls == [("release", "wlan0")] and "adapter" not in w
+# internes bevorzugen: Stick parken, sobald das interne im Netz ist
+mk("wlan1", "platform/scb/usb1/1-1/1-1.3/1-1.3:1.0", usb_product="AWUS036ACM", up=True)
+calls.clear(); NH.adapter_check(w, t + 1200, nt, {"wifi_adapter": "internal"})
+assert calls == [("park", "wlan1")]
+# zurück auf „beide“: alles frei
+calls.clear(); NH.adapter_check(w, t + 1300, nt, {"wifi_adapter": "both"})
+assert calls == [("release", "wlan1")] and "adapter" not in w
+ads = NH.adapters()
+assert [(a["iface"], a["usb"], a["model"]) for a in ads] == [("wlan0", False, ""), ("wlan1", True, "AWUS036ACM")]
+assert "aa:bb" not in json.dumps(ads) and "mac" not in json.dumps(ads)
+shutil.rmtree(root, ignore_errors=True)
+h = (src / "share" / "root" / "hesperosdx-net").read_text()
+assert "use|release)" in h and "park)" in h and "device set \"$2\" autoconnect no" in h
+assert 'step == "reload-driver" and _is_usb' in (src / "bin" / "netheal.py").read_text()
+assert '"/api/wifi/adapter"' in (src / "bin" / "webapp.py").read_text() and 'id="wifiAdapterMode"' in (src / "web" / "index.html").read_text()
+PY
+
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

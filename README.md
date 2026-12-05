@@ -355,6 +355,16 @@ system's network service, readable only by root). *Search networks in range* lis
 tap one to take its name. The system history shows the Wi-Fi signal; a weak signal
 (median below −75 dBm for 15 min) gives a notice. With a network cable the Wi-Fi is left alone.
 
+**USB Wi-Fi stick** (since 1.8.101), e.g. one with a better antenna: *System → Devices & network → Wi-Fi* lists
+the internal Wi-Fi and the stick (model, driver, network, signal – no MAC address) and offers *Which adapter to
+use*: **both** (as before, NetworkManager decides), **prefer the Wi-Fi stick** (internal without stick) or **internal
+Wi-Fi** (stick not used). The health check applies it every minute: only once the chosen adapter is on the network
+and the router answers is the other one parked (disconnected, no auto-connect); if the chosen one does not get on
+the network within 3 min, the other one is released again (with a notice) and the chosen one is tried again every
+5 min; an unplugged stick releases everything. The Pi is never left without network by this setting. The IP address
+may change when switching – `hesperosdx.local` follows. The saved Wi-Fi networks apply to both adapters; reloading
+the internal Wi-Fi driver is skipped while the stick is in use.
+
 **Several Hesperos-DX-Stationen:** *Settings → Station → Name of this station* (default "Hesperos DX") appears in mail (subject
 and sender) and push, in the browser tab and header, as the WSJT-X/OpenHamClock id and in the PSK Reporter
 antenna info – and becomes the Pi's host name in the network: "Hesperos-AFGN" → `http://hesperos-afgn.local:8080`.

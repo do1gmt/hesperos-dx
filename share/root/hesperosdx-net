@@ -13,6 +13,10 @@
 #   hesperosdx-net add <ssid> <priorität>   Ausweich-WLAN anlegen (Passwort auf stdin, leer = offenes Netz)
 #   hesperosdx-net remove <verbindung>      Ausweich-WLAN löschen (nur von Hesperos DX angelegte: Name „hsp-…“)
 #   hesperosdx-net hostname <name>          Rechnernamen setzen (a–z, 0–9, Bindestrich), /etc/hosts nachziehen
+#   hesperosdx-net use <iface>              diesen WLAN-Adapter benutzen (automatisch verbinden, jetzt verbinden)
+#   hesperosdx-net park <iface>             WLAN-Adapter parken (nicht automatisch verbinden, trennen) – bis zum
+#                                           nächsten Neustart des Netzwerkdienstes; die Gesundheitsprüfung parkt neu
+#   hesperosdx-net release <iface>          geparkten WLAN-Adapter freigeben (automatisch verbinden, verbinden)
 set -u
 NMCLI="$(command -v nmcli || echo /usr/bin/nmcli)"
 die() { echo "$*" >&2; exit 2; }
@@ -78,6 +82,16 @@ case "${1:-}" in
     valid_con "${2:-}"
     [[ "$2" == hsp-* ]] || die "nur von Hesperos DX angelegte WLANs lassen sich hier löschen"
     "$NMCLI" connection delete id "$2"
+    ;;
+  use|release)
+    valid_iface "${2:-}"
+    "$NMCLI" device set "$2" autoconnect yes
+    "$NMCLI" device connect "$2" >/dev/null 2>&1 || [ "$1" = release ]
+    ;;
+  park)
+    valid_iface "${2:-}"
+    "$NMCLI" device set "$2" autoconnect no
+    "$NMCLI" device disconnect "$2" >/dev/null 2>&1 || true
     ;;
   hostname)
     n="${2:-}"

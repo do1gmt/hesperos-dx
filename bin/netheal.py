@@ -17,6 +17,13 @@ niedrigerer Priorität an; ist das Haupt-WLAN weg, wählt NetworkManager selbst 
 auf einem Ausweich-WLAN und das Haupt-WLAN wieder in Reichweite, wird alle 10 min zurückgewechselt.
 Hängt ein Netzwerkkabel mit Verbindung dran, bleibt das WLAN unangetastet.
 
+Zwei WLAN-Adapter (1.8.101), z. B. ein USB-WLAN-Stick mit besserer Antenne: Einstellung „wifi_adapter“ – „both“
+(wie bisher, NetworkManager entscheidet), „usb“ (Stick bevorzugen, ohne Stick das interne) oder „internal“ (Stick nicht
+benutzen). Jede Minute: Ist der gewünschte Adapter verbunden und antwortet der Router, wird der andere geparkt
+(nicht verbunden, kein automatisches Verbinden – nur bis zum nächsten Neustart des Netzwerkdienstes, danach parkt diese
+Prüfung ihn wieder). Kommt der gewünschte Adapter 3 min nicht ins Netz, wird der andere wieder freigegeben (Hinweis),
+alle 5 min ein neuer Versuch. Fehlt der Stick, gilt das interne – nie ohne Netz durch eine Einstellung.
+
 Root-Handgriffe laufen über /usr/local/sbin/hesperosdx-net (sudo-Regel nur für diese Datei).
 Verlauf der Ausfälle: data/wifi_log.json (die letzten 50).
 """
@@ -51,11 +58,143 @@ def helper(*args, input=None, timeout=60):
     return rc == 0, out.strip()
 
 
-def wifi_iface():
+ADAPTER_MODES = ("both", "usb", "internal")
+ADAPTER_FAIL_S = 180                # so lange darf der gewünschte Adapter brauchen, dann übernimmt wieder der andere
+ADAPTER_RETRY_S = 300
+
+
+def _mode(settings=None):
+    if settings is None:
+        try:
+            settings = json.loads((BASE / "config" / "web_settings.json").read_text(encoding="utf-8"))
+        except Exception:
+            settings = {}
+    m = settings.get("wifi_adapter")
+    return m if m in ADAPTER_MODES else "both"
+
+
+def _is_usb(p):
     try:
-        return next((p.name for p in sorted(SYS_NET.iterdir()) if p.name.startswith("wl")), None)
+        return "/usb" in str((p / "device").resolve())
     except OSError:
+        return False
+
+
+def _ifaces():
+    """[(Name, usb?)] aller WLAN-Schnittstellen, sortiert (intern zuerst)."""
+    try:
+        return sorted(((p.name, _is_usb(p)) for p in SYS_NET.iterdir() if p.name.startswith("wl")), key=lambda x: (x[1], x[0]))
+    except OSError:
+        return []
+
+
+def _up(name):
+    try:
+        return (SYS_NET / name / "operstate").read_text().strip() == "up"
+    except OSError:
+        return False
+
+
+def _order(mode=None):
+    """WLAN-Schnittstellen in der gewünschten Reihenfolge: zuerst die der Einstellung, dann die übrigen."""
+    ifs = _ifaces()
+    mode = mode or _mode()
+    if mode == "usb":
+        ifs.sort(key=lambda x: (not x[1], x[0]))
+    return ifs
+
+
+def wifi_iface(mode=None):
+    """Die WLAN-Schnittstelle, um die sich die Prüfung kümmert: die verbundene, bei mehreren die gewünschte."""
+    ifs = _order(mode)
+    if not ifs:
         return None
+    return next((n for n, _u in ifs if _up(n)), ifs[0][0])
+
+
+def _model(p):
+    """Bezeichnung eines USB-Sticks (aus „product“ des USB-Geräts) bzw. „intern“; Treiber dazu."""
+    drv = ""
+    try:
+        drv = (p / "device" / "driver").resolve().name
+    except OSError:
+        pass
+    if not _is_usb(p):
+        return "", drv
+    d = (p / "device").resolve()
+    for q in (d, *d.parents):
+        f = q / "product"
+        if f.exists():
+            try:
+                return f.read_text(errors="replace").strip()[:40], drv
+            except OSError:
+                break
+    return "", drv
+
+
+def adapters():
+    """Fürs Dashboard: [{iface, usb, model, driver, connected, ssid, dbm}] – ohne MAC-Adresse."""
+    out = []
+    for name, usb in _ifaces():
+        model, drv = _model(SYS_NET / name)
+        out.append({"iface": name, "usb": usb, "model": model, "driver": drv, **link(name)})
+    return out
+
+
+def _has_ip(name):
+    rc, out = _run(["ip", "-4", "-o", "addr", "show", "dev", name], timeout=5)
+    return "inet " in out
+
+
+def adapter_check(w, now, nt, settings=None):
+    """Einstellung „wifi_adapter“ durchsetzen (einmal je Minute aus check). w: Zustand (wird verändert)."""
+    mode = _mode(settings)
+    a = w.setdefault("adapter", {})
+    parked = a.setdefault("parked", [])
+    ifs = _ifaces()
+    names = [n for n, _u in ifs]
+    for n in list(parked):                              # abgezogen: vergessen
+        if n not in names:
+            parked.remove(n)
+    want = [n for n, u in ifs if (u if mode == "usb" else not u)] if mode != "both" else []
+    if mode == "both" or not want or len(ifs) < 2:
+        for n in list(parked):                          # nichts zu bevorzugen (oder Stick fehlt): alle frei
+            ok, out = helper("release", n)
+            parked.remove(n)
+            _applog("INFO", "wifi_adapter_released", iface=n, ok=ok)
+        a.pop("fail_since", None)
+        nt.clear("wifi_adapter")
+        if not parked:
+            w.pop("adapter", None)
+        return
+    target, others = want[0], [n for n in names if n != want[0]]
+    if _up(target) and _has_ip(target) and gateway_ok(target)[0]:
+        for n in others:
+            if n not in parked:
+                ok, out = helper("park", n)
+                if ok:
+                    parked.append(n)
+                _applog("INFO" if ok else "WARN", "wifi_adapter_parked", iface=n, using=target, ok=ok, output=None if ok else out[-200:])
+        if a.pop("fail_since", None):
+            nt.clear("wifi_adapter")
+        return
+    # gewünschter Adapter nicht im Netz: verbinden versuchen; dauert es zu lange, die anderen wieder freigeben
+    a.setdefault("fail_since", now)
+    if now - a.get("tried", 0) >= ADAPTER_RETRY_S:
+        a["tried"] = now
+        ok, out = helper("use", target, timeout=60)
+        _applog("INFO" if ok else "WARN", "wifi_adapter_use", iface=target, ok=ok, output=None if ok else out[-200:])
+    if parked and now - a["fail_since"] >= ADAPTER_FAIL_S:
+        for n in list(parked):
+            ok, out = helper("release", n)
+            parked.remove(n)
+            _applog("WARN", "wifi_adapter_fallback", iface=n, wanted=target, ok=ok)
+        kind = "WLAN-Stick" if mode == "usb" else "Das interne WLAN"
+        nt.raise_("wifi_adapter", "warn", "system", f"{kind} kommt nicht ins Netz – der andere Adapter übernimmt",
+                  f"Gewünscht ist {target}, er verbindet sich seit {round((now - a['fail_since']) / 60)} min nicht. "
+                  "Hesperos DX versucht es alle 5 min wieder.",
+                  fix="Steckt der Stick fest (am besten an einem USB-2-Anschluss oder mit kurzem Verlängerungskabel)? "
+                      "Ist das WLAN in Reichweite? Sonst unter System → Geräte & Netz → WLAN „beide“ wählen.", notify=False)
 
 
 def cable_ok():
@@ -219,10 +358,15 @@ def check(st, now=None, nt=None):
     now = now or time.time()
     if nt is None:
         import notices as nt
-    iface = wifi_iface()
     w = st.setdefault("wifi", {})
+    try:
+        adapter_check(w, now, nt)                       # zwei WLAN-Adapter: den gewünschten benutzen (1.8.101)
+    except Exception as e:
+        _applog("WARN", "wifi_adapter_failed", error=f"{type(e).__name__}: {e}")
+    iface = wifi_iface()
     if not iface or cable_ok():
-        w.clear()
+        for k in [k for k in w if k != "adapter"]:
+            w.pop(k, None)
         nt.clear("wifi_down"); nt.clear("wifi_weak")
         return
     _blips(w, now, nt)
@@ -276,6 +420,8 @@ def check(st, now=None, nt=None):
     for at, step, text in STEPS:
         if mins >= at and step not in w["steps"]:
             w["steps"].append(step)
+            if step == "reload-driver" and _is_usb(SYS_NET / iface):
+                continue                                # der Treiber des internen WLAN hilft einem USB-Stick nicht
             ok, out = helper(step, iface) if step == "reconnect" else helper(step)
             w["last_step"] = text
             _applog("WARN" if ok else "ERROR", "wifi_heal", step=step, ok=ok, output=out[-200:],
@@ -308,7 +454,7 @@ def status():
     iface = wifi_iface()
     ln = link(iface) if iface else {"connected": False, "ssid": None, "dbm": None}
     return {"iface": iface, "cable": cable_ok(), **ln, "log": read_log()[-10:][::-1],
-            "helper": Path(HELPER).exists(), "blips": _blips_today()}
+            "helper": Path(HELPER).exists(), "blips": _blips_today(), "adapters": adapters(), "adapter_mode": _mode()}
 
 
 def _blips_today():

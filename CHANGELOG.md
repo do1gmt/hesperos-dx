@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.8.101 – 2026-12-05
+
+- **USB Wi-Fi stick with a choice of adapter:** the Wi-Fi card under *System → Devices & network* lists the internal
+  Wi-Fi and a USB stick (model, driver, network, signal) and offers *both* (as before), *prefer the Wi-Fi stick*
+  (internal without stick) or *internal Wi-Fi* (stick not used). Applied by the minute check: the other adapter is
+  parked only once the chosen one is on the network and the router answers; after 3 min without network the
+  other one takes over again (notice), with a new attempt every 5 min; an unplugged stick releases everything.
+  Passwords stay in NetworkManager, no MAC address on the dashboard.
+- The Wi-Fi repair works on the adapter in use; reloading the internal driver is skipped for a USB stick.
+- Root helper `hesperosdx-net`: `use`, `park`, `release`; `POST /api/wifi/adapter`. Self-test section 158.
+
 ## 1.8.100 – 2026-12-05
 
 - **MeshCore answer bot:** the companion node can answer commands – `!ping`/`!test` (pong with SNR and hops),

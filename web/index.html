@@ -689,6 +689,14 @@
       </section>
       <section class="panel" id="panel-wifi" data-sub="geraete" hidden>
         <h2>WLAN <small class="muted" id="wifiNow"></small></h2>
+        <h3>WLAN-Adapter</h3>
+        <div id="wifiAdapters"></div>
+        <label class="field"><span>Welchen Adapter benutzen</span><select id="wifiAdapterMode">
+          <option value="both">beide – NetworkManager entscheidet (wie bisher)</option>
+          <option value="usb">WLAN-Stick bevorzugen – ohne Stick das interne</option>
+          <option value="internal">internes WLAN – Stick nicht benutzen</option></select></label>
+        <div class="save-note" id="wifiAdapterNote" aria-live="polite"></div>
+        <p class="hint" id="wifiAdapterHint">Ein USB-WLAN-Stick (z. B. mit besserer Antenne) erscheint hier, sobald er steckt. Umgestellt wird innerhalb einer Minute: Erst wenn der gewünschte Adapter im Netz ist, wird der andere geparkt; kommt er 3 min nicht ins Netz, übernimmt wieder der andere. <b>Die IP-Adresse kann sich dabei ändern</b> – das Dashboard dann über http://hesperosdx.local öffnen. Die gespeicherten WLANs (Name und Passwort im NetworkManager) gelten für beide Adapter.</p>
         <p class="hint">Hesperos DX prüft jede Minute, ob der Router erreichbar ist, und repariert die Verbindung selbst: nach 2 min neu verbinden, nach 5 min WLAN aus/an, nach 9 min Netzwerkdienst neu starten, nach 14 min WLAN-Treiber neu laden – danach alle 30 min von vorn. Mit Netzwerkkabel bleibt das WLAN unangetastet.</p>
         <p class="hint">Antwortet der Router nur bei einer Prüfung nicht, ist das ein kurzer Aussetzer: Er wird gezählt, aber nicht gemeldet. Nach Mitternacht steht die Zahl des Vortags einmal still bei den Hinweisen.</p>
         <div class="table-wrap"><table class="table"><thead><tr><th>Netz</th><th>Art</th><th></th></tr></thead><tbody id="wifiNets"></tbody></table></div>
