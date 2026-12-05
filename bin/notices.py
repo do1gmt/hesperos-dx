@@ -183,6 +183,8 @@ EN_EXACT = {
     "Lese-/Schreibfehler am USB-Datenträger": "Read/write errors on the USB drive",
     "Die Speicherkarte ist nicht betroffen. Stick bzw. Festplatte abziehen und wieder anstecken – Hesperos DX hängt ihn selbst neu ein. Tritt es öfter auf: über einen aktiven USB-Hub anschließen, am PC prüfen oder einen anderen Stick nehmen.":
         "The SD card is not affected. Unplug the stick or disk and plug it in again – Hesperos DX mounts it again by itself. If it happens more often: connect it via a powered USB hub, check it on a PC or use another stick.",
+    "Nichts zu tun, solange es einzelne sind. Bei vielen: Pi oder Router umstellen, anderen WLAN-Kanal im Router wählen oder ein Netzwerkkabel.":
+        "Nothing to do as long as there are only a few. If there are many: move the Pi or the router, choose another Wi-Fi channel in the router, or use a network cable.",
     "Pi oder Router umstellen, einen WLAN-Repeater näher an den Pi bringen, oder ein Netzwerkkabel.":
         "Move the Pi or the router, bring a Wi-Fi repeater closer to the Pi, or use a network cable.",
     "Systemupdate fehlgeschlagen": "System update failed",
@@ -321,6 +323,9 @@ EN_RX = [
     (r"^Kein Internet seit (.+)$", r"No internet since \1"),
     (r"^Neues Netzwerk: (.+)$", r"New network: \1"),
     (r"^WLAN war (\d+) min weg – wieder da$", r"Wi-Fi was gone for \1 min – back again"),
+    (r"^(\d+) kurze WLAN-Aussetzer am (\S+)$", r"\1 short Wi-Fi dropouts on \2"),
+    (r"^Der Router antwortete jeweils kurz nicht \(unter 2 Minuten\), die Verbindung kam von selbst zurück\. Erster (.+?), letzter (.+?)\.$",
+     r"Each time the router did not answer for a short while (under 2 minutes), the connection came back by itself. First \1, last \2."),
     (r"^Wiederhergestellt: (.+)\. Verbunden mit „(.*)“\.$", r"Restored: \1. Connected to “\2”."),
     (r"^WLAN-Verbindung weg$", r"Wi-Fi connection lost"),
     (r"^WLAN-Empfang schwach \((-?\d+) dBm\)$", r"Weak Wi-Fi reception (\1 dBm)"),

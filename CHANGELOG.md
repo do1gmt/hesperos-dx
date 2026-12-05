@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.8.73 – 2026-12-05
+
+- **Wi-Fi: short dropouts no longer flood Telegram.** An outage now needs two checks in a row without an answer from
+  the router (about a minute); before, a single missed check already counted and every one came back as "Wi-Fi was
+  gone for 1 min – back again" – about 50 messages in one night with a good signal (−55 dBm), the link never dropped.
+  A single missed check is now a **short dropout**: counted, logged as `wifi_blip`, shown as "Short dropouts today"
+  in *System → Wi-Fi*, never sent; after midnight the number of the previous day appears once as a silent notice
+  (`wifi_blips_summary`). Real outages, the repair steps and their message stay as they were.
+- Log: the Wi-Fi events (lost, back, repair step, dropout, back to the main Wi-Fi) now have a description (DE/EN).
+- Self-test section 131.
+
 ## 1.8.72 – 2026-12-05
 
 - **WSJT-X output: own id per band** (*Settings → Station → Share on the network*, on by default): decodes are sent

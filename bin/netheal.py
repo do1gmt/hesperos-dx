@@ -1,8 +1,12 @@
 #!/usr/bin/env python3
 """WLAN, das sich selbst repariert – und Ausweich-WLANs.
 
-Jede Minute (aus health.run_all): Hängt der Pi im WLAN, und antwortet der Router? Bleibt die Verbindung weg, wird in
-Stufen nachgeholfen, mit Pausen dazwischen:
+Jede Minute (aus health.run_all): Hängt der Pi im WLAN, und antwortet der Router? Als Ausfall zählt es erst, wenn der
+Router zwei Prüfungen hintereinander (gut 1 min) nicht antwortet. Kommt er schon bei der nächsten Prüfung wieder, war es
+ein kurzer Aussetzer: gezählt, protokolliert (wifi_blip), ohne Meldung; nach Mitternacht steht die Zahl des Vortags einmal
+als stiller Hinweis da (ab 1.8.73 – vorher wurde jeder Aussetzer als „WLAN war 1 min weg“ gemeldet, bei Telegram
+schnell 50 Nachrichten in einer Nacht bei bestem Empfang). Bleibt die Verbindung weg, wird in Stufen nachgeholfen,
+mit Pausen dazwischen:
     ab 2 min   neu verbinden
     ab 5 min   WLAN aus und wieder an
     ab 9 min   Netzwerkdienst (NetworkManager) neu starten
@@ -179,6 +183,37 @@ def _applog(level, event, **d):
         pass
 
 
+def _blip_day(t):
+    """Tag in der eingestellten Zeit (UTC oder Ortszeit des Pi) – wie überall im Dashboard."""
+    try:
+        return time.strftime("%Y-%m-%d", __import__("timefmt").struct(t))
+    except Exception:
+        return time.strftime("%Y-%m-%d", time.localtime(t))
+
+
+def _blips(w, now, nt, add=False):
+    """Kurze Aussetzer zählen (add) und nach dem Tageswechsel die Zahl des Vortags einmal still melden."""
+    b = w.get("blips") or {}
+    day = _blip_day(now)
+    if b.get("day") and b["day"] != day:
+        if b.get("n"):
+            hm = __import__("timefmt").hm
+            nt.event("wifi_blips", "info", "system", f"{b['n']} kurze WLAN-Aussetzer am {b['day']}",
+                     f"Der Router antwortete jeweils kurz nicht (unter 2 Minuten), die Verbindung kam von selbst "
+                     f"zurück. Erster {hm(b['first'])}, letzter {hm(b['last'])}.",
+                     fix="Nichts zu tun, solange es einzelne sind. Bei vielen: Pi oder Router umstellen, anderen "
+                         "WLAN-Kanal im Router wählen oder ein Netzwerkkabel.", notify=False)
+            _applog("INFO", "wifi_blips_summary", day=b["day"], count=b["n"])
+        b = {}
+    if add:
+        b = {"day": day, "n": b.get("n", 0) + 1, "first": b.get("first") or now, "last": now}
+    if b != (w.get("blips") or {}):
+        if b:
+            w["blips"] = b
+        else:
+            w.pop("blips", None)
+
+
 def check(st, now=None, nt=None):
     """Einmal je Minute. st: Zustand aus health (wird verändert), nt: notices-Modul."""
     now = now or time.time()
@@ -190,6 +225,7 @@ def check(st, now=None, nt=None):
         w.clear()
         nt.clear("wifi_down"); nt.clear("wifi_weak")
         return
+    _blips(w, now, nt)
     ln = link(iface)
     good = False
     if ln["connected"]:
@@ -217,14 +253,20 @@ def check(st, now=None, nt=None):
             nt.clear("wifi_down")
             nt.event("network", "info", "system", f"WLAN war {mins} min weg – wieder da",
                      f"Wiederhergestellt: {how}. Verbunden mit „{ln['ssid'] or '?'}“.")
-        for k in ("down_since", "steps", "last_step", "cycle_t0"):
+        elif w.get("suspect"):                              # nur eine Prüfung ohne Antwort: kurzer Aussetzer
+            _blips(w, now, nt, add=True)
+            _applog("INFO", "wifi_blip", ssid=ln["ssid"], seconds=round(now - w["suspect"]))
+        for k in ("down_since", "steps", "last_step", "cycle_t0", "suspect"):
             w.pop(k, None)
         _back_to_main(w, ln, now)
         return
     # keine Verbindung (oder Router antwortet nicht)
     if not w.get("down_since"):
-        w["down_since"] = now
-        w["cycle_t0"] = now
+        if not w.get("suspect"):                            # erste Prüfung ohne Antwort: noch kein Ausfall
+            w["suspect"] = now
+            return
+        w["down_since"] = w.pop("suspect")                  # zweite hintereinander: Ausfall seit der ersten
+        w["cycle_t0"] = w["down_since"]
         w["steps"] = []
         _applog("WARN", "wifi_lost", ssid=ln["ssid"], connected=ln["connected"])
         return
@@ -266,4 +308,13 @@ def status():
     iface = wifi_iface()
     ln = link(iface) if iface else {"connected": False, "ssid": None, "dbm": None}
     return {"iface": iface, "cable": cable_ok(), **ln, "log": read_log()[-10:][::-1],
-            "helper": Path(HELPER).exists()}
+            "helper": Path(HELPER).exists(), "blips": _blips_today()}
+
+
+def _blips_today():
+    """Kurze Aussetzer heute (aus dem Zustand der Gesundheitsprüfung) – {n, last} oder None."""
+    try:
+        b = (json.loads((BASE / "data" / "health_state.json").read_text(encoding="utf-8")).get("wifi") or {}).get("blips") or {}
+    except Exception:
+        return None
+    return {"n": b["n"], "last": b.get("last")} if b.get("n") and b.get("day") == _blip_day(time.time()) else None

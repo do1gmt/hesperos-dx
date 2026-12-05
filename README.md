@@ -296,6 +296,9 @@ priority instead of showing "requested".
 **Wi-Fi that repairs itself:** every minute Hesperos DX checks whether the router answers. If not, it helps in
 steps – reconnect after 2 min, Wi-Fi off/on after 5 min, restart the network service after 9 min, reload the Wi-Fi
 driver after 14 min, then again every 30 min – and reports how long the Wi-Fi was gone and what brought it back.
+It only counts as an outage when the router misses two checks in a row; a single missed check followed by an answer
+is a **short dropout**: counted, logged (`wifi_blip`), shown as "short dropouts today" in the card, never sent as a
+message – after midnight the number of the previous day appears once as a silent notice.
 *System → Wi-Fi* lists the known networks and takes **fallback Wi-Fis** (e.g. a phone hotspot): if the main Wi-Fi
 is gone the Pi uses a fallback and switches back when the main Wi-Fi is in range again (passwords are kept by the
 system's network service, readable only by root). *Search networks in range* lists the networks the Pi can see –

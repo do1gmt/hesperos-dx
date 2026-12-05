@@ -4902,5 +4902,63 @@ assert '"Eigene Kennung je Band – empfohlen für OpenHamClock": "Own id per ba
 assert 'c["per_band"] = bool(data["per_band"])' in wa
 PY
 
+echo "== 131 WLAN: kurze Aussetzer zählen statt melden, Ausfall erst nach zwei Prüfungen, Tageszahl still"
+(cd bin && timeout 60 python3 - "$SRC" <<'PY') && ok "57 Aussetzer wie in Toms Nacht: keine Meldung, kein Ausfall, gezählt; nach Mitternacht ein stiller Hinweis mit der Zahl (DE/EN); zwei Prüfungen ohne Antwort = Ausfall mit Meldung wie bisher; Zahl im Dashboard" || bad "WLAN-Aussetzer"
+import json, sys, tempfile, time
+from pathlib import Path
+import netheal as N, notices as NT
+d = Path(tempfile.mkdtemp())
+NT.FILE = d / "n.json"; NT.LOCK = d / "n.lock"; N.LOG = d / "wifi_log.json"
+(d / "data").mkdir(); N.BASE = d
+events, logs = [], []
+real_event = NT.event
+def ev(key, level, area, title, detail="", fix="", cmd="", notify=True):
+    events.append((key, title, notify)); return real_event(key, level, area, title, detail, fix, cmd, notify=False)
+NT.event = ev
+N._applog = lambda level, event, **k: logs.append(event)
+state = {"up": True}
+N.wifi_iface = lambda: "wlan0"
+N.cable_ok = lambda: False
+N.link = lambda i: {"connected": True, "ssid": "Haus", "dbm": -55}
+N.gateway_ok = lambda i: (state["up"], "192.168.1.1")
+N.helper = lambda *a, **k: (True, "")
+N._blip_day = lambda t: time.strftime("%Y-%m-%d", time.gmtime(t))
+st = {}
+t0 = 1796428800.0                                     # 2026-12-05 00:00 UTC
+t = t0 + 3600
+for k in range(57):                                   # je eine Prüfung ohne Antwort, die nächste wieder gut
+    state["up"] = False; N.check(st, now=t, nt=NT); t += 60
+    state["up"] = True; N.check(st, now=t, nt=NT); t += 600
+assert not events, events
+assert logs.count("wifi_blip") == 57 and "wifi_lost" not in logs and "wifi_restored" not in logs, logs[:5]
+assert st["wifi"]["blips"]["n"] == 57 and st["wifi"]["blips"]["day"] == "2026-12-05", st["wifi"]
+assert not N.read_log()                               # Liste „Letzte Ausfälle“ bleibt leer
+(d / "data" / "health_state.json").write_text(json.dumps(st))
+N._blip_day = lambda tt: "2026-12-05"
+assert N._blips_today() == {"n": 57, "last": st["wifi"]["blips"]["last"]}
+N._blip_day = lambda tt: time.strftime("%Y-%m-%d", time.gmtime(tt))
+# nach Mitternacht: genau ein stiller Hinweis mit der Zahl des Vortags
+t = t0 + 86400 + 120
+N.check(st, now=t, nt=NT); N.check(st, now=t + 60, nt=NT)
+assert events == [("wifi_blips", "57 kurze WLAN-Aussetzer am 2026-12-05", False)], events
+assert "blips" not in st["wifi"] and logs.count("wifi_blips_summary") == 1
+item = [r for r in NT.listing()["items"] if r.get("key") == "wifi_blips"][0]
+assert item["en"]["title"] == "57 short Wi-Fi dropouts on 2026-12-05" and item["en"]["detail"].startswith("Each time the router"), item["en"]
+assert item["en"]["fix"].startswith("Nothing to do"), item["en"]
+# echter Ausfall: zwei Prüfungen hintereinander ohne Antwort – Ausfall seit der ersten, Meldung beim Wiederkommen
+events.clear(); logs.clear(); t += 3600
+state["up"] = False
+N.check(st, now=t, nt=NT); assert "wifi_lost" not in logs
+N.check(st, now=t + 60, nt=NT); assert logs == ["wifi_lost"] and st["wifi"]["down_since"] == t, (logs, st["wifi"])
+N.check(st, now=t + 120, nt=NT)
+state["up"] = True
+N.check(st, now=t + 180, nt=NT)
+assert [e for e in events if e[0] == "network"] == [("network", "WLAN war 3 min weg – wieder da", True)], events
+assert N.read_log()[-1]["minutes"] == 3 and "wifi_blip" not in logs
+src = Path(sys.argv[1]); js = (src / "web" / "app.js").read_text(); i18 = (src / "web" / "i18n.js").read_text()
+assert "'wifi.wifi_blip': 'WLAN: kurzer Aussetzer (keine Meldung)'" in js and "Kurze Aussetzer heute:" in js
+assert '"WLAN: kurzer Aussetzer (keine Meldung)": "Wi-Fi: short dropout (not reported)"' in i18
+PY
+
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

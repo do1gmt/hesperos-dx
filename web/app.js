@@ -1591,6 +1591,10 @@
 
   // ---------- Protokoll ----------
   const EVENT_TEXT = {
+    // 1.8.73: WLAN (vorher ohne Beschreibung)
+    'wifi.wifi_lost': 'WLAN weg (Router antwortet nicht)', 'wifi.wifi_restored': 'WLAN wieder da', 'wifi.wifi_heal': 'WLAN: Reparaturschritt',
+    'wifi.wifi_blip': 'WLAN: kurzer Aussetzer (keine Meldung)', 'wifi.wifi_blips_summary': 'WLAN: kurze Aussetzer des Tages',
+    'wifi.wifi_back_to_main': 'WLAN: zurück zum Haupt-WLAN',
     // 1.8.53
     'own_frequencies_set': 'Eigene Frequenzen geändert',
     // 1.8.42: Ereignisse ohne Beschreibung (sonst stand im Protokoll der Rohname)
@@ -3480,8 +3484,9 @@
       + `<td>${n.fallback ? `<button type="button" class="btn btn-small btn-danger" data-wifirm="${esc(n.name)}">${EN ? 'Remove' : 'Entfernen'}</button>` : ''}</td></tr>`).join('')
       || `<tr><td colspan="3" class="muted">${d.helper ? '–' : (EN ? 'Not available yet – install the update once.' : 'Noch nicht verfügbar – einmal das Update einspielen.')}</td></tr>`;
     const fmt = t => tfmt(t, { date: true });
-    $('wifiLog').innerHTML = (d.log || []).length ? (d.log || []).map(x => `<div>${fmt(x.from)} · ${x.minutes} min · ${esc(x.fixed_by)}</div>`).join('')
-      : (EN ? 'No outage recorded.' : 'Kein Ausfall aufgezeichnet.');
+    const bl = d.blips ? `<div class="muted">${EN ? `Short dropouts today: ${d.blips.n} (last ${tfmt(d.blips.last, { date: false })}) – under 2 min, not reported` : `Kurze Aussetzer heute: ${d.blips.n} (zuletzt ${tfmt(d.blips.last, { date: false })}) – unter 2 min, ohne Meldung`}</div>` : '';
+    $('wifiLog').innerHTML = ((d.log || []).length ? (d.log || []).map(x => `<div>${fmt(x.from)} · ${x.minutes} min · ${esc(x.fixed_by)}</div>`).join('')
+      : (EN ? 'No outage recorded.' : 'Kein Ausfall aufgezeichnet.')) + bl;
   }
   $('wifiNets').addEventListener('click', async e => {
     const b = e.target.closest('[data-wifirm]'); if (!b) return;
