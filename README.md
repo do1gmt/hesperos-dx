@@ -118,9 +118,14 @@ shortwave.
   recorded **together**, each with its own Doppler correction.
 
 **Dashboard**
+- Every button that sends a job to the Pi shows an hourglass until the answer is there, and progress lines
+  („checking …“) stay with a spinner until the result replaces them. *Back up now* runs in the background and shows
+  the elapsed time.
 - Tabs by task, each with sections as buttons below it – mobile first, no page reloads:
-  *Overview* (start tab: what is running now, the next pass, the last 24 h, latest hits, stations heard, MeshCore,
-  open notices and the Pi – every tile leads to its tab), *Reception* (Scan · Live · Satellites · Events), *Heard* (Hits · Stations · MeshCore · Broadcast & interference),
+  *Overview* (start tab: *Now* – what is running, the next scan and the latest hits; the next 3 passes of all
+  amateur satellites, the selected ones (recorded) in colour; open notices; stations heard – callsigns with their
+  bands on the left, MeshCore nodes on the right; new for the logbook; and the Pi with the *Now* and *Hesperos DX*
+  blocks from *System → State* – every tile leads to its tab), *Reception* (Scan · Live · Satellites · Events), *Heard* (Hits · Stations · MeshCore · Broadcast & interference),
   *System* (State · Devices & network · Maintenance · Log) and *Settings*. The last section of every tab is kept in
   the view profile; a link to a card (e.g. from a notice) opens its tab and section.
   If a section has cards in one column only, that column takes the full width.

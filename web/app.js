@@ -15,7 +15,16 @@
     p.classList.toggle('attn', !!attn);
   };
   const cleanupState = { auto: 0, disk: null };        // Kurzzustand „Aufräumen“ (Einstellung + Speicherkarte)
+  // Jeder Knopf, der einen Auftrag an den Pi schickt, zeigt nach 0,3 s eine Sanduhr, bis die Antwort da ist (1.8.95)
+  let lastBtn = null;
+  document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('button, .btn'); if (b) lastBtn = { el: b, t: Date.now() }; }, true);
   const api = async (path, opts) => {
+    const btn = opts && opts.method && opts.method !== 'GET' && lastBtn && Date.now() - lastBtn.t < 400 ? lastBtn.el : null;
+    const bt = btn && setTimeout(() => { btn.classList.add('busy'); btn.setAttribute('aria-busy', 'true'); }, 300);
+    try { return await api0(path, opts); }
+    finally { if (btn) { clearTimeout(bt); if (btn.getAttribute('aria-busy')) { btn.classList.remove('busy'); btn.removeAttribute('aria-busy'); } } }
+  };
+  const api0 = async (path, opts) => {
     const r = await fetch(path, Object.assign({ cache: 'no-store' }, opts || {}));
     const data = await r.json().catch(() => ({}));
     if (r.status === 401 && data.login) { location.href = '/login'; throw new Error('Anmeldung nötig'); }
@@ -156,8 +165,11 @@
   document.addEventListener('input', e => { const f = e.target.closest && e.target.closest('.save-err'); if (f) f.classList.remove('save-err'); }, true);
   function note(el, msg, err) {
     el.textContent = msg; el.classList.toggle('err', !!err);
+    // „… läuft“ (endet auf …, auch mit Laufzeit dahinter): bleibt stehen und dreht, bis das Ergebnis kommt (1.8.95)
+    const busy = !err && /…(\s*[\d:]+)?(\s+–.*)?$/.test(msg || '');
+    el.classList.toggle('busy', busy);
     if (!msg) return;
-    if (!err) setTimeout(() => { if (el.textContent === msg) el.textContent = ''; }, 4000);
+    if (!err && !busy) setTimeout(() => { if (el.textContent === msg) el.textContent = ''; }, 4000);
     if (err || /^✓/.test(msg)) {
       toast(msg, 2800, !!err);
       const f = lastChg && Date.now() - lastChg.t < 6000 && lastChg.el.closest && lastChg.el.closest('.field, .check, td, .stick-card, label');
@@ -1659,7 +1671,7 @@
     'own_frequencies_set': 'Eigene Frequenzen geändert',
     // 1.8.42: Ereignisse ohne Beschreibung (sonst stand im Protokoll der Rohname)
     'mesh_connected': 'Mesh: verbunden', 'mesh_lost': 'Mesh: Verbindung weg', 'mesh_no_access': 'Mesh: kein Zugriff auf den Node', 'mesh_no_answer': 'Mesh: Gerät antwortet nicht', 'mesh_stopped': 'Mesh: beendet', 'mesh_msg': 'Mesh-Nachricht', 'mesh_open_failed': 'Mesh: Gerät ließ sich nicht öffnen', 'mesh_start_failed': 'Mesh ließ sich nicht starten', 'mesh_port_set': 'Mesh: Anschluss gewählt', 'mesh_alert_failed': 'Mesh-Warnung ließ sich nicht melden', 'mesh_set': 'Mesh-Node eingestellt', 'mesh_set_failed': 'Mesh-Node ließ sich nicht einstellen', 'mesh_clock_set': 'Mesh: Uhr des Nodes gestellt', 'mesh_sent': 'Mesh: Nachricht gesendet', 'afutools_set': 'afu.tools: Einstellung geändert', 'afutools_repeaters': 'afu.tools: Relais abgerufen', 'afutools_failed': 'afu.tools: Abruf fehlgeschlagen', 'afutools_qth': 'afu.tools: Locator nachgefragt', 'afutools_wx': 'afu.tools: Funkwetter abgerufen', 'afutools_cal': 'afu.tools: Contest- und DX-Kalender abgerufen', 'afutools_spots': 'afu.tools: seltene DX-Spots abgerufen', 'afutools_los': 'afu.tools: Sichtlinie zu Relais berechnet', 'mesh_advert_sent': 'Mesh: Advert versendet', 'mesh_clock_failed': 'Mesh: Uhr ließ sich nicht stellen', 'mesh_server_connected': 'Mesh: Repeater/Room-Server verbunden', 'mesh_room_login': 'Mesh: am Room-Server angemeldet', 'mesh_room_login_failed': 'Mesh: Anmeldung am Room-Server abgelehnt', 'mesh_server_set': 'Mesh: Server eingestellt', 'mesh_server_set_failed': 'Mesh: Server ließ sich nicht einstellen',
-    'analysis_skipped': 'Auswertung übersprungen', 'auto_backup': 'Automatische Sicherung', 'backup_now': 'Sicherung von Hand', 'decode_skipped': 'Dekodieren übersprungen', 'stick_main_auto': 'Stick automatisch Haupt-Stick', 'stick_new': 'Neuer Stick erkannt', 'stick_serial_written': 'Seriennummer geschrieben', 'stick_unsupported': 'Gerät nicht unterstützt', 'check_failed': 'Prüfung fehlgeschlagen', 'internet_back': 'Internet wieder da', 'network_changed': 'Netz gewechselt', 'live_gap': 'Live: Lücke im Empfang', 'live_heard_failed': 'Live: Gehörte nicht gespeichert', 'live_recorded': 'Live: Aufnahme gespeichert', 'live.start_failed': 'Live ließ sich nicht starten', 'watch_loop_failed': 'Dauerwache: Fehler', 'watch_off': 'Dauerwache aus', 'watch_on': 'Dauerwache an', 'watch_restarted': 'Dauerwache neu gestartet', 'outbox_sent': 'Nachgeholte Nachrichten verschickt', 'test_mail_sent': 'Test-Mail verschickt', 'test_push_sent': 'Test-Push verschickt', 'sstv_upload_failed': 'SSTV-Bild: Upload fehlgeschlagen', 'sstv_uploaded': 'SSTV-Bild hochgeladen', 'rds_decoded': 'RDS dekodiert', 'rds_failed': 'RDS: Fehler', 'rundir_recreated': 'Arbeitsordner neu angelegt', 'pass_stick_restart': 'Überflug: Stick neu gestartet', 'publish_prepare_failed': 'Überflug: Webseiten-Upload nicht vorbereitet', 'waterfall_failed': 'Wasserfall ließ sich nicht erzeugen', 'band_summary_failed': 'Bandübersicht: Fehler', 'fm_watch_failed': 'UKW-Beobachtung: Fehler', 'pmsdr_fifo_reconnect': 'PMSDR: Datenstrom neu verbunden', 'pmsdr_input_set': 'PMSDR: Eingang umgestellt', 'rtl_orphans_killed': 'Verwaiste RTL-Prozesse beendet', 'run_exception': 'Scan: unerwarteter Fehler', 'scan_yielded': 'Scan gibt den Stick frei', 'health_failed': 'Selbstprüfung: Fehler', 'publish_failed': 'Webseiten-Upload: Fehler', 'restore_done': 'Sicherung eingespielt', 'restore_failed': 'Einspielen fehlgeschlagen', 'restore_stick_adopt_failed': 'Einspielen: Stick nicht übernommen', 'restore_stick_adopted': 'Einspielen: Stick übernommen', 'satellite_arming': 'Satelliten werden scharfgeschaltet', 'satellite_watchdog': 'Überflug hängt – beendet', 'scan_yield_requested': 'Scan soll den Stick freigeben', 'settings_unreadable': 'Einstellungen nicht lesbar', 'sticks_failed': 'Sticks: Fehler', 'sysmon_failed': 'Systemwerte: Fehler', 'reboot_requested': 'Neustart angefordert', 'restart_requested': 'Dienst-Neustart angefordert', 'dir_move_failed': 'Programmordner nicht umgezogen', 'dir_move_skipped': 'Programmordner-Umzug ausgelassen', 'dir_moved': 'Programmordner umgezogen', 'hostname_change_failed': 'Rechnername nicht geändert', 'hostname_changed': 'Rechnername geändert', 'hostname_notice_failed': 'Rechnername: Hinweis fehlgeschlagen', 'services_rename_failed': 'Dienste nicht umbenannt', 'services_renamed': 'Dienste umbenannt', 'backup_dir_move_failed': 'Sicherungsordner nicht umgezogen', 'backup_dir_rename_failed': 'Sicherungsordner nicht umbenannt', 'backup_dir_renamed': 'Sicherungsordner umbenannt', 'update_failed': 'Update fehlgeschlagen', 'auto_backup_set': 'Automatische Sicherung eingestellt', 'backup_downloaded': 'Sicherung heruntergeladen', 'backup_from_target': 'Sicherung vom Ziel eingespielt', 'backup_target_nas': 'Sicherungsziel: Netzwerkfreigabe', 'backup_target_nas_removed': 'Netzwerkfreigabe entfernt', 'backup_target_usb': 'Sicherungsziel: USB-Stick', 'backup_target_remote': 'Sicherungsziel: Server/Cloud', 'backup_target_remote_ok': 'Server/Cloud: Verbindung geprüft', 'backup_target_remote_failed': 'Server/Cloud: Verbindung fehlgeschlagen', 'backup_target_remote_removed': 'Server/Cloud-Ziel entfernt', 'backup_uploaded': 'Sicherung hochgeladen', 'backup_usb_ejected': 'USB-Stick ausgeworfen', 'diagnose_downloaded': 'Diagnose heruntergeladen', 'eibi_refresh_failed': 'EiBi: Herunterladen fehlgeschlagen', 'eibi_uploaded': 'EiBi-Liste hochgeladen', 'follow_updated': 'Satelliten-Nachführung eingestellt', 'hf_device_updated': 'Kurzwellengerät eingestellt', 'interference_changed': 'Störlinie geändert', 'live_favorites_saved': 'Live-Favoriten gespeichert', 'location_confirmed': 'Standort bestätigt', 'publish_set': 'Webseiten-Upload eingestellt', 'restore_requested': 'Einspielen angefordert', 'satellites_armed_now': 'Satelliten sofort scharf', 'satellites_arming': 'Satelliten in 1 Minute scharf', 'scan_stop_requested': 'Scan-Abbruch angefordert', 'scheduler_dead_fallback': 'Zeitplaner antwortet nicht – Scan direkt gestartet', 'sstv_event_added': 'SSTV-Termin eingetragen', 'sstv_event_deleted': 'SSTV-Termin gelöscht', 'sstv_events_failed': 'SSTV-Termine: Abruf fehlgeschlagen', 'sstv_manual_queued': 'SSTV-Bild für die Webseite vorgemerkt', 'stick_updated': 'Stick-Einstellungen gespeichert', 'time_mode_set': 'Zeitangaben umgestellt', 'ui_prefs_failed': 'Ansicht-Profil: Fehler', 'update_started': 'Update gestartet', 'watchdog_ping_failed': 'Watchdog-Meldung fehlgeschlagen', 'webapp_stall': 'Dashboard hing kurz', 'webapp_stall_probe_failed': 'Dashboard-Hänger: Prüfung fehlgeschlagen', 'wifi_fallback_added': 'Ersatz-WLAN eingetragen', 'wifi_fallback_removed': 'Ersatz-WLAN entfernt', 'wsjtx_udp_set': 'Weitergabe im Netz (WSJT-X) eingestellt',
+    'analysis_skipped': 'Auswertung übersprungen', 'auto_backup': 'Automatische Sicherung', 'backup_now': 'Sicherung von Hand', 'backup_now_failed': 'Sicherung von Hand fehlgeschlagen', 'decode_skipped': 'Dekodieren übersprungen', 'stick_main_auto': 'Stick automatisch Haupt-Stick', 'stick_new': 'Neuer Stick erkannt', 'stick_serial_written': 'Seriennummer geschrieben', 'stick_unsupported': 'Gerät nicht unterstützt', 'check_failed': 'Prüfung fehlgeschlagen', 'internet_back': 'Internet wieder da', 'network_changed': 'Netz gewechselt', 'live_gap': 'Live: Lücke im Empfang', 'live_heard_failed': 'Live: Gehörte nicht gespeichert', 'live_recorded': 'Live: Aufnahme gespeichert', 'live.start_failed': 'Live ließ sich nicht starten', 'watch_loop_failed': 'Dauerwache: Fehler', 'watch_off': 'Dauerwache aus', 'watch_on': 'Dauerwache an', 'watch_restarted': 'Dauerwache neu gestartet', 'outbox_sent': 'Nachgeholte Nachrichten verschickt', 'test_mail_sent': 'Test-Mail verschickt', 'test_push_sent': 'Test-Push verschickt', 'sstv_upload_failed': 'SSTV-Bild: Upload fehlgeschlagen', 'sstv_uploaded': 'SSTV-Bild hochgeladen', 'rds_decoded': 'RDS dekodiert', 'rds_failed': 'RDS: Fehler', 'rundir_recreated': 'Arbeitsordner neu angelegt', 'pass_stick_restart': 'Überflug: Stick neu gestartet', 'publish_prepare_failed': 'Überflug: Webseiten-Upload nicht vorbereitet', 'waterfall_failed': 'Wasserfall ließ sich nicht erzeugen', 'band_summary_failed': 'Bandübersicht: Fehler', 'fm_watch_failed': 'UKW-Beobachtung: Fehler', 'pmsdr_fifo_reconnect': 'PMSDR: Datenstrom neu verbunden', 'pmsdr_input_set': 'PMSDR: Eingang umgestellt', 'rtl_orphans_killed': 'Verwaiste RTL-Prozesse beendet', 'run_exception': 'Scan: unerwarteter Fehler', 'scan_yielded': 'Scan gibt den Stick frei', 'health_failed': 'Selbstprüfung: Fehler', 'publish_failed': 'Webseiten-Upload: Fehler', 'restore_done': 'Sicherung eingespielt', 'restore_failed': 'Einspielen fehlgeschlagen', 'restore_stick_adopt_failed': 'Einspielen: Stick nicht übernommen', 'restore_stick_adopted': 'Einspielen: Stick übernommen', 'satellite_arming': 'Satelliten werden scharfgeschaltet', 'satellite_watchdog': 'Überflug hängt – beendet', 'scan_yield_requested': 'Scan soll den Stick freigeben', 'settings_unreadable': 'Einstellungen nicht lesbar', 'sticks_failed': 'Sticks: Fehler', 'sysmon_failed': 'Systemwerte: Fehler', 'reboot_requested': 'Neustart angefordert', 'restart_requested': 'Dienst-Neustart angefordert', 'dir_move_failed': 'Programmordner nicht umgezogen', 'dir_move_skipped': 'Programmordner-Umzug ausgelassen', 'dir_moved': 'Programmordner umgezogen', 'hostname_change_failed': 'Rechnername nicht geändert', 'hostname_changed': 'Rechnername geändert', 'hostname_notice_failed': 'Rechnername: Hinweis fehlgeschlagen', 'services_rename_failed': 'Dienste nicht umbenannt', 'services_renamed': 'Dienste umbenannt', 'backup_dir_move_failed': 'Sicherungsordner nicht umgezogen', 'backup_dir_rename_failed': 'Sicherungsordner nicht umbenannt', 'backup_dir_renamed': 'Sicherungsordner umbenannt', 'update_failed': 'Update fehlgeschlagen', 'auto_backup_set': 'Automatische Sicherung eingestellt', 'backup_downloaded': 'Sicherung heruntergeladen', 'backup_from_target': 'Sicherung vom Ziel eingespielt', 'backup_target_nas': 'Sicherungsziel: Netzwerkfreigabe', 'backup_target_nas_removed': 'Netzwerkfreigabe entfernt', 'backup_target_usb': 'Sicherungsziel: USB-Stick', 'backup_target_remote': 'Sicherungsziel: Server/Cloud', 'backup_target_remote_ok': 'Server/Cloud: Verbindung geprüft', 'backup_target_remote_failed': 'Server/Cloud: Verbindung fehlgeschlagen', 'backup_target_remote_removed': 'Server/Cloud-Ziel entfernt', 'backup_uploaded': 'Sicherung hochgeladen', 'backup_usb_ejected': 'USB-Stick ausgeworfen', 'diagnose_downloaded': 'Diagnose heruntergeladen', 'eibi_refresh_failed': 'EiBi: Herunterladen fehlgeschlagen', 'eibi_uploaded': 'EiBi-Liste hochgeladen', 'follow_updated': 'Satelliten-Nachführung eingestellt', 'hf_device_updated': 'Kurzwellengerät eingestellt', 'interference_changed': 'Störlinie geändert', 'live_favorites_saved': 'Live-Favoriten gespeichert', 'location_confirmed': 'Standort bestätigt', 'publish_set': 'Webseiten-Upload eingestellt', 'restore_requested': 'Einspielen angefordert', 'satellites_armed_now': 'Satelliten sofort scharf', 'satellites_arming': 'Satelliten in 1 Minute scharf', 'scan_stop_requested': 'Scan-Abbruch angefordert', 'scheduler_dead_fallback': 'Zeitplaner antwortet nicht – Scan direkt gestartet', 'sstv_event_added': 'SSTV-Termin eingetragen', 'sstv_event_deleted': 'SSTV-Termin gelöscht', 'sstv_events_failed': 'SSTV-Termine: Abruf fehlgeschlagen', 'sstv_manual_queued': 'SSTV-Bild für die Webseite vorgemerkt', 'stick_updated': 'Stick-Einstellungen gespeichert', 'time_mode_set': 'Zeitangaben umgestellt', 'ui_prefs_failed': 'Ansicht-Profil: Fehler', 'update_started': 'Update gestartet', 'watchdog_ping_failed': 'Watchdog-Meldung fehlgeschlagen', 'webapp_stall': 'Dashboard hing kurz', 'webapp_stall_probe_failed': 'Dashboard-Hänger: Prüfung fehlgeschlagen', 'wifi_fallback_added': 'Ersatz-WLAN eingetragen', 'wifi_fallback_removed': 'Ersatz-WLAN entfernt', 'wsjtx_udp_set': 'Weitergabe im Netz (WSJT-X) eingestellt',
     'notice_raised': 'Hinweis gemeldet', 'notice_resolved': 'Hinweis behoben', 'notice_event': 'Ereignis gemeldet', 'update_done': 'Update fertig', 'rescue.start': 'Notfallseite gestartet', 'sysupdate_checked': 'Systemupdates geprüft', 'sysupgrade_requested': 'Systemupdate angefordert', 'sysupgrade_started': 'Systemupdate gestartet', 'sysupgrade_done': 'Systemupdate fertig', 'sysupgrade_failed': 'Systemupdate fehlgeschlagen', 'sysupgrade_waiting': 'Systemupdate wartet auf eine freie Minute', 'sysupgrade_cancelled': 'Systemupdate nicht mehr angefordert', 'sysupgrade_start_failed': 'Systemupdate ließ sich nicht starten', 'reboot_after_update': 'Neustart nach Systemupdate', 'reboot_postponed': 'Neustart verschoben', 'reboot_done': 'Neustart nach Systemupdate erledigt', 'sysupdate_settings': 'Systemupdates eingestellt', 'sysupdate_failed': 'Systemupdates: Fehler', 'foreign_request_blocked': 'Anfrage einer fremden Webseite abgewiesen', 'backup_key_set': 'Passwort der Zugangsdaten gesetzt', 'backup_key_cleared': 'Passwort der Zugangsdaten gelöscht', 'live_image_keep': 'Bild aus Live behalten (★)', 'live_image_unkeep': 'Bild aus Live nicht mehr behalten', 'live_image_delete': 'Bild aus Live gelöscht', 'live_image_publish': 'Bild aus Live für die Webseite vorgemerkt', 'ui_prefs_replaced': 'Ansicht-Profil übernommen', 'ui_prefs_copied': 'Ansicht-Profil kopiert', 'backup_dir_moved': 'Sicherungsordner umgezogen', 'writewatch_failed': 'Schreib-Zählung: Fehler', 'db_keeper_failed': 'Ruhende Datenbank-Verbindung: Fehler', 'wavelog_set': 'Wavelog eingestellt', 'wavelog_test_ok': 'Wavelog-Verbindung geprüft', 'wavelog_test_failed': 'Wavelog-Verbindung fehlgeschlagen', 'wavelog_fetched': 'Wavelog: neue QSOs abgeholt', 'wavelog_full': 'Wavelog: Logbuch neu abgeholt', 'wavelog_failed': 'Wavelog: Abruf fehlgeschlagen', 'wavelog_entities': 'Wavelog: Länder neu zugeordnet', 'cty_updated': 'Länderdatei aktualisiert', 'cty_failed': 'Länderdatei: Abruf fehlgeschlagen', 'sat_other_failed': 'Überflüge der übrigen Satelliten: Fehler', 'live_yield': 'Live hält kurz an', 'live_resumed': 'Live läuft weiter', 'auth_none': 'Dashboard ohne Passwort', 'live_thumb_failed': 'Vorschaubild ließ sich nicht erzeugen',
     run_start: 'Scan gestartet', run_done: 'Scan fertig', run_failed: 'Scan fehlgeschlagen', run_cancelled: 'Scan abgebrochen',
     run_interrupted: 'Scan unterbrochen', schedule_start: 'Zeitplan beginnt', schedule_end: 'Zeitplan endet', schedule_live_yield: 'Zeitplan: Live hält kurz an', schedule_kick_skipped: 'Zeitplan: Scan zu Beginn ausgelassen',
@@ -1917,32 +1929,38 @@
     if (!document.hidden) {
       let d; try { d = await api('/api/overview'); } catch (e) { d = null; }
       if (d && curView === 'overview') renderOverview(d);
+      loadOvSys();
     }
     ovStatus();
     ovTimer = setTimeout(loadOverview, 30000);
   }
   function renderOverview(d) {
-    const day = d.day || {};
-    $('ovHits').textContent = day.hits ?? '–'; $('ovSat').textContent = day.sat_passes ?? '–';
-    $('ovSstv').textContent = day.sstv ?? '–'; $('ovRuns').textContent = day.runs ?? '–';
-    $('ovRunsLbl').textContent = day.runs_failed ? `Scans · ${day.runs_failed} Fehler` : 'Scans';
-    $('ovRunsLbl').classList.toggle('bad', !!day.runs_failed);
-    // nächster Überflug
-    const n = d.sat && d.sat.next, now = Date.now() / 1000;
-    $('ovPass').textContent = n ? (n.aos <= now ? (d.sat.preview ? 'am Himmel' : 'läuft') : ovRel(n.aos)) : '–';
-    $('ovPassLbl').textContent = n ? `${n.name.split(' (')[0]} · ${Math.round(n.max_el)}° · ${tfmt(new Date(n.aos * 1000).toISOString(), { date: 'auto' })}`
-      : (d.sat ? 'kein Überflug geplant' : 'Satelliten nicht verfügbar');
-    $('ovPassNote').hidden = !(n && d.sat.preview);
-    // neueste Treffer
+    // nächste Überflüge (1.8.95): die nächsten 3 aller Amateurfunk-Satelliten – gewählte (werden aufgenommen) farbig
+    const now = Date.now() / 1000, sat = d.sat, ps = (sat && sat.next) || [];
+    $('ovPassList').innerHTML = ps.length ? ps.map(n => `<div class="ov-pass"><b class="${n.planned ? 'teal' : ''} no-i18n">${esc(n.name.split(' (')[0])}</b>`
+      + `<span>${Math.round(n.max_el)}°</span><span class="muted">${n.aos <= now ? (n.planned && !sat.preview ? 'läuft' : 'am Himmel') : esc(ovRel(n.aos))} · ${esc(tfmt(new Date(n.aos * 1000).toISOString(), { date: 'auto' }))}</span></div>`).join('')
+      + (ps.some(n => !n.planned) ? `<span class="ov-sub">${EN ? 'coloured: recorded · grey: not selected' : 'farbig: wird aufgenommen · grau: nicht gewählt'}</span>` : '')
+      : `<span class="ov-sub">${!sat ? 'Satelliten nicht verfügbar' : sat.pending ? 'wird berechnet …' : 'kein Überflug geplant'}</span>`;
+    $('ovPassNote').hidden = !(sat && sat.preview && ps.some(n => n.planned));
+    // neueste Treffer (im Feld „Jetzt“)
     const hs = d.hits || [];
     $('ovHitList').innerHTML = hs.length ? hs.map(h => `<button type="button" class="ov-row" data-hit="${h.id}">`
       + `<span class="mono">${(h.rf_hz / 1e6).toFixed(3).replace('.', DS)} MHz</span><span>${esc(h.band || '')}${h.mode && h.mode !== 'unknown' ? ' · ' + esc(I18N.t((modes && modes[h.mode]) || h.mode)) : ''}${h.protected ? ' ★' : ''}</span>`
       + `<span class="muted">${esc(fmtRel(h.time))}</span></button>`).join('') : '<div class="hint">Noch keine Treffer.</div>';
-    // gehörte Stationen
+    // gehörte Stationen: links Rufzeichen mit Band, rechts MeshCore-Nodes
     const he = d.heard;
     $('ovCalls').textContent = he ? he.calls : '–';
-    $('ovCallList').innerHTML = he && he.last.length ? he.last.map(c => `<span class="ov-call mono">${esc(c.call)}</span>`).join(' ')
+    $('ovCallList').innerHTML = he && he.last.length ? he.last.map(c => `<div class="ov-line"><span class="no-i18n">${esc(c.call)}</span>`
+      + `<span class="no-i18n">${esc((c.bands || '').split(',').filter(Boolean).join(' · '))}</span><span class="muted">${esc(fmtRel(c.last))}</span></div>`).join('')
       : '<span class="hint">In den letzten 24 h keine Rufzeichen dekodiert.</span>';
+    const m = d.mesh;
+    $('ovMesh').hidden = !m;
+    if (m) {
+      $('ovMeshMsgs').textContent = m.state === 'connected' ? m.nodes : '–';
+      $('ovMeshLbl').textContent = m.state === 'connected' ? `Nodes bekannt · ${m.messages} Nachrichten in 24 h` : 'Node steckt, aber keine Verbindung';
+      $('ovMeshList').innerHTML = (m.last || []).map(n => `<div class="ov-line"><span class="no-i18n">${esc(n.name || '?')}</span>`
+        + `<span>${esc(n.type || '')}</span><span class="muted">${n.last_seen ? esc(fmtRel(n.last_seen)) : ''}</span></div>`).join('');
+    }
     // fürs Logbuch neu (Wavelog, 1.8.88) – nur mit verbundenem Logbuch
     const lg = d.logbook;
     $('ovLog').hidden = !lg;
@@ -1952,13 +1970,6 @@
       $('ovLogLbl').textContent = lg.entities + lg.bands ? (EN ? 'heard in 24 h, not yet in your logbook' : 'in 24 h gehört, noch nicht im Logbuch') : (EN ? 'nothing new heard in 24 h' : 'in 24 h nichts Neues gehört');
       $('ovLogList').innerHTML = lg.items.map(x => `<div class="ov-wl-row"><b>${esc(x.call)}</b> · ${esc(x.name)} <span class="muted">${x.new === 'entity' ? (EN ? 'new entity' : 'neues Land') : (EN ? 'new on ' : 'neu auf ') + esc(x.bands.join(', '))}</span></div>`).join('');
     }
-    // MeshCore nur mit Node
-    const m = d.mesh;
-    $('ovMesh').hidden = !m;
-    if (m) {
-      $('ovMeshMsgs').textContent = m.messages;
-      $('ovMeshLbl').textContent = m.state === 'connected' ? `Nachrichten 24 h · ${m.nodes} Nodes bekannt · ${m.packets_hour} Pakete/h` : 'Node steckt, aber keine Verbindung';
-    }
     // Hinweise
     const nt = d.notices;
     const lv = nt && nt.active ? (nt.top.some(x => x.level === 'error') ? 'bad' : nt.top.some(x => x.level === 'warn') ? 'warn' : '') : 'ok';
@@ -1966,16 +1977,6 @@
     $('ovNotes').className = 'ov-big ' + lv;
     $('ovNotesLbl').textContent = !nt ? '' : nt.active ? (nt.open ? `offen · ${nt.open} ungelesen` : 'offen') : 'Alles in Ordnung';
     $('ovNoteList').innerHTML = nt && nt.top.length ? nt.top.map(x => `<li class="${x.level === 'error' ? 'bad' : x.level === 'warn' ? 'warn' : ''}">${esc(EN && x.en ? x.en : x.title)}</li>`).join('') : '';
-    // der Pi
-    const pi = d.pi;
-    if (pi) {
-      const lvT = pi.temp_c == null ? '' : pi.temp_c >= 80 ? 'bad' : pi.temp_c >= 70 ? 'warn' : '';
-      $('ovTemp').textContent = pi.temp_c == null ? '–' : `${String(pi.temp_c).replace('.', DS)} °C`;
-      $('ovTemp').className = 'ov-big ' + lvT;
-      const ld = pi.load / pi.cores;
-      $('ovPiLbl').innerHTML = `<span class="${ld > 1.5 ? 'warn' : ''}">Last ${String(pi.load).replace('.', DS)}</span> · RAM ${pi.mem_pct ?? '–'} % · `
-        + `<span class="${pi.disk_pct >= 90 ? 'bad' : pi.disk_pct >= 80 ? 'warn' : ''}">${String(pi.disk_free_gb).replace('.', DS)} GB frei</span>`;
-    }
     $('ovStamp').textContent = (EN ? 'as of ' : 'Stand ') + tfmt(new Date(d.t * 1000).toISOString(), { date: false });
   }
   $('ovGrid').addEventListener('click', e => {
@@ -1987,7 +1988,8 @@
     showView(v, s || undefined);
     if (card) setTimeout(() => scrollToPanel($(card)), 100);
   });
-  $('ovGrid').addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('.ov-tile[data-ov]')) { e.preventDefault(); e.target.click(); } });
+  setInterval(() => { if (curView === 'overview' && !document.hidden) loadOvSys(); }, 10000);   // Pi-Werte öfter als der Rest
+  $('ovGrid').addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[data-ov][role="button"]')) { e.preventDefault(); e.target.click(); } });
   document.addEventListener('visibilitychange', () => { if (!document.hidden && curView === 'overview') loadOverview(); });
 
   // ---------- Karten laden erst, wenn sie offen sind (1.8.83) ----------
@@ -3837,6 +3839,7 @@
     note($('wlNote'), EN ? 'asking Wavelog …' : 'frage Wavelog …');
     const d = await wlPost(b);
     if (d && d.test) note($('wlNote'), EN ? `✓ connected – Wavelog ${d.test.version || '?'}, ${d.test.stations.length} station locations` : `✓ verbunden – Wavelog ${d.test.version || '?'}, ${d.test.stations.length} Stationsstandorte`);
+    else if (d) note($('wlNote'), '');
   });
   $('wlStations').addEventListener('change', () => wlPost({ stations: [...$('wlStations').querySelectorAll('[data-wls]:checked')].map(x => Number(x.dataset.wls)) },
     EN ? '✓ saved – fetching starts in a few seconds' : '✓ gespeichert – das Abholen beginnt in ein paar Sekunden'));
@@ -4545,10 +4548,29 @@
     catch (e) { note($('abNote'), 'Fehler: ' + e.message, true); }
   });
   $('abSave').addEventListener('click', async () => { try { await abPost(); note($('abNote'), '✓ gespeichert'); } catch (e) { note($('abNote'), 'Fehler: ' + e.message, true); } });
+  // „Jetzt sichern“ läuft auf dem Pi im Hintergrund (1.8.95); hier: Knopf mit Sanduhr, Laufzeit, dann das Ergebnis
+  let bkNowTimer = null;
+  const bkMs = sec => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+  function bkNowShow(n) {
+    clearTimeout(bkNowTimer); bkNowTimer = null;
+    if (!n) return;
+    $('abNow').disabled = !!n.running; $('abNow').classList.toggle('busy', !!n.running);
+    if (n.running) {
+      note($('abNote'), (EN ? 'backing up … ' : 'sichere … ') + bkMs(n.elapsed || 0) + (EN ? ' – may take a few minutes' : ' – kann einige Minuten dauern'));
+      bkNowTimer = setTimeout(async () => { try { bkNowShow(await api('/api/backup/now')); } catch (e) { bkNowTimer = setTimeout(() => bkNowShow(n), 3000); } }, 1500);
+    } else if (bkNowWatch) {
+      bkNowWatch = false;
+      if (n.error) note($('abNote'), 'Fehler: ' + n.error, true);
+      else if (n.result) note($('abNote'), `✓ gesichert: ${n.result.file} (${fmtSize(n.result.size || 0)})`);
+      loadBackup();
+    }
+  }
+  let bkNowWatch = false;
   $('abNow').addEventListener('click', async () => {
-    note($('abNote'), 'sichere …');
-    try { const d = await abPost({ run_now: true }); note($('abNote'), `✓ gesichert: ${String(d.result.file).split('/').pop()} (${fmtSize(d.result.size)})`); }
-    catch (e) { note($('abNote'), 'Fehler: ' + e.message, true); }
+    $('abNow').disabled = true; $('abNow').classList.add('busy');
+    note($('abNote'), EN ? 'backing up … 0:00' : 'sichere … 0:00');
+    try { const d = await abPost({ run_now: true }); bkNowWatch = true; bkNowShow(d.now); }
+    catch (e) { $('abNow').disabled = false; $('abNow').classList.remove('busy'); note($('abNote'), 'Fehler: ' + e.message, true); }
   });
   let bkWaiting = null;
   async function loadBackup() {
@@ -4559,6 +4581,7 @@
     bkShowUpload(d.upload);
     renderAutoBackup(d);
     loadStorage();
+    if (!bkNowTimer) api('/api/backup/now').then(n => { if (n.running) { bkNowWatch = true; bkNowShow(n); } }).catch(() => {});   // läuft schon (andere Seite)
     if (d.pending) note($('bkNote'), 'Wird eingespielt, sobald kein Scan und kein Überflug läuft …');
     if (bkWaiting && !d.pending && !d.upload) { clearInterval(bkWaiting); bkWaiting = null; note($('bkNote'), '✓ eingespielt – die Seite lädt neu'); setTimeout(() => location.reload(), 4000); }
   }
@@ -4727,10 +4750,8 @@
   let sysMemTotal = null;
   const lvl = (v, w, b) => v == null ? '' : v >= b ? 'bad' : v >= w ? 'warn' : '';
   const fmtUp = h => h >= 48 ? `${Math.round(h / 24)} Tage` : `${h} h`;
-  async function loadSysLive() {
-    let s; try { s = await api('/api/system/live'); } catch (e) { $('sysLiveAge').textContent = '· keine Verbindung'; return; }
-    if (s.time_sync != null && sysTimeSync != null && s.time_sync !== sysTimeSync) loadSystem();   // z. B. NTP gerade synchron
-    $('sysLiveAge').textContent = '· ' + tfmt(s.t, { date: false, sec: true });
+  // Kacheln „Jetzt“ und „Hesperos DX“ – auch auf der Übersicht (1.8.95)
+  function sysNowTiles(s) {
     const tiles = [], warn = [];
     const tile = (val, label, cls = '') => tiles.push(`<div class="stat ${cls}"><b>${val}</b><span>${label}</span></div>`);
     const c = s.cpu || {}, m = s.mem || {};
@@ -4750,16 +4771,9 @@
         : 'Der Pi lagert auf die Speicherkarte aus (Swap) – das bremst alles. In der Prozessliste steht, wer den Speicher belegt.');
     }
     if (s.temp_c >= 80) warn.push('CPU sehr heiß – ab etwa 80 °C drosselt der Pi den Takt.');
-    $('sysNow').innerHTML = tiles.join('');
-    $('sysCores').innerHTML = (c.cores || []).map((v, i) => `<div class="corebar"><span>${i + 1}</span><div class="bar"><i class="${lvl(v, 70, 90)}" style="width:${Math.min(100, v)}%"></i></div><b>${Math.round(v)} %</b></div>`).join('');
-    if (m.total) {
-      const pct = x => (100 * x / m.total).toFixed(1);
-      $('sysMemBar').innerHTML = `<i class="m-used" style="width:${pct(m.used)}%"></i><i class="m-cache" style="width:${pct(m.cache)}%"></i>`;
-      $('sysMemLegend').innerHTML = `<span><i class="m-used"></i>Programme ${m.used} MB</span><span><i class="m-cache"></i>Zwischenspeicher ${m.cache} MB</span><span><i class="m-free"></i>frei ${m.free} MB</span>`;
-    }
-    $('sysNowNote').innerHTML = warn.map(w => `<span>${esc(w)}</span>`).join(' ');
-    $('sysNowNote').classList.toggle('warn-text', warn.length > 0);
-    // Hesperos DX
+    return { html: tiles.join(''), warn };
+  }
+  async function sysActTiles(s) {
     let hw = (lastStatus && lastStatus.hardware) || null;
     if (!hw) { try { hw = (await api('/api/status')).hardware || null; } catch (e) { /* kommt mit der nächsten Anzeige */ } }
     const at = [];
@@ -4769,7 +4783,33 @@
       at.push(`<div class="stat ${hw.rtlsdr.present ? 'plugged' : 'idle'}"><b>${hw.rtlsdr.present ? 'steckt' : 'nicht angesteckt'}</b><span>Haupt-Stick${hw.rtlsdr.label ? ': <span class="no-i18n">' + esc(hw.rtlsdr.label) + '</span>' : ''}</span></div>`);
       at.push(`<div class="stat ${hw.pmsdr.present ? 'plugged' : hw.pmsdr.usb ? 'warn' : 'idle'}"><b>${hw.pmsdr.present ? 'steckt' : hw.pmsdr.usb ? 'ohne Soundkarte' : 'nicht angesteckt'}</b><span>PMSDR (Kurzwelle)</span></div>`);
     }
-    $('sysActivity').innerHTML = at.join('');
+    return at.join('');
+  }
+  async function loadOvSys() {
+    let s; try { s = await api('/api/system/live'); } catch (e) { $('ovSysAge').textContent = '· keine Verbindung'; return; }
+    if (curView !== 'overview') return;
+    const nt = sysNowTiles(s);
+    $('ovSysAge').textContent = '· ' + tfmt(s.t, { date: false, sec: true });
+    $('ovSysNow').innerHTML = nt.html;
+    $('ovSysAct').innerHTML = await sysActTiles(s);
+  }
+  async function loadSysLive() {
+    let s; try { s = await api('/api/system/live'); } catch (e) { $('sysLiveAge').textContent = '· keine Verbindung'; return; }
+    if (s.time_sync != null && sysTimeSync != null && s.time_sync !== sysTimeSync) loadSystem();   // z. B. NTP gerade synchron
+    $('sysLiveAge').textContent = '· ' + tfmt(s.t, { date: false, sec: true });
+    const c = s.cpu || {}, m = s.mem || {};
+    const { html, warn } = sysNowTiles(s);
+    $('sysNow').innerHTML = html;
+    $('sysCores').innerHTML = (c.cores || []).map((v, i) => `<div class="corebar"><span>${i + 1}</span><div class="bar"><i class="${lvl(v, 70, 90)}" style="width:${Math.min(100, v)}%"></i></div><b>${Math.round(v)} %</b></div>`).join('');
+    if (m.total) {
+      const pct = x => (100 * x / m.total).toFixed(1);
+      $('sysMemBar').innerHTML = `<i class="m-used" style="width:${pct(m.used)}%"></i><i class="m-cache" style="width:${pct(m.cache)}%"></i>`;
+      $('sysMemLegend').innerHTML = `<span><i class="m-used"></i>Programme ${m.used} MB</span><span><i class="m-cache"></i>Zwischenspeicher ${m.cache} MB</span><span><i class="m-free"></i>frei ${m.free} MB</span>`;
+    }
+    $('sysNowNote').innerHTML = warn.map(w => `<span>${esc(w)}</span>`).join(' ');
+    $('sysNowNote').classList.toggle('warn-text', warn.length > 0);
+    // Hesperos DX
+    $('sysActivity').innerHTML = await sysActTiles(s);
     const procs = s.procs || [];
     const ownSum = procs.reduce((a, p) => a + p.rss_mb, 0);
     $('sysProcs').innerHTML = procs.map(p => `<tr><td>${p.label ? esc(p.label) + ' <small class="muted no-i18n">' + esc(p.name) + '</small>' : '<span class="no-i18n">' + esc(p.name) + '</span>'}</td><td class="num ${lvl(p.rss_mb, 250, 450)}">${p.rss_mb.toFixed(0)} MB</td><td class="num">${p.cpu == null ? '–' : p.cpu.toFixed(1) + ' %'}</td></tr>`).join('')

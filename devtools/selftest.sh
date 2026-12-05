@@ -5338,12 +5338,13 @@ db.commit(); db.close()
 try:
     W._ov_cache.update(t=0.0, data=None)
     d = W.overview()
-    for k in ("day", "hits", "sat", "heard", "mesh", "notices", "pi"):
+    for k in ("hits", "sat", "heard", "mesh", "notices"):
         assert k in d, k
+    assert "day" not in d and "pi" not in d                                    # 1.8.95: „letzte 24 h“ weg, der Pi aus /api/system/live
     assert pid in [h["id"] for h in d["hits"]] and all(h["id"] != pint for h in d["hits"]), d["hits"]   # Störlinie wie in der Liste ausgeblendet
-    assert d["day"]["hits"] >= 1 and d["heard"]["calls"] >= 1 and "T140XX" in [c["call"] for c in d["heard"]["last"]]
+    assert d["heard"]["calls"] >= 1 and "T140XX" in [c["call"] for c in d["heard"]["last"]]
     assert d["mesh"] is None                                                   # ohne Node keine Kachel
-    assert d["pi"]["disk_free_gb"] > 0 and d["notices"]["active"] >= 0
+    assert d["notices"]["active"] >= 0
     assert W.overview() is d                                                   # zwischengespeichert
 finally:
     db = W.db_connect(); db.execute("DELETE FROM heard WHERE call = 'T140XX'"); db.execute("DELETE FROM peak WHERE id IN (?,?)", (pid, pint))
@@ -5353,7 +5354,7 @@ src = Path(sys.argv[1]); html = (src / "web" / "index.html").read_text(); js = (
 nav = html[html.index('<nav class="tabs-main"'):html.index('</nav>', html.index('<nav class="tabs-main"'))]
 assert re.findall(r'data-main="(\w+)"', nav)[0] == "uebersicht"
 ov = html[html.index('<section class="view" data-view="overview"'):html.index('<section class="view" data-view="hits"')]
-for target in ("scan:scan", "scan:sat", "hits", "stations:stationen", "stations:mesh", "system:zustand", "system:zustand:panel-notices"):
+for target in ("scan:scan", "scan:sat", "hits", "stations:stationen", "stations:mesh", "system:zustand", "system:zustand:panel-notices"):  # noqa
     assert f'data-ov="{target}"' in ov, target
 assert '<section class="view" data-view="scan" hidden>' in html
 assert "sessionStorage.getItem('view')" in js and "|| 'overview');" in js and "if (name === 'overview') setTimeout(loadOverview, 0); else clearTimeout(ovTimer);" in js
@@ -6031,6 +6032,73 @@ a = (src / "web" / "app.js").read_text()
 assert "remRender" in a and "'backup_target_remote'" in a and "/api/storage/remote/forget" in a
 assert 'id="stoRemBox"' in (src / "web" / "index.html").read_text()
 assert "// 1.8.94" in (src / "web" / "i18n.js").read_text()
+PY
+
+echo "== 153 Übersicht umgebaut (Jetzt mit Treffern, 3 nächste Überflüge aller Amateurfunk-Satelliten, Stationen und Mesh-Nodes, Pi-Kacheln) und Sanduhr bei langen Vorgängen"
+(cd bin && timeout 120 python3 - "$SRC" <<'PY') && ok "Überflüge: gewählte und übrige gemischt, nach Zeit, ohne Wettersatelliten, je Satellit einmal; Rufzeichen mit Bändern; Mesh-Nodes; „Jetzt sichern“ im Hintergrund mit Zustand, nie doppelt; Knöpfe und „…“-Zeilen zeigen eine Sanduhr" || bad "Übersicht/Sanduhr"
+import sys, time, threading
+from datetime import datetime, timezone, timedelta
+from pathlib import Path
+import webapp as W, stations as ST
+now = time.time()
+orig = W.sat_passes
+W.sat_passes = lambda others=False: {"preview": False, "others_pending": False,
+    "passes": [{"name": "ISS (ZARYA)", "aos": now + 3000, "los": now + 3600, "max_el": 54, "norad": 25544, "status": "planned"},
+               {"name": "ALT", "aos": now - 9000, "los": now - 8400, "max_el": 30, "norad": 1, "status": "planned"},
+               {"name": "SKIP", "aos": now + 100, "los": now + 700, "max_el": 30, "norad": 2, "status": "skipped"}],
+    "others": [{"name": "SO-50", "aos": now + 900, "los": now + 1500, "max_el": 21, "norad": 27607, "kind": "fm"},
+               {"name": "METEOR-M2 3", "aos": now + 1200, "los": now + 1800, "max_el": 60, "norad": 57166, "kind": "probe"},
+               {"name": "ISS (ZARYA)", "aos": now + 3010, "los": now + 3600, "max_el": 54, "norad": 25544, "kind": "fm"},
+               {"name": "AO-91", "aos": now + 5000, "los": now + 5600, "max_el": 33, "norad": 43017, "kind": "fm"},
+               {"name": "RS-44", "aos": now + 7000, "los": now + 7600, "max_el": 12, "norad": 44909, "kind": "linear"}]}
+W.ensure_schema(); db = W.db_connect(); ST.ensure_tables(db)
+t = (datetime.now(timezone.utc) - timedelta(minutes=3)).isoformat(timespec="seconds")
+db.execute("INSERT INTO heard (peak_id, time, call, band, mode) VALUES (?,?,?,?,?)", (None, t, "T153XX", "20m", "ft8"))
+db.execute("INSERT INTO heard (peak_id, time, call, band, mode) VALUES (?,?,?,?,?)", (None, t, "T153XX", "40m", "ft8"))
+db.commit(); db.close()
+try:
+    W._ov_cache.update(t=0.0, data=None)
+    d = W.overview()
+    assert [(x["name"], x["planned"]) for x in d["sat"]["next"]] == [("SO-50", False), ("ISS (ZARYA)", True), ("AO-91", False)], d["sat"]
+    c = next(x for x in d["heard"]["last"] if x["call"] == "T153XX")
+    assert set(c["bands"].split(",")) == {"20m", "40m"}
+finally:
+    W.sat_passes = orig
+    db = W.db_connect(); db.execute("DELETE FROM heard WHERE call = 'T153XX'"); db.commit(); db.close()
+    W._ov_cache.update(t=0.0, data=None)
+# „Jetzt sichern“ im Hintergrund
+ev = threading.Event()
+orig_run = W.BK.run_auto
+W.BK.run_auto = lambda c, log=None: (ev.wait(10), {"file": "/x/hesperosdx-backup-20260101-0300-data.tar.gz", "size": 5, "files": 1})[1]
+try:
+    W.backup_now_start({})
+    st = W.backup_now_state(); assert st["running"] and "elapsed" in st
+    ev.set()
+    for _ in range(50):
+        if not W._bk_now["running"]:
+            break
+        time.sleep(0.1)
+    st = W.backup_now_state()
+    assert not st["running"] and st["result"]["file"] == "hesperosdx-backup-20260101-0300-data.tar.gz" and st["error"] is None
+    W.BK.run_auto = lambda c, log=None: (_ for _ in ()).throw(RuntimeError("Server antwortet nicht (127.0.0.1:22)"))
+    W.backup_now_start({})
+    for _ in range(50):
+        if not W._bk_now["running"]:
+            break
+        time.sleep(0.1)
+    assert W._bk_now["error"].startswith("Server antwortet nicht")
+finally:
+    W.BK.run_auto = orig_run
+import backup as BK
+assert BK.check_dir("x: y", {"kind": "remote"}) is None                     # Server: kein Ordner auf dem Pi
+src = Path(sys.argv[1]); js = (src / "web" / "app.js").read_text(); css = (src / "web" / "style.css").read_text()
+w = (src / "bin" / "webapp.py").read_text()
+assert '"/api/backup/now"' in w and "Eine Sicherung läuft gerade" in w and "dir=None if remote" in w
+assert "lastBtn" in js and "aria-busy" in js and "el.classList.toggle('busy', busy)" in js and "bkNowShow" in js and "loadOvSys" in js
+assert ".btn.busy::after" in css and ".save-note.busy::before" in css
+html = (src / "web" / "index.html").read_text()
+ov = html[html.index('<section class="view" data-view="overview"'):html.index('<section class="view" data-view="hits"')]
+assert 'id="ovPassList"' in ov and 'id="ovMeshList"' in ov and 'id="ovSysNow"' in ov and "Letzte 24 h" not in ov
 PY
 
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt

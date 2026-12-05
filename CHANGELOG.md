@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.8.95 – 2026-12-05
+
+- **Overview rebuilt:** *Now* and *Latest hits* are one tile; *Next passes* lists the next 3 passes of all amateur
+  satellites (selected = recorded in colour, the others grey; weather satellites left out); *Last 24 h* is gone;
+  *Stations heard* has two columns – callsigns with their bands, and the MeshCore nodes (the separate MeshCore tile
+  is gone); the *Raspberry Pi* tile shows the *Now* and *Hesperos DX* blocks from *System → State* (refreshed every
+  10 s while the overview is open).
+- **Visible feedback for everything that takes time:** a button that sends a job to the Pi shows an hourglass after
+  0.3 s until the answer arrives; progress lines ending in „…“ no longer vanish after 4 s but keep a spinner until
+  the result replaces them.
+- **Back up now** runs in the background (`GET /api/backup/now` for its state): button with hourglass, elapsed time,
+  then the result or the error – before, the page stood still for 1–2 minutes. Never two at once.
+- Fix (1.8.94): *Back up now* and switching on the automatic backup with a server/cloud target were refused
+  („target folder does not exist“). The log entry for the backup settings no longer carries the server address.
+- Self-test section 153 (140 adapted).
+
 ## 1.8.94 – 2026-12-05
 
 - **Backup to a server or cloud:** new target *Server / Cloud* under *System → Backup → Where to back up* –

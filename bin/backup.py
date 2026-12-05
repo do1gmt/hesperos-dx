@@ -607,6 +607,8 @@ def check_dir(d, target=None):
         return "kein Sicherungsziel gewählt"
     p = Path(d)
     t = target or {}
+    if t.get("kind") == "remote":                       # Server (1.8.94): Verbindung prüft run_auto selbst
+        return None
     if t.get("kind") in ("usb", "nas"):
         import storage as STO
         mp = STO.USB_MP if t["kind"] == "usb" else STO.NAS_MP

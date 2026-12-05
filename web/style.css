@@ -1055,7 +1055,10 @@ input[type=date] { font: inherit; color: var(--text); background: var(--panel-2)
 .ov-notes:empty { display: none; }
 @media (max-width: 599px) {
   .ov-grid { grid-template-columns: 1fr 1fr; gap: .5rem; }
-  .ov-wide, .ov-tile[data-ov="hits"], .ov-tile[data-ov^="system:zustand:"] { grid-column: 1 / -1; }
+  .ov-wide, .ov-tile[data-ov="scan:sat"], .ov-tile[data-ov^="system:zustand:"], #ovLog { grid-column: 1 / -1; }
+  .ov-heard { gap: .6rem; } .ov-line { font-size: .8rem; gap: 0 .35rem; flex-wrap: wrap; }
+  .ov-heard .ov-line > :first-child, .ov-heard #ovMeshList .ov-line > :first-child { flex: 1 0 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ov-heard .ov-line > span:nth-child(2) { font-size: .72rem; color: var(--muted); } .ov-heard .ov-line { line-height: 1.25; }
   .ov-tile { padding: .6rem .65rem; }
   .ov-big { font-size: 1.15rem; }
   .ov-nums b { font-size: 1.1rem; }
@@ -1078,6 +1081,22 @@ input[type=date] { font: inherit; color: var(--text); background: var(--panel-2)
 .badge.wl-new { border-color: var(--amber); color: var(--on-amber); background: var(--amber); }
 .badge.wl-band { border-color: var(--teal); color: var(--teal); }
 .badge.wl-done { text-transform: none; }
+.ov-now { display: flex; flex-wrap: wrap; align-items: baseline; gap: .3rem 1rem; cursor: pointer; border-radius: 6px; }
+.ov-now:hover, .ov-now:focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; }
+.ov-heard { display: grid; grid-template-columns: 1fr 1fr; gap: .8rem; }
+.ov-heard:not(:has(#ovMesh:not([hidden]))) { grid-template-columns: 1fr; }
+.ov-half { display: flex; flex-direction: column; gap: .25rem; min-width: 0; cursor: pointer; border-radius: 6px; }
+.ov-half:hover, .ov-half:focus-visible { outline: 1px solid var(--accent); outline-offset: 3px; }
+.ov-line { display: flex; gap: .5rem; align-items: baseline; font-size: .85rem; min-width: 0; }
+.ov-line > :first-child { font-family: var(--mono); font-weight: 600; flex: none; }
+#ovMeshList .ov-line > :first-child { font-family: inherit; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#ovMeshList .ov-line > span:nth-child(2) { color: var(--muted); font-size: .75rem; flex: none; }
+.ov-line > .muted { margin-left: auto; font-size: .75rem; white-space: nowrap; }
+.ov-line > span:nth-child(2) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ov-pass { font-size: .85rem; display: flex; gap: .4rem; align-items: baseline; }
+.ov-pass b { font-weight: 600; color: var(--muted); } .ov-pass b.teal { color: var(--teal); }
+.ov-pass .muted { margin-left: auto; white-space: nowrap; font-size: .75rem; }
+.ov-tile .sysgrid { margin-top: .2rem; }
 .ov-wl-row { font-size: .82rem; } .ov-wl-row b { font-family: var(--mono); font-weight: 600; }
 
 /* Gehört → Logbuch (1.8.89) */
@@ -1113,3 +1132,12 @@ table.pr-heat td.now, table.pr-heat th.now { outline: 2px solid var(--accent); o
 .aw-row details { border: 0; padding: 0; background: none; display: inline-block; margin-right: .8rem; vertical-align: top; }
 .aw-row details[open] { display: block; }
 .aw-row details summary { padding: .1rem 0; font-weight: 500; }
+
+/* Sanduhr (1.8.95): Knopf, der auf den Pi wartet, und Fortschrittszeilen „… läuft“ */
+@keyframes hsp-spin { to { transform: rotate(360deg); } }
+.btn.busy, button.busy { position: relative; cursor: progress; }
+.btn.busy::after, button.busy::after { content: ""; display: inline-block; width: .85em; height: .85em; margin-left: .45em; vertical-align: -.1em;
+  border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: hsp-spin .8s linear infinite; }
+.save-note.busy::before { content: ""; display: inline-block; width: .8em; height: .8em; margin-right: .45em; vertical-align: -.1em;
+  border: 2px solid var(--teal); border-right-color: transparent; border-radius: 50%; animation: hsp-spin .8s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .btn.busy::after, button.busy::after, .save-note.busy::before { animation-duration: 2.4s; } }

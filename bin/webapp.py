@@ -2704,28 +2704,34 @@ _ov_lock = threading.Lock()
 
 
 def overview():
-    """Startreiter „Übersicht“ (1.8.82): das Wichtigste auf einen Blick – letzte 24 h, nächster Überflug, neueste
-    Treffer, gehörte Stationen, MeshCore, offene Hinweise und der Pi. Nur bereits vorhandene, leichte Abfragen;
+    """Startreiter „Übersicht“ (1.8.82, umgebaut 1.8.95): Jetzt mit neuesten Treffern, die nächsten 3 Überflüge,
+    Hinweise, gehörte Stationen und MeshCore-Nodes, Neues fürs Logbuch; der Pi kommt aus /api/system/live. Nur bereits vorhandene, leichte Abfragen;
     15 s zwischengespeichert, das Dashboard fragt nur, solange die Übersicht offen ist."""
     with _ov_lock:
         if _ov_cache["data"] is not None and time.time() - _ov_cache["t"] < 15:
             return _ov_cache["data"]
         out = {"t": time.time()}
-        try:
-            out["day"] = scan_summary()
-        except Exception:
-            out["day"] = None
         try:                                                     # wie die Liste unter Gehört → Treffer
             out["hits"] = [{k: h.get(k) for k in ("id", "time", "band", "rf_hz", "mode", "snr_db", "protected", "watch", "sstv_call")}
                            for h in list_hits({"limit": 5})]
         except Exception:
             out["hits"] = []
-        try:
-            sp, now = sat_passes(), time.time()
-            nxt = next((x for x in sp.get("passes", []) if x.get("los", 0) > now
-                        and x.get("status") not in ("skipped", "joined")), None)
-            out["sat"] = {"preview": bool(sp.get("preview")), "count": len(sp.get("passes", [])),
-                          "next": {k: nxt.get(k) for k in ("name", "aos", "los", "max_el", "norad")} if nxt else None}
+        try:                                                     # nächste 3 Überflüge aller Amateurfunk-Satelliten (1.8.95)
+            import satellites as SAT
+            sp, now = sat_passes(others=True), time.time()
+            own = [dict(x, planned=True) for x in sp.get("passes", []) if x.get("los", 0) > now
+                   and x.get("status") not in ("skipped", "joined")]
+            oth = [dict(x, planned=False) for x in sp.get("others", []) if x.get("los", 0) > now and x.get("kind") != "probe"]
+            nx = []
+            for x in sorted(own + oth, key=lambda x: (x["aos"], not x.get("planned"))):
+                dup = next((y for y in nx if y["norad"] == x.get("norad") and abs(y["aos"] - x["aos"]) < 600), None)
+                if dup:                                          # derselbe Überflug (gewählt und als übriger)
+                    dup["planned"] = dup["planned"] or bool(x.get("planned"))
+                    continue
+                nx.append({k2: x.get(k2) for k2 in ("name", "aos", "los", "max_el", "norad", "planned")})
+                if len(nx) == 3:
+                    break
+            out["sat"] = {"preview": bool(sp.get("preview")), "next": nx, "pending": bool(sp.get("others_pending")) and len(nx) < 3}
         except Exception:
             out["sat"] = None
         since = (datetime.now(timezone.utc) - timedelta(hours=24)).isoformat(timespec="seconds")
@@ -2733,8 +2739,8 @@ def overview():
             db = db_connect()
             ST.ensure_tables(db)
             n = db.execute("SELECT COUNT(DISTINCT call) FROM heard WHERE time >= ?", (since,)).fetchone()[0]
-            last = [dict(r) for r in db.execute("""SELECT call, MAX(time) last, MAX(band) band, MAX(mode) mode FROM heard
-                                                   WHERE time >= ? GROUP BY call ORDER BY last DESC LIMIT 5""", (since,))]
+            last = [dict(r) for r in db.execute("""SELECT call, MAX(time) last, GROUP_CONCAT(DISTINCT band) bands FROM heard
+                                                   WHERE time >= ? GROUP BY call ORDER BY last DESC LIMIT 8""", (since,))]
             db.close()
             out["heard"] = {"calls": n, "last": last}
         except Exception:
@@ -2757,7 +2763,9 @@ def overview():
                 msgs = db.execute("SELECT COUNT(*) FROM mesh_msg WHERE time >= ?", (since,)).fetchone()[0]
                 db.close()
             out["mesh"] = {"state": ms.get("state"), "messages": msgs, "packets_hour": ms.get("packets_hour", 0),
-                           "nodes": ms.get("nodes_known", 0)} if ms.get("state") in ("connected", "error") else None   # nur mit Node
+                           "nodes": ms.get("nodes_known", 0),
+                           "last": [{k: n.get(k) for k in ("name", "type", "last_seen")} for n in MESH.nodes(limit=8)]
+                           } if ms.get("state") in ("connected", "error") else None   # nur mit Node
         except Exception:
             out["mesh"] = None
         try:
@@ -2769,17 +2777,35 @@ def overview():
                                       for r in act[:3]]}
         except Exception:
             out["notices"] = None
-        try:
-            import shutil
-            du = shutil.disk_usage(str(BASE))
-            mem = SYSMON.meminfo() or {}
-            out["pi"] = {"temp_c": SYSMON.cpu_temp(), "load": round(os.getloadavg()[0], 2), "cores": os.cpu_count() or 1,
-                         "mem_pct": round(100 * mem["used"] / mem["total"]) if mem.get("total") else None, "disk_free_gb": round(du.free / 1e9, 1),
-                         "disk_pct": round(100 * du.used / du.total) if du.total else None}
-        except Exception:
-            out["pi"] = None
         _ov_cache.update(t=time.time(), data=out)
         return out
+
+
+_bk_now = {"running": False, "started": None, "done": None, "result": None, "error": None}
+
+
+def backup_now_start(cfg):
+    """„Jetzt sichern“ (1.8.95): im Hintergrund, nie zweimal gleichzeitig. Vorher lief es in der Anfrage – das
+    Dashboard stand 1–2 min ohne Rückmeldung."""
+    _bk_now.update(running=True, started=time.time(), done=None, result=None, error=None)
+
+    def run():
+        try:
+            r = BK.run_auto(cfg, log=lambda m: APPLOG.log("INFO", "backup", "backup_now", detail=m))
+            _bk_now["result"] = {"file": str(r.get("file", "")).split("/")[-1], "size": r.get("size"), "files": r.get("files")}
+        except Exception as e:
+            _bk_now["error"] = str(e)
+            APPLOG.log("WARN", "backup", "backup_now_failed", error=str(e).split(" (", 1)[0][:200])
+        finally:
+            _bk_now.update(running=False, done=time.time())
+    threading.Thread(target=run, daemon=True).start()
+
+
+def backup_now_state():
+    out = dict(_bk_now)
+    if out["running"] and out["started"]:
+        out["elapsed"] = round(time.time() - out["started"])
+    return out
 
 
 _sat_other = {"t": 0.0, "key": None, "data": [], "running": False}
@@ -3434,6 +3460,8 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/notices":
                 import notices as NT
                 return self.send_json(NT.listing())
+            if path == "/api/backup/now":
+                return self.send_json(backup_now_state())
             if path == "/api/backup/info":
                 up = None
                 if BK.UPLOAD.exists():
@@ -4374,17 +4402,20 @@ class Handler(BaseHTTPRequestHandler):
                 old = BK.auto_cfg(read_json(SETTINGS, {}))
                 if (old.get("enabled"), old.get("dir"), old.get("target")) != (c["enabled"], c["dir"], c.get("target")):
                     BK.reset_error()                     # andere Einstellung: alte Fehlermeldung gilt nicht mehr
-                if c["enabled"] or data.get("run_now"):
+                remote = (c.get("target") or {}).get("kind") == "remote"
+                if (c["enabled"] or data.get("run_now")) and not remote:   # Server: Verbindung prüft die Sicherung selbst
                     err = BK.check_dir(c["dir"], c.get("target"))
                     if err:
                         raise ValueError(err)
+                if data.get("run_now") and _bk_now["running"]:
+                    raise ValueError("Eine Sicherung läuft gerade – bitte warten")
                 st["auto_backup"] = c
                 write_json(SETTINGS, st)
-                res = None
                 if data.get("run_now"):
-                    res = BK.run_auto(c, log=lambda m: APPLOG.log("INFO", "backup", "backup_now", detail=m))
-                APPLOG.log("INFO", "webapp", "auto_backup_set", **{k: c[k] for k in ("enabled", "interval", "hour", "dir", "scope", "keep", "secrets")}, parts=",".join(c.get("parts") or []) or None)
-                return self.send_json({"ok": True, "auto": c, "auto_state": BK.auto_state(), "result": res, "key_set": BK.key_set()})
+                    backup_now_start(c)                  # im Hintergrund – das Dashboard zeigt den Fortschritt (1.8.95)
+                APPLOG.log("INFO", "webapp", "auto_backup_set", **{k: c[k] for k in ("enabled", "interval", "hour", "scope", "keep", "secrets")},
+                           dir=None if remote else c["dir"], parts=",".join(c.get("parts") or []) or None)
+                return self.send_json({"ok": True, "auto": c, "auto_state": BK.auto_state(), "now": backup_now_state(), "key_set": BK.key_set()})
             if path == "/api/publish":
                 # Webseite (SSTV-Bilder): Anwendungspasswort nur bei echter Eingabe ändern, nie zurückgeben
                 import publish as PUB
