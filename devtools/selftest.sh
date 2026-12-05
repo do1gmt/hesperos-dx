@@ -6224,8 +6224,8 @@ if command -v git >/dev/null && bash -n "$SRC/get.sh" && bash -n "$SRC/install.s
 rm -rf "$G"
 
 echo "== 157 MeshCore-Antwortbot: !ping/!status/!sat/!wetter/!dx/!hilfe, nur Direktnachrichten oder dazu ein Kanal, Ruhezeiten, Länge"
-(cd bin && timeout 120 python3 - "$SRC" <<'PY') && ok "Befehle deutsch/englisch erkannt, nur am Anfang; aus = keine Antwort, abgeschaltete Befehle still; Direktnachricht an den Absender, Kanal nur der gewählte (mit/ohne #); 60 s je Absender und Befehl, 10 in 10 min; Antworten passen in eine Nachricht (Kanal samt Name); Texte für alle Befehle; Webserver antwortet über den Node im eigenen Faden" || bad "MeshCore-Antwortbot"
-import json, sys, threading, time
+(cd bin && timeout 120 python3 - "$SRC" <<'PY') && ok "Befehle deutsch/englisch erkannt, nur am Anfang; !ping mit SNR, RSSI, Sprüngen über benannte Repeater, Laufzeit; aus = keine Antwort, abgeschaltete Befehle still; Direktnachricht an den Absender, Kanal nur der gewählte (mit/ohne #); 60 s je Absender und Befehl, 10 in 10 min; Antworten passen in eine Nachricht (Kanal samt Name); Texte für alle Befehle; Webserver antwortet über den Node im eigenen Faden" || bad "MeshCore-Antwortbot"
+import json, re, sys, threading, time
 from pathlib import Path
 import meshbot as MB
 src = Path(sys.argv[1])
@@ -6263,15 +6263,38 @@ P = {"status": lambda: {"activity": "scan", "next_scan": now + 600},
      "wx": lambda: {"on": True, "head": {"sfi": 152.0, "kp": 2.0, "a": 8.0, "muf_dl": 14.2}, "bands": [{"band": "20m", "jetzt": "gut"}, {"band": "10m", "jetzt": "mittel"}]},
      "dx": lambda n: [{"call": "Z38DX", "band": "40m", "new": True}, {"call": "EA9AR", "band": "80m", "new": False}][:n]}
 a = lambda cmd, **k: MB.answer(cmd, dict(dm), c, P, **k)
-assert a("ping") == "pong · SNR +7,2 dB · 2 Sprünge" or a("ping") == "pong · SNR +7,3 dB · 2 Sprünge", a("ping")
-assert a("ping", en=True).startswith("pong · SNR +7.") and a("ping", en=True).endswith("2 hops")
+assert re.fullmatch(r"pong DL1ABC · SNR \+7,[23] dB · 2 Sprünge · empfangen \d\d:\d\dz", a("ping")), a("ping")
+assert a("ping", en=True).startswith("pong DL1ABC · SNR +7.") and " · 2 hops · received " in a("ping", en=True)
+# 1.8.103: Signalbericht mit RSSI, Weg über benannte Repeater, Wegart, Laufzeit
+rich = dict(dm, sender_ts=now - 3, rx={"snr": 6.5, "rssi": -98, "route": "flood", "hops": 2, "path": ["a1", "b2"]})
+t = MB.ping_text(rich, {"via": lambda pth: ["Rpt Hesselberg", "B2"]}, now=now)
+assert t.startswith("pong DL1ABC · SNR +6,5 dB · RSSI -98 dBm · 2 Sprünge über Rpt Hesselberg>B2 · Flood · 3 s unterwegs · empfangen "), t
+assert "direkt (ohne Repeater)" in MB.ping_text(dict(dm, rx={"snr": 1, "rssi": -70, "route": "flood", "hops": 0, "path": []}), {}, now=now)
+import mesh as ME
+pkt = bytes([0x01 | (2 << 2), 0x02, 0xA1, 0xB2]) + b"payload"                     # Flood, Text, Weg A1 > B2
+assert ME.parse_header(pkt) == {"route": "flood", "path": ["a1", "b2"]}
+ME._RXTXT.clear(); ME._RXTXT.append(dict(ME.parse_header(pkt), t=time.time(), pt=2, snr=6.5, rssi=-98))
+assert ME.rx_meta("dm") == {"snr": 6.5, "rssi": -98, "route": "flood", "hops": 2, "path": ["a1", "b2"]} and ME.rx_meta("chan") is None
 assert a("status").startswith("Hesperos: Scan läuft · nächster Scan ") and "Überflug ISS" in a("status")
 assert a("sat").count("°") == 3 and a("sat").startswith("ISS ")
 assert a("wx") == "SFI 152 · Kp 2 · A 8 · MUF 14,2 MHz · gut: 20m", a("wx")
 assert "MUF 14.2 MHz · good: 20m" in a("wx", en=True)
 assert a("dx") == "DX: Z38DX 40m * · EA9AR 80m"
 assert MB.answer("wx", dm, c, dict(P, wx=lambda: {"on": False}), en=True).startswith("Radio weather not switched on")
-assert a("help") == "Hesperos-Bot: !ping !status !sat !wetter !dx"
+assert a("help") == "Hesperos-Bot · !ping = Signalbericht (SNR, RSSI, Weg, Entfernung) · dazu !status !sat !wetter !dx", a("help")
+assert [MB.parse(x) for x in ("help", "Hilfe", "info", "?", "help me", "hallo")] == ["help"] * 4 + [None, None]
+# 1.8.103: Hilfe mit Name, Locator und Sendedaten (zwei Nachrichten, wenn nötig); !ping mit Locator und Entfernung
+P2 = dict(P, grid="JO50ab", dist=lambda k: 23, node=lambda: {"name": "Hesperos-T", "freq_mhz": 869.618, "sf": 8, "bw_khz": 62.5, "cr": 8, "tx_power": 22})
+h = MB.answer("help", dm, c, P2)
+assert h.startswith("Hesperos-Bot Hesperos-T · JO50ab · 869,618 MHz SF8 BW62,5 CR8 22 dBm · !ping = Signalbericht"), h
+parts = MB.split(h, 100)
+assert len(parts) == 2 and all(len(x.encode()) <= 100 for x in parts) and parts[1].endswith("!dx"), parts
+assert " · Pi in JO50ab · 23 km" in MB.answer("ping", dm, c, P2)
+sent2 = []
+MB._seen.clear(); MB._sent.clear()
+MB.handle(dict(dm, text="help"), {"mesh_bot": c}, {}, P2, lambda kw: (sent2.append(kw), {"ok": True})[1], limit_dm=100)
+assert len(sent2) == 2 and all(x["to"] == "a1b2c3d4e5f6" for x in sent2), sent2
+MB._seen.clear(); MB._sent.clear()
 assert len(MB.fit("x" * 400, 150).encode()) <= 150 and MB.fit("ä" * 100, 150).endswith("…") and len(MB.fit("ä" * 100, 150).encode()) <= 150
 sent = []
 r = MB.handle(dict(ch), {"mesh_bot": c2, "ui_lang": "de"}, {"2": "#franken"}, P, lambda kw: (sent.append(kw), {"ok": True})[1],

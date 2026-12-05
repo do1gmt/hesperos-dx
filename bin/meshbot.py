@@ -2,15 +2,17 @@
 """MeshCore-Antwortbot (1.8.100): beantwortet kurze Befehle über den vorhandenen Companion-Node.
 
 Befehle (deutsch und englisch, Groß-/Kleinschreibung egal, nur am Anfang der Nachricht):
-  !ping, !test            pong – und wie der Pi die Nachricht gehört hat (SNR, Sprünge)
+  !ping, !test            pong – und wie der Pi die Nachricht gehört hat: SNR, RSSI, Sprünge samt Repeatern, Wegart,
+                          Laufzeit, Empfangszeit (1.8.103)
   !status                 was Hesperos gerade macht, nächster Scan, nächster Überflug
   !sat, !pass             die nächsten 3 Überflüge
   !wetter, !wx            Funkwetter (afu.tools, wenn eingeschaltet)
   !dx                     zuletzt gehörte DX-Stationen (andere Länder), Neues fürs Logbuch zuerst
-  !hilfe, !help           welche Befehle eingeschaltet sind
+  !hilfe, !help           Kurzinfo: Name, Locator, Sendedaten, was !ping liefert, eingeschaltete Befehle –
+                          auch „help“, „hilfe“, „info“ oder „?“ allein (ohne !)
 
 Wo: nur auf Direktnachrichten („dm“) oder zusätzlich in einem gewählten Kanal („dm_channel“; Antwort im selben
-Kanal). Einstellungen unter mesh_bot in config/web_settings.json, im Dashboard Gehört → MeshCore → Antwortbot.
+Kanal). Die Hilfe darf zwei Nachrichten brauchen, alles andere bleibt eine. Einstellungen unter mesh_bot in config/web_settings.json, im Dashboard Gehört → MeshCore → Antwortbot.
 
 Rücksicht aufs Funknetz: je Absender und Befehl höchstens alle 60 s eine Antwort, insgesamt höchstens 10 Antworten
 in 10 Minuten; Antworten passen in eine Nachricht (bei Kanälen samt Name davor). Eigene Nachrichten, Room-Server-
@@ -61,9 +63,16 @@ def validate(data, old=None):
     return c
 
 
+HELP_WORDS = ("help", "hilfe", "info", "?")
+
+
 def parse(text):
-    """Befehl am Anfang der Nachricht („!ping“, „!WX bitte“) → Name aus COMMANDS bzw. „help“, sonst None."""
-    m = re.match(r"^\s*!([^\s!]{1,12})", str(text or ""))
+    """Befehl am Anfang der Nachricht („!ping“, „!WX bitte“) → Name aus COMMANDS bzw. „help“, sonst None. Steht nur
+    „help“, „hilfe“, „info“ oder „?“ in der Nachricht (ohne !), gilt das auch als Hilfe (1.8.103)."""
+    t = str(text or "").strip()
+    if t.lower().rstrip("!.") in HELP_WORDS or t == "?":
+        return "help"
+    m = re.match(r"^\s*!([^\s!]{1,12})", t)
     return ALIASES.get(m.group(1).lower()) if m else None
 
 
@@ -112,24 +121,111 @@ def fit(text, limit):
     return cut.rstrip(" ·,;") + "…"
 
 
+def split(text, limit, max_parts=2):
+    """Lange Antwort an den Trennern „ · “ auf höchstens max_parts Nachrichten verteilen (je ≤ limit Bytes);
+    was dann noch übrig ist, wird gekürzt. Eine kurze Antwort bleibt eine Nachricht."""
+    text = " ".join(str(text).split())
+    if len(text.encode("utf-8")) <= limit:
+        return [text]
+    out, cur = [], ""
+    for piece in text.split(" · "):
+        cand = piece if not cur else cur + " · " + piece
+        if len(cand.encode("utf-8")) <= limit or not cur:
+            cur = cand
+        else:
+            out.append(cur)
+            cur = piece
+            if len(out) == max_parts - 1:
+                break
+    rest = text[len(" · ".join(out)):].lstrip(" ·") if out else text
+    out.append(fit(rest, limit))
+    return [fit(x, limit) for x in out[:max_parts]]
+
+
 def _hm(t):
     return time.strftime("%H:%M", time.gmtime(t)) + "z"
+
+
+def ping_text(msg, p, en=False, now=None, grid="", km=None):
+    """Signalbericht (1.8.103): SNR, RSSI, Sprünge mit den Repeatern dazwischen, Standort des Pi (Locator laut
+    Einstellungen) und – kennt der Pi die Position des Absenders – die Entfernung, Wegart, Laufzeit, Empfangszeit.
+    Das Wichtigste zuerst – fit() kürzt hinten."""
+    T = (lambda de, e: e) if en else (lambda de, e: de)
+    num = (lambda v: f"{v:+.1f}") if en else (lambda v: f"{v:+.1f}".replace(".", ","))
+    now = now or time.time()
+    rx = msg.get("rx") or {}
+    parts = ["pong" + (f" {msg['sender']}" if msg.get("sender") and not str(msg["sender"]).startswith("?") else "")]
+    snr = rx.get("snr") if rx.get("snr") is not None else msg.get("snr")
+    if snr is not None:
+        parts.append(f"SNR {num(snr)} dB")
+    if rx.get("rssi") is not None:
+        parts.append(f"RSSI {rx['rssi']} dBm")
+    hops = rx.get("hops") if rx else msg.get("hops")
+    via = (p.get("via") or (lambda x: x))(rx.get("path")) if rx.get("path") else []
+    if hops is not None:
+        if hops == 0:
+            hop = T("direkt (ohne Repeater)", "direct (no repeater)")
+        else:
+            hop = T(f"{hops} Sprünge", f"{hops} hops") if hops != 1 else T("1 Sprung", "1 hop")
+            if via:
+                hop += T(" über ", " via ") + ">".join(str(v) for v in via)
+        parts.append(hop)
+    elif msg.get("kind") == "dm" and rx.get("route") != "flood":
+        parts.append(T("feste Route", "direct route"))
+    if grid:
+        parts.append(T("Pi in ", "Pi at ") + grid + (f" · {km} km" if km is not None else ""))
+    if rx.get("route") == "flood" and hops:
+        parts.append("Flood")
+    ts = msg.get("sender_ts")
+    if ts and 0 <= now - ts <= 600:
+        parts.append(T(f"{round(now - ts)} s unterwegs", f"{round(now - ts)} s in transit"))
+    parts.append(T("empfangen ", "received ") + _hm(now))
+    return " · ".join(parts)
+
+
+def help_text(c, p, en=False):
+    """Kurzinfo (1.8.103): Name des Nodes, Locator, Sendedaten, was !ping liefert, die übrigen Befehle."""
+    T = (lambda de, e: e) if en else (lambda de, e: de)
+    dec = (lambda v: f"{v:g}") if en else (lambda v: f"{v:g}".replace(".", ","))
+    n = (p.get("node") or (lambda: {}))() or {}
+    parts = [T("Hesperos-Bot", "Hesperos bot") + (f" {n['name']}" if n.get("name") else "")]
+    if p.get("grid"):
+        parts.append(p["grid"])
+    radio = []
+    if n.get("freq_mhz"):
+        radio.append(f"{dec(round(n['freq_mhz'], 3))} MHz")
+    if n.get("sf"):
+        radio.append(f"SF{n['sf']}")
+    if n.get("bw_khz"):
+        radio.append(f"BW{dec(n['bw_khz'])}")
+    if n.get("cr"):
+        radio.append(f"CR{n['cr']}")
+    if n.get("tx_power") is not None:
+        radio.append(f"{n['tx_power']} dBm")
+    if radio:
+        parts.append(" ".join(radio))
+    names = {"ping": "!ping", "status": "!status", "sat": "!sat", "wx": "!wx" if en else "!wetter", "dx": "!dx"}
+    if "ping" in c["commands"]:
+        parts.append(T("!ping = Signalbericht (SNR, RSSI, Weg, Entfernung)", "!ping = signal report (SNR, RSSI, path, distance)"))
+    rest = [names[x] for x in c["commands"] if x != "ping"]
+    if rest:
+        parts.append(T("dazu ", "also ") + " ".join(rest))
+    return " · ".join(parts)
 
 
 def answer(cmd, msg, c, p, en=False):
     """Antworttext. p: providers (Funktionen des Webservers) – status(), passes(n), wx(), dx(n)."""
     T = (lambda de, e: e) if en else (lambda de, e: de)
     if cmd == "help":
-        names = {"ping": "!ping", "status": "!status", "sat": "!sat", "wx": "!wx" if en else "!wetter", "dx": "!dx"}
-        return T("Hesperos-Bot: ", "Hesperos bot: ") + " ".join(names[x] for x in c["commands"])
+        return help_text(c, p, en)
     if cmd == "ping":
-        parts = ["pong"]
-        if msg.get("snr") is not None:
-            parts.append(f"SNR {msg['snr']:+.1f} dB".replace(".", "." if en else ","))
-        h = msg.get("hops")
-        if h is not None:
-            parts.append(T("direkt", "direct") if h == 0 else T(f"{h} Sprünge", f"{h} hops") if h != 1 else T("1 Sprung", "1 hop"))
-        return " · ".join(parts)
+        km = None
+        if p.get("dist") and msg.get("sender_key"):
+            try:
+                km = p["dist"](msg["sender_key"])
+            except Exception:
+                km = None
+        return ping_text(msg, p, en, grid=p.get("grid") or "", km=km)
     if cmd == "status":
         s = p["status"]() or {}
         act = {"idle": T("Bereit", "Ready"), "scan": T("Scan läuft", "scanning"), "live": T("Live-Empfang", "Live"),
@@ -191,8 +287,16 @@ def handle(msg, settings, channels, providers, send, log=None, limit_dm=150, lim
             log("WARN", "mesh", "mesh_bot_failed", cmd=cmd, error=f"{type(e).__name__}: {e}")
         return None
     limit = limit_dm if "to" in target else limit_chan - len(me.encode("utf-8")) - 2
-    text = fit(text, limit)
-    r = send(dict(target, text=text)) or {}
+    # Hilfe darf zwei Nachrichten brauchen; alles andere bleibt eine (hinten gekürzt – Wichtiges steht vorn)
+    texts = split(text, limit) if cmd == "help" else [fit(text, limit)]
+    r = {}
+    for i, part in enumerate(texts):
+        if i:
+            time.sleep(2)                                # dem Netz Zeit lassen, Reihenfolge bleibt
+        r = send(dict(target, text=part)) or {}
+        if not r.get("ok"):
+            break
+    text = " / ".join(texts)
     if log:
         log("INFO" if r.get("ok") else "WARN", "mesh", "mesh_bot_reply" if r.get("ok") else "mesh_bot_failed",
             cmd=cmd, sender=msg.get("sender"), where="dm" if "to" in target else "channel",

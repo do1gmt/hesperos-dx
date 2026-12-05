@@ -48,6 +48,7 @@ ROOMS = {}                                       # Schlüssel eines Room-Servers
 _CMDS = queue.Queue()                            # Aufträge aus dem Dashboard an den Lesefaden (command())
 CLOCK_MAX_DRIFT = 10                             # s – darüber stellt der Pi die Uhr des Nodes
 _RX = deque(maxlen=20000)                        # (Zeit, Pakettyp) der letzten Stunde
+_RXTXT = deque(maxlen=30)                         # zuletzt empfangene Text-Pakete mit Signal und Weg (Antwortbot, 1.8.103)
 _LOCK = threading.Lock()
 _started = [False]
 # Rückruf fürs Dashboard (Beobachtungsliste): ON_EVENT[0](art, daten) – art „msg“ (neue Nachricht) oder „node“
@@ -494,7 +495,8 @@ class Session:
                              sender=(a["name"] if a and a["name"] else "?" + m["author"]))
             if store_msg(m):
                 _emit("msg", dict(m, sender=_dm_name(m["sender"]) if m["kind"] == "dm" else m["sender"],
-                                  sender_key=m["sender"] if m["kind"] == "dm" else None))   # Antwortbot (1.8.100)
+                                  sender_key=m["sender"] if m["kind"] == "dm" else None,      # Antwortbot (1.8.100)
+                                  rx=rx_meta(m["kind"]) if m["kind"] in ("dm", "chan") else None))  # Signal und Weg (1.8.103)
                 self.log("DEBUG", "mesh", "mesh_msg", kind=m["kind"], channel=m["channel_name"] or m["channel"],
                          sender=m["sender"], hops=m["hops"])
         self.waiting = False
@@ -524,6 +526,10 @@ class Session:
             with _LOCK:
                 STATUS["last_rx"] = {"time": _iso(t), "snr": _s8(f[1]) / 4, "rssi": _s8(f[2]),
                                      "type": PAYLOAD_TYPES[pt] if pt < len(PAYLOAD_TYPES) else str(pt)}
+            if pt in (2, 5):                                 # Text (direkt / Kanal): Signal und Weg merken – fürs „!ping“
+                h = parse_header(f[3:])
+                if h:
+                    _RXTXT.append(dict(h, t=t, pt=pt, snr=_s8(f[1]) / 4, rssi=_s8(f[2])))
             if pt == 4:                                      # Ankündigung: auswerten (Name, Art, Position, Weg)
                 adv = parse_advert(f[3:])
                 if adv:
@@ -654,6 +660,44 @@ def store_nodes(nodes):
 _seen = {}
 
 
+def parse_header(pkt):
+    """Kopf eines rohen Pakets: Wegart (flood/direct), Weg (Kürzel der Repeater, hex). None, wenn er nicht passt."""
+    try:
+        i = 1 + (4 if pkt[0] & 3 in (0, 3) else 0)
+        pl = pkt[i]
+        n, size = pl & 0x3F, (pl >> 6) + 1
+        path = pkt[i + 1:i + 1 + n * size]
+        if len(path) != n * size:
+            return None
+        return {"route": "flood" if pkt[0] & 3 in (0, 1) else "direct",
+                "path": [path[k:k + size].hex() for k in range(0, len(path), size)]}
+    except IndexError:
+        return None
+
+
+def rx_meta(kind, t=None, window=20):
+    """Signal und Weg des zuletzt empfangenen Text-Pakets passender Art (dm/chan) aus den letzten window Sekunden –
+    das Paket-Log kommt vor der eigentlichen Nachricht. Nur aus dem Speicher (läuft im Lesefaden). None, wenn keins da ist."""
+    t = t or time.time()
+    pt = 2 if kind == "dm" else 5
+    x = next((r for r in reversed(_RXTXT) if r["pt"] == pt and 0 <= t - r["t"] <= window), None)
+    if not x:
+        return None
+    return {"snr": x["snr"], "rssi": x["rssi"], "route": x["route"], "hops": len(x["path"]), "path": list(x["path"])}
+
+
+def via_names(path):
+    """Repeater-Kürzel → Namen (wo eindeutig) – außerhalb des Lesefadens aufrufen (Datenbank)."""
+    if not path:
+        return []
+    db = _db()
+    try:
+        ensure_tables(db)
+        return _via(db, " ".join(path))
+    finally:
+        db.close()
+
+
 def parse_advert(pkt):
     """Rohes MeshCore-Paket (aus dem Paket-Log 0x88) als Ankündigung lesen. Aufbau: Kopf (Wegart Bit 0–1, Nutzlast-
     Typ Bit 2–5), bei Wegart 0/3 vier Bytes Transport-Codes, Weglänge (Bit 0–5 Anzahl, Bit 6–7 Bytes je Eintrag − 1),
@@ -773,6 +817,20 @@ def store_seen(key):
 def _node_out(n):
     return {"key": n["key"][:12], "name": n.get("name") or "", "type": NODE_TYPES.get(n.get("type"), str(n.get("type"))),
             "lat": n.get("lat"), "lon": n.get("lon")}
+
+
+def node_pos(prefix):
+    """Bekannte Position eines Nodes (aus seiner Ankündigung) über den Schlüsselanfang: (Breite, Länge) oder None."""
+    if not prefix:
+        return None
+    db = _db()
+    try:
+        ensure_tables(db)
+        r = db.execute("SELECT lat, lon FROM mesh_node WHERE key LIKE ? AND lat IS NOT NULL LIMIT 1",
+                       (str(prefix).lower() + "%",)).fetchone()
+    finally:
+        db.close()
+    return (r[0], r[1]) if r and (r[0] or r[1]) else None
 
 
 def _node_by_prefix(prefix):

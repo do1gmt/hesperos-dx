@@ -1568,6 +1568,25 @@ def _bot_dx(n):
     return out[:n]
 
 
+def _bot_grid(st):
+    """Locator laut Einstellungen → Station, höchstens 6 Stellen (der genaue Standort bleibt auf dem Pi)."""
+    g = str(st.get("my_locator") or "").strip()
+    return g[:4].upper() + g[4:6].lower() if len(g) >= 4 else ""
+
+
+def _bot_dist(key, st):
+    """Entfernung zum Absender in km, wenn sein Node eine Position angekündigt hat; sonst None."""
+    pos, g = MESH.node_pos(key), str(st.get("my_locator") or "")
+    if not pos or len(g) < 4:
+        return None
+    import math
+    import satellites as SAT
+    la, lo = SAT.locator_to_latlon(g[:6])
+    r = math.pi / 180
+    c = math.sin(la * r) * math.sin(pos[0] * r) + math.cos(la * r) * math.cos(pos[0] * r) * math.cos((pos[1] - lo) * r)
+    return round(6371 * math.acos(max(-1.0, min(1.0, c))))
+
+
 def mesh_bot(data):
     """Antwortbot (1.8.100): im eigenen Faden – der Lesefaden des Nodes wartet nie, das Senden wartet auf den Node."""
     import meshbot as MB
@@ -1580,7 +1599,9 @@ def mesh_bot(data):
             import afutools as AFT
             ms = MESH.status()
             MB.handle(data, st, ms.get("channels") or {},
-                      {"status": _bot_status, "passes": lambda n: next_passes(n), "wx": AFT.wx, "dx": _bot_dx},
+                      {"status": _bot_status, "passes": lambda n: next_passes(n), "wx": AFT.wx, "dx": _bot_dx,
+                       "via": MESH.via_names, "grid": _bot_grid(st), "dist": lambda k: _bot_dist(k, st),
+                       "node": lambda: ms.get("self") or {}},
                       lambda kw: MESH.command("send", timeout=20, **kw), log=APPLOG.log,
                       limit_dm=MESH.MAX_DM, limit_chan=MESH.MAX_CHAN, me=(ms.get("self") or {}).get("name") or "")
         except Exception as e:

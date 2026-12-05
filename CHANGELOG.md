@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.8.103 – 2026-12-06
+
+- **MeshCore answer bot – `!ping` as a full signal report:** SNR and RSSI of the received packet, the number of hops
+  with the names of the repeaters in between (where the short key is unique), flood or direct route, time in transit
+  (from the sender's time stamp) and time received – e.g. `pong DL1ABC · SNR +6,5 dB · RSSI -98 dBm · 2 Sprünge über
+  Rpt Hesselberg>KATIT R3 · Flood · 3 s unterwegs · empfangen 21:40z`. Signal and path come from the node's packet
+  log (kept in memory for the last text packets only); before, hops were missing for direct messages.
+- `!ping` also carries the Pi's locator from *Settings → Station* (6 characters) and the distance, if the sender's
+  node has announced a position – so the other side sees how far it got.
+- **Help:** `help`, `hilfe`, `info` or `?` alone (with or without `!`) answers with a short info – node name,
+  locator, radio data (frequency, SF, bandwidth, CR, TX power), what `!ping` returns and the other commands; if it
+  does not fit, as two messages (everything else stays one message).
+- Self-test section 157 extended.
+
 ## 1.8.102 – 2026-12-05
 
 - **Parks & summits (POTA/SOTA):** new card under *Settings → Services & sharing*. When switched on, running
