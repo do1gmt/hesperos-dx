@@ -3193,7 +3193,7 @@ m = D.mem_report(); assert "Speicher nach Herkunft" in m and "Geladene Pakete" i
 (WW.BASE / "data" / "ww_test.json").unlink()
 PY
 grep -q 'id="bkPassBox"' "$SRC/web/index.html" && grep -q 'secrets_password' "$SRC/web/app.js" && ! grep -q 'im Klartext – nicht weitergeben' "$SRC/web/index.html" \
-  && grep -q ' openssl"' "$SRC/bin/setup_system.sh" && ok "Dashboard: Zugangsdaten verschlüsselt mit eigenem Passwort, Passwort beim Einspielen; openssl wird installiert" || bad "Dashboard Zugangsdaten"
+  && grep -q ' openssl[ "]' "$SRC/bin/setup_system.sh" && ok "Dashboard: Zugangsdaten verschlüsselt mit eigenem Passwort, Passwort beim Einspielen; openssl wird installiert" || bad "Dashboard Zugangsdaten"
 
 echo "== 83 Doku ohne alte Namen, Befehle und Pfade stimmen"
 STALE="$(grep -n -iE 'hamscanpi|--no-secrets' "$SRC/README.md" "$SRC"/docs/*.md "$SRC"/share/wordpress/*/readme.txt \
@@ -5918,6 +5918,119 @@ try:
 finally:
     shutil.rmtree(tmp, ignore_errors=True)
 assert 'seg.get("record_seconds") or cfg.get("sstv_record_seconds"' in (src / "bin" / "sstv_watch.py").read_text()
+PY
+
+echo "== 152 Sicherung auf Server/Cloud (SFTP, Nextcloud/WebDAV, FTP) über rclone: Prüfen, Hochladen, Aufräumen, Einspielen"
+(cd bin && timeout 600 python3 - "$SRC" <<'PY') && ok "Eingaben geprüft, Passwort nur verschleiert in 0600-Datei und nie im Klartext, falsches Passwort verständlich abgelehnt, Sicherung gestreamt (nichts auf der Karte), behalten=2 räumt auf dem Server auf, Liste und Holen zum Einspielen" || bad "Sicherung Server/Cloud"
+import json, os, re, shutil, socket, subprocess, sys, tempfile, time
+from pathlib import Path
+src = Path(sys.argv[1])
+tmp = Path(tempfile.mkdtemp(prefix="hsp152_"))
+procs = []
+try:
+    shutil.copytree(src / "bin", tmp / "bin"); (tmp / "config").mkdir(); (tmp / "data").mkdir()
+    (tmp / "config" / "web_settings.json").write_text(json.dumps({"my_call": "N0CALL"}))
+    os.environ["HSP_BASE"] = str(tmp)
+    sys.path.insert(0, str(tmp / "bin"))
+    import remote as RM, storage as STO, backup as BK
+    # Eingaben: feste Arten, Adresse ohne Benutzer, Ordner ohne ..
+    for bad in ({"rtype": "smb", "host": "x"}, {"rtype": "sftp", "host": "u@host"}, {"rtype": "sftp", "host": "h", "folder": "../etc"},
+                {"rtype": "nextcloud", "host": "cloud.example.org"}, {"rtype": "ftp", "host": "h", "port": 70000}):
+        try:
+            RM.clean(bad); raise SystemExit(f"angenommen: {bad}")
+        except ValueError:
+            pass
+    t = RM.clean({"rtype": "nextcloud", "host": "https://cloud.example.org/nc/", "user": "dl1abc"})
+    assert t["port"] == 443 and t["web_path"] == "/nc" and t["folder"] == RM.SUB and not t["http"]
+    assert "/nc/remote.php/dav/files/dl1abc" in RM._conf_text(t, None)
+    assert "password" not in json.dumps(t)
+    if not RM.have():
+        print("   (rclone fehlt – nur Eingaben geprüft)"); raise SystemExit(0)
+    def port():
+        s = socket.socket(); s.bind(("127.0.0.1", 0)); p = s.getsockname()[1]; s.close(); return p
+    servers = []
+    p1 = port(); d1 = tmp / "srv_sftp"; d1.mkdir()
+    procs.append(subprocess.Popen(["rclone", "serve", "sftp", str(d1), "--addr", f"127.0.0.1:{p1}", "--user", "u", "--pass", "geheim-1"],
+                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
+    servers.append(("sftp", "127.0.0.1", p1, "geheim-1", d1))
+    p2 = port(); d2 = tmp / "srv_dav"; d2.mkdir()
+    procs.append(subprocess.Popen(["rclone", "serve", "webdav", str(d2), "--addr", f"127.0.0.1:{p2}", "--user", "u", "--pass", "geheim-2",
+                                   "--baseurl", "/remote.php/dav/files/u"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
+    servers.append(("nextcloud", "http://127.0.0.1", p2, "geheim-2", d2))
+    try:                                                  # FTP nur, wenn dieses rclone es kann (Debian 12: nein)
+        import pyftpdlib  # noqa: F401
+        p3 = port(); d3 = tmp / "srv_ftp"; d3.mkdir()
+        procs.append(subprocess.Popen([sys.executable, "-c", f"""
+from pyftpdlib.authorizers import DummyAuthorizer
+from pyftpdlib.handlers import FTPHandler
+from pyftpdlib.servers import FTPServer
+import logging; logging.disable(logging.CRITICAL)
+a = DummyAuthorizer(); a.add_user('u', 'geheim-3', '{d3}', perm='elradfmwMT')
+FTPHandler.authorizer = a
+FTPServer(('127.0.0.1', {p3}), FTPHandler).serve_forever()"""], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
+        servers.append(("ftp", "127.0.0.1", p3, "geheim-3", d3))
+    except ImportError:
+        pass
+    time.sleep(3)
+    host = socket.gethostname()
+    for rtype, h, p, pw, d in servers:
+        t = RM.clean({"rtype": rtype, "host": h, "port": p, "user": "u", "folder": "Sich/HDX"})
+        RM.save(t, "falsch", keep_old=False)
+        err = RM.test(t)
+        assert err and err.startswith("Anmeldung abgelehnt"), (rtype, err)
+        assert RM.short(err).startswith("Anmeldung abgelehnt") and "127.0.0.1" not in RM.short(err)
+        RM.save(t, pw, keep_old=False)
+        assert RM.test(t) is None, (rtype, RM.test(t))
+        conf = RM.CONF.read_text()
+        assert pw not in conf and re.search(r"^pass = .+$", conf, re.M) and (RM.CONF.stat().st_mode & 0o777) == 0o600
+        RM.save(t, None, keep_old=True); assert RM.has_password()
+        RM.save(t, None, keep_old=False); assert not RM.has_password()          # anderes Ziel: altes Passwort nicht mitnehmen
+        RM.save(t, pw, keep_old=False)
+        assert not list((d / "Sich/HDX" / host).glob(".hesperos-test")), "Testdatei liegt noch"
+        cfg = BK.auto_cfg({"auto_backup": {"target": t, "keep": 2, "parts": ["data"]}})
+        assert cfg["dir"].startswith(t["host"])
+        before = sorted(x.name for x in (tmp / "data").iterdir())
+        orig = BK.filename
+        for stamp in ("20260101-0300", "20260102-0300", "20260103-0300"):
+            BK.filename = lambda sc, _s=stamp: f"hesperosdx-backup-{_s}-{sc}.tar.gz"
+            st = BK.run_auto(cfg, log=lambda m: None)
+        BK.filename = orig
+        assert st["size"] > 0 and st["error"] is None
+        files = sorted(x.name for x in (d / "Sich/HDX" / host).iterdir())
+        assert files == ["hesperosdx-backup-20260102-0300-custom.tar.gz", "hesperosdx-backup-20260103-0300-custom.tar.gz"], (rtype, files)
+        after = sorted(x.name for x in (tmp / "data").iterdir())
+        assert set(after) - set(before) <= {"backup_state.json"}, (rtype, after)            # nichts auf der Karte zwischengelagert
+        lst = RM.list_backups(t, STO.BACKUP_RE)
+        assert len(lst) == 2 and all(x["host"] == host and x["path"].startswith("remote:") for x in lst)
+        RM.download(t, lst[0]["path"], tmp / "dl.tgz")
+        assert BK.info(tmp / "dl.tgz")["call"] == "N0CALL"
+        (tmp / "dl.tgz").unlink()
+        try:
+            RM.download(t, "remote:../x", tmp / "dl.tgz"); raise SystemExit("Pfad mit .. angenommen")
+        except ValueError:
+            pass
+        ls, err = RM.cached(t, STO.BACKUP_RE, max_age=0)
+        for _ in range(60):
+            if not RM._cache["busy"]:
+                break
+            time.sleep(0.5)
+        ls, err = RM.cached(t, STO.BACKUP_RE, max_age=3600)
+        assert len(ls) == 2 and err is None
+    # Einstellungen/Status geben das Passwort nie heraus
+    sj = json.dumps(STO.status({"auto_backup": {"target": t}}))
+    assert all(x[3] not in sj for x in servers) and RM.CONF.read_text().split("pass = ")[1].strip() not in sj
+    RM.forget(); assert not RM.CONF.exists()
+finally:
+    for p in procs:
+        p.terminate()
+    shutil.rmtree(tmp, ignore_errors=True)
+w = (src / "bin" / "webapp.py").read_text()
+assert '"/api/storage/remote"' in w and "RM.short(err)" in w and "keep_old=same" in w
+assert "rclone" in (src / "bin" / "setup_system.sh").read_text()
+a = (src / "web" / "app.js").read_text()
+assert "remRender" in a and "'backup_target_remote'" in a and "/api/storage/remote/forget" in a
+assert 'id="stoRemBox"' in (src / "web" / "index.html").read_text()
+assert "// 1.8.94" in (src / "web" / "i18n.js").read_text()
 PY
 
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt

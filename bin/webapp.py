@@ -4431,6 +4431,62 @@ class Handler(BaseHTTPRequestHandler):
                     png.unlink(missing_ok=True)
                     return self.send_json({"ok": True, "result": r})
                 return self.send_json({"ok": True, "result": PUB.ping(c)})
+            if path in ("/api/storage/remote", "/api/storage/remote/test", "/api/storage/remote/forget"):
+                # Server/Cloud (1.8.94): FTP, FTPS, SFTP, Nextcloud über rclone. Passwort nur in config/.remote_backup.conf
+                # (0600, verschleiert), nie in den Einstellungen, nie im Protokoll, nie zurück an das Dashboard.
+                import storage as STO
+                import remote as RM
+                st = read_json(SETTINGS, {})
+                ab = dict(st.get("auto_backup") or {})
+                if path == "/api/storage/remote/forget":
+                    RM.forget()
+                    if ab.get("target", {}).get("kind") == "remote":
+                        ab["target"], ab["dir"] = {}, ""
+                    APPLOG.log("INFO", "webapp", "backup_target_remote_removed")
+                elif path == "/api/storage/remote/test":
+                    t = ab.get("target") or {}                 # nur das gespeicherte Ziel prüfen
+                    if t.get("kind") != "remote" or not RM.CONF.exists():
+                        raise ValueError("Noch kein Server eingerichtet")
+                    err = RM.test(t)
+                    RM.invalidate()
+                    APPLOG.log("INFO" if not err else "WARN", "webapp",
+                               "backup_target_remote_ok" if not err else "backup_target_remote_failed", rtype=t.get("rtype"),
+                               **({"error": RM.short(err)} if err else {}))
+                    if err:
+                        raise ValueError(err)
+                else:
+                    if not RM.have():
+                        raise ValueError("rclone fehlt – „Jetzt aktualisieren“ (System → Update) installiert es")
+                    t = RM.clean(data)
+                    old = ab.get("target") or {}
+                    same = old.get("kind") == "remote" and all(old.get(k) == t.get(k) for k in ("rtype", "host", "port", "user"))
+                    pw = data.get("password") or None
+                    if not pw and not same and t["rtype"] != "ftp":
+                        raise ValueError("Passwort eintragen")
+                    keep_conf = RM.CONF.read_bytes() if RM.CONF.exists() else None
+                    RM.save(t, pw, keep_old=same)              # anderes Ziel: altes Passwort nie mitnehmen
+                    err = RM.test(t)
+                    if err:
+                        if keep_conf is not None and old.get("kind") == "remote":
+                            RM.CONF.write_bytes(keep_conf)               # altes, funktionierendes Ziel nicht verlieren
+                        else:
+                            RM.forget()
+                        APPLOG.log("WARN", "webapp", "backup_target_remote_failed", rtype=t["rtype"], error=RM.short(err))
+                        raise ValueError(err)
+                    if old.get("kind") == "usb":
+                        STO.helper("umount-usb")
+                    elif old.get("kind") == "nas":
+                        STO.forget_nas()
+                    ab["target"] = t
+                    ab["dir"] = f"{t['host']}: {RM.host_dir(t)}"
+                    RM.invalidate()
+                    APPLOG.log("INFO", "webapp", "backup_target_remote", rtype=t["rtype"])
+                if path != "/api/storage/remote/test":
+                    st["auto_backup"] = ab
+                    write_json(SETTINGS, st)
+                    BK.reset_error()
+                return self.send_json({"ok": True, **STO.status(read_json(SETTINGS, {})),
+                                       "auto": BK.auto_cfg(read_json(SETTINGS, {}))})
             if path in ("/api/storage/usb", "/api/storage/nas", "/api/storage/eject", "/api/storage/nas/forget"):
                 # Sicherungsziel wählen: USB-Datenträger (UUID) oder Netzwerkfreigabe; Passwort nur an den Root-Helfer
                 import storage as STO
@@ -4471,10 +4527,24 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/storage/restore":
                 # Sicherung vom Stick/von der Freigabe zum Einspielen bereitlegen (wie ein Hochladen)
                 import storage as STO
-                src = STO.checked_path(data.get("path"))
                 BK.PENDING.unlink(missing_ok=True)
                 tmp = BK.UPLOAD.with_suffix(".part")
-                __import__("shutil").copyfile(src, tmp)
+                if str(data.get("path") or "").startswith("remote:"):        # vom Server holen (1.8.94)
+                    import remote as RM
+                    t = STO.target(read_json(SETTINGS, {}))
+                    name = str(data["path"]).rsplit("/", 1)[-1]
+                    if t.get("kind") != "remote" or not STO.BACKUP_RE.match(name):
+                        raise ValueError("Sicherung nicht gefunden")
+                    tmp.unlink(missing_ok=True)
+                    try:
+                        RM.download(t, data["path"], tmp)
+                    except RuntimeError as e:
+                        tmp.unlink(missing_ok=True)
+                        raise ValueError(str(e))
+                    src = Path(name)
+                else:
+                    src = STO.checked_path(data.get("path"))
+                    __import__("shutil").copyfile(src, tmp)
                 os.replace(tmp, BK.UPLOAD)
                 try:
                     man = BK.info(BK.UPLOAD)

@@ -597,7 +597,20 @@ target, so several Hesperos-DX-Stationen can share one stick or share. Renaming 
 (done later if the target is not reachable at that moment). Backups found there (also those of another Pi, e.g.
 when moving to a new one) can be checked and restored directly from the list.
 
-**Automatic backup:** daily or weekly at a chosen hour to the chosen target, keeping the last N files. A folder
+**Server / Cloud** (since 1.8.94): FTP, FTPS (FTP with TLS), SFTP (SSH) or Nextcloud (WebDAV), via `rclone`
+(installed by the update). Choose the type, enter address, port (fixed list), user, password and folder; *Check and
+use* creates the folder, writes a small test file and deletes it again – only then is the target taken. *Check
+connection* repeats this test later. The backup is streamed straight to the server (`rclone rcat`, first as
+`….part`, renamed when complete) – nothing is written to the SD card. Old backups beyond *keep* are deleted on the
+server, the list on the dashboard is refreshed at most every 10 minutes, and a backup from the server is fetched
+and checked with *Check …* like one from a stick. *Don't check certificate* (FTPS, Nextcloud) is for a FRITZ!Box
+or an own server with a self-signed certificate; for Nextcloud an app password (Settings → Security) is
+recommended. Only the credentials are protected: the password is stored obscured in `config/.remote_backup.conf`
+(readable only by the Hesperos DX user), never in the settings, never in the log, never sent back to the browser
+and not included in backups – after a fresh install it has to be entered once more. The backup itself is not
+encrypted; plain FTP sends everything unencrypted and is meant for the home network only.
+
+**Automatic backup:** daily or weekly at a chosen hour to the chosen target (stick, share or server), keeping the last N files. A folder
 can also be entered by hand (advanced). A target on the SD card itself is refused – it would not help if the
 card fails. A failed backup becomes a notice.
 

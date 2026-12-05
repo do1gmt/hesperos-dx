@@ -553,6 +553,9 @@ def auto_cfg(settings=None):
     if t.get("kind") in ("usb", "nas"):                 # gewähltes Ziel (System → Sicherung): Ordner ergibt sich daraus
         import storage as STO
         c["dir"] = str(STO.host_dir(STO.USB_MP if t["kind"] == "usb" else STO.NAS_MP))
+    elif t.get("kind") == "remote":
+        import remote as RM
+        c["dir"] = f"{t.get('host')}: {RM.host_dir(t)}"
     return c
 
 
@@ -649,14 +652,16 @@ def run_auto(cfg=None, log=print):
             STO.ensure_now()
         except Exception:
             pass
-    err = check_dir(cfg.get("dir"), cfg.get("target"))
-    if err:
-        raise RuntimeError(err)
-    d = Path(cfg["dir"])
     try:
         parts = parts_of(cfg.get("scope") if cfg.get("scope") in SCOPES else "data", cfg.get("parts"))
     except ValueError:
         parts = DEFAULT_PARTS
+    if (cfg.get("target") or {}).get("kind") == "remote":
+        return _run_remote(cfg, parts, log)
+    err = check_dir(cfg.get("dir"), cfg.get("target"))
+    if err:
+        raise RuntimeError(err)
+    d = Path(cfg["dir"])
     out = d / filename(label(parts))
     tmp = out.with_suffix(".part")
     with open(tmp, "wb") as f:
@@ -676,6 +681,25 @@ def run_auto(cfg=None, log=print):
             pass
     AUTO_STATE.write_text(json.dumps(st), encoding="utf-8")
     log(f"Sicherung: {out} ({out.stat().st_size / 1e6:.1f} MB, {man['files']} Dateien, {len(old)} alte gelöscht)")
+    return st
+
+
+def _run_remote(cfg, parts, log):
+    """Server/Cloud (1.8.94): direkt hochladen – nichts auf der Speicherkarte –, dann alte über „keep“ hinaus löschen."""
+    import remote as RM
+    import storage as STO
+    t = cfg["target"]
+    if not RM.CONF.exists():
+        raise RuntimeError("Server-Zugang fehlt – unter System → Sicherung neu eintragen")
+    name = filename(label(parts))
+    size, man = RM.upload(lambda f: write(f, secrets=secrets_mode(cfg.get("secrets")), stream=True, parts=parts), name, t)
+    keep = max(1, int(cfg.get("keep", 7)))
+    gone = RM.prune(t, STO.BACKUP_RE, keep, STO.backup_stamp, name)
+    where = f"{RM.TYPES[t['rtype']][0].split(' ')[0]} {t.get('host')}"
+    st = {"last": time.time(), "file": f"{where}: {RM.host_dir(t)}/{name}", "size": size, "files": man["files"], "error": None}
+    AUTO_STATE.write_text(json.dumps(st), encoding="utf-8")
+    log(f"Sicherung: {RM.TYPES[t['rtype']][0].split(' ')[0]} {name} ({size / 1e6:.1f} MB, {man['files']} Dateien, "
+        f"{gone} alte gelöscht)")                       # ohne Adresse im Protokoll
     return st
 
 
@@ -742,7 +766,7 @@ def auto_tick(log=None):
         st.update(error=str(e), tried_day=time.strftime("%Y-%m-%d", lt))
         AUTO_STATE.write_text(json.dumps(st), encoding="utf-8")
         NT.raise_("auto_backup", "warn", "storage", "Automatische Sicherung fehlgeschlagen", str(e),
-                  fix="USB-Stick einstecken bzw. Netzwerkfreigabe einhängen, Zielordner unter System → Sicherung prüfen.",
+                  fix="USB-Stick einstecken bzw. Netzwerkfreigabe oder Server prüfen (System → Sicherung → Wohin sichern).",
                   key="storage")
 
 

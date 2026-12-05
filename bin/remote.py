@@ -1,0 +1,318 @@
+#!/usr/bin/env python3
+"""Sicherung auf einen Server: FTP, FTPS, SFTP oder Nextcloud (1.8.94) – über rclone.
+
+Die Sicherung wird direkt zum Server gestreamt (rclone rcat), nie erst auf die Speicherkarte geschrieben: erst als
+„….part“, nach dem vollständigen Hochladen umbenannt – eine abgebrochene Übertragung hinterlässt keine halbe
+Sicherung, die wie eine echte aussieht. Ordner auf dem Server: <Ordner>/<Name des Pi>/ – wie auf USB und Freigabe;
+Sicherungen anderer Hesperos-DX-Stationen im selben Ordner erscheinen zum Einspielen mit.
+
+Zugangsdaten: Adresse, Benutzer, Ordner stehen in den Einstellungen (auto_backup.target); das Passwort nur in
+config/.remote_backup.conf (rclone-Format, Passwort verschleiert, Datei nur für den Benutzer lesbar). Diese Datei
+beginnt mit einem Punkt und kommt damit in keine Sicherung und kein Diagnosepaket; das Passwort wird nie an das
+Dashboard gegeben und nie protokolliert.
+"""
+import json
+import os
+import re
+import shutil
+import socket
+import subprocess
+from pathlib import Path
+
+BASE = Path(os.environ.get("HSP_BASE", Path(__file__).resolve().parent.parent))
+CONF = BASE / "config" / ".remote_backup.conf"
+REMOTE = "hsp"
+SUB = "HesperosDX-Sicherungen"
+TYPES = {"ftp": ("FTP", 21), "ftps": ("FTPS (FTP mit TLS)", 21), "sftp": ("SFTP (SSH)", 22), "nextcloud": ("Nextcloud", 443)}
+_HOST = re.compile(r"^[A-Za-z0-9]([A-Za-z0-9.-]{0,252})$|^\[?[0-9A-Fa-f:]+\]?$")
+_DIR = re.compile(r"^[^\x00-\x1f\\:*?\"<>|]{1,120}$")
+
+
+def have():
+    return bool(shutil.which("rclone"))
+
+
+def _clean_host(h):
+    """Rechnername oder IP, ohne Schema und Pfad (Nextcloud: auch https://cloud.example.org/pfad erlaubt)."""
+    h = str(h or "").strip()
+    m = re.match(r"^(?:(https?|s?ftp|ftps)://)?([^/@]+)(/.*)?$", h, re.I)
+    if not m or "@" in h:
+        raise ValueError("Adresse so eintragen: rechner oder IP, z. B. 192.168.178.1 oder cloud.example.org – ohne Benutzer")
+    host, path = m.group(2), (m.group(3) or "").rstrip("/")
+    hostname = host.rsplit(":", 1)[0] if host.count(":") == 1 else host
+    if not _HOST.match(hostname) or ".." in hostname:
+        raise ValueError("Rechnername oder IP sieht nicht richtig aus")
+    return host, path, (m.group(1) or "").lower()
+
+
+def clean(data):
+    """Eingaben aus dem Dashboard prüfen. Rückgabe Ziel-Dict ohne Passwort."""
+    rtype = str(data.get("rtype") or "")
+    if rtype not in TYPES:
+        raise ValueError("Art: FTP, FTPS, SFTP oder Nextcloud")
+    host, path, scheme = _clean_host(data.get("host"))
+    port = int(data.get("port") or TYPES[rtype][1])
+    if not 1 <= port <= 65535:
+        raise ValueError("Port 1–65535")
+    user = str(data.get("user") or "").strip()
+    if len(user) > 120 or any(c in user for c in "\n\r\t"):
+        raise ValueError("Benutzername zu lang oder mit Zeilenumbruch")
+    if rtype == "nextcloud" and not user:
+        raise ValueError("Nextcloud braucht den Benutzernamen")
+    folder = str(data.get("folder") or SUB).strip().strip("/") or SUB
+    if not _DIR.match(folder) or ".." in folder.split("/"):
+        raise ValueError("Ordner ohne Sonderzeichen wie : * ? \" < > |, z. B. Sicherungen/HesperosDX")
+    t = {"kind": "remote", "rtype": rtype, "host": host, "port": port, "user": user, "folder": folder,
+         "insecure": bool(data.get("insecure")) and rtype in ("ftps", "nextcloud")}
+    if rtype == "nextcloud":
+        t["web_path"] = path                                   # Nextcloud unter https://rechner/nextcloud
+        t["http"] = scheme == "http"
+    return t
+
+
+def _obscure(password):
+    r = subprocess.run(["rclone", "obscure", "-"], input=password, capture_output=True, text=True, timeout=20)
+    if r.returncode != 0:
+        raise ValueError("rclone obscure fehlgeschlagen: " + r.stderr.strip()[:200])
+    return r.stdout.strip()
+
+
+def _conf_text(t, obscured):
+    lines = [f"[{REMOTE}]"]
+    if t["rtype"] in ("ftp", "ftps"):
+        lines += ["type = ftp", f"host = {t['host']}", f"port = {t['port']}", f"user = {t['user'] or 'anonymous'}"]
+        if t["rtype"] == "ftps":
+            lines += ["explicit_tls = true"]
+            if t.get("insecure"):
+                lines += ["no_check_certificate = true"]
+    elif t["rtype"] == "sftp":
+        lines += ["type = sftp", f"host = {t['host']}", f"port = {t['port']}", f"user = {t['user']}",
+                  "shell_type = none", "disable_hashcheck = true"]
+    else:
+        scheme = "http" if t.get("http") else "https"
+        hostport = t["host"] if t["port"] in (80, 443) else f"{t['host'].rsplit(':', 1)[0]}:{t['port']}"
+        lines += ["type = webdav", "vendor = nextcloud",
+                  f"url = {scheme}://{hostport}{t.get('web_path', '')}/remote.php/dav/files/{t['user']}", f"user = {t['user']}"]
+    if obscured:
+        lines.append(f"pass = {obscured}")
+    return "\n".join(lines) + "\n"
+
+
+def save(t, password=None, keep_old=True):
+    """Ziel und – nur bei echter Eingabe – Passwort in die rclone-Datei schreiben (0600). Ohne neues Passwort bleibt
+    das gespeicherte, wenn keep_old (gleicher Server und Benutzer)."""
+    old = None
+    if keep_old and password in (None, "") and CONF.exists():
+        m = re.search(r"^pass = (.+)$", CONF.read_text(encoding="utf-8"), re.M)
+        old = m.group(1) if m else None
+    ob = _obscure(password) if password else old
+    CONF.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(CONF.with_suffix(".tmp"), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(_conf_text(t, ob))
+    os.replace(CONF.with_suffix(".tmp"), CONF)
+    os.chmod(CONF, 0o600)
+    return bool(ob)
+
+
+def forget():
+    CONF.unlink(missing_ok=True)
+
+
+def has_password():
+    try:
+        return bool(re.search(r"^pass = .+$", CONF.read_text(encoding="utf-8"), re.M))
+    except OSError:
+        return False
+
+
+def host_dir(t):
+    return f"{t.get('folder') or SUB}/{socket.gethostname() or 'hesperosdx'}"
+
+
+def _rc(args, timeout=120, input=None, stdin=None):
+    """rclone aufrufen; Fehlertext ohne Passwort (das steht nie auf der Kommandozeile)."""
+    if not have():
+        raise RuntimeError("rclone fehlt – Update einspielen (installiert es) oder: sudo apt install rclone")
+    cmd = ["rclone", "--config", str(CONF), "--contimeout", "15s", "--timeout", "60s", "--retries", "2",
+           "--low-level-retries", "3", "-q"] + args
+    r = subprocess.run(cmd, input=input, stdin=stdin, capture_output=True, text=stdin is None, timeout=timeout)
+    if r.returncode != 0:
+        err = r.stderr if isinstance(r.stderr, str) else r.stderr.decode("utf-8", "replace")
+        raise RuntimeError(_why(err))
+    return r.stdout
+
+
+def _why(err):
+    """rclone-Fehler in einen verständlichen Satz (DE); der Rest steht kurz dahinter."""
+    e = err.strip().splitlines()[-1] if err.strip() else "unbekannter Fehler"
+    e = re.sub(r"^\d{4}/\d\d/\d\d \d\d:\d\d:\d\d (?:[A-Z]+ ?: ?)?", "", e)
+    if len(e) > 160:
+        e = "…" + e[-160:].split(" ", 1)[-1]
+    low = err.lower()
+    for pat, txt in (("530", "Anmeldung abgelehnt – Benutzer oder Passwort falsch"),
+                     ("401", "Anmeldung abgelehnt – Benutzer oder App-Passwort falsch"),
+                     ("unable to authenticate", "Anmeldung abgelehnt – Benutzer oder Passwort falsch"),
+                     ("x509", "Zertifikat des Servers wird nicht anerkannt – bei FRITZ!Box/eigenem Server „Zertifikat nicht prüfen“ wählen"),
+                     ("certificate", "Zertifikat des Servers wird nicht anerkannt – bei FRITZ!Box/eigenem Server „Zertifikat nicht prüfen“ wählen"),
+                     ("connection refused", "Server lehnt die Verbindung ab – Adresse, Port und Art prüfen"),
+                     ("no such host", "Rechnername unbekannt – Adresse prüfen"),
+                     ("i/o timeout", "Server antwortet nicht – Adresse, Port und Netz prüfen"),
+                     ("timeout", "Server antwortet nicht – Adresse, Port und Netz prüfen"),
+                     ("no space", "Kein Platz mehr auf dem Server"),
+                     ("quota", "Kein Platz mehr auf dem Server (Kontingent)"),
+                     ("permission denied", "Keine Schreibrechte im Ordner auf dem Server"),
+                     ("550", "Keine Schreibrechte oder Ordner nicht vorhanden (550)")):
+        if pat in low:
+            return f"{txt} ({e})"
+    return f"Verbindung fehlgeschlagen ({e})"
+
+
+def _mkdirs(d):
+    """Ordner Stufe für Stufe anlegen – manche FTP-Server melden einen fehlenden Oberordner nicht so, wie rclone es
+    beim Anlegen mehrerer Ebenen auf einmal erwartet."""
+    parts = [p for p in d.split("/") if p]
+    for i in range(1, len(parts) + 1):
+        _rc(["mkdir", f"{REMOTE}:{'/'.join(parts[:i])}"], timeout=60)
+
+
+def short(err):
+    """Fürs Protokoll: nur der verständliche Teil, ohne die rclone-Zeile (darin stehen Adresse und Benutzer)."""
+    return str(err or "").split(" (", 1)[0][:160]
+
+
+def test(t):
+    """Ordner anlegen, kleine Datei schreiben und wieder löschen. Rückgabe None oder Fehlertext."""
+    d = host_dir(t)
+    try:
+        _mkdirs(d)
+        _rc(["rcat", f"{REMOTE}:{d}/.hesperos-test"], input="Hesperos DX – Schreibtest, darf gelöscht werden\n", timeout=60)
+        _rc(["deletefile", f"{REMOTE}:{d}/.hesperos-test"], timeout=60)
+    except (RuntimeError, subprocess.TimeoutExpired) as e:
+        return str(e) if isinstance(e, RuntimeError) else "Server antwortet nicht (Zeit abgelaufen)"
+    return None
+
+
+def upload(write, name, t, timeout=6 * 3600):
+    """Sicherung direkt hochladen: write(fileobj) schreibt das tar.gz in die Leitung zu rclone. Erst „.part“, dann
+    umbenennen. Rückgabe (Größe in Bytes, Rückgabe von write)."""
+    d = host_dir(t)
+    _mkdirs(d)
+    part = f"{REMOTE}:{d}/{name}.part"
+    p = subprocess.Popen(["rclone", "--config", str(CONF), "--contimeout", "15s", "--timeout", "120s", "-q", "rcat", part],
+                         stdin=subprocess.PIPE, stderr=subprocess.PIPE)
+    count = [0]
+
+    class Counter:
+        def write(self, b):
+            count[0] += len(b)
+            p.stdin.write(b)
+            return len(b)
+
+        def flush(self):
+            p.stdin.flush()
+
+    res = None
+    try:
+        res = write(Counter())
+    except BrokenPipeError:
+        pass
+    finally:
+        try:
+            p.stdin.close()
+        except BrokenPipeError:
+            pass
+    err = p.stderr.read().decode("utf-8", "replace")
+    if p.wait(timeout=timeout) != 0:
+        try:
+            _rc(["deletefile", part], timeout=60)
+        except Exception:
+            pass
+        raise RuntimeError(_why(err))
+    _rc(["moveto", part, f"{REMOTE}:{d}/{name}"], timeout=600)
+    return count[0], res
+
+
+def list_backups(t, pattern, strict=False):
+    """Sicherungen auf dem Server: eigener Ordner und die anderer Stationen im selben Oberordner."""
+    out = []
+    try:
+        raw = _rc(["lsjson", "-R", "--max-depth", "2", "--files-only", f"{REMOTE}:{t.get('folder') or SUB}"], timeout=90)
+    except RuntimeError:
+        if strict:
+            raise
+        return []
+    for x in json.loads(raw or "[]"):
+        name = x.get("Name", "")
+        if not pattern.match(name):
+            continue
+        parts = x.get("Path", "").split("/")
+        out.append({"path": "remote:" + x.get("Path", ""), "name": name, "size": x.get("Size", 0),
+                    "mtime": _ts(x.get("ModTime")), "where": TYPES[t["rtype"]][0].split(" ")[0],
+                    "host": parts[0] if len(parts) > 1 else "", "scope": pattern.match(name).group(2)})
+    return out
+
+
+def _ts(s):
+    from datetime import datetime
+    try:
+        return datetime.fromisoformat(str(s).replace("Z", "+00:00")[:32]).timestamp()
+    except ValueError:
+        return 0
+
+
+def prune(t, pattern, keep, stamp, current):
+    """Ältere eigene Sicherungen über „behalten“ hinaus löschen (die gerade geschriebene bleibt immer)."""
+    own = [x for x in list_backups(t, pattern) if x["host"] == (socket.gethostname() or "hesperosdx")]
+    others = sorted((x for x in own if x["name"] != current), key=lambda x: stamp(x["name"]), reverse=True)
+    old = others[max(0, keep - 1):]
+    for x in old:
+        try:
+            _rc(["deletefile", f"{REMOTE}:{t.get('folder') or SUB}/{x['path'][len('remote:'):]}"], timeout=60)
+        except RuntimeError:
+            pass
+    return len(old)
+
+
+def download(t, rel, dest):
+    """Eine Sicherung vom Server holen (zum Einspielen). rel = Pfad unterhalb des Oberordners (aus list_backups)."""
+    rel = str(rel or "")
+    if rel.startswith("remote:"):
+        rel = rel[len("remote:"):]
+    if ".." in rel.split("/") or rel.startswith("/"):
+        raise ValueError("Sicherung nicht gefunden")
+    _rc(["copyto", f"{REMOTE}:{t.get('folder') or SUB}/{rel}", str(dest)], timeout=3600)
+
+
+# ------------------------------------------------------------------ Liste fürs Dashboard (zwischengespeichert)
+_cache = {"key": None, "at": 0.0, "list": [], "error": None, "busy": False}
+
+
+def cached(t, pattern, max_age=600):
+    """Liste aus dem Zwischenspeicher; ist sie älter als max_age, im Hintergrund neu holen (das Dashboard fragt alle
+    15 s – der Server soll davon nichts merken)."""
+    import threading
+    import time
+    key = (t.get("rtype"), t.get("host"), t.get("port"), t.get("user"), t.get("folder"))
+    if _cache["key"] != key:
+        _cache.update(key=key, at=0.0, list=[], error=None)
+    try:                                                  # neue Sicherung (auch vom Zeitplaner): Liste gleich neu holen
+        newer = (BASE / "data" / "backup_state.json").stat().st_mtime > _cache["at"]
+    except OSError:
+        newer = False
+    if (newer or time.time() - _cache["at"] > max_age) and not _cache["busy"]:
+        _cache["busy"] = True
+
+        def run():
+            try:
+                _cache.update(list=list_backups(t, pattern, strict=True), error=None)
+            except Exception as e:
+                _cache.update(error=str(e))
+            finally:
+                _cache.update(at=time.time(), busy=False)
+        threading.Thread(target=run, daemon=True).start()
+    return list(_cache["list"]), _cache["error"]
+
+
+def invalidate():
+    _cache["at"] = 0.0

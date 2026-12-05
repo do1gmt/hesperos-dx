@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.8.94 – 2026-12-05
+
+- **Backup to a server or cloud:** new target *Server / Cloud* under *System → Backup → Where to back up* –
+  FTP, FTPS, SFTP or Nextcloud, through `rclone` (now part of the package list, installed by the update). Type and
+  port are chosen from a list; *Check and use* writes and deletes a test file before the target is taken, a failed
+  check keeps the previous target. Backups are streamed directly to the server (first `.part`, then renamed),
+  nothing touches the SD card; *keep N* also cleans up on the server; backups on the server (also of other
+  stations in the same folder) appear in the list and can be checked and restored.
+- Only the credentials are protected: the password lives obscured in `config/.remote_backup.conf` (mode 600), not
+  in the settings, the log, the dashboard or backups. Log entries carry only the type and a short reason, no
+  address or user.
+- New `bin/remote.py`; `POST /api/storage/remote`, `/api/storage/remote/test`, `/api/storage/remote/forget`.
+  Self-test section 152.
+
 ## 1.8.93 – 2026-12-05
 
 - **Narrow SSTV modes (MMSSTV):** the decoder reads MP73-N, MP110-N, MP140-N, MC110-N, MC140-N and MC180-N –

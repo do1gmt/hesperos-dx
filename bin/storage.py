@@ -92,7 +92,8 @@ def _settings():
 
 
 def target(settings=None):
-    """Gewähltes Ziel aus den Einstellungen: {"kind": "usb"|"nas"|"", "uuid", "label", "share", "user", "domain"}."""
+    """Gewähltes Ziel aus den Einstellungen: {"kind": "usb"|"nas"|"remote"|"", "uuid", "label", "share", "user", "domain"}
+    – bei „remote“ (1.8.94) außerdem rtype, host, port, folder, insecure (Passwort nie hier, siehe remote.py)."""
     s = settings if settings is not None else _settings()
     t = dict(((s.get("auto_backup") or {}).get("target")) or {})
     t.setdefault("kind", "")
@@ -475,18 +476,35 @@ def checked_path(path):
     return p
 
 
+def _remote_status(t):
+    """Server/Cloud (1.8.94): nur ob eingerichtet und ob es zuletzt ging – nie das Passwort."""
+    import remote as RM
+    out = {"rclone": RM.have(), "types": {k: {"name": v[0], "port": v[1]} for k, v in RM.TYPES.items()}}
+    if t.get("kind") == "remote":
+        _, err = RM.cached(t, BACKUP_RE)
+        out.update(password=RM.has_password(), configured=RM.CONF.exists(), error=err, dir=RM.host_dir(t))
+    return out
+
+
 def status(settings=None):
     t = target(settings)
     st = read_state()
     usb_on, nas_on = mounted(USB_MP), mounted(NAS_MP)
+    backups = list_backups()
+    if t.get("kind") == "remote":
+        import remote as RM
+        rl, _ = RM.cached(t, BACKUP_RE)
+        backups = sorted(backups + rl, key=lambda x: backup_stamp(x["name"]), reverse=True)
     return {
-        "target": {k: t.get(k) for k in ("kind", "uuid", "label", "share", "user", "domain")},
+        "target": {k: t.get(k) for k in ("kind", "uuid", "label", "share", "user", "domain",
+                                         "rtype", "host", "port", "folder", "insecure")},
         "usb": {"mounted": usb_on, "free_gb": _free_gb(USB_MP) if usb_on else None, "ejected": bool(st.get("ejected")),
                 "error": st.get("usb_error"), "dir": str(host_dir(USB_MP))},
         "nas": {"mounted": nas_on, "free_gb": _free_gb(NAS_MP) if nas_on else None, "error": st.get("nas_error"),
                 "dir": str(host_dir(NAS_MP))},
         "drives": drives(),
-        "backups": list_backups(),
+        "remote": _remote_status(t),
+        "backups": backups,
         "helper": Path(HELPER).exists(),
         "host": socket.gethostname(),
     }

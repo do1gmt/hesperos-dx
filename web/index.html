@@ -816,7 +816,7 @@
           <select id="bkSecrets"><option value="none">nicht mitsichern</option><option value="encrypted">verschlüsselt mitsichern</option></select></label>
         <div class="actions"><a class="btn" id="bkDownload" href="#" download>↓ Sicherung herunterladen</a></div>
         <h3>Wohin sichern</h3>
-        <p class="hint">Nicht auf die Speicherkarte selbst – bei einem Kartenausfall wäre die Sicherung mit weg. USB-Stick oder Festplatte (FAT32, exFAT, NTFS oder ext4 – es wird nichts formatiert) oder eine Netzwerkfreigabe.</p>
+        <p class="hint">Nicht auf die Speicherkarte selbst – bei einem Kartenausfall wäre die Sicherung mit weg. USB-Stick oder Festplatte (FAT32, exFAT, NTFS oder ext4 – es wird nichts formatiert), eine Netzwerkfreigabe oder ein Server (FTP, SFTP, Nextcloud).</p>
         <p class="hint" id="stoTarget"></p>
         <div id="stoDrives"><div class="muted">–</div></div>
         <details class="sto-nas" id="stoNasBox"><summary><b>Netzwerkfreigabe</b> (NAS, FRITZ!Box, Windows-Freigabe) <small class="muted" id="stoNasSum"></small></summary>
@@ -827,6 +827,19 @@
           </div>
           <div class="actions"><button class="btn" id="nasUse" type="button">Verbinden und verwenden</button><button class="btn btn-danger" id="nasForget" type="button" hidden>Trennen</button></div>
           <p class="hint">Das Passwort liegt nur auf dem Pi und ist nur für root lesbar – es steht nicht in den Einstellungen und nicht in Sicherungen. Mehrere Hesperos-DX-Stationen können dieselbe Freigabe (und denselben Stick) benutzen, jeder bekommt einen eigenen Ordner.</p>
+        </details>
+        <details class="sto-nas" id="stoRemBox"><summary><b>Server / Cloud</b> (FTP, SFTP, Nextcloud) <small class="muted" id="stoRemSum"></small></summary>
+          <div class="filter-grid">
+            <label class="field"><span>Art</span><select id="remType"><option value="sftp">SFTP (SSH)</option><option value="ftps">FTPS (FTP mit TLS)</option><option value="ftp">FTP (unverschlüsselt)</option><option value="nextcloud">Nextcloud</option></select></label>
+            <label class="field" title="Rechnername oder IP, ohne Benutzer. Nextcloud: die Adresse, unter der du Nextcloud im Browser öffnest, z. B. cloud.example.org oder 192.168.178.20/nextcloud"><span>Adresse</span><input id="remHost" type="text" placeholder="192.168.178.20" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+            <label class="field"><span>Port</span><select id="remPort"></select></label>
+            <label class="field"><span>Benutzer</span><input id="remUser" type="text" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+            <label class="field" title="Leer lassen = gespeichertes Passwort weiterverwenden. Nextcloud: am besten ein eigenes App-Passwort (Einstellungen → Sicherheit)"><span>Passwort</span><input id="remPass" type="password" autocomplete="new-password"></label>
+            <label class="field" title="Ordner auf dem Server; darin bekommt jeder Pi einen eigenen Unterordner"><span>Ordner</span><input id="remFolder" type="text" value="HesperosDX-Sicherungen" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+          </div>
+          <label class="check" id="remInsecureRow"><input type="checkbox" id="remInsecure"> Zertifikat nicht prüfen (FRITZ!Box oder eigener Server mit selbst ausgestelltem Zertifikat)</label>
+          <div class="actions"><button class="btn" id="remUse" type="button">Prüfen und verwenden</button><button class="btn" id="remTest" type="button" hidden>Verbindung prüfen</button><button class="btn btn-danger" id="remForget" type="button" hidden>Trennen</button></div>
+          <p class="hint" id="remHint">Die Sicherung geht direkt über das Netz zum Server – auf der Speicherkarte entsteht dabei nichts. Das Passwort liegt nur auf dem Pi (nur für Hesperos DX lesbar), nicht in den Einstellungen, nicht im Protokoll und nicht in Sicherungen – nach einem Neuaufsetzen einmal neu eintragen.</p>
         </details>
         <div class="save-note" id="stoNote" aria-live="polite"></div>
         <h3>Automatisch sichern</h3>
