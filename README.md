@@ -86,6 +86,9 @@ shortwave.
   older than 12 h; after a failed attempt again after 5, 10, then every 30 minutes; *Fetch orbital elements now*
   below the pass list. A satellite whose elements no longer propagate (usually decayed) is skipped with a notice
   instead of breaking the plan.
+- **Pass list:** show the next 2, 3, 5, 7, 10, 15 or 25 passes or all of the next 24 h. Selected satellites (the
+  ones that are recorded) are marked in colour; with *also satellites not selected* the other satellites' passes
+  are listed in between, greyed out and never recorded – computed in the background only while the list is open.
 - Recording starts 15 s before AOS; the Doppler shift is corrected every 0.1 s per channel.
 - ISS: SSTV on 437.550 and 145.800 MHz, the 437.800 FM repeater, the 145.825 APRS digipeater.
 - FM and linear-transponder satellites (SO-50, AO-123, AO-91, PO-101, AO-7, FO-29, RS-44, MO-122, …)
@@ -116,6 +119,8 @@ shortwave.
   open notices and the Pi – every tile leads to its tab), *Reception* (Scan · Live · Satellites · Events), *Heard* (Hits · Stations · MeshCore · Broadcast & interference),
   *System* (State · Devices & network · Maintenance · Log) and *Settings*. The last section of every tab is kept in
   the view profile; a link to a card (e.g. from a notice) opens its tab and section.
+  Folded cards load nothing from the Pi; a card loads when it is unfolded, and refreshes only while it is open
+  (cards that show a summary in their title line load once when their tab opens).
 - Scan history with paging, a readable event log, scan duration estimate, adjustable scan raster,
   satellite priorities, mail and push notifications (also when the Pi gets a new IP address or network).
 - Hits: "new in last run" counts the hits of the last completed run; tapping it (or the number on the *Hits*

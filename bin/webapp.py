@@ -2615,9 +2615,9 @@ _sat_lock = threading.Lock()
 SAT_STATE_TEXT = {"running": "nimmt auf", "evaluating": "wird ausgewertet", "cancelled": "abgebrochen", "done": "aufgenommen", "error": "Fehler", "skipped": "übersprungen"}
 
 
-def sat_passes():
+def sat_passes(others=False):
     """Überflüge der gewählten Satelliten mit Aufnahmeplan und Ergebnis (2 min zwischengespeichert,
-    nur ein Thread rechnet)."""
+    nur ein Thread rechnet). others: auch die übrigen Satelliten zum Anschauen (nur bei offener Überflugliste)."""
     import satellites as SAT
     st = load_settings()
     seg = (st.get("selected_segments") or {}).get("Satelliten") or ["all"]
@@ -2676,7 +2676,17 @@ def sat_passes():
         elif p["los"] < now:
             q["result"] = {"state": "missed", "text": "nicht aufgenommen" if p.get("rec_start") else "übersprungen"}
         passes.append(q)
-    return dict(res, passes=passes, nesdr=bool((st.get("hardware") or {}).get("rtlsdr", {}).get("present")),
+    # alle übrigen Satelliten nur zum Anschauen (1.8.83) – ausgewählte stehen farbig in der Liste
+    try:
+        if not others:
+            raise LookupError
+        import satellites as SAT
+        sel = {SAT.BY_ID[i]["norad"] for i in ids if i in SAT.BY_ID and SAT.eff_prio(i, prio) > 0}
+        others, others_pending = _other_passes(sel, st)
+    except Exception:
+        others, others_pending = [], False
+    return dict(res, passes=passes, others=others, others_pending=others_pending,
+                nesdr=bool((st.get("hardware") or {}).get("rtlsdr", {}).get("present")),
                 tle=SAT.tle_status(), tle_fetching=_tle_fetch["running"], tle_result=_tle_fetch["result"])
 
 
@@ -2753,6 +2763,33 @@ def overview():
             out["pi"] = None
         _ov_cache.update(t=time.time(), data=out)
         return out
+
+
+_sat_other = {"t": 0.0, "key": None, "data": [], "running": False}
+
+
+def _other_passes(skip, st):
+    """Überflüge der übrigen Satelliten (1.8.83): im Hintergrund gerechnet, 20 min gültig (Fenster 12 h zurück bis
+    36 h voraus, gezeigt werden 24 h). Bis zur ersten Rechnung leer – die Liste kommt bei der nächsten Abfrage."""
+    import satellites as SAT
+    key = (tuple(sorted(skip)), st.get("my_locator", ""), json.dumps(SAT.sat_limits(st)))
+    fresh = _sat_other["key"] == key and time.time() - _sat_other["t"] < 1200
+    if not fresh and not _sat_other["running"] and st.get("my_locator"):
+        _sat_other["running"] = True
+
+        def run():
+            try:
+                t0 = time.time() - 12 * 3600
+                data = SAT.other_passes(set(skip), st.get("my_locator", ""), t0, 48, settings=st)
+                _sat_other.update(t=time.time(), key=key, data=data)
+            except Exception as e:
+                APPLOG.log("WARN", "webapp", "sat_other_failed", error=f"{type(e).__name__}: {e}")
+            finally:
+                _sat_other["running"] = False
+        threading.Thread(target=run, daemon=True).start()
+    now = time.time()
+    data = _sat_other["data"] if _sat_other["key"] == key else []
+    return [p for p in data if now - 12 * 3600 < p["los"] and p["aos"] < now + 24 * 3600], not fresh
 
 
 _tle_fetch = {"running": False, "result": None}
@@ -3138,7 +3175,7 @@ class Handler(BaseHTTPRequestHandler):
                     pass
                 return self.send_json(st_)
             if path == "/api/sat/passes":
-                return self.send_json(sat_passes())
+                return self.send_json(sat_passes(others=qs.get("others") == "1"))
             if path == "/api/sat/track":
                 # Bahn eines Überflugs für die Himmelsansicht und die Karte (🛰 in der Überflugliste)
                 import satellites as SAT

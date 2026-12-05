@@ -931,6 +931,40 @@ def visible_window(tracker, p, horizon):
     return cross(p["aos"], p["max_t"], True), cross(p["max_t"], p["los"], False)
 
 
+def other_passes(skip_norads, locator, t_from, hours, min_el=10.0, settings=None):
+    """Überflüge der nicht gewählten Satelliten – nur zum Anzeigen in der Überflugliste (1.8.83), nie im Plan.
+    Ein Eintrag je Objekt und Überflug, mit allen Kanälen des Objekts. Ohne Netz (fetch=False), Fehler je Satellit
+    werden übersprungen."""
+    try:
+        lat, lon = locator_to_latlon(locator)
+        import sgp4  # noqa: F401
+    except (ValueError, ImportError):
+        return []
+    tles, _st = load_tles(fetch=False)
+    horizon, _min = sat_limits(settings)
+    by_norad = {}
+    for x in SATELLITES:
+        if x["norad"] not in skip_norads:
+            by_norad.setdefault(x["norad"], []).append(x)
+    out = []
+    for norad, chans in by_norad.items():
+        if norad not in tles:
+            continue
+        tr = Tracker(tles[norad], lat, lon)
+        try:
+            for q in passes(tr, t_from, hours, min_el):
+                vis = visible_window(tr, q, horizon)
+                if vis is None:
+                    continue
+                out.append(dict(q, aos=vis[0], los=vis[1], key=f"{norad}_{int(q['aos']) // 60}", norad=norad,
+                                name=OBJECTS.get(norad, chans[0]["label"]), other=True,
+                                channels=[c["id"] for c in chans], labels=[c["label"] for c in chans],
+                                center_hz=chans[0]["center_hz"], kind=chans[0]["kind"], id=chans[0]["id"]))
+        except Exception:
+            continue
+    return sorted(out, key=lambda x: x["aos"])
+
+
 def upcoming(selected_ids, locator, hours=24.0, min_el=10.0, fetch=True, past_s=3 * 3600, prio=None, settings=None):
     """Überflüge der gewählten Kanäle mit Aufnahmeplan. Ein Eintrag je Satellit und Überflug,
     dazu die geplanten Aufnahmen ('recordings'). prio: Prioritäten aus den Einstellungen.

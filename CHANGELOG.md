@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.8.83 – 2026-12-05
+
+- **New structure, step 3 – folded cards load when opened:** a card only asks the Pi for its data while it is open
+  (its tab and section shown, not folded, page visible). Unfolding a card or switching the section loads it; the
+  regular refreshes (system live values every 5 s, history, status, sticks, PSK Reporter, storage, Live images,
+  EiBi lists, publishing) run only for open cards. Cards whose title line shows a summary (system updates, PSK
+  Reporter, EiBi, Live images) load once when their tab opens, even folded. Cards whose data decide whether they
+  appear at all (MeshCore, Wi-Fi, update, radio weather, calendar) load as before. Coming back to the page reloads
+  all open cards.
+- **Pass list shorter and complete:** choose how many passes to show – 2, 3, 5 (default), 7, 10, 15, 25 or all of
+  the next 24 h (the old "all 24 h" setting is taken over); with "show past" the same number of past passes. Selected
+  satellites are marked in colour (teal bar and name). New *also satellites not selected* (on by default): the
+  passes of all other satellites appear in between, greyed out, "not selected", never in the recording plan.
+  They are computed in a background thread only while the pass list is open (`/api/sat/passes?others=1`), valid
+  for 20 minutes; the next pass on Overview and on the scan page still counts selected satellites only.
+- The logo's tooltip says *Overview*.
+- Self-test section 141.
+
 ## 1.8.82 – 2026-12-05
 
 - **New structure, step 2 – start tab *Overview*:** the most important things at a glance, as tiles: *Now* (scan

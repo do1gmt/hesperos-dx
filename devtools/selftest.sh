@@ -5087,7 +5087,7 @@ SM._ts_cache["t"] -= 16
 assert SM.time_sync() is True and len(calls) == 2
 src = Path(sys.argv[1]); js = (src / "web" / "app.js").read_text(); html = (src / "web" / "index.html").read_text()
 assert '"time_sync": time_sync()' in (src / "bin" / "sysmon.py").read_text()
-assert "s.time_sync !== sysTimeSync) loadSystem()" in js and "setInterval(() => { if (sysVisible()) loadSystem(); }, 30000)" in js
+assert "s.time_sync !== sysTimeSync) loadSystem()" in js and "setInterval(() => { if (panelOpen('panel-system')) loadSystem(); }, 30000)" in js   # nur offene Karte (1.8.83)
 assert 'id="sysStamp"' in html and 'id="sysReload"' in html and "$('sysReload').addEventListener('click'" in js
 for ev in ("document.addEventListener('visibilitychange', comeBack)", "window.addEventListener('online', comeBack)", "window.addEventListener('focus', comeBack)"):
     assert ev in js, ev
@@ -5358,6 +5358,56 @@ for target in ("scan:scan", "scan:sat", "hits", "stations:stationen", "stations:
 assert '<section class="view" data-view="scan" hidden>' in html
 assert "sessionStorage.getItem('view')" in js and "|| 'overview');" in js and "if (name === 'overview') setTimeout(loadOverview, 0); else clearTimeout(ovTimer);" in js
 assert "if (!document.hidden) {" in js and "ovTimer = setTimeout(loadOverview, 30000);" in js and '"/api/overview"' in (src / "bin" / "webapp.py").read_text()
+PY
+
+echo "== 141 Neue Struktur, Schritt 3: zugeklappte Karten laden erst beim Öffnen; Überflugliste kürzbar, alle Satelliten, ausgewählte farbig"
+(cd bin && timeout 60 python3 - "$SRC" <<'PY') && ok "übrige Satelliten nur auf Wunsch (?others=1), im Hintergrund, 20 min gültig, nie im Plan, Fenster 24 h; Anzahl 2/3/5/7/10/15/25/alle mit Übernahme von „alle 24 h“; ausgewählte farbig; Karten laden nur offen (Kopf-Zusammenfassung einmal), Aufklappen lädt nach, Takte nur bei offener Karte" || bad "Karten laden offen, Überflugliste"
+import json, re, sys, time
+from pathlib import Path
+import satellites as SAT, webapp as W
+L1 = "1 25544U 98067A   20316.41516162  .00001589  00000+0  36499-4 0  9995"
+L2 = "2 25544  51.6454 339.9628 0001882  94.8340 265.2864 15.49409479254842"
+orig = SAT.load_tles
+SAT.load_tles = lambda fetch=True, force=False: ({25544: ["ISS", L1, L2], 43017: ["AO-91", L1.replace("25544", "43017"), L2.replace("25544", "43017")]}, {})
+try:
+    t0 = 1605128580 - 6 * 3600
+    oth = SAT.other_passes({43017}, "JN58", t0, 24)
+    assert oth and all(p["norad"] == 25544 and p["other"] for p in oth), oth[:1]
+    assert {"iss", "iss_sstv70"} <= set(oth[0]["channels"]) and oth == sorted(oth, key=lambda p: p["aos"])
+    assert SAT.other_passes({25544, 43017}, "JN58", t0, 24) == [] and SAT.other_passes(set(), "kein", t0, 24) == []
+finally:
+    SAT.load_tles = orig
+# Hintergrund-Rechnung: erste Abfrage leer und „pending“, danach aus dem Zwischenspeicher; Fenster 24 h
+W._sat_other.update(t=0.0, key=None, data=[], running=False)
+calls = []
+SAT.other_passes = lambda skip, loc, t_from, hours, min_el=10.0, settings=None: calls.append((sorted(skip), loc, hours)) or [
+    {"norad": 1, "aos": time.time() + 600, "los": time.time() + 1200, "other": True},
+    {"norad": 1, "aos": time.time() + 30 * 3600, "los": time.time() + 30 * 3600 + 600, "other": True}]
+st = {"my_locator": "JN58"}
+d, pend = W._other_passes({25544}, st)
+assert pend                                                  # erste Abfrage: wird gerade gerechnet
+for _ in range(50):
+    if not W._sat_other["running"]:
+        break
+    time.sleep(0.05)
+d, pend = W._other_passes({25544}, st)
+assert len(d) == 1 and not pend and calls == [([25544], "JN58", 48)], (d, calls)
+W._other_passes({25544}, st); assert len(calls) == 1                  # zwischengespeichert, kein zweites Rechnen
+src = Path(sys.argv[1]); html = (src / "web" / "index.html").read_text(); js = (src / "web" / "app.js").read_text()
+wp = (src / "bin" / "webapp.py").read_text(); pj = (src / "web" / "prefs.js").read_text()
+assert 'return self.send_json(sat_passes(others=qs.get("others") == "1"))' in wp and "if not others:" in wp
+sel = html[html.index('<select id="satCount">'):html.index('</select>', html.index('<select id="satCount">'))]
+assert re.findall(r'value="(\w+)"', sel) == ["2", "3", "5", "7", "10", "15", "25", "all"]
+assert 'id="satShowAll"' not in html and 'id="satOthers"' in html and "'sat.count', 'sat.others'," in pj
+assert "localStorage.getItem('satShowAll') === '1' ? 'all' : '5'" in js and "p.other ? 'sat-other' : 'sat-sel'" in js
+assert "if (p.other) plan = '<span class=\"muted\">nicht ausgewählt</span>';" in js
+# Laden nur offener Karten
+assert "const panelOpen = id => panelShown(id) && !$(id).classList.contains('folded');" in js
+assert "document.addEventListener('layoutchange', () => lazyRun());" in js and "lazyDone = new Set(); setTimeout(() => lazyRun(), 0);" in js
+assert "[['panel-stations-4'], () => loadActivity()]" in js and "[['panel-sysupd'], () => loadSysupd(), 1]" in js
+assert "loadStations(); loadActivity(); loadFm(); loadInterf();" not in js and "sysVisible()) loadSysLive()" not in js
+assert "if (panelOpen('panel-hist')) loadHistory();" in js and "if (panelOpen('panel-liveimg')) loadLiveImgs();" in js
+assert ".sat-sel" in (src / "web" / "style.css").read_text() and "'sat_other_failed':" in js
 PY
 
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt

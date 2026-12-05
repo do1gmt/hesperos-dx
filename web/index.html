@@ -17,7 +17,7 @@
 <body>
 <header class="topbar">
   <div class="topbar-inner">
-    <a class="brand" id="brandHome" href="/" title="Zur Startseite (Scan)"><img class="brand-icon" src="/static/icon.svg" alt="" width="28" height="28"><span class="brand-name">Hesperos <em>DX</em></span><small class="brand-tag no-i18n">Ham Radio Watch</small><small class="brand-ver no-i18n" id="appVer"></small></a>
+    <a class="brand" id="brandHome" href="/" title="Zur Startseite (Übersicht)"><img class="brand-icon" src="/static/icon.svg" alt="" width="28" height="28"><span class="brand-name">Hesperos <em>DX</em></span><small class="brand-tag no-i18n">Ham Radio Watch</small><small class="brand-ver no-i18n" id="appVer"></small></a>
     <button type="button" class="update-pill" id="updatePill" hidden title="Neue Version verfügbar – zum Update (System)">⬆ <span class="no-i18n" id="updatePillVer"></span></button>
     <button type="button" class="notice-pill" id="noticePill" hidden title="Hinweise ansehen (System → Hinweise)">⚠ <span id="noticeCount">0</span></button>
     <div class="status-pill" id="statusPill"><span class="dot"></span><span id="statusPillText">Verbinde …</span></div>
@@ -183,7 +183,8 @@
         </div>
         <div class="row pager-row">
           <label class="check"><input type="checkbox" id="satShowPast"> vergangene zeigen</label>
-          <label class="check"><input type="checkbox" id="satShowAll"> alle 24 h</label>
+          <label class="field"><span>Anzeigen</span><select id="satCount"><option value="2">2</option><option value="3">3</option><option value="5">5</option><option value="7">7</option><option value="10">10</option><option value="15">15</option><option value="25">25</option><option value="all">alle 24 h</option></select></label>
+          <label class="check"><input type="checkbox" id="satOthers"> auch nicht ausgewählte Satelliten</label>
         </div>
         </div>
         <p class="hint" id="satFoot"></p>

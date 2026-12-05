@@ -342,6 +342,12 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
 .sat-table td, .runs-table td { vertical-align: top; }
 .sat-table small, .runs-table small { font-size: .75rem; }
 #satPasses tr.sat-past td { opacity: .65; }
+/* ausgewählte Satelliten farbig, die übrigen nur zum Anschauen (1.8.83) */
+#satPasses tr.sat-sel td:first-child { box-shadow: inset 3px 0 0 var(--teal); padding-left: .6rem; }
+#satPasses tr.sat-other td:first-child { padding-left: .6rem; }
+#satPasses tr.sat-sel td:first-child b { color: var(--teal); }
+#satPasses tr.sat-other td { color: var(--muted); }
+#satPasses tr.sat-other td:first-child b { font-weight: 500; }
 .runs-table .n { font-size: .72rem; color: var(--amber); }
 .run-why { font-size: .72rem; color: var(--muted); max-width: 18em; overflow-wrap: anywhere; }
 .loglist { max-height: 70vh; }

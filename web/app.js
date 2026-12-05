@@ -1655,7 +1655,7 @@
     // 1.8.42: Ereignisse ohne Beschreibung (sonst stand im Protokoll der Rohname)
     'mesh_connected': 'Mesh: verbunden', 'mesh_lost': 'Mesh: Verbindung weg', 'mesh_no_access': 'Mesh: kein Zugriff auf den Node', 'mesh_no_answer': 'Mesh: Gerät antwortet nicht', 'mesh_stopped': 'Mesh: beendet', 'mesh_msg': 'Mesh-Nachricht', 'mesh_open_failed': 'Mesh: Gerät ließ sich nicht öffnen', 'mesh_start_failed': 'Mesh ließ sich nicht starten', 'mesh_port_set': 'Mesh: Anschluss gewählt', 'mesh_alert_failed': 'Mesh-Warnung ließ sich nicht melden', 'mesh_set': 'Mesh-Node eingestellt', 'mesh_set_failed': 'Mesh-Node ließ sich nicht einstellen', 'mesh_clock_set': 'Mesh: Uhr des Nodes gestellt', 'mesh_sent': 'Mesh: Nachricht gesendet', 'afutools_set': 'afu.tools: Einstellung geändert', 'afutools_repeaters': 'afu.tools: Relais abgerufen', 'afutools_failed': 'afu.tools: Abruf fehlgeschlagen', 'afutools_qth': 'afu.tools: Locator nachgefragt', 'afutools_wx': 'afu.tools: Funkwetter abgerufen', 'afutools_cal': 'afu.tools: Contest- und DX-Kalender abgerufen', 'afutools_spots': 'afu.tools: seltene DX-Spots abgerufen', 'afutools_los': 'afu.tools: Sichtlinie zu Relais berechnet', 'mesh_advert_sent': 'Mesh: Advert versendet', 'mesh_clock_failed': 'Mesh: Uhr ließ sich nicht stellen', 'mesh_server_connected': 'Mesh: Repeater/Room-Server verbunden', 'mesh_room_login': 'Mesh: am Room-Server angemeldet', 'mesh_room_login_failed': 'Mesh: Anmeldung am Room-Server abgelehnt', 'mesh_server_set': 'Mesh: Server eingestellt', 'mesh_server_set_failed': 'Mesh: Server ließ sich nicht einstellen',
     'analysis_skipped': 'Auswertung übersprungen', 'auto_backup': 'Automatische Sicherung', 'backup_now': 'Sicherung von Hand', 'decode_skipped': 'Dekodieren übersprungen', 'stick_main_auto': 'Stick automatisch Haupt-Stick', 'stick_new': 'Neuer Stick erkannt', 'stick_serial_written': 'Seriennummer geschrieben', 'stick_unsupported': 'Gerät nicht unterstützt', 'check_failed': 'Prüfung fehlgeschlagen', 'internet_back': 'Internet wieder da', 'network_changed': 'Netz gewechselt', 'live_gap': 'Live: Lücke im Empfang', 'live_heard_failed': 'Live: Gehörte nicht gespeichert', 'live_recorded': 'Live: Aufnahme gespeichert', 'live.start_failed': 'Live ließ sich nicht starten', 'watch_loop_failed': 'Dauerwache: Fehler', 'watch_off': 'Dauerwache aus', 'watch_on': 'Dauerwache an', 'watch_restarted': 'Dauerwache neu gestartet', 'outbox_sent': 'Nachgeholte Nachrichten verschickt', 'test_mail_sent': 'Test-Mail verschickt', 'test_push_sent': 'Test-Push verschickt', 'sstv_upload_failed': 'SSTV-Bild: Upload fehlgeschlagen', 'sstv_uploaded': 'SSTV-Bild hochgeladen', 'rds_decoded': 'RDS dekodiert', 'rds_failed': 'RDS: Fehler', 'rundir_recreated': 'Arbeitsordner neu angelegt', 'pass_stick_restart': 'Überflug: Stick neu gestartet', 'publish_prepare_failed': 'Überflug: Webseiten-Upload nicht vorbereitet', 'waterfall_failed': 'Wasserfall ließ sich nicht erzeugen', 'band_summary_failed': 'Bandübersicht: Fehler', 'fm_watch_failed': 'UKW-Beobachtung: Fehler', 'pmsdr_fifo_reconnect': 'PMSDR: Datenstrom neu verbunden', 'pmsdr_input_set': 'PMSDR: Eingang umgestellt', 'rtl_orphans_killed': 'Verwaiste RTL-Prozesse beendet', 'run_exception': 'Scan: unerwarteter Fehler', 'scan_yielded': 'Scan gibt den Stick frei', 'health_failed': 'Selbstprüfung: Fehler', 'publish_failed': 'Webseiten-Upload: Fehler', 'restore_done': 'Sicherung eingespielt', 'restore_failed': 'Einspielen fehlgeschlagen', 'restore_stick_adopt_failed': 'Einspielen: Stick nicht übernommen', 'restore_stick_adopted': 'Einspielen: Stick übernommen', 'satellite_arming': 'Satelliten werden scharfgeschaltet', 'satellite_watchdog': 'Überflug hängt – beendet', 'scan_yield_requested': 'Scan soll den Stick freigeben', 'settings_unreadable': 'Einstellungen nicht lesbar', 'sticks_failed': 'Sticks: Fehler', 'sysmon_failed': 'Systemwerte: Fehler', 'reboot_requested': 'Neustart angefordert', 'restart_requested': 'Dienst-Neustart angefordert', 'dir_move_failed': 'Programmordner nicht umgezogen', 'dir_move_skipped': 'Programmordner-Umzug ausgelassen', 'dir_moved': 'Programmordner umgezogen', 'hostname_change_failed': 'Rechnername nicht geändert', 'hostname_changed': 'Rechnername geändert', 'hostname_notice_failed': 'Rechnername: Hinweis fehlgeschlagen', 'services_rename_failed': 'Dienste nicht umbenannt', 'services_renamed': 'Dienste umbenannt', 'backup_dir_move_failed': 'Sicherungsordner nicht umgezogen', 'backup_dir_rename_failed': 'Sicherungsordner nicht umbenannt', 'backup_dir_renamed': 'Sicherungsordner umbenannt', 'update_failed': 'Update fehlgeschlagen', 'auto_backup_set': 'Automatische Sicherung eingestellt', 'backup_downloaded': 'Sicherung heruntergeladen', 'backup_from_target': 'Sicherung vom Ziel eingespielt', 'backup_target_nas': 'Sicherungsziel: Netzwerkfreigabe', 'backup_target_nas_removed': 'Netzwerkfreigabe entfernt', 'backup_target_usb': 'Sicherungsziel: USB-Stick', 'backup_uploaded': 'Sicherung hochgeladen', 'backup_usb_ejected': 'USB-Stick ausgeworfen', 'diagnose_downloaded': 'Diagnose heruntergeladen', 'eibi_refresh_failed': 'EiBi: Herunterladen fehlgeschlagen', 'eibi_uploaded': 'EiBi-Liste hochgeladen', 'follow_updated': 'Satelliten-Nachführung eingestellt', 'hf_device_updated': 'Kurzwellengerät eingestellt', 'interference_changed': 'Störlinie geändert', 'live_favorites_saved': 'Live-Favoriten gespeichert', 'location_confirmed': 'Standort bestätigt', 'publish_set': 'Webseiten-Upload eingestellt', 'restore_requested': 'Einspielen angefordert', 'satellites_armed_now': 'Satelliten sofort scharf', 'satellites_arming': 'Satelliten in 1 Minute scharf', 'scan_stop_requested': 'Scan-Abbruch angefordert', 'scheduler_dead_fallback': 'Zeitplaner antwortet nicht – Scan direkt gestartet', 'sstv_event_added': 'SSTV-Termin eingetragen', 'sstv_event_deleted': 'SSTV-Termin gelöscht', 'sstv_events_failed': 'SSTV-Termine: Abruf fehlgeschlagen', 'sstv_manual_queued': 'SSTV-Bild für die Webseite vorgemerkt', 'stick_updated': 'Stick-Einstellungen gespeichert', 'time_mode_set': 'Zeitangaben umgestellt', 'ui_prefs_failed': 'Ansicht-Profil: Fehler', 'update_started': 'Update gestartet', 'watchdog_ping_failed': 'Watchdog-Meldung fehlgeschlagen', 'webapp_stall': 'Dashboard hing kurz', 'webapp_stall_probe_failed': 'Dashboard-Hänger: Prüfung fehlgeschlagen', 'wifi_fallback_added': 'Ersatz-WLAN eingetragen', 'wifi_fallback_removed': 'Ersatz-WLAN entfernt', 'wsjtx_udp_set': 'Weitergabe im Netz (WSJT-X) eingestellt',
-    'notice_raised': 'Hinweis gemeldet', 'notice_resolved': 'Hinweis behoben', 'notice_event': 'Ereignis gemeldet', 'update_done': 'Update fertig', 'rescue.start': 'Notfallseite gestartet', 'sysupdate_checked': 'Systemupdates geprüft', 'sysupgrade_requested': 'Systemupdate angefordert', 'sysupgrade_started': 'Systemupdate gestartet', 'sysupgrade_done': 'Systemupdate fertig', 'sysupgrade_failed': 'Systemupdate fehlgeschlagen', 'sysupgrade_waiting': 'Systemupdate wartet auf eine freie Minute', 'sysupgrade_cancelled': 'Systemupdate nicht mehr angefordert', 'sysupgrade_start_failed': 'Systemupdate ließ sich nicht starten', 'reboot_after_update': 'Neustart nach Systemupdate', 'reboot_postponed': 'Neustart verschoben', 'reboot_done': 'Neustart nach Systemupdate erledigt', 'sysupdate_settings': 'Systemupdates eingestellt', 'sysupdate_failed': 'Systemupdates: Fehler', 'foreign_request_blocked': 'Anfrage einer fremden Webseite abgewiesen', 'backup_key_set': 'Passwort der Zugangsdaten gesetzt', 'backup_key_cleared': 'Passwort der Zugangsdaten gelöscht', 'live_image_keep': 'Bild aus Live behalten (★)', 'live_image_unkeep': 'Bild aus Live nicht mehr behalten', 'live_image_delete': 'Bild aus Live gelöscht', 'live_image_publish': 'Bild aus Live für die Webseite vorgemerkt', 'ui_prefs_replaced': 'Ansicht-Profil übernommen', 'ui_prefs_copied': 'Ansicht-Profil kopiert', 'backup_dir_moved': 'Sicherungsordner umgezogen', 'writewatch_failed': 'Schreib-Zählung: Fehler', 'db_keeper_failed': 'Ruhende Datenbank-Verbindung: Fehler', 'live_yield': 'Live hält kurz an', 'live_resumed': 'Live läuft weiter', 'auth_none': 'Dashboard ohne Passwort', 'live_thumb_failed': 'Vorschaubild ließ sich nicht erzeugen',
+    'notice_raised': 'Hinweis gemeldet', 'notice_resolved': 'Hinweis behoben', 'notice_event': 'Ereignis gemeldet', 'update_done': 'Update fertig', 'rescue.start': 'Notfallseite gestartet', 'sysupdate_checked': 'Systemupdates geprüft', 'sysupgrade_requested': 'Systemupdate angefordert', 'sysupgrade_started': 'Systemupdate gestartet', 'sysupgrade_done': 'Systemupdate fertig', 'sysupgrade_failed': 'Systemupdate fehlgeschlagen', 'sysupgrade_waiting': 'Systemupdate wartet auf eine freie Minute', 'sysupgrade_cancelled': 'Systemupdate nicht mehr angefordert', 'sysupgrade_start_failed': 'Systemupdate ließ sich nicht starten', 'reboot_after_update': 'Neustart nach Systemupdate', 'reboot_postponed': 'Neustart verschoben', 'reboot_done': 'Neustart nach Systemupdate erledigt', 'sysupdate_settings': 'Systemupdates eingestellt', 'sysupdate_failed': 'Systemupdates: Fehler', 'foreign_request_blocked': 'Anfrage einer fremden Webseite abgewiesen', 'backup_key_set': 'Passwort der Zugangsdaten gesetzt', 'backup_key_cleared': 'Passwort der Zugangsdaten gelöscht', 'live_image_keep': 'Bild aus Live behalten (★)', 'live_image_unkeep': 'Bild aus Live nicht mehr behalten', 'live_image_delete': 'Bild aus Live gelöscht', 'live_image_publish': 'Bild aus Live für die Webseite vorgemerkt', 'ui_prefs_replaced': 'Ansicht-Profil übernommen', 'ui_prefs_copied': 'Ansicht-Profil kopiert', 'backup_dir_moved': 'Sicherungsordner umgezogen', 'writewatch_failed': 'Schreib-Zählung: Fehler', 'db_keeper_failed': 'Ruhende Datenbank-Verbindung: Fehler', 'sat_other_failed': 'Überflüge der übrigen Satelliten: Fehler', 'live_yield': 'Live hält kurz an', 'live_resumed': 'Live läuft weiter', 'auth_none': 'Dashboard ohne Passwort', 'live_thumb_failed': 'Vorschaubild ließ sich nicht erzeugen',
     run_start: 'Scan gestartet', run_done: 'Scan fertig', run_failed: 'Scan fehlgeschlagen', run_cancelled: 'Scan abgebrochen',
     run_interrupted: 'Scan unterbrochen', schedule_start: 'Zeitplan beginnt', schedule_end: 'Zeitplan endet', schedule_live_yield: 'Zeitplan: Live hält kurz an', schedule_kick_skipped: 'Zeitplan: Scan zu Beginn ausgelassen',
     satellite_live_yield: 'Überflug: Live hält kurz an', live_yield: 'Live angehalten', live_resumed: 'Live läuft weiter', watch_yield: 'Dauerwache angehalten', watch_resumed: 'Dauerwache läuft weiter',
@@ -1975,6 +1975,33 @@
   $('ovGrid').addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('.ov-tile[data-ov]')) { e.preventDefault(); e.target.click(); } });
   document.addEventListener('visibilitychange', () => { if (!document.hidden && curView === 'overview') loadOverview(); });
 
+  // ---------- Karten laden erst, wenn sie offen sind (1.8.83) ----------
+  // Eine Karte ist offen: ihr Reiter ist sichtbar, sie ist nicht eingeklappt, gehört zum gewählten Unterreiter und
+  // die Seite ist im Vordergrund. Zugeklappte Karten holen nichts vom Pi; beim Aufklappen (layoutchange) oder
+  // Wechsel des Unterreiters lädt die Karte nach. Karten, deren Daten erst entscheiden, ob sie überhaupt erscheinen
+  // (MeshCore, WLAN, Update, Funkwetter, Kalender), laden wie bisher immer.
+  const panelShown = id => { const p = $(id); if (!p || document.hidden) return false; const v = p.closest('section.view');
+    return !!v && !v.hidden && !p.hidden && !p.classList.contains('sub-off'); };
+  const panelOpen = id => panelShown(id) && !$(id).classList.contains('folded');
+  const LAZY = [
+    [['panel-now', 'panel-pi', 'panel-procs'], () => loadSysLive()], [['panel-hist'], () => loadHistory()],
+    [['panel-system'], () => loadSystem()], [['panel-sticks'], () => loadSticks()], [['panel-backup'], () => loadBackup()],
+    [['panel-psk'], () => loadPsk(), 1], [['panel-services'], () => loadServices()], [['panel-sysupd'], () => loadSysupd(), 1],
+    [['panel-stations-1'], () => { fillStationBands(); loadStations(); }], [['panel-stations-4'], () => loadActivity()],
+    [['panel-stations-3'], () => loadFm()], [['panel-stations-2'], () => loadInterf()],
+    [['panel-sat'], () => loadSatPasses()], [['panel-eibi'], () => eibiList(), 1], [['panel-liveimg'], () => loadLiveImgs(), 1],
+    [['panel-eibiscan'], () => loadEibiScan(), 1]
+  ];   // 1 = Kopfzeile zeigt eine Zusammenfassung: einmal je Öffnen des Reiters laden, auch zugeklappt
+  let lazyDone = new Set();
+  function lazyRun(again) {
+    LAZY.forEach(([ids, fn, head], i) => {
+      if (!again && lazyDone.has(i)) return;
+      if (!ids.some(panelOpen) && !(head && !lazyDone.has(i) && ids.some(panelShown))) return;
+      lazyDone.add(i);
+      try { const r = fn(); if (r && r.catch) r.catch(() => {}); } catch (e) { /* nächste Runde */ }
+    });
+  }
+  document.addEventListener('layoutchange', () => lazyRun());
   const NAV = {
     empfang: [{ view: 'scan', sub: 'scan', de: 'Scan', en: 'Scan' }, { view: 'live', de: 'Live', en: 'Live' },
               { view: 'scan', sub: 'sat', de: 'Satelliten', en: 'Satellites' }, { view: 'scan', sub: 'termine', de: 'Termine', en: 'Events' }],
@@ -2020,8 +2047,9 @@
     if (subs.length) { if (!subs.includes(sub)) sub = subs[0]; } else sub = null;
     curView = name; curSub = sub;
     if (sub) { mem[name] = sub; localStorage.setItem('nav.sub', JSON.stringify(mem)); }
-    if (name === 'live') setTimeout(() => { eibiList(); eibiNow(true); loadLiveImgs(); }, 0);
-    if (name === 'stations') setTimeout(() => { fillStationBands(); loadStations(); loadActivity(); loadFm(); loadInterf(); loadMesh(); }, 0);   // nach dem Start des Skripts
+    lazyDone = new Set(); setTimeout(() => lazyRun(), 0);            // nur offene Karten (1.8.83)
+    if (name === 'live') setTimeout(() => { eibiNow(true); }, 0);
+    if (name === 'stations') setTimeout(() => { loadMesh(); }, 0);   // entscheidet, ob MeshCore erscheint
     document.querySelectorAll('.view').forEach(v => v.hidden = v.dataset.view !== name);
     applySub(name, sub);
     const main = VIEW_MAIN[name];
@@ -2036,7 +2064,7 @@
     if (name === 'logs') loadLogs();
     if (name === 'hits') loadHits();
     if (name === 'scan') setTimeout(() => { loadRadioWx(); loadCalendar(); }, 0);
-    if (name === 'system') setTimeout(() => { loadSysLive(); loadHistory(); loadSystem(); loadSticks(); loadBackup(); loadPsk(); loadServices(); loadAntennas(); loadUpdate(); loadWifi(); loadSysupd(); }, 0);
+    if (name === 'system') setTimeout(() => { loadAntennas(); loadUpdate(); loadWifi(); }, 0);
   }
   document.querySelectorAll('.tabs-main button').forEach(b => b.addEventListener('click', e => {
     // die Zahl am Reiter „Gehört“ (neu im letzten Lauf) antippen: nur diese Treffer zeigen
@@ -2330,9 +2358,13 @@
   }
   $('calDxMore').addEventListener('click', () => { calDxAll = !calDxAll; loadCalendar(); });
 
+  let satOtherWait = 0;
   async function loadSatPasses() {
     const root = $('satPasses'); if (!root) return;
-    try { satData = await api('/api/sat/passes'); } catch (e) { return; }
+    // die übrigen Satelliten nur, wenn die Überflugliste offen ist und sie gewünscht sind (rechnet der Pi im Hintergrund)
+    const oth = $('satOthers').checked && panelOpen('panel-sat');
+    try { satData = await api('/api/sat/passes' + (oth ? '?others=1' : '')); } catch (e) { return; }
+    if (oth && satData.others_pending && satOtherWait < 5) { satOtherWait++; setTimeout(loadSatPasses, 4000); } else satOtherWait = 0;
     renderSatPasses();
     if ($('ssNext')) renderNextPass();
     if (!document.activeElement || !document.activeElement.dataset || !document.activeElement.dataset.satprio) renderSatPrio();
@@ -2373,18 +2405,20 @@
     }
     const t = x => tfmt(x, { date: false, label: false });
     const day = x => tday(x);
-    const showPast = $('satShowPast').checked, showAll = $('satShowAll').checked;
-    let list = (d.passes || []).filter(p => showPast || p.los > now);
-    // „vergangene zeigen“: die jüngsten 10 vergangenen und die nächsten Überflüge (nicht die ältesten)
-    if (!showAll) list = showPast ? [...list.filter(p => p.los <= now).slice(-10), ...list.filter(p => p.los > now).slice(0, 6)]
-                                  : list.slice(0, 10);
+    const showPast = $('satShowPast').checked, cnt = $('satCount').value, n = cnt === 'all' ? Infinity : Number(cnt) || 5;
+    // ausgewählte Satelliten farbig, die übrigen (nur zum Anschauen) dazwischen (1.8.83)
+    const oth = $('satOthers').checked ? (d.others || []) : [];
+    let list = [...(d.passes || []), ...oth].sort((a, b) => a.aos - b.aos).filter(p => showPast || p.los > now);
+    // Anzahl je Richtung: die nächsten n und mit „vergangene zeigen“ die jüngsten n vergangenen (nicht die ältesten)
+    list = [...list.filter(p => p.los <= now).slice(-n), ...list.filter(p => p.los > now).slice(0, n)];
     const MHz = id => { const s = (d.satellites || []).find(x => x.id === id); return s && s.center_hz ? (s.center_hz / 1e6).toFixed(3) : id; };
     root.innerHTML = list.map(p => {
       const live = p.aos <= now && p.los > now, past = p.los <= now;
       const ch = p.channels.map(c => MHz(c)).join(' + ');
       const dropped = (p.dropped || []).length ? `<br><small class="muted">nicht gleichzeitig: ${p.dropped.map(MHz).join(', ')}</small>` : '';
       let plan = '';
-      if (d.preview && !p.result) plan = `<span class="muted">${past ? 'nicht aufgenommen' : 'Vorschau – keine Aufnahme'}</span>`
+      if (p.other) plan = '<span class="muted">nicht ausgewählt</span>';
+      else if (d.preview && !p.result) plan = `<span class="muted">${past ? 'nicht aufgenommen' : 'Vorschau – keine Aufnahme'}</span>`
         + (p.below ? `<br><small class="muted">${esc(p.reason)}</small>` : '');
       else if (p.status === 'joined' && !p.result) plan = `<span class="ok">gemeinsam</span><br><small class="muted">${esc(p.reason)}</small>`;
       else if (p.result) {
@@ -2424,15 +2458,16 @@
       else if (p.status === 'partial') plan = `<span class="part">${t(p.rec_start)}–${t(p.rec_end)} ${tzLabel(toDate(p.rec_start))}</span><br><small class="muted">${esc(p.reason)}</small>`;
       else plan = p.prio <= 2 ? '<span class="muted">wenn Stick frei</span>' : '<span class="ok">voll</span>';
       const when = past ? `vor ${fmtSpan(now - p.los)}` : live ? 'läuft gerade' : 'in ' + fmtSpan(p.aos - now);
-      if (p.score != null && !p.below) {
+      if (p.score != null && !p.below && !p.other) {
         const parts = Object.entries(p.score_parts || {}).filter(([, v]) => v).map(([k, v]) => `${k} ${v > 0 ? '+' : ''}${v}`).join(', ');
         plan += `<br><small class="muted score" title="${esc(parts)}">${Math.round(p.score)} P${(p.why || []).length ? ' · ' + esc(p.why.join(' · ')) : ''}</small>`;
       }
-      return `<tr class="${live ? 'sat-now' : ''}${past || p.below ? ' sat-past' : ''}">
+      return `<tr class="${p.other ? 'sat-other' : 'sat-sel'}${live ? ' sat-now' : ''}${past || p.below ? ' sat-past' : ''}"${p.other ? '' : ' title="ausgewählt – wird aufgenommen"'}>
         <td><b>${esc(p.name)}</b> <button type="button" class="track-btn" data-track="${p.norad}|${p.aos}|${p.los}|${p.center_hz || ''}|${esc(p.name)}" title="Flugbahn ansehen" aria-label="Flugbahn ansehen">🛰</button><br><small>${ch} MHz</small>${dropped}</td>
         <td>${day(p.aos)} ${t(p.aos)}–${t(p.los)}<span class="${tzLabel(toDate(p.aos)) === tzLabel() ? 'tz-m' : 'tz-diff'}"> ${tzLabel(toDate(p.aos))}</span><br><small class="muted">${when}</small></td>
         <td>${Math.round(p.max_el)}°<br><small class="muted">${p.aos_az ?? ''}°→${p.los_az ?? ''}°${p.min_km ? `<br><span title="kürzeste Entfernung (am höchsten Punkt)">↓ ${Number(p.min_km).toLocaleString(I18N.locale)} km</span>` : ''}${beamTxt(p)}</small></td><td>${plan}</td></tr>`;
     }).join('') || '<tr><td colspan="4" class="muted">keine Überflüge</td></tr>';
+    if ($('satOthers').checked && d.others_pending && !(d.others || []).length) root.insertAdjacentHTML('beforeend', '<tr><td colspan="4" class="muted">rechne die übrigen Satelliten …</td></tr>');
     // Stand der Bahndaten mit Knopf „jetzt holen“ (1.8.75)
     const T = d.tle || {}, foot = [];
     if (T.fetched) foot.push(EN ? `Orbital elements from ${esc(tfmt(T.fetched, { date: true }))}${T.source ? ' (' + esc(T.source) + ')' : ''}`
@@ -2485,7 +2520,13 @@
     try { const d = await post('/api/settings', { sat_gain: e.target.value }); settings.sat_gain = d.settings.sat_gain; note($('satPrioNote'), '✓ gespeichert – gilt ab dem nächsten Überflug'); }
     catch (ex) { note($('satPrioNote'), 'Fehler: ' + ex.message, true); }
   });
-  ['satShowPast', 'satShowAll'].forEach(id => { $(id).checked = localStorage.getItem(id) === '1'; $(id).addEventListener('change', e => { localStorage.setItem(id, e.target.checked ? '1' : '0'); renderSatPasses(); }); });
+  // Anzahl der Überflüge (1.8.83) – „alle 24 h“ von früher wird übernommen; die übrigen Satelliten standardmäßig an
+  { let c = localStorage.getItem('sat.count'); if (!c) c = localStorage.getItem('satShowAll') === '1' ? 'all' : '5';
+    $('satCount').value = [...$('satCount').options].some(o => o.value === c) ? c : '5';
+    $('satCount').addEventListener('change', e => { localStorage.setItem('sat.count', e.target.value); renderSatPasses(); });
+    $('satOthers').checked = localStorage.getItem('sat.others') !== '0';
+    $('satOthers').addEventListener('change', e => { localStorage.setItem('sat.others', e.target.checked ? '1' : '0'); if (e.target.checked) loadSatPasses(); else renderSatPasses(); }); }
+  ['satShowPast'].forEach(id => { $(id).checked = localStorage.getItem(id) === '1'; $(id).addEventListener('change', e => { localStorage.setItem(id, e.target.checked ? '1' : '0'); renderSatPasses(); }); });
   function fmtSpan(s) { s = Math.max(0, Math.round(s)); const h = Math.floor(s / 3600), m = Math.round((s % 3600) / 60); return h ? `${h} h ${m} min` : `${m} min`; }
 
   // ---------- Kennzahlen auf der Scan-Seite ----------
@@ -2754,7 +2795,7 @@
       loadLiveImgs();
     } catch (err) { note($('liveImgNote'), (EN ? 'Error: ' : 'Fehler: ') + err.message, true); b.disabled = false; }
   });
-  setInterval(() => { if (document.querySelector('section.view[data-view="live"]:not([hidden])') && !document.hidden) loadLiveImgs(); }, 30000);
+  setInterval(() => { if (panelOpen('panel-liveimg')) loadLiveImgs(); }, 30000);
 
   // ---------- Zeitpläne ----------
   const DAYS = EN ? ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] : ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
@@ -4032,7 +4073,7 @@
     showView('live'); $('liveFreq').value = (f / 1e6).toFixed(4); $('liveMode').value = 'am';
     liveStart({ freq_hz: f, mode: 'am', squelch_db: Number($('liveSquelch').value) });
   });
-  setInterval(() => { if (document.querySelector('section.view[data-view="scan"]:not([hidden])')) loadEibiScan(); }, 60000);
+  setInterval(() => { if (panelOpen('panel-eibiscan')) loadEibiScan(); }, 60000);
 
   // ---------- EiBi: was sendet hier, was ist jetzt auf Sendung (bin/eibi.py) ----------
   let eibiKhz = null, eibiT = null;
@@ -4097,7 +4138,7 @@
   }
   $('eibiFile').addEventListener('change', e => e.target.files[0] && eibiUpload(e.target.files[0], false));
   $('eibiReadme').addEventListener('change', e => e.target.files[0] && eibiUpload(e.target.files[0], true));
-  setInterval(() => { if (document.querySelector('section.view[data-view="live"]:not([hidden])')) eibiList(); }, 60000);
+  setInterval(() => { if (panelOpen('panel-eibi')) eibiList(); }, 60000);
 
   // ---------- Netzwerk-Ausgabe im WSJT-X-Protokoll (bin/wsjtx_udp.py) ----------
   async function loadWx() {
@@ -4158,7 +4199,7 @@
     }
     $('pskHint').textContent = parts.map(p => I18N.t(p)).join(' ');   // Teile einzeln übersetzen – zusammen passt kein Eintrag
   }
-  setInterval(() => { if (sysVisible()) loadPsk(); }, 60000);
+  setInterval(() => { if (panelOpen('panel-psk')) loadPsk(); }, 60000);
 
   // ---------- System: Sicherung (bin/backup.py) ----------
   const fmtSize = b => b >= 1e9 ? (b / 1e9).toFixed(1).replace('.', DS) + ' GB' : b >= 1e6 ? (b / 1e6).toFixed(1).replace('.', DS) + ' MB' : Math.max(1, Math.round(b / 1e3)) + ' KB';
@@ -4308,7 +4349,7 @@
           $('bkUploaded').scrollIntoView({ behavior: 'smooth', block: 'center' }); }
     catch (err) { note($('bkNote'), 'Fehler: ' + err.message, true); }
   });
-  setInterval(() => { if ($('panel-backup').offsetParent !== null && !document.hidden) loadStorage(); }, 15000);
+  setInterval(() => { if (panelOpen('panel-backup')) loadStorage(); }, 15000);
   document.querySelectorAll('input[name=bkScope]').forEach(r => r.addEventListener('change', bkLink));
   $('bkSecrets').addEventListener('change', bkLink);   // Auswahl (none/encrypted)
   bkLink();
@@ -4337,7 +4378,7 @@
   });
 
   const sysVisible = () => document.visibilityState === 'visible' && !$('panel-system').closest('[hidden]');
-  loadSystem(); setInterval(() => { if (sysVisible()) loadSystem(); }, 30000);
+  loadSystem(); setInterval(() => { if (panelOpen('panel-system')) loadSystem(); }, 30000);
   $('sysReload').addEventListener('click', () => loadSystem());
   // Seite wieder sichtbar (Handy aus der Tasche, Tab gewechselt) oder Netz zurück: sofort neu laden statt bis zum
   // nächsten Takt alte Werte zu zeigen – Browser bremsen Takte im Hintergrund stark (1.8.76)
@@ -4346,7 +4387,7 @@
     if (document.visibilityState !== 'visible' || Date.now() - backT < 3000) return;
     backT = Date.now();
     loadNotices();
-    if (sysVisible()) { loadSystem(); loadSysLive(); loadSticks(); }
+    lazyRun(true);                                   // alle offenen Karten frisch
     document.dispatchEvent(new CustomEvent('hsp:back'));
   };
   document.addEventListener('visibilitychange', comeBack);
@@ -4555,7 +4596,7 @@
     if (sticksEditing || sticksDirty) return;        // keine (ungespeicherte) Eingabe überschreiben
     try { renderSticks(await api('/api/sticks')); } catch (e) { /* nächste Runde */ }
   }
-  setInterval(() => { if (sysVisible()) loadSticks(); }, 15000);
+  setInterval(() => { if (panelOpen('panel-sticks')) loadSticks(); }, 15000);
 
   // ---------- System: Verlauf ----------
   let histHours = Number(localStorage.getItem('histHours') || 24), histData = null;
@@ -4637,9 +4678,8 @@
   });
   let histResize = null;
   window.addEventListener('resize', () => { clearTimeout(histResize); histResize = setTimeout(() => { if (sysVisible()) renderHistory(); }, 200); });
-  setInterval(() => { if (sysVisible()) loadSysLive(); }, 5000);
-  setInterval(() => { if (sysVisible()) loadHistory(); }, 60000);
-  document.addEventListener('visibilitychange', () => { if (sysVisible()) { loadSysLive(); loadHistory(); loadSystem(); loadSticks(); } });
+  setInterval(() => { if (['panel-now', 'panel-pi', 'panel-procs'].some(panelOpen)) loadSysLive(); }, 5000);
+  setInterval(() => { if (panelOpen('panel-hist')) loadHistory(); }, 60000);
   $('cleanupKeepSstv').addEventListener('change', async e => {
     try { await post('/api/cleanup/keep-sstv', { on: e.target.checked }); settings.cleanup_keep_sstv = e.target.checked; toast(EN ? '✓ saved' : '✓ gespeichert'); }
     catch (err) { toast((EN ? 'Error: ' : 'Fehler: ') + err.message); }
@@ -4721,7 +4761,7 @@
           if (r.edit) $('pubLog').insertAdjacentHTML('afterbegin', `<div>✓ Testbild · <a href="${esc(r.edit)}" target="_blank" rel="noopener">in WordPress öffnen</a></div>`); }
     catch (e) { note($('pubNote'), 'Fehler: ' + e.message, true); }
   });
-  loadPublish(); setInterval(() => { if ($('panel-publish').offsetParent !== null && !document.hidden) loadPublish(); }, 30000);
+  loadPublish(); setInterval(() => { if (panelOpen('panel-publish')) loadPublish(); }, 30000);
 
   // ---------- Sprache ----------
   // Land / Bandplan (IARU-Region): Bänder, Relais, APRS, Jedermannfunk nach dem Bandplan des Landes
