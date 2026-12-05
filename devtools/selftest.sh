@@ -5064,5 +5064,35 @@ assert 'NT.raise_("sat_invalid"' in sch and 'NT.clear("sat_invalid")' in sch
 assert "'satellite_invalid':" in js and "'tle_fetch_now':" in js
 PY
 
+echo "== 134 Status-Karte bleibt aktuell: NTP über die 5-s-Abfrage, Stand und „neu laden“, sofort nach Rückkehr"
+(cd bin && timeout 30 python3 - "$SRC" <<'PY') && ok "Uhrzustand in /api/system/live (höchstens alle 15 s gefragt), Karte lädt bei Wechsel nach, Stand-Zeile und Knopf, Neuladen bei Sichtbar/Online/Fokus" || bad "Status aktuell"
+import os, stat, sys, tempfile, time
+from pathlib import Path
+import sysmon as SM
+d = Path(tempfile.mkdtemp()); f = d / "state"; f.write_text("no\n")
+tool = d / "timedatectl"; tool.write_text(f"#!/bin/sh\ncat {f}\n"); tool.chmod(0o755)
+os.environ["PATH"] = f"{d}:{os.environ['PATH']}"
+calls = []
+import subprocess
+real = subprocess.run
+def counting(*a, **k):
+    if a and a[0] and a[0][0] == "timedatectl":
+        calls.append(1)
+    return real(*a, **k)
+subprocess.run = counting
+assert SM.time_sync() is False
+f.write_text("yes\n")
+assert SM.time_sync() is False and len(calls) == 1          # 15 s zwischengespeichert
+SM._ts_cache["t"] -= 16
+assert SM.time_sync() is True and len(calls) == 2
+src = Path(sys.argv[1]); js = (src / "web" / "app.js").read_text(); html = (src / "web" / "index.html").read_text()
+assert '"time_sync": time_sync()' in (src / "bin" / "sysmon.py").read_text()
+assert "s.time_sync !== sysTimeSync) loadSystem()" in js and "setInterval(() => { if (sysVisible()) loadSystem(); }, 30000)" in js
+assert 'id="sysStamp"' in html and 'id="sysReload"' in html and "$('sysReload').addEventListener('click'" in js
+for ev in ("document.addEventListener('visibilitychange', comeBack)", "window.addEventListener('online', comeBack)", "window.addEventListener('focus', comeBack)"):
+    assert ev in js, ev
+assert "document.addEventListener('hsp:back', () => loadSatPasses())" in js
+PY
+
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

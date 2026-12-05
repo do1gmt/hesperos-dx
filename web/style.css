@@ -996,3 +996,5 @@ details:not(.collapsible) > summary b { font-weight: 600; }
   .own-rep .los-lab { display: none; }
   .own-rep td:first-child > b { white-space: nowrap; }
 }
+/* Status: Stand der Werte und „neu laden“ (1.8.76) */
+.sys-stamp { display: flex; align-items: center; gap: .5rem; margin: -.2rem 0 .5rem; }

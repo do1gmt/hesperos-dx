@@ -399,7 +399,26 @@ def live():
     return {"t": now, "cpu": {"total": usage[0] if usage else None, "cores": usage[1:], "freq_mhz": fcur, "freq_max_mhz": fmax},
             "load": load, "temp_c": cpu_temp(), "mem": mem, "activity": ACT[activity()],
             "procs": procs, "other_rss_mb": other, "net": network(), "pi": pi_info(),
-            "uptime_h": round(float(up.split()[0]) / 3600, 1) if up else None}
+            "uptime_h": round(float(up.split()[0]) / 3600, 1) if up else None, "time_sync": time_sync()}
+
+
+_ts_cache = {"t": 0.0, "v": None}
+
+
+def time_sync():
+    """Uhr synchron (NTP)? Höchstens alle 15 s gefragt – die Status-Karte zieht damit nach, sobald sich das ändert
+    (1.8.76: vorher blieb „nein“ bis zum nächsten Minutentakt stehen)."""
+    if time.time() - _ts_cache["t"] < 15:
+        return _ts_cache["v"]
+    v = None
+    try:
+        import subprocess
+        r = subprocess.run(["timedatectl", "show", "-p", "NTPSynchronized", "--value"], capture_output=True, text=True, timeout=3)
+        v = {"yes": True, "no": False}.get(r.stdout.strip())
+    except Exception:
+        pass
+    _ts_cache.update(t=time.time(), v=v)
+    return v
 
 
 # ---------------------------------------------------------------- Speicherkarte / Schreiblast

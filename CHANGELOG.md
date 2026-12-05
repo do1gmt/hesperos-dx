@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.8.76 – 2026-12-05
+
+- **Status card stayed on old values** (e.g. *Clock synchronised: no* long after NTP had synchronised): the card was
+  reloaded only once a minute, and browsers slow such timers down a lot in the background. Now the clock state comes
+  along with the 5-second system values (asked at most every 15 s) and the card reloads as soon as it changes; the
+  card shows *As of hh:mm:ss* and has a *↻ reload* button; it reloads every 30 s (before 60 s).
+- **Coming back to the page** (phone out of the pocket, tab switched, network back): notices, the System page and the
+  satellite list reload right away instead of showing old values until the next tick.
+- Self-test section 134.
+
 ## 1.8.75 – 2026-12-05
 
 - **Orbital elements – "outdated" notice told the wrong story:** it went by the file date, which every *failed*

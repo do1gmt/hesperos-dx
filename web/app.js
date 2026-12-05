@@ -3454,8 +3454,11 @@
       + (dk ? (EN ? ` · ${Math.round(dk.used_pct)} % used` : ` · ${Math.round(dk.used_pct)} % belegt`) : '');
     cardStatus('panel-cleanup', t, !!dk && dk.used_pct >= 85);
   }
+  let sysTimeSync = null;
   async function loadSystem() {
-    let s; try { s = await api('/api/system'); } catch (e) { return; }
+    let s; try { s = await api('/api/system'); } catch (e) { $('sysStamp').textContent = EN ? 'no connection – values may be old' : 'keine Verbindung – Werte evtl. alt'; return; }
+    sysTimeSync = s.time_sync;
+    $('sysStamp').textContent = (EN ? 'As of ' : 'Stand ') + tfmt(Date.now() / 1000, { date: false, sec: true });
     const tiles = [], warn = [];
     const tile = (val, label, cls = '') => tiles.push(`<div class="stat ${cls}"><b>${val}</b><span>${label}</span></div>`);
     const d = s.disk; const dcls = d.used_pct >= 95 ? 'bad' : d.used_pct >= 85 ? 'warn' : '';
@@ -4085,7 +4088,21 @@
   });
 
   const sysVisible = () => document.visibilityState === 'visible' && !$('panel-system').closest('[hidden]');
-  loadSystem(); setInterval(() => { if (sysVisible()) loadSystem(); }, 60000);
+  loadSystem(); setInterval(() => { if (sysVisible()) loadSystem(); }, 30000);
+  $('sysReload').addEventListener('click', () => loadSystem());
+  // Seite wieder sichtbar (Handy aus der Tasche, Tab gewechselt) oder Netz zurück: sofort neu laden statt bis zum
+  // nächsten Takt alte Werte zu zeigen – Browser bremsen Takte im Hintergrund stark (1.8.76)
+  let backT = 0;
+  const comeBack = () => {
+    if (document.visibilityState !== 'visible' || Date.now() - backT < 3000) return;
+    backT = Date.now();
+    loadNotices();
+    if (sysVisible()) { loadSystem(); loadSysLive(); loadSticks(); }
+    document.dispatchEvent(new CustomEvent('hsp:back'));
+  };
+  document.addEventListener('visibilitychange', comeBack);
+  window.addEventListener('online', comeBack);
+  window.addEventListener('focus', comeBack);
 
   // ---------- System: Jetzt (alle 5 s, liest nur /proc und /sys) ----------
   const ACT_TEXT = { idle: 'Leerlauf', scan: 'Scan läuft', live: 'Live-Empfang', sat: 'Überflug wird aufgenommen' };
@@ -4094,6 +4111,7 @@
   const fmtUp = h => h >= 48 ? `${Math.round(h / 24)} Tage` : `${h} h`;
   async function loadSysLive() {
     let s; try { s = await api('/api/system/live'); } catch (e) { $('sysLiveAge').textContent = '· keine Verbindung'; return; }
+    if (s.time_sync != null && sysTimeSync != null && s.time_sync !== sysTimeSync) loadSystem();   // z. B. NTP gerade synchron
     $('sysLiveAge').textContent = '· ' + tfmt(s.t, { date: false, sec: true });
     const tiles = [], warn = [];
     const tile = (val, label, cls = '') => tiles.push(`<div class="stat ${cls}"><b>${val}</b><span>${label}</span></div>`);
@@ -4512,6 +4530,7 @@
     setInterval(pollLive, 1000);
     setInterval(pollStatus, 2000);
     loadSatPasses(); setInterval(loadSatPasses, 30000);
+    document.addEventListener('hsp:back', () => loadSatPasses());
     loadRadioWx();                                       // Funkwetter (afu.tools), alle 5 min bei offenem Scan-Reiter
     loadCalendar(); setInterval(() => { if (!document.hidden) loadCalendar(); }, 15 * 60000);
     loadEibiScan();
