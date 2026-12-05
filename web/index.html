@@ -41,6 +41,10 @@
 <section class="view" data-view="overview">
   <div class="ov-head"><h2 class="ov-title">Übersicht</h2><span class="hint" id="ovStamp"></span></div>
   <div class="ov-grid" id="ovGrid">
+    <div class="ov-tile ov-wide" id="ovTPi" data-ov="system:zustand" role="button" tabindex="0" title="Zu System → Zustand">
+      <h3>Raspberry Pi <small class="muted no-i18n" id="ovSysAge"></small></h3>
+      <div class="sysgrid ov-sys" id="ovSysNow"><div class="muted">–</div></div>
+    </div>
     <div class="ov-tile ov-wide" id="ovTNow">
       <h3>Jetzt <button type="button" class="btn btn-small" data-ov="hits">Alle Treffer</button></h3>
       <div class="ov-now" data-ov="scan:scan" role="button" tabindex="0" title="Zu Empfang → Scan"><b class="ov-big" id="ovState">–</b><span class="ov-sub"><span>Nächster Scan:</span> <span id="ovNext"></span></span></div>
@@ -63,10 +67,6 @@
     </div>
     <div class="ov-tile" id="ovLog" data-ov="stations:stationen" data-wl="new" role="button" tabindex="0" title="Zu Gehört → Stationen, nur Neues fürs Logbuch" hidden>
       <h3>Neu fürs Logbuch</h3><b class="ov-big" id="ovLogN">–</b><span class="ov-sub" id="ovLogLbl"></span><div class="ov-list" id="ovLogList"></div>
-    </div>
-    <div class="ov-tile ov-wide" id="ovTPi" data-ov="system:zustand" role="button" tabindex="0" title="Zu System → Zustand">
-      <h3>Raspberry Pi <small class="muted no-i18n" id="ovSysAge"></small></h3>
-      <div class="sysgrid ov-sys" id="ovSysNow"><div class="muted">–</div></div>
     </div>
   </div>
 </section>
@@ -324,9 +324,9 @@
       <a class="btn" id="stAdif" href="#" download>↓ ADIF-Export</a>
     </div>
     <details class="map-box" id="mapBox"><summary>Karte</summary>
-      <div class="map-opts"><div class="chips map-mode" role="radiogroup" aria-label="Darstellung"><button type="button" class="chip on" data-mm="calls">Rufzeichen</button><button type="button" class="chip" data-mm="grid">Locator-Felder</button><button type="button" class="chip" data-mm="mesh" id="mapMeshChip" hidden>Mesh</button></div>
+      <div class="map-opts"><div class="chips map-mode" role="radiogroup" aria-label="Darstellung"><button type="button" class="chip on" data-mm="calls">Rufzeichen</button><button type="button" class="chip" data-mm="grid">Locator-Felder</button><button type="button" class="chip" data-mm="mesh" id="mapMeshChip" hidden>Mesh</button><button type="button" class="chip" data-mm="xota" id="mapXotaChip" hidden>Parks &amp; Gipfel</button></div>
         <span class="map-legend" id="mapLegendCalls">Punktfarbe = SNR: <i style="background:#3b82f6"></i>≤ −20 <i style="background:#22c55e"></i>−10 <i style="background:#eab308"></i>0 <i style="background:#ef4444"></i>≥ +10 dB · Rand: FT8 blau, APRS gelb</span>
-        <span class="map-legend" id="mapLegendGrid" hidden>Feld = 4-stelliger Locator (2° × 1°) · je kräftiger, desto mehr Stationen</span><span class="map-legend" id="mapLegendMesh" hidden>MeshCore-Nodes mit Position: <i style="background:#2dd4bf"></i>Companion <i style="background:#f5b942"></i>Repeater <i style="background:#a78bfa"></i>Room <i style="background:#94a3b8"></i>Sensor</span></div>
+        <span class="map-legend" id="mapLegendGrid" hidden>Feld = 4-stelliger Locator (2° × 1°) · je kräftiger, desto mehr Stationen</span><span class="map-legend" id="mapLegendMesh" hidden>MeshCore-Nodes mit Position: <i style="background:#2dd4bf"></i>Companion <i style="background:#f5b942"></i>Repeater <i style="background:#a78bfa"></i>Room <i style="background:#94a3b8"></i>Sensor</span><span class="map-legend" id="mapLegendXota" hidden><i style="background:#22c55e"></i>POTA-Park <i style="background:#b45309"></i>SOTA-Gipfel · groß mit Rand = gerade aktiviert</span></div>
       <div id="stMap" class="st-map"></div>
       <p class="hint" id="mapNote">Kartenhintergrund: OpenStreetMap (braucht Internet im Browser). Nur Stationen mit Locator.</p>
     </details>
@@ -1055,6 +1055,19 @@
           <p class="hint" id="aftLosHint">Für die Sichtlinie reicht der sechsstellige Locator oft nicht (ein Feld ist etwa 4,6 × 2,3 km). Ein achtstelliger Locator (etwa 400 × 200 m) bleibt auf dem Pi – er wird nicht angezeigt, nicht protokolliert und nicht ins einfache Backup geschrieben; nur afu.tools bekommt ihn für die Abfrage. Ohne ihn rechnet Hesperos mit der Mitte deines Locator-Felds. Die Antennenhöhe der Relais ist nicht bekannt – angenommen werden 30 m.</p>
         </div>
         <div class="save-note" id="aftNote" aria-live="polite"></div>
+      </section>
+      <section class="panel" id="panel-xota" data-sub="dienste">
+        <h2>Parks &amp; Gipfel (POTA/SOTA) <small class="muted" id="xoSum"></small></h2>
+        <p class="hint">Hört Hesperos DX eine Station, die gerade aus einem Park (POTA) oder von einem Gipfel (SOTA) funkt, steht das an der Station, am Treffer und auf der Übersicht. Dafür holt der Pi alle 10 Minuten die aktuellen Spots von <a href="https://pota.app" target="_blank" rel="noopener">pota.app</a> und <a href="https://www.sota.org.uk" target="_blank" rel="noopener">sota.org.uk</a> – ohne Konto und ohne Schlüssel, nur wenn eingeschaltet. Beide Dienste betreiben Funkamateure ehrenamtlich; Hesperos fragt deshalb selten.</p>
+        <label class="check check-long"><input type="checkbox" id="xoOn"> <span>Laufende Aktivierungen holen und an gehörten Stationen zeigen</span></label>
+        <div class="check-list" id="xoSrc">
+          <label class="check"><input type="checkbox" id="xoPota"> POTA (Parks)</label>
+          <label class="check"><input type="checkbox" id="xoSota"> SOTA (Gipfel)</label>
+        </div>
+        <label class="check check-long"><input type="checkbox" id="xoNotify"> <span>per Mail / Push / Telegram melden, wenn Hesperos eine Aktivierung hört (Beobachtungsliste)</span></label>
+        <p class="hint" id="xoState"></p>
+        <p class="hint">Parks und Gipfel in deiner Nähe zeigt die Karte unter Gehört → Stationen (Darstellung „Parks &amp; Gipfel“) – dafür bei afu.tools den Teil „POTA-Parks und SOTA-Gipfel in der Nähe“ einschalten.</p>
+        <div class="save-note" id="xoNote" aria-live="polite"></div>
       </section>
       <section class="panel" id="panel-wavelog" data-sub="dienste">
         <h2>Logbuch (Wavelog) <small class="muted" id="wlSum"></small></h2>

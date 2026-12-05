@@ -44,6 +44,7 @@ EVENTS = {
     "mesh_dm": "Mesh: Direktnachricht an meinen Node",
     "mesh_room": "Mesh: neuer Beitrag am schwarzen Brett (Room-Server)",
     "dx_rare": "Seltene DX-Station gehört (laut afu.tools gerade selten gespottet)",
+    "xota_heard": "POTA/SOTA-Aktivierung gehört (Station funkt gerade aus einem Park oder von einem Gipfel)",
     "wl_new_entity": "Neues Land gehört (noch nicht im Wavelog-Logbuch)",
     "wl_new_band": "Neues Land oder Band gehört (laut Wavelog-Logbuch)",
 }
@@ -505,7 +506,7 @@ def live_call_rules(calls, band, rules, my_locator="", t=None):
     """Rufzeichen-Alarm für Live: neu gehörte Rufzeichen sofort gegen die Regeln „Rufzeichen“ und „DX ab km“
     prüfen (vorher nur Scan-Treffer, einmal pro Minute nach dem Scan). Rückgabe [(rule, detail)]."""
     rules = [r for r in rules or [] if r.get("type") in ("call", "dx")
-             or (r.get("type") == "event" and r.get("value") in ("dx_rare",) + WL_EVENTS)]
+             or (r.get("type") == "event" and r.get("value") in ("dx_rare", "xota_heard") + WL_EVENTS)]
     if not rules or not calls:
         return []
     p = {"id": None, "rf_hz": calls[0].get("f") or 0, "band": band, "calls": calls, "decode": {}, "segment_id": "",
@@ -608,6 +609,16 @@ def check_rules(new_peaks, rules, my_locator=""):
                             x = AFT.rare_spot(c["call"], p["band"])
                             if x:
                                 detail = call_detail(c, p["band"], p.get("rf_hz"), my_locator) + " · " + AFT.spot_text(x)
+                                break
+                    except Exception:
+                        pass
+                elif val == "xota_heard":                    # gehörte Station aktiviert gerade (POTA/SOTA, 1.8.102)
+                    try:
+                        import xota as XO
+                        for c in p["calls"]:
+                            x = XO.active(c["call"], p["band"])
+                            if x:
+                                detail = call_detail(c, p["band"], p.get("rf_hz"), my_locator) + " · " + XO.text(x)
                                 break
                     except Exception:
                         pass

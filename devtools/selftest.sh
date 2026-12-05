@@ -4655,7 +4655,7 @@ try:
     st = json.loads(bak); st["my_locator"] = "JN59LL"; st["afutools"] = {"api_key": "afu_test", "km": 50}
     W.SETTINGS.write_text(json.dumps(st))
     AFT._write({"repeaters": [{"call": "DB0FUE", "out_hz": 145637500, "km": 3.8}], "near": "JN59LL", "km": 50, "fetched_ts": 9e12})
-    assert AFT.config()["features"] == {"repeaters": True, "qth": True, "wx": False, "cal": False, "spots": False, "los": False} and AFT.repeater_at(145637500)["call"] == "DB0FUE"
+    assert AFT.config()["features"] == {"repeaters": True, "qth": True, "wx": False, "cal": False, "spots": False, "los": False, "xota": False} and AFT.repeater_at(145637500)["call"] == "DB0FUE"
     W.afutools_save({"features": {"repeaters": False}})
     assert AFT.config()["features"]["repeaters"] is False and AFT.repeater_at(145637500) is None
     assert AFT.refresh(json.loads(W.SETTINGS.read_text()), force=True).get("repeaters")      # abgeschaltet: nicht geholt (alter Stand)
@@ -6045,7 +6045,8 @@ orig = W.sat_passes
 W.sat_passes = lambda others=False: {"preview": False, "others_pending": False,
     "passes": [{"name": "ISS (ZARYA)", "aos": now + 3000, "los": now + 3600, "max_el": 54, "norad": 25544, "status": "planned"},
                {"name": "ALT", "aos": now - 9000, "los": now - 8400, "max_el": 30, "norad": 1, "status": "planned"},
-               {"name": "SKIP", "aos": now + 100, "los": now + 700, "max_el": 30, "norad": 2, "status": "skipped"}],
+               {"name": "SKIP", "aos": now + 100, "los": now + 700, "max_el": 30, "norad": 2, "status": "skipped"},
+               {"name": "METEOR-OWN", "aos": now + 50, "los": now + 600, "max_el": 70, "norad": 3, "status": "planned", "kind": "probe"}],
     "others": [{"name": "SO-50", "aos": now + 900, "los": now + 1500, "max_el": 21, "norad": 27607, "kind": "fm"},
                {"name": "METEOR-M2 3", "aos": now + 1200, "los": now + 1800, "max_el": 60, "norad": 57166, "kind": "probe"},
                {"name": "ISS (ZARYA)", "aos": now + 3010, "los": now + 3600, "max_el": 54, "norad": 25544, "kind": "fm"},
@@ -6059,7 +6060,8 @@ db.commit(); db.close()
 try:
     W._ov_cache.update(t=0.0, data=None)
     d = W.overview()
-    assert [(x["name"], x["planned"]) for x in d["sat"]["next"]] == [("SO-50", False), ("ISS (ZARYA)", True), ("AO-91", False)], d["sat"]
+    # 1.8.102: übersprungene gewählte Überflüge stehen mit drin (grau) – am Himmel sind sie trotzdem
+    assert [(x["name"], x["planned"]) for x in d["sat"]["next"]] == [("SKIP", False), ("SO-50", False), ("ISS (ZARYA)", True)], d["sat"]
     c = next(x for x in d["heard"]["last"] if x["call"] == "T153XX")
     assert set(c["bands"].split(",")) == {"20m", "40m"}
 finally:
@@ -6099,7 +6101,7 @@ assert ".btn.busy::after" in css and ".save-note.busy::before" in css
 html = (src / "web" / "index.html").read_text()
 ov = html[html.index('<section class="view" data-view="overview"'):html.index('<section class="view" data-view="hits"')]
 assert 'id="ovPassList"' in ov and 'id="ovMeshList"' in ov and 'id="ovSysNow"' in ov and "Letzte 24 h" not in ov
-assert '"now now now pass pass pass"' in css and ".ov-grid:has(#ovLog[hidden])" in css and "#ovPassList { flex: 1;" in css   # 1.8.96: feste Anordnung am PC
+assert '"pi pi pi pi pi pi" "now now now pass pass pass"' in css and ".ov-grid:has(#ovLog[hidden])" in css and "#ovPassList { flex: 1;" in css   # 1.8.96: feste Anordnung am PC
 PY
 
 echo "== 154 Wavelog API v2: Schlüssel wl2_ erkannt, Rechte und Ablauf, Standorte, QSOs seitenweise ab since_id, verständliche Fehler"
@@ -6372,6 +6374,81 @@ h = (src / "share" / "root" / "hesperosdx-net").read_text()
 assert "use|release)" in h and "park)" in h and "device set \"$2\" autoconnect no" in h
 assert 'step == "reload-driver" and _is_usb' in (src / "bin" / "netheal.py").read_text()
 assert '"/api/wifi/adapter"' in (src / "bin" / "webapp.py").read_text() and 'id="wifiAdapterMode"' in (src / "web" / "index.html").read_text()
+PY
+
+echo "== 159 Parks & Gipfel: laufende POTA/SOTA-Aktivierungen an gehörten Stationen, Meldung, Karte mit Parks und Gipfeln in der Nähe"
+(cd bin && timeout 120 python3 - "$SRC" <<'PY') && ok "POTA und SOTA geholt (alte und ungültige Spots weg), ein Dienst darf ausfallen; /P, Präfixe egal; an Stationen, Treffern und Übersicht; Beobachtungsliste meldet „POTA DE-0123 …“; aus = nichts markiert, Zwischenstand im RAM; Parks und Gipfel in der Nähe von afu.tools für die Karte" || bad "Parks & Gipfel"
+import json, os, socket, subprocess, sys, tempfile, time, urllib.request
+from pathlib import Path
+src = Path(sys.argv[1])
+s = socket.socket(); s.bind(("127.0.0.1", 0)); port = s.getsockname()[1]; s.close()
+shm = Path(tempfile.mkdtemp(prefix="hsp159_"))
+fake = subprocess.Popen([sys.executable, str(src / "devtools" / "afutools_fake.py"), str(port)], env=dict(os.environ, FAKE_SOTA_DOWN="0"))
+os.environ.update(HSP_SHM=str(shm), HSP_POTA_URL=f"http://127.0.0.1:{port}/pota/spot/activator",
+                  HSP_SOTA_URL=f"http://127.0.0.1:{port}/nix http://127.0.0.1:{port}/sota/api/spots/-1/all",
+                  HSP_AFUTOOLS_URL=f"http://127.0.0.1:{port}/api/v1")
+try:
+    for _ in range(50):
+        try:
+            urllib.request.urlopen(f"http://127.0.0.1:{port}/pota/spot/activator", timeout=1).read(); break
+        except OSError:
+            time.sleep(0.1)
+    import xota as XO, webapp as W, stations as ST, afutools as AFT
+    assert str(XO.CACHE).startswith(str(shm))                                      # Zwischenstand im RAM, nicht auf der Karte
+    assert XO.base_call("DL1ABC/P") == "DL1ABC" and XO.base_call("EA8/DL1ABC") == "DL1ABC" and XO.base_call("oe/dl1abc/m") == "DL1ABC"
+    assert XO.band_of("14244") == "20m" and XO.band_of("7032") == "40m" and XO.band_of("") == ""
+    assert XO.refresh({}) is None and not XO.CACHE.exists()                         # aus: nichts geholt
+    on = {"xota": {"enabled": True}}
+    d = XO.refresh(on, force=True)
+    assert d["counts"] == {"POTA": 1, "SOTA": 1} and not d["errors"], d             # zu alt und ungültig weg; SOTA über die zweite Adresse
+    x = XO.active("DL1ABC", "20m")
+    assert x and x["ref"] == "DE-0123" and XO.text(x) == "POTA DE-0123 Naturpark Frankenwald (14.244 SSB)", XO.text(x)
+    assert XO.active("DO1XYZ")["ref"] == "DM/BM-001".replace("BM", "BW") and XO.active("K1XYZ") is None and XO.active("OE5ABC") is None
+    # SOTA fällt aus: POTA zählt, die SOTA-Spots der letzten Stunde bleiben
+    os.environ["HSP_SOTA_URL"] = f"http://127.0.0.1:{port}/nix"
+    XO.SOTA_URLS = [f"http://127.0.0.1:{port}/nix"]
+    d = XO.refresh(on, force=True)
+    assert d["counts"] == {"POTA": 1} and "SOTA" in d["errors"] and XO.active("DO1XYZ"), d
+    # Webserver: Stationen, Treffer, Übersicht, Beobachtungsliste
+    st = W.read_json(W.SETTINGS, {}); st["xota"] = {"enabled": True}; W.write_json(W.SETTINGS, st)
+    W.ensure_schema(); db = W.db_connect(); ST.ensure_tables(db)
+    t = time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime(time.time() - 120))
+    sid = db.execute("INSERT INTO scan (time, band, center_hz, noise_db, rms_i, rms_q) VALUES (?,?,?,?,?,?)", (t, "20m", 14244000, 0, 0, 0)).lastrowid
+    pid = db.execute("INSERT INTO peak (scan_id, rf_hz, offset_hz, level_db, snr_db, mode) VALUES (?,?,?,?,?,?)", (sid, 14244000, 0, 10, 15, "ssb")).lastrowid
+    db.execute("INSERT INTO heard (peak_id, time, call, band, mode) VALUES (?,?,?,?,?)", (pid, t, "DL1ABC", "20m", "ft8"))
+    db.commit(); db.close()
+    try:
+        hit = next(h for h in W.list_hits({"limit": 50}) if h["id"] == pid)
+        assert hit["xota"]["ref"] == "DE-0123" and hit["xota"]["call"] == "DL1ABC", hit["xota"]
+        W._ov_cache.update(t=0.0, data=None)
+        ov = W.overview()
+        assert next(c for c in ov["heard"]["last"] if c["call"] == "DL1ABC")["xota"]["ref"] == "DE-0123"
+        rules = [{"id": "r1", "type": "event", "value": "xota_heard", "enabled": True}]
+        hits = ST.live_call_rules([{"call": "DL1ABC", "f": 14244000}], "20m", rules)
+        assert hits and "POTA DE-0123" in hits[0][1], hits
+    finally:
+        db = W.db_connect(); db.execute("DELETE FROM heard WHERE peak_id = ?", (pid,)); db.execute("DELETE FROM peak WHERE id = ?", (pid,))
+        db.execute("DELETE FROM scan WHERE id = ?", (sid,)); db.commit(); db.close()
+        W._ov_cache.update(t=0.0, data=None)
+    assert "xota_heard" in ST.EVENTS
+    # ausschalten: Spots weg, nichts mehr markiert
+    assert XO.refresh({"xota": {"enabled": False}}) is None and not XO.CACHE.exists() and XO.active("DL1ABC") is None
+    st = W.read_json(W.SETTINGS, {}); st.pop("xota", None); W.write_json(W.SETTINGS, st)
+    # afu.tools: Parks und Gipfel in der Nähe (nur mit Schlüssel und eingeschaltet)
+    AFT.API = f"http://127.0.0.1:{port}/api/v1"
+    cfg = {"my_locator": "JO50XA", "afutools": {"api_key": "afu_test", "km": 50, "features": {"xota": True}}}
+    assert AFT.xota_refresh({"my_locator": "JO50XA", "afutools": {"api_key": "afu_test"}}) is None
+    r = AFT.xota_refresh(cfg, force=True)
+    assert [x["ref"] for x in r["refs"]] == ["DE-0123", "DM/BM-002"] and r["refs"][1]["type"] == "SOTA" and not r["error"], r
+    AFT.forget(); assert not AFT.XOTA.exists()
+finally:
+    fake.terminate()
+    __import__("shutil").rmtree(shm, ignore_errors=True)
+w = (src / "bin" / "webapp.py").read_text()
+assert 'if path == "/api/xota":' in w and "xota_loop" in w and '"xota": xo.get(r["id"])' in w
+a = (src / "web" / "app.js").read_text()
+assert "function xoBadge" in a and "mode === 'xota'" in a and "'xota_heard'" in a
+assert 'id="panel-xota"' in (src / "web" / "index.html").read_text()
 PY
 
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt

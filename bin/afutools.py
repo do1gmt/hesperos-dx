@@ -26,6 +26,10 @@ data/afutools_los.json – neu nur bei anderem eigenen Standort, anderer Antenne
 Der genaue Standort (8-stelliger Locator, optional) bleibt auf dem Pi: nicht im Dashboard, nicht im Log, nicht im
 einfachen Backup – er geht nur an afu.tools, weil die Abfrage ihn braucht.
 
+Schritt 7 (1.8.102): POTA-Parks und SOTA-Gipfel im Umkreis (/spots?near=…&km=…) einmal am Tag unter
+data/afutools_xota.json – als eigene Darstellung „Parks & Gipfel“ auf der Karte unter Gehört → Stationen, zusammen
+mit den gerade laufenden Aktivierungen (bin/xota.py).
+
 Der Schlüssel liegt in config/web_settings.json unter afutools.api_key, wird nie ans Dashboard gegeben, nie
 protokolliert und nicht ins einfache Backup geschrieben (wie die anderen Zugangsdaten). Jede Antwort bringt unter
 `quellenangabe` mit, welche Quellen sichtbar zu nennen sind – das Dashboard zeigt genau diese Nennung.
@@ -77,7 +81,8 @@ FEATURES = {"repeaters": (True, "Relais in der Nähe und an Treffern"),
             "wx": (False, "Funkwetter auf der Scan-Seite (Sonne, Magnetfeld, welche Bänder offen sind)"),
             "cal": (False, "Contest- und DX-Kalender (Karte auf der Scan-Seite, Hinweis im Scan-Verlauf, DX-Abzeichen bei Stationen)"),
             "spots": (False, "Seltene DX-Spots: Hervorhebung, wenn Hesperos eine gerade selten gespottete Station hört (Meldung über die Beobachtungsliste)"),
-            "los": (False, "Sichtlinie zu den Relais in der Nähe (Gelände dazwischen, nur Deutschland)")}
+            "los": (False, "Sichtlinie zu den Relais in der Nähe (Gelände dazwischen, nur Deutschland)"),
+            "xota": (False, "POTA-Parks und SOTA-Gipfel in der Nähe (Karte unter Gehört → Stationen, Darstellung „Parks & Gipfel“)")}
 
 
 def public_config(settings=None):
@@ -196,7 +201,7 @@ def cached():
 def forget():
     """Schlüssel entfernt: zwischengespeicherte Daten mit löschen (ohne Schlüssel keine Nutzung der Daten)."""
     for f in (CACHE, BASE / "data" / "afutools_wx.json", BASE / "data" / "afutools_cal.json", BASE / "data" / "afutools_spots.json",
-              BASE / "data" / "afutools_los.json"):
+              BASE / "data" / "afutools_los.json", BASE / "data" / "afutools_xota.json"):
         try:
             f.unlink()
         except OSError:
@@ -861,3 +866,57 @@ def los_progress(settings=None):
     it = d.get("items") or {}
     return {"done": sum(1 for r in reps if (it.get(_rep_key(r)) or {}).get("urteil") or (it.get(_rep_key(r)) or {}).get("ok") is False),
             "total": len(reps)}
+
+
+# ---------------------------------------------------------------- Schritt 7: Parks und Gipfel in der Nähe (1.8.102)
+XOTA = BASE / "data" / "afutools_xota.json"
+_XO = {"mtime": None, "data": None}
+
+
+def xota_cached():
+    try:
+        m = XOTA.stat().st_mtime
+    except OSError:
+        return {}
+    if _XO["mtime"] != m:
+        try:
+            _XO["data"] = json.loads(XOTA.read_text(encoding="utf-8"))
+        except Exception:
+            _XO["data"] = {}
+        _XO["mtime"] = m
+    return _XO["data"] or {}
+
+
+def xota_refresh(settings=None, log=None, force=False):
+    """POTA-Parks und SOTA-Gipfel im Umkreis – einmal am Tag oder nach anderem Locator/Umkreis."""
+    c = config(settings)
+    if not c["api_key"] or len(c["locator"]) < 4 or not c["features"]["xota"]:
+        return None
+    d = xota_cached()
+    same = d.get("near") == c["locator"][:6] and d.get("km") == c["km"]
+    if not force and same and time.time() - float(d.get("tried_ts") or 0) < (RETRY_S if d.get("error") else REFRESH_S):
+        return d
+    new = dict(d, tried_ts=time.time())
+    try:
+        r = _get("/spots", {"near": c["locator"][:6], "km": c["km"], "limit": 1000}, c["api_key"])
+        refs = []
+        for x in r.get("spots") or []:
+            try:
+                refs.append({"type": str(x.get("type") or "").upper()[:6], "ref": str(x.get("ref") or "")[:24],
+                             "name": str(x.get("name") or "")[:60], "lat": float(x["lat"]), "lon": float(x["lon"]),
+                             "km": _num(x.get("distance_km")), "deg": _num(x.get("bearing_deg"))})
+            except (KeyError, TypeError, ValueError):
+                continue
+        new = {"fetched": _iso(), "tried_ts": time.time(), "near": c["locator"][:6], "km": c["km"], "refs": refs,
+               "attribution": attribution(r.get("quellenangabe")), "error": None}
+        if log:
+            log("INFO", "afutools", "afutools_xota", count=len(refs), km=c["km"])
+    except Exception as e:
+        new["error"] = str(e)[:200]
+        if log:
+            log("WARN", "afutools", "afutools_failed", what="Parks & Gipfel", error=new["error"])
+    XOTA.parent.mkdir(parents=True, exist_ok=True)
+    tmp = XOTA.with_suffix(".tmp")
+    tmp.write_text(json.dumps(new, ensure_ascii=False), encoding="utf-8")
+    os.replace(tmp, XOTA)
+    return new

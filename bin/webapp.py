@@ -362,6 +362,7 @@ def load_settings():
         "pskreporter": bool(data.get("pskreporter")),
         "watchlist": data.get("watchlist") or [],
         "mesh_bot": __import__("meshbot").cfg(data),
+        "xota": __import__("xota").config(data),
         "own_frequencies": own_frequencies_out(data, plan),
         "afutools": __import__("afutools").public_config(data),   # ohne Schlüssel
         "wavelog": __import__("wavelog").public_config(data),     # ohne Schlüssel (1.8.86)
@@ -901,6 +902,20 @@ def list_hits(params, with_total=False):
                                                   "band": x.get("band"), "modus": x.get("modus")}
     except Exception:
         rare = {}
+    xo = {}                                     # gerade aktivierende POTA/SOTA-Stationen je Treffer (1.8.102)
+    try:
+        import xota as XO
+        if rows and XO.config()["enabled"] and XO.cached().get("spots"):
+            ids = [r["id"] for r in rows]
+            for i in range(0, len(ids), 500):
+                part = ids[i:i + 500]
+                for h in db.execute(f"SELECT peak_id, call, band FROM heard WHERE peak_id IN ({','.join('?' * len(part))})", part):
+                    if h["peak_id"] not in xo:
+                        x = XO.active(h["call"], h["band"])
+                        if x:
+                            xo[h["peak_id"]] = dict(XO.brief(x), call=h["call"])
+    except Exception:
+        xo = {}
     db.close()
     out = []
     pub = None                                  # Webseite: Zustand je SSTV-Bild (einmal je Abruf gelesen)
@@ -940,6 +955,7 @@ def list_hits(params, with_total=False):
             "pub": pst,
             "repeater": _rep_brief(r["rf_hz"]) if r["band"] != "Satelliten" else None,
             "rare": rare.get(r["id"]),
+            "xota": xo.get(r["id"]),
         })
     return (out, total) if with_total else out
 
@@ -1409,6 +1425,15 @@ def stations(days=30, q="", band="", limit=100, offset=0, wl=""):
         x = AFT.rare_spot(d["call"])
         if x:
             d["rare"] = {k: x.get(k) for k in ("stufe", "stufe_grund", "entitaet", "band", "modus", "t")}
+    try:                                                     # gerade bei POTA/SOTA aktiv (1.8.102)
+        import xota as XO
+        if XO.config()["enabled"]:
+            for d in out:
+                x = XO.active(d["call"])
+                if x:
+                    d["xota"] = XO.brief(x)
+    except Exception:
+        pass
     WL.annotate(out)                                         # gearbeitet laut Wavelog-Logbuch (1.8.88)
     act = AFT.dx_active([d["call"] for d in out])            # DX-Aktivität laut Kalender (1.8.69)
     for d in out:
@@ -2780,8 +2805,10 @@ def next_passes(n=3, sp=None):
     ohne Wettersatelliten, je Überflug einmal (Übersicht 1.8.95, MeshCore-Bot 1.8.100)."""
     sp = sp if sp is not None else sat_passes(others=True)
     now = time.time()
-    own = [dict(x, planned=True) for x in sp.get("passes", []) if x.get("los", 0) > now
-           and x.get("status") not in ("skipped", "joined")]
+    # alle Überflüge der gewählten Satelliten – auch übersprungene oder in eine andere Aufnahme eingebundene: am Himmel
+    # sind sie trotzdem; „planned“ heißt nur, dass Hesperos ihn aufnimmt (1.8.102: vorher fehlten sie, übrig blieb die ISS)
+    own = [dict(x, planned=x.get("status") not in ("skipped", "joined")) for x in sp.get("passes", [])
+           if x.get("los", 0) > now and x.get("kind") != "probe"]
     oth = [dict(x, planned=False) for x in sp.get("others", []) if x.get("los", 0) > now and x.get("kind") != "probe"]
     nx = []
     for x in sorted(own + oth, key=lambda x: (x["aos"], not x.get("planned"))):
@@ -2822,6 +2849,15 @@ def overview():
             last = [dict(r) for r in db.execute("""SELECT call, MAX(time) last, GROUP_CONCAT(DISTINCT band) bands FROM heard
                                                    WHERE time >= ? GROUP BY call ORDER BY last DESC LIMIT 10""", (since,))]
             db.close()
+            try:                                             # gerade bei POTA/SOTA aktiv (1.8.102)
+                import xota as XO
+                if XO.config()["enabled"]:
+                    for c in last:
+                        x = XO.active(c["call"])
+                        if x:
+                            c["xota"] = {"prog": x["prog"], "ref": x["ref"]}
+            except Exception:
+                pass
             out["heard"] = {"calls": n, "last": last}
         except Exception:
             out["heard"] = None
@@ -3318,6 +3354,13 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json({"hits": hits, "total": total, "server_time": now_iso(),
                                        "last_run": {"from": lf, "to": lt if lt != "9999" else None,
                                                     "status": (lr or {}).get("status")} if lf else None})
+            if path == "/api/xota":                            # Stand der Aktivierungen und Karte „Parks & Gipfel“
+                import xota as XO
+                import afutools as AFT
+                near = AFT.xota_cached() if AFT._on("xota") else {}
+                return self.send_json({"status": XO.status(), "spots": XO.map_spots() if XO.config()["enabled"] else [],
+                                       "refs": near.get("refs") or [], "near_error": near.get("error"),
+                                       "attribution": near.get("attribution")})
             if path == "/api/afutools/calendar":           # Contest- und DX-Kalender (afu.tools, zwischengespeichert)
                 return self.send_json(__import__("afutools").calendar_view())
             if path == "/api/afutools/wx":                 # Funkwetter (afu.tools, zwischengespeichert)
@@ -4019,6 +4062,17 @@ class Handler(BaseHTTPRequestHandler):
                     if c["url"] and c["api_key"] and c["stations"] and any(x in changed for x in ("Standorte", "Schlüssel gesetzt", "Adresse")):
                         threading.Thread(target=WL.tick, args=(st, APPLOG.log), daemon=True).start()
                 return self.send_json({"ok": True, "wavelog": WL.public_config(st)})
+            if path == "/api/xota":                            # Parks & Gipfel: laufende POTA/SOTA-Aktivierungen (1.8.102)
+                import xota as XO
+                st = read_json(SETTINGS, {})
+                c = XO.validate(data, st.get("xota"))
+                st["xota"] = c
+                write_json(SETTINGS, st)
+                APPLOG.log("INFO", "webapp", "xota_set", **c)
+                if c["enabled"]:
+                    threading.Thread(target=XO.refresh, args=(read_json(SETTINGS, {}), APPLOG.log), kwargs={"force": True},
+                                     daemon=True).start()
+                return self.send_json({"ok": True, "xota": XO.status(read_json(SETTINGS, {}))})
             if path == "/api/afutools":                        # Einstellungen → afu.tools
                 import afutools as AFT
                 try:
@@ -4038,6 +4092,8 @@ class Handler(BaseHTTPRequestHandler):
                     threading.Thread(target=_los, daemon=True).start()
                 if (data.get("features") or {}).get("cal"):
                     threading.Thread(target=AFT.cal_refresh, args=(st, APPLOG.log), kwargs={"force": True}, daemon=True).start()
+                if (data.get("features") or {}).get("xota") or data.get("refresh"):
+                    threading.Thread(target=AFT.xota_refresh, args=(st, APPLOG.log), kwargs={"force": True}, daemon=True).start()
                 return self.send_json({"ok": True, "settings": load_settings()})
             if path == "/api/afutools/refresh":                # jetzt abrufen
                 import afutools as AFT
@@ -4045,6 +4101,7 @@ class Handler(BaseHTTPRequestHandler):
                 AFT.wx_refresh(read_json(SETTINGS, {}), APPLOG.log, force=True)
                 AFT.cal_refresh(read_json(SETTINGS, {}), APPLOG.log, force=True)
                 AFT.spots_refresh(read_json(SETTINGS, {}), APPLOG.log, force=True)
+                AFT.xota_refresh(read_json(SETTINGS, {}), APPLOG.log, force=True)
                 threading.Thread(target=AFT.los_refresh, args=(read_json(SETTINGS, {}), APPLOG.log), daemon=True).start()
                 return self.send_json({"ok": not d.get("error"), "error": d.get("error"), "settings": load_settings()})
             if path == "/api/own-frequencies":                 # Einstellungen → Eigene Frequenzen
@@ -4753,6 +4810,10 @@ def main():
                 __import__("afutools").los_refresh(read_json(SETTINGS, {}), APPLOG.log)
             except Exception as e:
                 APPLOG.log("WARN", "afutools", "afutools_failed", what="Sichtlinie", error=f"{type(e).__name__}: {e}")
+            try:                                             # afu.tools: Parks und Gipfel in der Nähe (einmal am Tag, 1.8.102)
+                __import__("afutools").xota_refresh(read_json(SETTINGS, {}), APPLOG.log)
+            except Exception as e:
+                APPLOG.log("WARN", "afutools", "afutools_failed", what="Parks & Gipfel", error=f"{type(e).__name__}: {e}")
             try:                                             # afu.tools: Contest- und DX-Kalender (einmal am Tag)
                 __import__("afutools").cal_refresh(read_json(SETTINGS, {}), APPLOG.log)
             except Exception as e:
@@ -4815,6 +4876,16 @@ def main():
                 APPLOG.log("WARN", "webapp", "sstv_events_failed", error=f"{type(e).__name__}: {e}")
             time.sleep(3600)                               # stündlich nachsehen, geholt wird höchstens einmal am Tag
     threading.Thread(target=sstv_events_loop, daemon=True).start()
+
+    def xota_loop():                                   # POTA/SOTA-Aktivierungen alle 10 min (nur eingeschaltet, 1.8.102)
+        time.sleep(30)
+        while True:
+            try:
+                __import__("xota").refresh(read_json(SETTINGS, {}), APPLOG.log)
+            except Exception as e:
+                APPLOG.log("WARN", "xota", "xota_failed", error=f"{type(e).__name__}: {e}")
+            time.sleep(60)
+    threading.Thread(target=xota_loop, daemon=True, name="xota").start()
     try:                                                     # MeshCore-Node am USB (nur empfangen)
         MESH.ON_EVENT[0] = mesh_alert                         # Beobachtungsliste: Node, Stichwort, Direktnachricht
         MESH.start(mesh_port, APPLOG.log, mesh_notice)

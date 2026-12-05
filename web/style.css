@@ -1101,12 +1101,12 @@ input[type=date] { font: inherit; color: var(--text); background: var(--panel-2)
 /* Übersicht am PC (1.8.96): feste Anordnung, damit keine Kachel halb leer neben einer Lücke steht */
 @media (min-width: 1000px) {
   .ov-grid { grid-template-columns: repeat(6, minmax(0, 1fr));
-    grid-template-areas: "now now now pass pass pass" "heard heard heard heard note note" "heard heard heard heard log log" "pi pi pi pi pi pi"; }
-  .ov-grid:has(#ovLog[hidden]) { grid-template-areas: "now now now pass pass pass" "heard heard heard heard note note" "pi pi pi pi pi pi"; }
+    grid-template-areas: "pi pi pi pi pi pi" "now now now pass pass pass" "heard heard heard heard note note" "heard heard heard heard log log"; }
+  .ov-grid:has(#ovLog[hidden]) { grid-template-areas: "pi pi pi pi pi pi" "now now now pass pass pass" "heard heard heard heard note note"; }
 }
 @media (min-width: 600px) and (max-width: 999px) {
-  .ov-grid { grid-template-columns: 1fr; grid-template-areas: "now" "pass" "note" "heard" "log" "pi"; }
-  .ov-grid:has(#ovLog[hidden]) { grid-template-areas: "now" "pass" "note" "heard" "pi"; }
+  .ov-grid { grid-template-columns: 1fr; grid-template-areas: "pi" "now" "pass" "note" "heard" "log"; }
+  .ov-grid:has(#ovLog[hidden]) { grid-template-areas: "pi" "now" "pass" "note" "heard"; }
 }
 @media (min-width: 600px) {
   #ovTNow { grid-area: now; } #ovTPass { grid-area: pass; } #ovTNote { grid-area: note; } #ovHeard { grid-area: heard; }
@@ -1160,3 +1160,6 @@ table.pr-heat td.now, table.pr-heat th.now { outline: 2px solid var(--accent); o
 .save-note.busy::before { content: ""; display: inline-block; width: .8em; height: .8em; margin-right: .45em; vertical-align: -.1em;
   border: 2px solid var(--teal); border-right-color: transparent; border-radius: 50%; animation: hsp-spin .8s linear infinite; }
 @media (prefers-reduced-motion: reduce) { .btn.busy::after, button.busy::after, .save-note.busy::before { animation-duration: 2.4s; } }
+
+/* POTA/SOTA: gerade aktiv (1.8.102) */
+.badge-xota { background: rgba(34, 197, 94, .15); color: var(--green); border: 1px solid rgba(34, 197, 94, .45); white-space: nowrap; }

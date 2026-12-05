@@ -125,10 +125,9 @@ shortwave.
   („checking …“) stay with a spinner until the result replaces them. *Back up now* runs in the background and shows
   the elapsed time.
 - Tabs by task, each with sections as buttons below it – mobile first, no page reloads:
-  *Overview* (start tab: *Now* – what is running, the next scan and the latest hits; the next 3 passes of all
+  *Overview* (start tab: the Pi with the *Now* and *Hesperos DX* blocks from *System → State* at the top; *Now* – what is running, the next scan and the latest hits; the next 3 passes of all
   amateur satellites, the selected ones (recorded) in colour; open notices; stations heard – callsigns with their
-  bands on the left, MeshCore nodes on the right; new for the logbook; and the Pi with the *Now* and *Hesperos DX*
-  blocks from *System → State* – every tile leads to its tab), *Reception* (Scan · Live · Satellites · Events), *Heard* (Hits · Stations · MeshCore · Broadcast & interference),
+  bands on the left, MeshCore nodes on the right; new for the logbook – every tile leads to its tab), *Reception* (Scan · Live · Satellites · Events), *Heard* (Hits · Stations · MeshCore · Broadcast & interference),
   *System* (State · Devices & network · Maintenance · Log) and *Settings*. The last section of every tab is kept in
   the view profile; a link to a card (e.g. from a notice) opens its tab and section.
   If a section has cards in one column only, that column takes the full width.
@@ -913,6 +912,21 @@ these locators too.
 - TMC traffic messages: *Location Code List* LCL 22.0 and *Event Code List* ECL 4.01 of the
   Bundesanstalt für Straßenwesen (BASt), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/);
   converted to `share/tmc/` (see the README there).
+
+### Parks & summits (POTA/SOTA, optional)
+
+*Settings → Services & sharing → Parks & summits* (since 1.8.102): when switched on, the Pi fetches the running
+activations every 10 minutes from POTA (`api.pota.app/spot/activator`) and SOTA (`api-db2.sota.org.uk`, older
+`api2.sota.org.uk` as fallback) – no account, no key; both are run by volunteers, so Hesperos asks rarely. A spot
+counts for 60 minutes; `/P`, `/M` and prefixes do not matter. If Hesperos hears an activating station, a 🏞 POTA /
+⛰ SOTA badge with reference, name, frequency and mode appears at the station, the hit and on the overview; the
+watchlist event *POTA/SOTA activation heard* (tick in the card) reports it by mail, push or Telegram. If one service
+fails, the other one still counts. The spots are kept in memory (`/dev/shm`) – nothing is written to the SD card;
+switching off removes them at once.
+
+With an afu.tools key, the part *POTA parks and SOTA summits nearby* fetches the references within your radius
+once a day (`/api/v1/spots`); the map under *Heard → Stations* gets the view **Parks & summits**: parks (green) and
+summits (brown) nearby, and running POTA activations as large markers.
 
 ## Legal
 

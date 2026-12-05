@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.8.102 – 2026-12-05
+
+- **Parks & summits (POTA/SOTA):** new card under *Settings → Services & sharing*. When switched on, running
+  activations are fetched every 10 minutes from POTA and SOTA (no key); a heard station that is activating gets a
+  🏞/⛰ badge with reference and name at stations, hits and on the overview, and the watchlist can report it
+  (*POTA/SOTA activation heard*). One service may fail without the other; spots live in `/dev/shm`, not on the card.
+- **afu.tools:** new part *POTA parks and SOTA summits nearby* (`/api/v1/spots`, once a day); map view *Parks &
+  summits* under *Heard → Stations* with the references nearby and the running POTA activations.
+- **Fix – overview showed only ISS passes:** passes of selected satellites that overlap a higher-priority one are
+  skipped for recording, and the overview left them out – with many satellites selected only the ISS remained. They
+  are listed again (grey = not recorded); weather satellites stay out.
+- Overview: the *Raspberry Pi* tile is now at the top (PC, tablet and phone).
+- New `bin/xota.py`; `GET/POST /api/xota`; fake services in `devtools/afutools_fake.py`. Self-test section 159.
+
 ## 1.8.101 – 2026-12-05
 
 - **USB Wi-Fi stick with a choice of adapter:** the Wi-Fi card under *System → Devices & network* lists the internal
