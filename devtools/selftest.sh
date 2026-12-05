@@ -4207,7 +4207,7 @@ import sys
 from pathlib import Path
 w = Path(sys.argv[1]) / "web"
 html, js, pr = (w / "index.html").read_text(), (w / "app.js").read_text(), (w / "prefs.js").read_text()
-assert '<select id="stPerPage"><option selected>25</option><option>50</option><option>100</option><option>250</option></select>' in html
+assert '<select id="stPerPage"><option>5</option><option>10</option><option selected>25</option><option>50</option><option>100</option><option>250</option></select>' in html
 assert "Number(localStorage.getItem('stations.per')) : 25 }" in js and "localStorage.setItem('stations.per'" in js and "'stations.per'," in pr
 assert "const stPage = { offset: 0, per: 100 }" not in js
 PY
@@ -4318,7 +4318,7 @@ assert len(M.nodes(25, 0, t)) == 25 and t == [30] and len(M.nodes(25, 25)) == 5
 src = Path(sys.argv[1]); html = (src / "web" / "index.html").read_text(); js = (src / "web" / "app.js").read_text()
 assert 'id="panel-meshsrv" hidden' in html and '<h2>MeshCore-Node (Companion)</h2>' in html
 assert html.index('id="meshServers"') > html.index('id="panel-meshsrv"')
-assert '<select id="meshNodesPer"><option selected>25</option>' in html and "'meshnodes.per'," in (src / "web" / "prefs.js").read_text()
+assert '<select id="meshNodesPer"><option>5</option><option>10</option><option selected>25</option>' in html and "'meshnodes.per'," in (src / "web" / "prefs.js").read_text()
 assert "&nlimit=${meshNodesPage.per}&noffset=${meshNodesPage.offset}" in js and "Knoten" not in html
 PY
 
@@ -4456,7 +4456,7 @@ r = M.messages(25, offset=25, not_kind="room"); assert r["total"] == 60 and len(
 assert M.messages(25, kind="dm")["total"] == 20
 pub = M.messages(100, channel_name="Public"); assert pub["total"] == sum(1 for i in range(60) if i % 3 and i % 2) and all(m["channel_name"] == "Public" and m["kind"] == "chan" for m in pub["messages"])
 src = Path(sys.argv[1]); html = (src / "web" / "index.html").read_text(); js = (src / "web" / "app.js").read_text()
-assert '<select id="meshMsgsPer"><option selected>25</option>' in html and "'meshmsgs.per'," in (src / "web" / "prefs.js").read_text()
+assert '<select id="meshMsgsPer"><option>5</option><option>10</option><option selected>25</option>' in html and "'meshmsgs.per'," in (src / "web" / "prefs.js").read_text()
 assert "limit=${meshPage.per}&offset=${meshPage.offset}&chan=" in js and "meshMore" not in html + js
 PY
 
@@ -4501,7 +4501,7 @@ M.store_nodes([{"key": "44" * 32, "name": "DL1ABC Handy", "type": 1, "lat": None
 n = next(x for x in M.nodes(25) if x["name"] == "DL1ABC Handy")
 assert n["adverts"]["count"] == 1 and n["adverts"]["best_snr"] == -2.0 and n["adverts"]["hops"] == 2, n
 src = Path(sys.argv[1]); html = (src / "web" / "index.html").read_text(); js = (src / "web" / "app.js").read_text()
-assert 'id="meshAdverts"' in html and '<select id="meshAdvPer"><option selected>25</option>' in html and "'meshadv.per'," in (src / "web" / "prefs.js").read_text()
+assert 'id="meshAdverts"' in html and '<select id="meshAdvPer"><option>5</option><option>10</option><option selected>25</option>' in html and "'meshadv.per'," in (src / "web" / "prefs.js").read_text()
 assert "&alimit=${meshAdvPage.per}&aoffset=${meshAdvPage.offset}" in js and "DELETE FROM mesh_advert" in (src / "bin" / "mesh.py").read_text()
 PY
 pkill -f "mesh_fake.py $MF" 2>/dev/null; rm -rf "$MF"
@@ -4959,6 +4959,47 @@ src = Path(sys.argv[1]); js = (src / "web" / "app.js").read_text(); i18 = (src /
 assert "'wifi.wifi_blip': 'WLAN: kurzer Aussetzer (keine Meldung)'" in js and "Kurze Aussetzer heute:" in js
 assert '"WLAN: kurzer Aussetzer (keine Meldung)": "Wi-Fi: short dropout (not reported)"' in i18
 PY
+
+echo "== 132 MeshCore: Nachrichten, Nodes und Adverts in einem Block mit Umschalter; 5 und 10 pro Seite überall; Trennstrich beim Veröffentlichen"
+(timeout 30 python3 - "$SRC" <<'PY') && ok "ein Block mit drei Umschaltern (Anzahl je Liste), je Liste eigene Seite, Wahl im Ansicht-Profil; jede „Pro Seite“-Auswahl beginnt mit 5 und 10; Veröffentlichen endet mit Trennstrich" || bad "MeshCore-Block/Seitengrößen"
+import re, sys
+from pathlib import Path
+src = Path(sys.argv[1])
+html, js, prefs, head = ((src / f).read_text() for f in ("web/index.html", "web/app.js", "web/prefs.js", "devtools/publish_head.sh"))
+mesh = html[html.index('id="panel-mesh"'):html.index('id="panel-meshsrv"')]
+assert mesh.count("data-meshtab=") == 3 and mesh.count("data-meshpane=") == 3
+assert '<h3 class="sub">Gehörte Nodes</h3>' not in mesh and '<h3 class="sub">Empfangene Adverts</h3>' not in mesh
+for pane, ids in (("msgs", ("meshChan", "meshMsgs", "meshMsgsPer")), ("nodes", ("meshNodes", "meshNodesPer")), ("adv", ("meshAdverts", "meshAdvPer"))):
+    p = mesh[mesh.index(f'data-meshpane="{pane}"'):]
+    p = p[:p.index('data-meshpane=', 20)] if 'data-meshpane=' in p[20:] else p
+    assert all(f'id="{i}"' in p for i in ids), pane
+assert "function meshTab(tab)" in js and "localStorage.setItem('mesh.tab'" in js and "'mesh.tab'," in prefs
+assert "$('meshTabNodes').textContent = d.nodes_total" in js
+for sel in re.findall(r'<label class="field"><span>Pro Seite</span><select id="(\w+)">(.*?)</select>', html):
+    opts = re.findall(r"<option[^>]*>(\d+)</option>", sel[1])
+    assert opts[:2] == ["5", "10"], sel
+assert len(re.findall(r'<span>Pro Seite</span>', html)) == 7
+for key in ("meshmsgs.per", "meshnodes.per", "meshadv.per", "stations.per"):
+    assert f"[5, 10, 25, 50, 100, 250].includes(Number(localStorage.getItem('{key}')))" in js, key
+assert "[5, 10, 25, 50, 100, 200].includes(Number(localStorage.getItem('hits.per')))" in js
+assert "trap 'rm -rf \"$TMP\"; printf \"\\n%s\\n\\n\" \"────" in head
+PY
+if command -v node >/dev/null && node -e "require('jsdom')" 2>/dev/null; then
+    node - "$SRC/web/index.html" <<'JS' && ok "Umschalter zeigt genau eine Liste (jsdom)" || bad "MeshCore-Umschalter"
+const { JSDOM } = require('jsdom'); const fs = require('fs');
+const html = fs.readFileSync(process.argv[2], 'utf8');
+const m = html.slice(html.indexOf('<section class="panel" id="panel-mesh"'), html.indexOf('<section class="panel" id="panel-meshsrv"'));
+const d = new JSDOM('<body>' + m + '</body>');
+const doc = d.window.document;
+function meshTab(tab) {
+  doc.querySelectorAll('#meshTabs [data-meshtab]').forEach(b => b.classList.toggle('on', b.dataset.meshtab === tab));
+  doc.querySelectorAll('#panel-mesh [data-meshpane]').forEach(p => { p.hidden = p.dataset.meshpane !== tab; });
+}
+const vis = () => [...doc.querySelectorAll('[data-meshpane]')].filter(p => !p.hidden).map(p => p.dataset.meshpane).join();
+if (vis() !== 'msgs') { console.log('start', vis()); process.exit(1); }
+meshTab('adv'); if (vis() !== 'adv' || !doc.querySelector('[data-meshtab="adv"]').classList.contains('on')) { console.log(vis()); process.exit(1); }
+JS
+fi
 
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

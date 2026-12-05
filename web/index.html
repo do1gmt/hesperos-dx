@@ -69,7 +69,7 @@
   <div id="hits" class="hits"></div>
   <div class="empty" id="hitsEmpty" hidden>Keine Treffer für diese Auswahl.</div>
   <div class="row pager-row hits-pager" data-hits-pager>
-    <label class="field"><span>Pro Seite</span><select id="hitsPerPage"><option>25</option><option selected>50</option><option>100</option><option>200</option></select></label>
+    <label class="field"><span>Pro Seite</span><select id="hitsPerPage"><option>5</option><option>10</option><option>25</option><option selected>50</option><option>100</option><option>200</option></select></label>
     <button type="button" class="btn btn-small" data-hp="prev" aria-label="vorige Seite">◀</button>
     <span class="hint" id="hitsPos"></span>
     <button type="button" class="btn btn-small" data-hp="next" aria-label="nächste Seite">▶</button>
@@ -193,7 +193,7 @@
           </table>
         </div>
         <div class="row pager-row">
-          <label class="field"><span>Pro Seite</span><select id="runsPerPage"><option>10</option><option selected>25</option><option>50</option><option>100</option></select></label>
+          <label class="field"><span>Pro Seite</span><select id="runsPerPage"><option>5</option><option>10</option><option selected>25</option><option>50</option><option>100</option></select></label>
           <button type="button" class="btn btn-small" id="runsPrev">◀</button>
           <span class="hint" id="runsPos"></span>
           <button type="button" class="btn btn-small" id="runsNext">▶</button>
@@ -257,7 +257,7 @@
       <thead><tr><th>Rufzeichen</th><th>Locator</th><th>Entfernung</th><th>Bänder</th><th>Betriebsart</th><th>Zuletzt (<span class="tzl">UTC</span>)</th><th title="Anzahl Aussendungen">×</th><th>SNR</th></tr></thead>
       <tbody id="stTable"></tbody></table></div>
     <div class="row pager-row">
-      <label class="field"><span>Pro Seite</span><select id="stPerPage"><option selected>25</option><option>50</option><option>100</option><option>250</option></select></label>
+      <label class="field"><span>Pro Seite</span><select id="stPerPage"><option>5</option><option>10</option><option selected>25</option><option>50</option><option>100</option><option>250</option></select></label>
       <button type="button" class="btn btn-small" id="stPrev">◀</button><span class="hint" id="stPos"></span><button type="button" class="btn btn-small" id="stNext">▶</button>
     </div>
     <p class="hint src-note" id="stExtSrc" hidden></p>
@@ -298,33 +298,42 @@
         <span class="save-note" id="meshSendNote" aria-live="polite"></span>
       </div>
     </div>
-    <div class="row filter-row">
-      <label class="field"><span>Kanal</span><select id="meshChan"><option value="">alle</option></select></label>
+    <div class="chips mesh-tabs" id="meshTabs" role="tablist" aria-label="Ansicht">
+      <button type="button" class="chip on" role="tab" aria-selected="true" data-meshtab="msgs">Nachrichten <span class="n no-i18n" id="meshTabMsgs"></span></button>
+      <button type="button" class="chip" role="tab" aria-selected="false" data-meshtab="nodes">Gehörte Nodes <span class="n no-i18n" id="meshTabNodes"></span></button>
+      <button type="button" class="chip" role="tab" aria-selected="false" data-meshtab="adv">Adverts <span class="n no-i18n" id="meshTabAdv"></span></button>
     </div>
-    <div class="table-wrap"><table class="table mesh-table">
-      <thead><tr><th>Zeit (<span class="tzl">UTC</span>)</th><th>Kanal</th><th>Von</th><th>Nachricht</th><th>SNR</th><th title="Weiterleitungen über Repeater">Hops</th></tr></thead>
-      <tbody id="meshMsgs"></tbody></table></div>
-    <div class="row pager-row">
-      <label class="field"><span>Pro Seite</span><select id="meshMsgsPer"><option selected>25</option><option>50</option><option>100</option><option>250</option></select></label>
-      <button type="button" class="btn btn-small" id="meshMsgsPrev">◀</button><span class="hint" id="meshPos"></span><button type="button" class="btn btn-small" id="meshMsgsNext">▶</button>
+    <div class="mesh-pane" data-meshpane="msgs">
+      <div class="row filter-row">
+        <label class="field"><span>Kanal</span><select id="meshChan"><option value="">alle</option></select></label>
+      </div>
+      <div class="table-wrap"><table class="table mesh-table">
+        <thead><tr><th>Zeit (<span class="tzl">UTC</span>)</th><th>Kanal</th><th>Von</th><th>Nachricht</th><th>SNR</th><th title="Weiterleitungen über Repeater">Hops</th></tr></thead>
+        <tbody id="meshMsgs"></tbody></table></div>
+      <div class="row pager-row">
+        <label class="field"><span>Pro Seite</span><select id="meshMsgsPer"><option>5</option><option>10</option><option selected>25</option><option>50</option><option>100</option><option>250</option></select></label>
+        <button type="button" class="btn btn-small" id="meshMsgsPrev">◀</button><span class="hint" id="meshPos"></span><button type="button" class="btn btn-small" id="meshMsgsNext">▶</button>
+      </div>
     </div>
-    <h3 class="sub">Gehörte Nodes</h3>
-    <div class="table-wrap"><table class="table mesh-nodes">
-      <thead><tr><th>Name</th><th>Art</th><th>Entfernung</th><th>Letzte Ankündigung (<span class="tzl">UTC</span>)</th><th>Zuletzt gehört (<span class="tzl">UTC</span>)</th><th title="Ankündigungen der letzten 30 Tage">Adverts</th><th title="bestes / letztes SNR einer Ankündigung">SNR</th><th>Weg</th></tr></thead>
-      <tbody id="meshNodes"></tbody></table></div>
-    <div class="row pager-row">
-      <label class="field"><span>Pro Seite</span><select id="meshNodesPer"><option selected>25</option><option>50</option><option>100</option><option>250</option></select></label>
-      <button type="button" class="btn btn-small" id="meshNodesPrev">◀</button><span class="hint" id="meshNodesPos"></span><button type="button" class="btn btn-small" id="meshNodesNext">▶</button>
+    <div class="mesh-pane" data-meshpane="nodes" hidden>
+      <div class="table-wrap"><table class="table mesh-nodes">
+        <thead><tr><th>Name</th><th>Art</th><th>Entfernung</th><th>Letzte Ankündigung (<span class="tzl">UTC</span>)</th><th>Zuletzt gehört (<span class="tzl">UTC</span>)</th><th title="Ankündigungen der letzten 30 Tage">Adverts</th><th title="bestes / letztes SNR einer Ankündigung">SNR</th><th>Weg</th></tr></thead>
+        <tbody id="meshNodes"></tbody></table></div>
+      <div class="row pager-row">
+        <label class="field"><span>Pro Seite</span><select id="meshNodesPer"><option>5</option><option>10</option><option selected>25</option><option>50</option><option>100</option><option>250</option></select></label>
+        <button type="button" class="btn btn-small" id="meshNodesPrev">◀</button><span class="hint" id="meshNodesPos"></span><button type="button" class="btn btn-small" id="meshNodesNext">▶</button>
+      </div>
     </div>
-    <h3 class="sub">Empfangene Adverts</h3>
-    <div class="table-wrap"><table class="table mesh-adverts">
-      <thead><tr><th>Zeit (<span class="tzl">UTC</span>)</th><th>Name</th><th>Art</th><th>SNR</th><th>RSSI</th><th>Weg</th><th>Entfernung</th></tr></thead>
-      <tbody id="meshAdverts"></tbody></table></div>
-    <div class="row pager-row">
-      <label class="field"><span>Pro Seite</span><select id="meshAdvPer"><option selected>25</option><option>50</option><option>100</option><option>250</option></select></label>
-      <button type="button" class="btn btn-small" id="meshAdvPrev">◀</button><span class="hint" id="meshAdvPos"></span><button type="button" class="btn btn-small" id="meshAdvNext">▶</button>
+    <div class="mesh-pane" data-meshpane="adv" hidden>
+      <div class="table-wrap"><table class="table mesh-adverts">
+        <thead><tr><th>Zeit (<span class="tzl">UTC</span>)</th><th>Name</th><th>Art</th><th>SNR</th><th>RSSI</th><th>Weg</th><th>Entfernung</th></tr></thead>
+        <tbody id="meshAdverts"></tbody></table></div>
+      <div class="row pager-row">
+        <label class="field"><span>Pro Seite</span><select id="meshAdvPer"><option>5</option><option>10</option><option selected>25</option><option>50</option><option>100</option><option>250</option></select></label>
+        <button type="button" class="btn btn-small" id="meshAdvPrev">◀</button><span class="hint" id="meshAdvPos"></span><button type="button" class="btn btn-small" id="meshAdvNext">▶</button>
+      </div>
+      <p class="hint">Jede Ankündigung (Advert), die der Node empfängt: Name, Art, Position, Signal und Weg – „direkt“ oder über welche Repeater (Name, wenn bekannt, sonst ihr Kürzel). Dieselbe Ankündigung über einen weiteren Weg zählt nicht noch einmal. Bleiben 30 Tage. Braucht eine Companion-Firmware, die empfangene Pakete meldet.</p>
     </div>
-    <p class="hint">Jede Ankündigung (Advert), die der Node empfängt: Name, Art, Position, Signal und Weg – „direkt“ oder über welche Repeater (Name, wenn bekannt, sonst ihr Kürzel). Dieselbe Ankündigung über einen weiteren Weg zählt nicht noch einmal. Bleiben 30 Tage. Braucht eine Companion-Firmware, die empfangene Pakete meldet.</p>
     <label class="field mesh-port"><span>Node am USB</span><select id="meshPort"><option value="auto">automatisch erkennen (alle Geräte)</option><option value="off">aus</option></select></label>
     <div class="save-note" id="meshNote" aria-live="polite"></div>
     <p class="hint">Ein MeshCore-Node mit der Firmware „Companion Radio (USB)“ (z. B. Heltec V3/V4, RAK) am USB des Pi: Hesperos DX liest mit, was er empfängt – Nachrichten in seinen Kanälen, Direktnachrichten an ihn und die Nodes in Reichweite. Ins Mesh gesendet wird nur, was du oben schreibst oder als Advert versendest; am Node geändert wird nur, was du unter „Konfiguration Node“ wählst, und die Uhr. Nachrichten bleiben 90 Tage, Positionen zeigt die Karte oben unter „Mesh“.</p>
@@ -480,7 +489,7 @@
       <label class="field"><span>Stufe ab</span><select id="logLevel"><option value="DEBUG">Debug</option><option value="INFO" selected>Info</option><option value="WARN">Warnung</option><option value="ERROR">Fehler</option></select></label>
       <label class="field"><span>Komponente</span><select id="logComponent"><option value="">alle</option><option>scanner</option><option>cycle</option><option>scheduler</option><option>webapp</option><option>satellite</option><option>live</option><option>notify</option></select></label>
       <label class="field grow"><span>Suche</span><input id="logQuery" type="search" placeholder="Text"></label>
-      <label class="field"><span>Pro Seite</span><select id="logPerPage"><option>50</option><option selected>100</option><option>250</option><option>500</option></select></label>
+      <label class="field"><span>Pro Seite</span><select id="logPerPage"><option>5</option><option>10</option><option>25</option><option>50</option><option selected>100</option><option>250</option><option>500</option></select></label>
       <label class="check"><input type="checkbox" id="logGroup" checked> Wiederholungen zusammenfassen</label>
       <button class="btn btn-small" id="logReload">Laden</button>
     </div>

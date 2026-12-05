@@ -626,10 +626,11 @@ Plug a MeshCore node into the Pi's USB – for example a Heltec V3/V4 or a RAK b
 **"Companion Radio (USB)"** (from the MeshCore web flasher; the Bluetooth companion, repeater and room server
 firmwares do not talk over USB). Hesperos DX finds it by itself (only USB serial devices of the usual LoRa board
 makers are tried; GPS receivers and other serial devices are left alone) and shows the card *MeshCore node (companion)* under
-*Stations*:
+*Stations*. Messages, heard nodes and received adverts share one block with a switch (*Messages · Heard nodes ·
+Adverts*, each with its count; the choice is kept in the view profile):
 
 - messages in the node's channels (e.g. *Public*) and direct messages to the node, with SNR and hops – page by
-  page, 25 (default), 50, 100 or 250 per page, filtered by channel,
+  page, 5, 10, 25 (default), 50, 100 or 250 per page, filtered by channel,
 - the nodes it has heard (name, type, distance, last advert), page by page like the messages – with the number of
   adverts of the last 30 days, best / last SNR and the path of the last one ("direct" or "2 hops via DB0XYZ › 7F") –
   nodes with a position also on the map (*Mesh*),

@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.8.74 – 2026-12-05
+
+- **MeshCore: one block instead of three** – messages, heard nodes and received adverts sit in one block with a
+  switch (*Messages · Heard nodes · Adverts*, each with its count); only the chosen list is shown, the choice is kept
+  in the view profile (`mesh.tab`). Each list keeps its own page size and page.
+- **5 and 10 per page** in every page size selection (hits, scan history, stations, MeshCore messages, nodes and
+  adverts, log); 25 stays the default where it was.
+- Publishing: `hesperos-publish.sh` ends with a separator line (blank line above and below), also when it aborts.
+- Self-test section 132.
+
 ## 1.8.73 – 2026-12-05
 
 - **Wi-Fi: short dropouts no longer flood Telegram.** An outage now needs two checks in a row without an answer from

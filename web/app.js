@@ -836,7 +836,7 @@
   let hitsTimer;
   // Treffer seitenweise (1.8.31): „pro Seite“ steht im Ansicht-Profil auf dem Pi (hits.per), die Filter (f.*) ebenso;
   // ändert sich ein Filter, geht es auf Seite 1 zurück
-  const hitsPage = { offset: 0, per: [25, 50, 100, 200].includes(Number(localStorage.getItem('hits.per'))) ? Number(localStorage.getItem('hits.per')) : 50, sig: '', total: 0 };
+  const hitsPage = { offset: 0, per: [5, 10, 25, 50, 100, 200].includes(Number(localStorage.getItem('hits.per'))) ? Number(localStorage.getItem('hits.per')) : 50, sig: '', total: 0 };
   async function loadHits() {
     const qs = new URLSearchParams({ band: filter.band, mode: filter.mode, sort: filter.sort, q: filter.q, protected: filter.protected ? '1' : '0', audio: filter.audio ? '1' : '0', interference: filter.interf ? '1' : '0' });
     if (filter.id) qs.set('id', filter.id);
@@ -1628,7 +1628,7 @@
   }
   const logPage = { offset: 0 };
   // „pro Seite“ im Ansicht-Profil merken (log.per), wie bei Treffern und Stationen (1.8.49)
-  { const v = localStorage.getItem('log.per'); if (['50', '100', '250', '500'].includes(v)) $('logPerPage').value = v; }
+  { const v = localStorage.getItem('log.per'); if (['5', '10', '25', '50', '100', '250', '500'].includes(v)) $('logPerPage').value = v; }
   $('logPerPage').addEventListener('change', e => localStorage.setItem('log.per', e.target.value));
   async function loadLogs() {
     try {
@@ -2566,7 +2566,7 @@
 
   // ---------- Gehörte Stationen ----------
   // Gehörte Stationen seitenweise: „pro Seite“ im Ansicht-Profil (stations.per), Vorgabe 25 (1.8.48)
-  const stPage = { offset: 0, per: [25, 50, 100, 250].includes(Number(localStorage.getItem('stations.per'))) ? Number(localStorage.getItem('stations.per')) : 25 };
+  const stPage = { offset: 0, per: [5, 10, 25, 50, 100, 250].includes(Number(localStorage.getItem('stations.per'))) ? Number(localStorage.getItem('stations.per')) : 25 };
   $('stPerPage').value = String(stPage.per);
   $('stPerPage').addEventListener('change', e => { stPage.per = Number(e.target.value); stPage.offset = 0; localStorage.setItem('stations.per', String(stPage.per)); loadStations(); });
   function stParams() { return new URLSearchParams({ q: $('stQuery').value.trim(), band: $('stBand').value, hours: $('stDays').value }); }
@@ -2817,19 +2817,28 @@
   const meshType = t => EN ? t : ({ Companion: 'Companion', Repeater: 'Repeater', Room: 'Raum', Sensor: 'Sensor' }[t] || t);
   const meshRole = r => EN ? ({ 'Room-Server': 'Room server' }[r] || r) : r;
   // Nachrichten seitenweise wie die Nodes (1.8.56), „pro Seite“ im Ansicht-Profil (meshmsgs.per), Vorgabe 25
-  const meshPage = { offset: 0, per: [25, 50, 100, 250].includes(Number(localStorage.getItem('meshmsgs.per'))) ? Number(localStorage.getItem('meshmsgs.per')) : 25, rows: [], total: 0 };
+  const meshPage = { offset: 0, per: [5, 10, 25, 50, 100, 250].includes(Number(localStorage.getItem('meshmsgs.per'))) ? Number(localStorage.getItem('meshmsgs.per')) : 25, rows: [], total: 0 };
   $('meshMsgsPer').value = String(meshPage.per);
   $('meshMsgsPer').addEventListener('change', e => { meshPage.per = Number(e.target.value); meshPage.offset = 0; localStorage.setItem('meshmsgs.per', e.target.value); loadMesh(); });
   $('meshMsgsPrev').addEventListener('click', () => { meshPage.offset = Math.max(0, meshPage.offset - meshPage.per); loadMesh(); });
   $('meshMsgsNext').addEventListener('click', () => { meshPage.offset += meshPage.per; loadMesh(); });
   // gehörte Nodes seitenweise, „pro Seite“ im Ansicht-Profil (meshnodes.per), Vorgabe 25
-  const meshNodesPage = { offset: 0, per: [25, 50, 100, 250].includes(Number(localStorage.getItem('meshnodes.per'))) ? Number(localStorage.getItem('meshnodes.per')) : 25 };
+  const meshNodesPage = { offset: 0, per: [5, 10, 25, 50, 100, 250].includes(Number(localStorage.getItem('meshnodes.per'))) ? Number(localStorage.getItem('meshnodes.per')) : 25 };
   $('meshNodesPer').value = String(meshNodesPage.per);
   $('meshNodesPer').addEventListener('change', e => { meshNodesPage.per = Number(e.target.value); meshNodesPage.offset = 0; localStorage.setItem('meshnodes.per', e.target.value); loadMesh(); });
   $('meshNodesPrev').addEventListener('click', () => { meshNodesPage.offset = Math.max(0, meshNodesPage.offset - meshNodesPage.per); loadMesh(); });
   $('meshNodesNext').addEventListener('click', () => { meshNodesPage.offset += meshNodesPage.per; loadMesh(); });
   // empfangene Adverts seitenweise (1.8.58), „pro Seite“ im Ansicht-Profil (meshadv.per)
-  const meshAdvPage = { offset: 0, per: [25, 50, 100, 250].includes(Number(localStorage.getItem('meshadv.per'))) ? Number(localStorage.getItem('meshadv.per')) : 25 };
+  // Nachrichten, gehörte Nodes und Adverts in einem Block mit Umschalter (1.8.74) – Wahl im Ansicht-Profil (mesh.tab)
+  function meshTab(tab) {
+    if (!['msgs', 'nodes', 'adv'].includes(tab)) tab = 'msgs';
+    document.querySelectorAll('#meshTabs [data-meshtab]').forEach(b => { const on = b.dataset.meshtab === tab; b.classList.toggle('on', on); b.setAttribute('aria-selected', on ? 'true' : 'false'); });
+    document.querySelectorAll('#panel-mesh [data-meshpane]').forEach(p => { p.hidden = p.dataset.meshpane !== tab; });
+    return tab;
+  }
+  meshTab(localStorage.getItem('mesh.tab'));
+  $('meshTabs').addEventListener('click', e => { const b = e.target.closest('[data-meshtab]'); if (b) localStorage.setItem('mesh.tab', meshTab(b.dataset.meshtab)); });
+  const meshAdvPage = { offset: 0, per: [5, 10, 25, 50, 100, 250].includes(Number(localStorage.getItem('meshadv.per'))) ? Number(localStorage.getItem('meshadv.per')) : 25 };
   $('meshAdvPer').value = String(meshAdvPage.per);
   $('meshAdvPer').addEventListener('change', e => { meshAdvPage.per = Number(e.target.value); meshAdvPage.offset = 0; localStorage.setItem('meshadv.per', e.target.value); loadMesh(); });
   $('meshAdvPrev').addEventListener('click', () => { meshAdvPage.offset = Math.max(0, meshAdvPage.offset - meshAdvPage.per); loadMesh(); });
@@ -3062,6 +3071,7 @@
     $('meshAdverts').innerHTML = (d.adverts || []).map(a => `<tr><td class="mono-num">${fmtTime(a.time)}</td><td><b class="no-i18n">${esc(a.name)}</b></td><td>${esc(meshType(a.type))}</td>`
       + `<td class="mono-num">${meshSnr(a.snr)}</td><td class="mono-num">${a.rssi != null ? a.rssi + ' dBm' : '–'}</td><td>${meshWay(a.hops, a.via)}</td><td class="mono-num">${km(a)}</td></tr>`).join('')
       || `<tr><td colspan="7" class="muted">${EN ? 'No adverts received yet – they appear as soon as the node reports received packets.' : 'Noch keine Adverts empfangen – sie erscheinen, sobald der Node empfangene Pakete meldet.'}</td></tr>`;
+    $('meshTabMsgs').textContent = d.total || ''; $('meshTabNodes').textContent = d.nodes_total || ''; $('meshTabAdv').textContent = d.adverts_total || '';
     { const t = d.adverts_total || 0, a = t ? meshAdvPage.offset + 1 : 0, b = Math.min(t, meshAdvPage.offset + meshAdvPage.per);
       $('meshAdvPos').textContent = EN ? `${a}–${b} of ${t}` : `${a}–${b} von ${t}`;
       $('meshAdvPrev').disabled = meshAdvPage.offset === 0; $('meshAdvNext').disabled = b >= t; }

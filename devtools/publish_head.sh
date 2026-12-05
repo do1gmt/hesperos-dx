@@ -11,7 +11,9 @@ set -e
 HERE="$(cd "$(dirname "$0")" && pwd)"
 WORK="${HSP_WORK:-$HERE/hesperos-dx}"
 REPO="${HSP_REPO:-git@github.com:do1gmt/hesperos-dx.git}"
-TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
+# am Ende immer (fertig oder abgebrochen) ein Trennstrich mit Leerzeile davor und danach – mehrere Läufe
+# hintereinander bleiben im Terminal gut auseinanderzuhalten (1.8.74)
+TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"; printf "\n%s\n\n" "────────────────────────────────────────────────────────────"' EXIT
 bold() { printf '\n\033[1m%s\033[0m\n' "$*"; }
 ok()   { printf '  \033[32m✓\033[0m %s\n' "$*"; }
 warn() { printf '  \033[33m!\033[0m %s\n' "$*"; }
