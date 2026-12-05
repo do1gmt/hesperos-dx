@@ -8,7 +8,10 @@ SSTV-Dekoder für Tonaufnahmen (FM-demoduliert, z. B. ISS 145,800 MHz).
      (lineare Ausgleichsgerade) – das gleicht Taktabweichungen der Soundkarte und Doppler-Reste aus.
 
 Unterstützt: Martin 1/2, Scottie 1/2/DX, Robot 36/72, PD 90/120/160/180/240/290
-(die ISS sendet meist PD120 oder PD180).
+(die ISS sendet meist PD120 oder PD180) und die schmalen MMSSTV-Modi MP73-N, MP110-N, MP140-N, MC110-N, MC140-N,
+MC180-N (1.8.93): Bildsignal 2044–2300 Hz, Synchron 1900 Hz, eigener Kopf N-VIS (24 Bit zu 22 ms, 1 = 1900 Hz,
+0 = 2100 Hz, Gruppen 101101 · 010101 · Code · 010101 XOR Code) – gebräuchlich auf 30 m (10,132 MHz), wo nur sie
+erlaubt sind.
 
 Aufruf:  python3 sstv_decode.py ton.wav [ausgabe_präfix]
 """
@@ -40,7 +43,22 @@ def _pd(pixel, width, height, vis, name):
     return dict(name=name, vis=vis, width=width, height=height, segs=segs, color="pd", lines_per=2)
 
 
-MODES = {m["vis"]: m for m in [
+def _narrow(nvis, name, color, y, sync=9.0, gap=1.0):
+    """Schmale MMSSTV-Modi: MP-N wie PD (Y gerade, R-Y, B-Y, Y ungerade je Zeilenpaar), MC-N wie RGB."""
+    if color == "pd":
+        segs = [("sync", sync), ("gap", gap), ("Y0", y), ("Cr", y), ("Cb", y), ("Y1", y)]
+        m = dict(name=name, width=320, height=256, segs=segs, color="pd", lines_per=2)
+    else:
+        segs = [("sync", sync), ("gap", gap), ("R", y), ("G", y), ("B", y)]
+        m = dict(name=name, width=320, height=256, segs=segs, color="rgb")
+    return dict(m, vis=0x100 | nvis, nvis=nvis, narrow=True, f_sync=1900.0, f_black=2044.0, f_white=2300.0, sync_tol=70.0)
+
+
+NARROW = [_narrow(0x02, "MP73-N", "pd", 140.0), _narrow(0x04, "MP110-N", "pd", 212.0), _narrow(0x05, "MP140-N", "pd", 270.0),
+          _narrow(0x14, "MC110-N", "rgb", 143.0, 8.0, 0.5), _narrow(0x15, "MC140-N", "rgb", 180.0, 8.0, 0.5),
+          _narrow(0x16, "MC180-N", "rgb", 232.0, 8.0, 0.5)]
+
+MODES = {m["vis"]: m for m in NARROW + [
     _martin(146.432, 320, 0x2C, "Martin 1"),
     _martin(73.216, 160, 0x28, "Martin 2"),
     _scottie(138.24 - 1.5, 320, 0x3C, "Scottie 1"),
@@ -58,9 +76,10 @@ MODES = {m["vis"]: m for m in [
     _pd(0.382, 640, 496, 0x61, "PD 240"),
     _pd(0.286, 800, 616, 0x5E, "PD 290"),
 ]}
+NVIS = {m["nvis"]: m for m in NARROW}
 
 
-def tone_frequency(audio, rate, chunk_s=30.0, pad_s=1.0, inplace=False):
+def tone_frequency(audio, rate, chunk_s=30.0, pad_s=1.0, inplace=False, band=(1000, 2600)):
     """Momentanfrequenz in Hz je Abtastwert (float32).
 
     Blockweise (30 s mit 1 s Überlappung): ein ISS-Überflug hat 10–11 min Ton; in einem Stück
@@ -68,7 +87,7 @@ def tone_frequency(audio, rate, chunk_s=30.0, pad_s=1.0, inplace=False):
     Auswerteprozess dabei vom System beendet, ohne dass etwas im Protokoll stand.
     inplace=True schreibt das Ergebnis in das float32-Tonarray selbst (kein zweites Array:
     bei einem 20-min-Überflug 110 MB weniger)."""
-    sos = butter(4, [1000, 2600], btype="bandpass", fs=rate, output="sos")
+    sos = butter(4, list(band), btype="bandpass", fs=rate, output="sos")
     n = len(audio)
     if inplace and isinstance(audio, np.ndarray) and audio.dtype == np.float32:
         out = audio
@@ -151,9 +170,86 @@ def _find_vis_block(f, rate, start, length):
     return None
 
 
+def find_nvis(f, rate, start=0, chunk_s=60.0):
+    """Kopf der schmalen Modi (N-VIS) ab Abtastwert start suchen. Rückgabe (vis, bild_beginn, verstimmung) oder None.
+    24 Zellen zu 22 ms: 1 = 1900 Hz, 0 = 2100 Hz; die ersten beiden Gruppen stehen fest (101101 010101), die vierte ist
+    010101 XOR Code – so fällt Rauschen sicher heraus. Bitfolge je Gruppe in beiden Richtungen geprüft."""
+    ms = rate / 1000.0
+    n = len(f)
+    C, cell = int(chunk_s * rate), 22.0 * ms
+    fixed = [1, 0, 1, 1, 0, 1, 0, 1, 0, 1, 0, 1]
+    c0 = int(start)
+    while c0 < n - int(30 * cell):
+        a, b = c0, min(n, c0 + C + int(26 * cell))
+        r = _find_nvis_block(f[a:b], rate, cell, fixed, min(C, n - c0))
+        if r:
+            vis, t_end, off = r
+            t0 = _first_sync(f, rate, a + t_end, 1900.0 + off)
+            return vis, t0, off
+        c0 += C
+    return None
+
+
+def _find_nvis_block(f, rate, cell, fixed, length):
+    ms = rate / 1000.0
+    w = int(cell * 0.6)                                    # Mitte jeder Zelle (Flanken auslassen)
+    cs = np.concatenate([[0.0], np.cumsum(np.clip(np.asarray(f, dtype=np.float64), 1000, 2600))])
+    step = max(1, int(1 * ms))
+    starts = np.arange(0, max(0, min(length, len(f) - int(24 * cell))), step)
+    if not len(starts):
+        return None
+    def cellmean(k):
+        a = (starts + k * cell + (cell - w) / 2).astype(int)
+        return (cs[a + w] - cs[a]) / w
+    means = [cellmean(k) for k in range(24)]
+    bit = [np.where(np.abs(m - 1900) < 90, 1, np.where(np.abs(m - 2100) < 90, 0, -1)) for m in means]
+    ok = np.ones(len(starts), bool)
+    for k, v in enumerate(fixed):
+        ok &= bit[k] == v
+    for i in np.flatnonzero(ok):
+        g2 = [int(bit[12 + j][i]) for j in range(6)]
+        g3 = [int(bit[18 + j][i]) for j in range(6)]
+        if -1 in g2 or -1 in g3:
+            continue
+        if [x ^ y for x, y in zip(g2, g3)] != [0, 1, 0, 1, 0, 1]:
+            continue
+        for order in (g2, g2[::-1]):
+            code = int("".join(map(str, order)), 2)
+            if code in NVIS:
+                ones = [means[k][i] for k in range(24) if bit[k][i] == 1]
+                zeros = [means[k][i] for k in range(24) if bit[k][i] == 0]
+                off = float(np.median(ones) - 1900 + np.median(zeros) - 2100) / 2 if ones and zeros else 0.0
+                return 0x100 | code, int(starts[i] + 24 * cell), off
+    return None
+
+
+def _first_sync(f, rate, t, fsync, max_ms=400.0):
+    """Erster Zeilen-Synchronimpuls (≥ 6 ms Synchronton, danach Bildsignal) nach dem Kopf; sonst t."""
+    ms = rate / 1000.0
+    a, b = int(t), int(min(len(f), t + max_ms * ms))
+    if b - a < int(20 * ms):
+        return t
+    k = max(1, int(1 * ms))
+    sm = np.convolve(np.asarray(f[a:b], dtype=np.float32), (np.ones(k) / k).astype(np.float32), mode="same")
+    on = np.abs(sm - fsync) < 60
+    i, n = 0, len(on)
+    while i < n:
+        if on[i]:
+            j = i
+            while j < n and on[j]:
+                j += 1
+            if 6 * ms <= j - i <= 12 * ms and j < n and sm[min(n - 1, j + int(2 * ms))] > fsync + 90:
+                return a + i
+            i = j
+        i += 1
+    return t
+
+
 def decode_image(f, rate, mode, t0):
     """Bild ab Abtastwert t0 dekodieren. Rückgabe (RGB-Array, Anteil gefundener Syncs)."""
     ms = rate / 1000.0
+    F_SYNC, F_BLACK, F_WHITE = mode.get("f_sync", 1200.0), mode.get("f_black", 1500.0), mode.get("f_white", 2300.0)
+    tol = mode.get("sync_tol", 150.0)
     segs = mode["segs"]
     T = sum(d for _, d in segs) * ms                       # Zeilendauer in Abtastwerten
     sync_off = 0.0
@@ -169,7 +265,7 @@ def decode_image(f, rate, mode, t0):
     # nur den Zeitraum dieses Bildes betrachten (früher die ganze Aufnahme: bei 11 min ~450 MB)
     lo = max(0, int(t0 - T))
     hi = min(len(f), int(t0 + (nlines + 2) * T))
-    ind = np.convolve((np.abs(f[lo:hi] - F_SYNC) < 150).astype(np.float32),
+    ind = np.convolve((np.abs(f[lo:hi] - F_SYNC) < tol).astype(np.float32),
                       (np.ones(k) / k).astype(np.float32), mode="same")
     found = []
     win = int(min(T * 0.05, 15 * ms))
@@ -317,6 +413,8 @@ def decode_headless(f, rate, min_lines=40):
         return None
     best = None
     for mode in MODES.values():
+        if mode.get("narrow"):                                 # Synchronton 1900 Hz – hier wird nach 1200 Hz gesucht
+            continue
         T = line_ms(mode) * ms
         sync_len = dict(mode["segs"])["sync"]
         # nur Impulse passender Länge (Robot/Martin ~5–9 ms, PD 20 ms)
@@ -362,6 +460,7 @@ def decode_all(audio, rate, min_lines=0.3, auto_offset=False, headless=False):
         audio = resample_poly(audio, 24000 // g, int(rate) // g).astype(np.float32)
         rate = 24000
     f = tone_frequency(audio, rate, inplace=owned)
+    keep = None if owned else audio                        # für die schmalen Modi: engerer Filter, weniger Rauschen
     del audio
     off = tone_offset(f) if auto_offset else 0.0
     if off:
@@ -369,11 +468,27 @@ def decode_all(audio, rate, min_lines=0.3, auto_offset=False, headless=False):
     out, pos = [], 0
     while True:
         v = find_vis(f, rate, pos)
-        if not v:
+        nv = find_nvis(f, rate, pos)                       # schmale MMSSTV-Modi (1.8.93)
+        if nv and (not v or nv[1] < v[1]):
+            vis, t0, noff = nv
+            mode = dict(MODES[vis])
+            for k in ("f_sync", "f_black", "f_white"):    # Verstimmung aus den Kopftönen ausgleichen
+                mode[k] += noff
+        elif v:
+            vis, t0 = v
+            mode = MODES[vis]
+        else:
             break
-        vis, t0 = v
-        mode = MODES[vis]
-        img, sync, complete = decode_image(f, rate, mode, t0)
+        if mode.get("narrow") and keep is not None:
+            # Bildsignal nur 2044–2300 Hz: mit engem Filter (1800–2400 Hz) neu bestimmen – das Rauschen im breiten
+            # Filter verfälscht sonst die Helligkeit dreimal so stark wie bei den üblichen Modi
+            lo = max(0, int(t0 - rate))
+            hi = min(len(keep), int(t0 + (line_ms(mode) * mode["height"] / mode.get("lines_per", 1) + 1000) * rate / 1000))
+            fn = tone_frequency(keep[lo:hi], rate, band=(1800 + noff, 2400 + noff))
+            img, sync, complete = decode_image(fn, rate, mode, t0 - lo)
+            del fn
+        else:
+            img, sync, complete = decode_image(f, rate, mode, t0)
         if complete >= min_lines:
             out.append(dict(mode=mode["name"], image=img, sync=round(sync, 2),
                             complete=round(complete, 2), start_s=round(t0 / rate, 1)))

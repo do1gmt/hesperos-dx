@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.8.93 – 2026-12-05
+
+- **Narrow SSTV modes (MMSSTV):** the decoder reads MP73-N, MP110-N, MP140-N, MC110-N, MC140-N and MC180-N –
+  video 2044–2300 Hz, sync 1900 Hz, recognised by their own N-VIS header (24 bits of 22 ms; the two fixed groups and
+  the XOR check keep noise out). A mistuned station is corrected from the header tones; with the audio at hand
+  (shortwave, Live) the picture is read again through a narrow 1800–2400 Hz filter, which cuts the noise in the
+  narrow video band by about two thirds. Satellite passes and the normal modes are unchanged.
+- **30 m: SSTV 10.132 (narrow)** as a new segment (USB, recorded 150 s so MP140-N fits); `bin/migrate_config.py` now
+  adds new default segments to existing band plans in general. The image frequency of a narrow hit is the middle
+  of its video band (dial + 2172 Hz).
+- `devtools/narrow_sstv.py` generates the narrow modes for tests. Self-test section 151.
+
 ## 1.8.92 – 2026-12-05
 
 - **Awards & contests (part D, step 5):** new card *Heard → Logbook → Awards & contests*: DXCC, 5BDXCC, WAZ, WAC,

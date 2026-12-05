@@ -61,6 +61,18 @@ except Exception:
 c.setdefault("device_labels", {"pmsdr": "PMSDR", "rtlsdr": "RTL-SDR"})
 c.setdefault("antennas", {"pmsdr": "", "rtlsdr": ""})
 c.setdefault("allow_restricted_bands", False)
+# Neue Segmente in vorhandenen Bändern (z. B. SSTV 10.132 schmal auf 30 m, 1.8.93): fehlende Kennungen ergänzen
+for dr in d.get("ranges", []):
+    if dr.get("satellite") or dr.get("name") == "Satelliten":
+        continue
+    lr = next((r for r in c.get("ranges", []) if r.get("name") == dr["name"]), None)
+    if not lr:
+        continue
+    have = {s.get("id") for s in lr.get("segments", [])}
+    for sg in dr.get("segments", []):
+        if sg.get("id") not in have:
+            lr.setdefault("segments", []).append(sg)
+            added.append(f"{dr['name']}: {sg.get('label') or sg.get('id')}")
 names = {r["name"] for r in c.get("ranges", [])}
 new_bands = [r for r in d.get("ranges", []) if r["name"] not in names]
 c.setdefault("ranges", []).extend(new_bands)

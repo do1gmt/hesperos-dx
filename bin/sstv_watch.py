@@ -107,7 +107,7 @@ def watch_sstv(dev, band, seg, cfg, log=print):
     shift = dial - center * (1.0 + ppm * 1e-6)
     conj = bool(cfg.get("iq_conjugate", False))
     probe_s = float(cfg.get("sstv_probe_seconds", 4.0))
-    rec_s = float(cfg.get("sstv_record_seconds", 120.0))
+    rec_s = float(seg.get("record_seconds") or cfg.get("sstv_record_seconds", 120.0))   # 30 m schmal: MP140-N dauert 140 s
     thr = float(cfg.get("sstv_threshold_db", 6.0))
 
     dev.tune(center)
@@ -130,7 +130,8 @@ def watch_sstv(dev, band, seg, cfg, log=print):
     REPORTS.mkdir(parents=True, exist_ok=True)
     hits = []
     for k, img in enumerate(imgs):
-        rf = dial + (1900.0 if side == "USB" else -1900.0)  # Bildmitte (Grauwert 1900 Hz)
+        mid = 2172.0 if img["mode"].endswith("-N") else 1900.0   # Bildmitte (schmale Modi: 2044–2300 Hz)
+        rf = dial + (mid if side == "USB" else -mid)
         path = RECDIR / (Path(recording_name(band["name"], rf)).stem + f"_sstv{k}.wav")
         # I/Q nur um das Bild herum speichern (Abhören/Download wie gewohnt)
         a0 = int(max(0, img["start_s"] - 2) * dev.rate)

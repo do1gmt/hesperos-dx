@@ -93,7 +93,11 @@ shortwave.
 - ISS: SSTV on 437.550 and 145.800 MHz, the 437.800 FM repeater, the 145.825 APRS digipeater.
 - FM and linear-transponder satellites (SO-50, AO-123, AO-91, PO-101, AO-7, FO-29, RS-44, MO-122, …)
   and SSTV CubeSats (UmKA-1, VIZARD-meteo, Lobachevsky, QMR-KWT-2, SONATE-2, …).
-- SSTV decoder: Robot 36/72, Martin 1/2, Scottie 1/2/DX, PD 90–290.
+- SSTV decoder: Robot 36/72, Martin 1/2, Scottie 1/2/DX, PD 90–290 and the narrow MMSSTV modes MP73-N, MP110-N,
+  MP140-N, MC110-N, MC140-N, MC180-N (video 2044–2300 Hz, sync 1900 Hz, N-VIS header; a mistuned station is
+  corrected from the header tones, the picture is read through a narrow 1800–2400 Hz filter). 30 m gets the
+  segment *SSTV 10.132 (narrow)* – only the narrow modes are allowed there – recorded for 150 s so MP140-N fits;
+  existing band plans get it with the update.
 - SSTV events: when the ISS and other satellites send pictures – read once a day from the Libre Space forum and
   AMSAT-UK (dates, times, frequency, mode, link to the announcement), plus your own entries – for a satellite (chosen
   from the list, its frequencies preselected) or for **ground stations** on HF/VHF such as the *NY SSTV Marathon*

@@ -358,6 +358,18 @@
             10138700
           ],
           "legal": "amateur"
+        },
+        {
+          "id": "sstv",
+          "label": "SSTV 10.132 (schmal)",
+          "mode": "sstv",
+          "sideband": "USB",
+          "frequencies_hz": [
+            10132000
+          ],
+          "legal": "amateur",
+          "record_seconds": 150,
+          "note": "auf 30 m nur die schmalen Modi MP73-N, MP110-N, MP140-N (MMSSTV)"
         }
       ],
       "legal": "amateur"

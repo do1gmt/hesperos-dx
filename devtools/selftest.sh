@@ -5874,5 +5874,51 @@ js = (src / "web" / "app.js").read_text(); html = (src / "web" / "index.html").r
 assert 'id="panel-awards" data-sub="logbuch" hidden' in html and "[['panel-awards'], () => loadAwards()]" in js and 'if path == "/api/logbook/awards":' in wp
 PY
 
+echo "== 151 SSTV schmal (MMSSTV MP73-N, MP110-N, MP140-N, MC-N): Kopf N-VIS, Verstimmung, enger Filter, 30 m"
+(cd bin && timeout 600 python3 - "$SRC" <<'PY') && ok "MP73-N/MP110-N/MP140-N/MC110-N aus dem N-VIS erkannt und dekodiert (auch 35 Hz verstimmt und verrauscht), Rauschen und breite Modi ergeben kein schmales Bild; 30 m bekommt SSTV 10.132 (150 s) auch in vorhandenen Bandplänen" || bad "SSTV schmal"
+import json, shutil, subprocess, sys, tempfile
+from pathlib import Path
+import numpy as np
+src = Path(sys.argv[1]); sys.path.insert(0, str(src / "devtools"))
+import narrow_sstv as N, sstv_decode as SD
+for name, off, noise, maxerr in (("MP73-N", 0, 0.0, 5), ("MP73-N", 35, 0.1, 16), ("MP110-N", -25, 0.1, 16), ("MP140-N", 0, 0.05, 12), ("MC110-N", 20, 0.1, 14)):
+    a, ref = N.encode(name, offset=off, noise=noise)
+    res = SD.decode_all(a, N.RATE, auto_offset=True)
+    assert res and res[0]["mode"] == name and res[0]["complete"] > 0.95 and res[0]["sync"] > 0.9, (name, res and res[0]["mode"])
+    err = float(np.abs(res[0]["image"].astype(float) - ref).mean())
+    assert err < maxerr, (name, off, err)
+rng = np.random.default_rng(3)
+assert SD.decode_all(rng.normal(0, 0.3, 24000 * 60).astype(np.float32), 24000) == []          # Rauschen: nichts
+from pysstv.color import Robot36
+from PIL import Image
+im = Image.fromarray((N.test_image(320, 240)).astype(np.uint8))
+s = Robot36(im, 24000, 16); w = np.array(list(s.gen_samples()), dtype=np.float32) / 32768
+res = SD.decode_all(w, 24000)
+assert [r["mode"] for r in res] == ["Robot 36"], [r["mode"] for r in res]                     # breite Modi unverändert
+# Bandplan: Vorlage hat SSTV 10.132 auf 30 m; vorhandene scanner.json bekommt es beim Update dazu
+d = json.loads((src / "config" / "scanner.default.json").read_text())
+seg = next(s for b in d["ranges"] if b["name"] == "30m" for s in b["segments"] if s["id"] == "sstv")
+assert seg["frequencies_hz"] == [10132000] and seg["record_seconds"] == 150 and seg["sideband"] == "USB"
+tmp = Path(tempfile.mkdtemp(prefix="hsp151_"))
+try:
+    shutil.copytree(src / "bin", tmp / "bin"); (tmp / "config").mkdir()
+    shutil.copy(src / "config" / "scanner.default.json", tmp / "config")
+    old = json.loads(json.dumps(d))
+    for b in old["ranges"]:
+        if b["name"] == "30m":
+            b["segments"] = [s for s in b["segments"] if s["id"] != "sstv"]
+    (tmp / "config" / "scanner.json").write_text(json.dumps(old))
+    out = subprocess.run([sys.executable, str(tmp / "bin" / "migrate_config.py")], capture_output=True, text=True, timeout=60).stdout
+    new = json.loads((tmp / "config" / "scanner.json").read_text())
+    b30 = next(b for b in new["ranges"] if b["name"] == "30m")
+    assert [s["id"] for s in b30["segments"]].count("sstv") == 1 and "30m: SSTV 10.132" in out, out
+    subprocess.run([sys.executable, str(tmp / "bin" / "migrate_config.py")], capture_output=True, timeout=60)
+    b30 = next(b for b in json.loads((tmp / "config" / "scanner.json").read_text())["ranges"] if b["name"] == "30m")
+    assert [s["id"] for s in b30["segments"]].count("sstv") == 1                               # nicht doppelt
+finally:
+    shutil.rmtree(tmp, ignore_errors=True)
+assert 'seg.get("record_seconds") or cfg.get("sstv_record_seconds"' in (src / "bin" / "sstv_watch.py").read_text()
+PY
+
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi
