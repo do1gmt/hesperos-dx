@@ -710,7 +710,7 @@
     lastStatus = s;
     meshBoardTick(s.mesh_board || {});
     const pend = (s.hardware && s.hardware.rtlsdr && s.hardware.rtlsdr.pending) || 0;
-    const tsys = document.querySelector('.tabs-main [data-view=system]');
+    const tsys = tabBtn('system');
     if (tsys) { const n = tsys.querySelector('.n'); if (pend && !n) tsys.insertAdjacentHTML('beforeend', '<span class="n">!</span>'); if (!pend && n) n.remove(); }
     if (pend && !window._stickToast) { window._stickToast = true; toast('Neuer SDR-Stick erkannt – unter System → Geräte festlegen, was er sein soll.', 8000); }
     if (!pend) window._stickToast = false;
@@ -725,7 +725,7 @@
     holdBanner(s);
     if (s.hold && !busy && !s.live_active && !s.live_watch) setPill(EN ? 'Stopped (power cut)' : 'Angehalten (Stromausfall)', 'error');
     // nur bei einem Fehler, der gerade passiert (nicht beim Öffnen der Seite für einen alten Lauf)
-    if (s.state === 'error' && lastState && lastState !== 'error') { toast('Scan fehlgeschlagen: ' + (s.message || ''), 8000); const tb = document.querySelector('.tabs-main [data-view=logs]'); if (tb && !tb.querySelector('.n')) tb.insertAdjacentHTML('beforeend', '<span class="n">!</span>'); }
+    if (s.state === 'error' && lastState && lastState !== 'error') { toast('Scan fehlgeschlagen: ' + (s.message || ''), 8000); const tb = tabBtn('logs'); if (tb && !tb.querySelector('.n')) tb.insertAdjacentHTML('beforeend', '<span class="n">!</span>'); }
     if (lastState && lastState !== s.state && (s.state === 'done' || s.state === 'error' || s.state === 'cancelled')) { refreshData(); if (s.state === 'done') toast('Scan abgeschlossen – Treffer aktualisiert'); }
     if (busy && s.phase !== 'scan' && lastState === 'running') { /* Zwischenstände während der Auswertung */ }
     lastState = s.state;
@@ -734,6 +734,8 @@
   // (scrollIntoView setzte die Karte ganz nach oben – der Anfang lag dann unter der Kopfzeile)
   function scrollToPanel(el) {
     if (!el) return;
+    const pv = el.closest('section.view');
+    if (pv && (pv.hidden || el.classList.contains('sub-off'))) { showView(pv.dataset.view, el.dataset.sub || null); setTimeout(() => scrollToPanel(el), 60); return; }
     const sticky = [...document.querySelectorAll('.topbar, .tabs-main')]
       .filter(x => getComputedStyle(x).position === 'sticky' && x.offsetParent !== null)
       .reduce((h, x) => Math.max(h, x.getBoundingClientRect().bottom), 0);
@@ -747,7 +749,7 @@
     if (!on || busy) { $('scanNow').title = ''; return; }
     const what = lw ? `${EN ? 'Continuous watch' : 'Dauerwache'} ${(lw.freq_hz / 1e6).toFixed(4)} MHz ${String(lw.mode || '').toUpperCase()}${lw.until ? (EN ? ' until ' : ' bis ') + tfmt(lw.until, { date: false }) : ''}${lw.paused_for ? (EN ? ' (paused: ' : ' (pausiert: ') + whyText(lw.paused_for) + ')' : ''}` : lp ? `${EN ? 'Live' : 'Live'} ${(lp.freq_hz / 1e6).toFixed(4)} MHz ${String(lp.mode || '').toUpperCase()} ${EN ? '(paused: ' : '(pausiert: '}${whyText(lp.why)}${EN ? ', continues afterwards)' : ', geht danach weiter)'}` : (EN ? 'Live reception running' : 'Live-Empfang läuft');
     $('liveBannerText').textContent = lp && !lw && !s.live_active ? what : EN ? `${what} – scans pause until Live is stopped. Satellite passes and the start of a schedule interrupt briefly.` : `${what} – Scans ruhen, bis Live beendet ist. Satellitenüberflüge und der Beginn eines Zeitplans unterbrechen kurz.`;
-    $('liveBannerGo').hidden = document.querySelector('.tabs-main button.on')?.dataset.view === 'live';
+    $('liveBannerGo').hidden = curView === 'live';
     $('scanNow').title = 'Live-Empfang läuft – erst Live beenden';
     if (s.scan_interval_minutes !== 0) $('nextRun').textContent = 'nach Live-Empfang';
   }
@@ -797,7 +799,7 @@
     const s = await api('/api/stats');
     $('statTotal').textContent = s.hits_total;
     $('statNew').textContent = s.hits_new;
-    const th = document.querySelector('.tabs-main [data-view=hits]'); if (th) th.innerHTML = 'Treffer' + (s.hits_new ? `<span class="n" title="neu im letzten Lauf – antippen zeigt nur diese">${s.hits_new}</span>` : '');
+    const th = tabBtn('hits'); if (th) { const keep = th.querySelector('.board-n'); th.innerHTML = (EN ? 'Heard' : 'Gehört') + (s.hits_new ? `<span class="n" title="${EN ? 'new in the last run – tap to show only these' : 'neu im letzten Lauf – antippen zeigt nur diese'}">${s.hits_new}</span>` : ''); if (keep) th.appendChild(keep); }
     $('statLastHits').textContent = s.last_run ? s.last_run.peaks : '–';
     $('statRejected').textContent = s.last_run ? s.last_run.rejected : '–';
     if (s.last_run) {
@@ -1889,11 +1891,61 @@
   setTopbarH(); window.addEventListener('resize', setTopbarH);
   setTimeout(jumpCurrent, 1500);                             // nach dem ersten Laden (Karten und Übersetzung stehen)
 
-  function showView(name) {
+  // Reiter nach Aufgaben mit Unterreitern (1.8.81): die bisherigen Ansichten bleiben die Behälter der Karten,
+  // ein Unterreiter blendet die Karten seiner Gruppe ein (data-sub an der Karte). Wahl je Reiter im Ansicht-Profil.
+  const NAV = {
+    empfang: [{ view: 'scan', sub: 'scan', de: 'Scan', en: 'Scan' }, { view: 'live', de: 'Live', en: 'Live' },
+              { view: 'scan', sub: 'sat', de: 'Satelliten', en: 'Satellites' }, { view: 'scan', sub: 'termine', de: 'Termine', en: 'Events' }],
+    gehoert: [{ view: 'hits', de: 'Treffer', en: 'Hits' }, { view: 'stations', sub: 'stationen', de: 'Stationen', en: 'Stations' },
+              { view: 'stations', sub: 'mesh', de: 'MeshCore', en: 'MeshCore' }, { view: 'stations', sub: 'rundfunk', de: 'Rundfunk & Störungen', en: 'Broadcast & interference' }],
+    system: [{ view: 'system', sub: 'zustand', de: 'Zustand', en: 'State' }, { view: 'system', sub: 'geraete', de: 'Geräte & Netz', en: 'Devices & network' },
+             { view: 'system', sub: 'wartung', de: 'Wartung', en: 'Maintenance' }, { view: 'logs', de: 'Protokoll', en: 'Log' }],
+    settings: []
+  };
+  const VIEW_MAIN = { scan: 'empfang', live: 'empfang', hits: 'gehoert', stations: 'gehoert', system: 'system', logs: 'system', settings: 'settings' };
+  const tabBtn = view => document.querySelector(`.tabs-main [data-main="${VIEW_MAIN[view] || view}"]`);
+  let curView = 'scan', curSub = null;
+  const subMem = () => { try { return JSON.parse(localStorage.getItem('nav.sub') || '{}') || {}; } catch (e) { return {}; } };
+  const subsOf = view => [...new Set([...document.querySelectorAll(`section.view[data-view="${view}"] .panel[data-sub]`)].map(p => p.dataset.sub))];
+  function applySub(view, sub) {
+    const v = document.querySelector(`section.view[data-view="${view}"]`); if (!v) return;
+    v.querySelectorAll('.panel[data-sub]').forEach(p => p.classList.toggle('sub-off', !!sub && p.dataset.sub !== sub));
+    // eine Spalte ohne sichtbare Karte nimmt keinen Platz weg
+    v.querySelectorAll(':scope > .two-col').forEach(tc => {
+      const cols = [...tc.querySelectorAll(':scope > .col')];
+      const empty = cols.map(c => ![...c.querySelectorAll(':scope > .panel')].some(p => !p.classList.contains('sub-off')));
+      cols.forEach((c, i) => c.classList.toggle('col-empty', empty[i]));
+      tc.classList.toggle('one-col', empty.some(Boolean));
+    });
+  }
+  function renderSubTabs() {
+    const main = VIEW_MAIN[curView], list = NAV[main] || [], bar = $('subTabs');
+    bar.hidden = !list.length;
+    bar.innerHTML = list.map(s => {
+      // ohne sichtbare Karte (z. B. MeshCore ohne Node) bleibt der Unterreiter weg
+      const ps = s.sub ? [...document.querySelectorAll(`section.view[data-view="${s.view}"] .panel[data-sub="${s.sub}"]`)] : [];
+      if (s.sub && ps.length && ps.every(p => p.hidden)) return '';
+      const on = s.view === curView && (s.sub || null) === (curSub || null);
+      return `<button type="button" class="chip${on ? ' on' : ''}" data-sview="${s.view}" data-ssub="${s.sub || ''}" aria-pressed="${on}">${esc(EN ? s.en : s.de)}</button>`;
+    }).join('');
+  }
+  $('subTabs').addEventListener('click', e => { const b = e.target.closest('[data-sview]'); if (b) showView(b.dataset.sview, b.dataset.ssub || null); });
+  setInterval(renderSubTabs, 10000);
+  function showView(name, sub) {
+    if (!VIEW_MAIN[name]) name = 'scan';
+    const subs = subsOf(name), mem = subMem();
+    if (sub === undefined) sub = mem[name];
+    if (subs.length) { if (!subs.includes(sub)) sub = subs[0]; } else sub = null;
+    curView = name; curSub = sub;
+    if (sub) { mem[name] = sub; localStorage.setItem('nav.sub', JSON.stringify(mem)); }
     if (name === 'live') setTimeout(() => { eibiList(); eibiNow(true); loadLiveImgs(); }, 0);
     if (name === 'stations') setTimeout(() => { fillStationBands(); loadStations(); loadActivity(); loadFm(); loadInterf(); loadMesh(); }, 0);   // nach dem Start des Skripts
     document.querySelectorAll('.view').forEach(v => v.hidden = v.dataset.view !== name);
-    document.querySelectorAll('.tabs-main button').forEach(b => b.classList.toggle('on', b.dataset.view === name));
+    applySub(name, sub);
+    const main = VIEW_MAIN[name];
+    document.querySelectorAll('.tabs-main button').forEach(b => b.classList.toggle('on', b.dataset.main === main));
+    const tb = tabBtn(name); if (tb) tb.dataset.view = name;      // Reiter öffnet beim nächsten Antippen wieder hier
+    renderSubTabs();
     localStorage.setItem('view', name);
     window.scrollTo({ top: 0 });
     setTimeout(jumpCurrent, 400);
@@ -1903,8 +1955,9 @@
     if (name === 'system') setTimeout(() => { loadSysLive(); loadHistory(); loadSystem(); loadSticks(); loadBackup(); loadPsk(); loadServices(); loadAntennas(); loadUpdate(); loadWifi(); loadSysupd(); }, 0);
   }
   document.querySelectorAll('.tabs-main button').forEach(b => b.addEventListener('click', e => {
-    // die Zahl am Reiter „Treffer“ (neu im letzten Lauf) antippen: nur diese Treffer zeigen
-    if (b.dataset.view === 'hits' && e.target.closest('.n') && typeof setLastFilter === 'function') { showView('hits'); setLastFilter(true); return; }
+    // die Zahl am Reiter „Gehört“ (neu im letzten Lauf) antippen: nur diese Treffer zeigen
+    if (b.dataset.main === 'gehoert' && e.target.closest('.n:not(.board-n)') && typeof setLastFilter === 'function') { showView('hits'); setLastFilter(true); return; }
+    if (b.dataset.main === VIEW_MAIN[curView]) return;
     showView(b.dataset.view);
   }));
   showView(localStorage.getItem('view') || 'scan');
@@ -3066,7 +3119,7 @@
     let bd = h.querySelector('.board-badge');
     if (show && !bd) { bd = document.createElement('span'); bd.className = 'board-badge no-i18n'; h.insertBefore(bd, h.querySelector('.card-status')); }
     if (bd) { if (show) bd.textContent = `● ${EN ? 'new' : 'neu'}: ${b.sender || '?'}`; else bd.remove(); }
-    const tb = document.querySelector('.tabs-main [data-view=stations]');
+    const tb = tabBtn('stations');
     if (tb) { let n = tb.querySelector('.n.board-n'); if (show && !n) tb.insertAdjacentHTML('beforeend', `<span class="n board-n" title="${EN ? 'new post on the notice board' : 'neuer Beitrag am schwarzen Brett'}">📌</span>`); else if (!show && n) n.remove(); }
     document.title = (show ? '📌 ' : '') + document.title.replace(/^📌 /, '');
   }

@@ -1009,3 +1009,10 @@ input[type=date] { font: inherit; color: var(--text); background: var(--panel-2)
 /* Rufzeichen am SSTV-Bild (1.8.80) */
 .sstv-call-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .5rem; margin: .4rem 0; }
 .sstv-call-row .field { max-width: 16rem; margin: 0; } .sstv-call-row input { text-transform: uppercase; }
+/* Unterreiter (1.8.81): Knopfzeile unter den Hauptreitern, Karten anderer Unterreiter ausgeblendet */
+.subtabs { display: flex; gap: .4rem; padding: .6rem 1rem 0; max-width: 1400px; margin: 0 auto; overflow-x: auto; scrollbar-width: none; }
+.subtabs::-webkit-scrollbar { display: none; }
+.subtabs .chip { flex: 0 0 auto; white-space: nowrap; }
+.panel.sub-off { display: none !important; }
+.two-col > .col.col-empty { display: none; }
+@media (min-width: 960px) { .two-col.one-col { grid-template-columns: minmax(0, 1fr); } }

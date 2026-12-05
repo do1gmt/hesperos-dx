@@ -4095,7 +4095,7 @@ open(d + "/sys/ttyUSB7/device/idVendor", "w").write("0403\n"); os.symlink("/dev/
 M.DEV_GLOB, M.SYS_TTY = d + "/by-id/*", d + "/sys"
 assert M.candidates() == []
 src = Path(sys.argv[1]); html = (src / "web" / "index.html").read_text(); js = (src / "web" / "app.js").read_text(); i18 = (src / "web" / "i18n.js").read_text()
-assert 'id="panel-mesh" hidden' in html and 'data-mm="mesh"' in html and "loadMesh();" in js and "'/api/mesh/port'" in js
+assert 'id="panel-mesh" data-sub="mesh" hidden' in html and 'data-mm="mesh"' in html and "loadMesh();" in js and "'/api/mesh/port'" in js
 assert "'mesh_connected': 'Mesh: verbunden'" in js and "'Mesh: verbunden': 'Mesh: connected'" in i18 and "'Gehörte Nodes': 'Heard nodes'" in i18
 wa = (src / "bin" / "webapp.py").read_text()
 assert 'if path == "/api/mesh":' in wa and 'if path == "/api/mesh/port":' in wa and "MESH.start(mesh_port, APPLOG.log, mesh_notice)" in wa
@@ -4316,7 +4316,7 @@ M.store_nodes([{"key": f"{i:02x}" * 32, "name": f"N{i}", "type": 1, "lat": None,
 t = []
 assert len(M.nodes(25, 0, t)) == 25 and t == [30] and len(M.nodes(25, 25)) == 5
 src = Path(sys.argv[1]); html = (src / "web" / "index.html").read_text(); js = (src / "web" / "app.js").read_text()
-assert 'id="panel-meshsrv" hidden' in html and '<h2>MeshCore-Node (Companion)</h2>' in html
+assert 'id="panel-meshsrv" data-sub="mesh" hidden' in html and '<h2>MeshCore-Node (Companion)</h2>' in html
 assert html.index('id="meshServers"') > html.index('id="panel-meshsrv"')
 assert '<select id="meshNodesPer"><option>5</option><option>10</option><option selected>25</option>' in html and "'meshnodes.per'," in (src / "web" / "prefs.js").read_text()
 assert "&nlimit=${meshNodesPage.per}&noffset=${meshNodesPage.offset}" in js and "Knoten" not in html
@@ -4700,7 +4700,7 @@ try:
 finally:
     W.SETTINGS.write_text(bak); AFT.forget()
 src = Path(sys.argv[1]); js = (src / "web" / "app.js").read_text(); html = (src / "web" / "index.html").read_text()
-assert len(re.findall(r"async function loadWx\(", js)) == 1 and "async function loadRadioWx()" in js and 'id="panel-wx" hidden' in html and 'id="rwBands"' in html
+assert len(re.findall(r"async function loadWx\(", js)) == 1 and "async function loadRadioWx()" in js and 'id="panel-wx" data-sub="termine" hidden' in html and 'id="rwBands"' in html
 assert "if (name === 'scan') setTimeout(() => { loadRadioWx(); loadCalendar(); }, 0);" in js and "'afutools_wx': 'afu.tools: Funkwetter abgerufen'" in js
 PY
 pkill -f "afutools_fake.py 8096" 2>/dev/null; rm -f "$AFL"
@@ -4743,7 +4743,7 @@ try:
 finally:
     W.SETTINGS.write_text(bak); AFT.forget()
 src = Path(sys.argv[1]); js = (src / "web" / "app.js").read_text(); html = (src / "web" / "index.html").read_text()
-assert 'id="panel-cal" hidden' in html and "async function loadCalendar()" in js and "r.contests.join(', ')" in js and "DX ${esc(r.dx.entity || '')}" in js
+assert 'id="panel-cal" data-sub="termine" hidden' in html and "async function loadCalendar()" in js and "r.contests.join(', ')" in js and "DX ${esc(r.dx.entity || '')}" in js
 assert "'afutools_cal': 'afu.tools: Contest- und DX-Kalender abgerufen'" in js
 PY
 pkill -f "afutools_fake.py 8095" 2>/dev/null; rm -f "$AFL"
@@ -5295,6 +5295,31 @@ finally:
     png.unlink(); wav.unlink()
 src = Path(sys.argv[1]); js = (src / "web" / "app.js").read_text(); html = (src / "web" / "index.html").read_text()
 assert 'id="cleanupKeepSstv"' in html and "data-act=\"sstvcall\"" in js and "/api/sstv.adi?" in js and "/api/sstv-call/suggest?peak_id=" in js
+PY
+
+echo "== 139 Neue Struktur, Schritt 1: Reiter nach Aufgaben mit Unterreitern, jede Karte hat ihren Platz"
+(timeout 30 python3 - "$SRC" <<'PY') && ok "4 Hauptreiter (Empfang, Gehört, System, Einstellungen), jede Karte der Reiter mit Unterreitern zugeordnet, Satelliten-Prioritäten und „Weiter aufnehmen“ unter Empfang → Satelliten, Abzeichen am Hauptreiter, Sprung zu einer Karte öffnet ihren Unterreiter" || bad "Reiter und Unterreiter"
+import re, sys
+from pathlib import Path
+src = Path(sys.argv[1]); html = (src / "web" / "index.html").read_text(); js = (src / "web" / "app.js").read_text(); pj = (src / "web" / "prefs.js").read_text()
+nav = html[html.index('<nav class="tabs-main"'):html.index('</nav>', html.index('<nav class="tabs-main"'))]
+assert re.findall(r'data-main="(\w+)"', nav) == ["empfang", "gehoert", "system", "settings"], nav
+assert 'id="subTabs"' in html
+def view(v):
+    i = html.index(f'<section class="view" data-view="{v}"'); j = html.find('<section class="view"', i + 10)
+    return html[i:j if j > 0 else len(html)]
+for v, subs in (("scan", {"scan", "sat", "termine"}), ("stations", {"stationen", "mesh", "rundfunk"}), ("system", {"zustand", "geraete", "wartung"})):
+    body = view(v)
+    ids = re.findall(r'<section class="panel[^"]*" id="(panel-[\w-]+)"([^>]*)>', body)
+    missing = [i for i, rest in ids if "data-sub=" not in rest]
+    assert not missing, (v, missing)
+    assert {m for m in re.findall(r'data-sub="(\w+)"', body)} == subs, v
+for pid in ("panel-satprio", "panel-follow"):
+    assert f'id="{pid}" data-sub="sat"' in view("scan") and f'id="{pid}"' not in view("settings"), pid
+assert "const NAV = {" in js and "function applySub(view, sub)" in js and "function renderSubTabs()" in js
+assert "const tsys = tabBtn('system');" in js and "const tb = tabBtn('logs');" in js and "const tb = tabBtn('stations');" in js
+assert "pv.hidden || el.classList.contains('sub-off')" in js and "'nav.sub'," in pj
+assert ".panel.sub-off { display: none !important; }" in (src / "web" / "style.css").read_text()
 PY
 
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt

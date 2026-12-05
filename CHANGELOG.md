@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.8.81 – 2026-12-05
+
+- **New structure, step 1 – tabs by task with sections:** four tabs instead of seven, each with a row of section
+  buttons below it: *Reception* (Scan · Live · Satellites · Events), *Heard* (Hits · Stations · MeshCore ·
+  Broadcast & interference), *System* (State · Devices & network · Maintenance · Log) and *Settings*. Every card
+  keeps its place within its section; *Satellite priorities* and *Keep recording* moved from Settings to
+  *Reception → Satellites*, *Log* is a section of *System*. A section without a visible card (MeshCore without a
+  node) is left out, an empty column gives its width to the other. The last section per tab is kept in the view
+  profile (`nav.sub`); jumping to a card (notice pill, links) opens its tab and section. Badges (new hits, notice
+  board, new stick, failed scan) sit on the tab that holds them.
+- Self-test section 139.
+
 ## 1.8.80 – 2026-12-05
 
 - **SSTV for the listeners log:** SSTV hit cards get a field *Callsign on the image* (suggestions: earlier entries and

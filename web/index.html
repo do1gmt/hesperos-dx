@@ -26,14 +26,12 @@
   </div>
 </header>
 <nav class="tabs-main" aria-label="Bereiche">
-  <button type="button" data-view="scan" class="on">Scan</button>
-  <button type="button" data-view="hits">Treffer</button>
-  <button type="button" data-view="stations">Stationen</button>
-  <button type="button" data-view="live">Live</button>
-  <button type="button" data-view="logs">Protokoll</button>
-  <button type="button" data-view="system"><span class="tl">System</span><span class="ts" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24" width="18" height="18"><path d="M3 20h18M5 16l4-5 4 3 6-8" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></span></button>
-  <button type="button" data-view="settings"><span class="tl">Einstellungen</span><span class="ts" aria-hidden="true">⚙</span></button>
+  <button type="button" data-main="empfang" data-view="scan" class="on">Empfang</button>
+  <button type="button" data-main="gehoert" data-view="hits">Gehört</button>
+  <button type="button" data-main="system" data-view="system"><span class="tl">System</span><span class="ts" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24" width="18" height="18"><path d="M3 20h18M5 16l4-5 4 3 6-8" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></span></button>
+  <button type="button" data-main="settings" data-view="settings"><span class="tl">Einstellungen</span><span class="ts" aria-hidden="true">⚙</span></button>
 </nav>
+<nav class="subtabs" id="subTabs" aria-label="Unterbereiche" hidden></nav>
 
 <main class="views">
 <div class="live-banner hold-banner" id="holdBanner" hidden role="alert"><span class="dot"></span><span id="holdBannerText">Nach einem Stromausfall angehalten</span><button type="button" class="btn btn-small" id="holdRelease">Weiterlaufen lassen</button></div>
@@ -79,7 +77,7 @@
 
 
 <section class="view" data-view="scan">
-  <section class="panel panel-mini" id="panel-scan-1">
+  <section class="panel panel-mini" id="panel-scan-1" data-sub="scan">
     <div class="stats stats-mini" id="scanStats">
       <button type="button" class="stat" data-go="hits" title="Zu den Treffern"><b id="ssHits">–</b><span>Treffer 24 h</span></button>
       <div class="stat"><b id="ssRuns">–</b><span id="ssRunsLbl">Scans 24 h</span></div>
@@ -91,7 +89,7 @@
   </section>
   <div class="two-col">
     <div class="col">
-      <section class="panel" id="panel-scan">
+      <section class="panel" id="panel-scan" data-sub="scan">
         <h2>Scan</h2>
         <div class="scan-state">
           <div class="scan-title" id="scanTitle">Bereit</div>
@@ -117,7 +115,7 @@
         <p class="hint" id="intervalHint"></p>
         <div class="save-note" id="scanSaveNote" aria-live="polite"></div>
       </section>
-      <section class="panel" id="panel-wx" hidden>
+      <section class="panel" id="panel-wx" data-sub="termine" hidden>
         <h2>Funkwetter <small class="muted" id="rwTag"></small></h2>
         <div class="wx-head" id="rwHead"></div>
         <p class="hint" id="rwLage"></p>
@@ -127,7 +125,7 @@
         <p class="hint" id="rwVhf"></p>
         <p class="hint src-note" id="rwSrc"></p>
       </section>
-      <section class="panel" id="panel-cal" hidden>
+      <section class="panel" id="panel-cal" data-sub="termine" hidden>
         <h2>Contests &amp; DX <small class="muted" id="calTag"></small></h2>
         <h3 class="sub">Contests <small class="muted">(laufend und die nächsten 7 Tage)</small></h3>
         <div class="cal-list" id="calContests"></div>
@@ -137,7 +135,7 @@
         <p class="hint" id="calNote"></p>
         <p class="hint src-note" id="calSrc"></p>
       </section>
-      <section class="panel" id="panel-sat">
+      <section class="panel" id="panel-sat" data-sub="sat">
         <h2>Satelliten-Überflüge <small class="muted" id="satPreviewTag"></small></h2>
         <div id="satBody">
         <div class="sat-arm" id="satArm" hidden><span id="satArmText"></span> <button type="button" class="btn btn-small" id="satArmNow">sofort</button></div>
@@ -153,7 +151,7 @@
         </div>
         <p class="hint" id="satFoot"></p>
       </section>
-      <section class="panel" id="panel-sstvev">
+      <section class="panel" id="panel-sstvev" data-sub="termine">
         <h2>SSTV-Termine <small class="muted" id="seSum"></small></h2>
         <div id="seList"><p class="muted">lade …</p></div>
         <div id="seRx"></div>
@@ -184,7 +182,7 @@
         <div class="actions"><label class="check"><input type="checkbox" id="seFetch"> Termine einmal am Tag aus dem Netz holen</label><button type="button" class="btn btn-small" id="seRefresh">Jetzt neu holen</button></div>
         <label class="field se-alert" title="Meldung per Mail/Push (Einstellungen → Benachrichtigungen → „SSTV-Termin“): vorher und zu Beginn eines Termins, je Termin einmal."><span>Meldung aufs Handy</span><select id="seAlert"><option value="0">nur zu Beginn</option><option value="15">15 min vorher und zu Beginn</option><option value="30">30 min vorher und zu Beginn</option><option value="60">1 h vorher und zu Beginn</option><option value="120">2 h vorher und zu Beginn</option></select></label>
       </section>
-      <section class="panel" id="panel-eibiscan">
+      <section class="panel" id="panel-eibiscan" data-sub="scan">
         <h2>Kurzwellen-Rundfunk im Scan <small class="muted">EiBi</small> <small class="muted" id="esSum"></small></h2>
         <p class="hint" id="esHint"></p>
         <div class="filter-grid es-opts">
@@ -195,7 +193,7 @@
         <div class="table-wrap es-wrap"><table class="table"><thead><tr><th>kHz</th><th>Station</th><th>Senderstandort</th><th>SNR</th><th></th></tr></thead><tbody id="esList"></tbody></table></div>
         <p class="hint" id="esHist"></p>
       </section>
-      <section class="panel" id="panel-runs">
+      <section class="panel" id="panel-runs" data-sub="scan">
         <h2>Scan-Verlauf</h2>
         <div class="table-wrap">
           <table class="table runs-table" id="runsTable">
@@ -212,7 +210,7 @@
       </section>
     </div>
     <div class="col">
-      <section class="panel" id="panel-bands">
+      <section class="panel" id="panel-bands" data-sub="scan">
         <h2>Bänder &amp; Betriebsarten</h2>
         <p class="hint">Antippen zum Ein-/Ausschalten. Änderungen werden sofort gespeichert und beim nächsten Scan verwendet.</p>
         <div class="chips" id="bandChips"></div>
@@ -225,7 +223,7 @@
         <div class="save-note" id="bandSaveNote" aria-live="polite"></div>
         <p class="hint sched-on" id="schedActiveNote" hidden></p>
       </section>
-      <section class="panel" id="panel-sched">
+      <section class="panel" id="panel-sched" data-sub="scan">
         <h2>Zeitpläne</h2>
         <p class="hint" id="schedHint">Zu bestimmten Zeiten andere Bänder scannen, z. B. nachts 80 und 40 m. Solange ein Zeitplan gilt, ersetzt er die Auswahl oben (auch „Satelliten“) und – wenn eingestellt – die Antenne. Er gilt nur, wenn er Bänder des gewählten Geräts enthält.</p>
         <div id="schedList"></div>
@@ -242,12 +240,44 @@
         </details>
         <div class="save-note" id="schedNote" aria-live="polite"></div>
       </section>
+      <section class="panel" id="panel-satprio" data-sub="sat">
+        <h2>Satelliten-Prioritäten</h2>
+        <p class="hint">Überschneiden sich zwei Überflüge, gewinnt die höhere Punktzahl: Priorität × 10, dazu bis 15 Punkte für die Höhe des Überflugs und bis 15 Punkte für die Wartezeit seit der letzten Aufnahme (1 Punkt je 4 Stunden). Abgezogen werden bis 15 Punkte, wenn ein Satellit in den letzten 14 Tagen mehrmals ohne jedes Signal aufgenommen wurde – ein einziger Treffer hebt das wieder auf. Passen die Frequenzen in ein Empfangsfenster, werden beide gemeinsam aufgenommen. 0 = nie aufnehmen, „immer zuerst“ schlägt alles.</p>
+        <label class="field" title="Verstärkung nur für Satellitenaufnahmen. „Wie Haupt-Stick“ nimmt den Wert aus System → Geräte."><span>Verstärkung für Satelliten</span><select id="satGain"></select></label>
+        <label class="check" title="Überflüge, die durch die Keule der Richtantenne laufen, werden bei Überschneidungen vorgezogen; andere zurückgestellt."><input type="checkbox" id="satBeamPrefer"> Überflüge im Strahl der Richtantenne bevorzugen</label>
+        <p class="hint">Gilt nur, wenn beim Haupt-Stick unter System → Geräte eine Richtung eingetragen ist: Überflüge, die mindestens 1 min durch die Keule laufen, bekommen bis zu 15 Punkte dazu, die übrigen und Frequenzen außerhalb des Antennenbereichs 20 Punkte weniger. „Immer zuerst“ bleibt davon unberührt.</p>
+        <p class="hint">Satelliten sind viel schwächer als Ortssender: 35–45 dB sind üblich. „Wie Haupt-Stick“ nimmt den Wert aus System → Geräte, der auch für Scan und Live gilt – so kann der Scan niedrig bleiben (weniger Übersteuerung) und die Satelliten trotzdem empfindlich aufgenommen werden.</p>
+        <div class="filter-grid sat-limits">
+          <label class="field" title="Unterhalb dieser Höhe verdecken Gelände oder Gebäude den Himmel – rundherum gleich. Aufgenommen wird nur der Teil eines Überflugs darüber."><span>Horizont (Mindesthöhe rundherum)</span><select id="satHorizon"><option value="0">0° (freie Sicht)</option><option value="5">5°</option><option value="10">10°</option><option value="15">15°</option><option value="20">20°</option><option value="25">25°</option><option value="30">30°</option></select></label>
+          <label class="field" title="Niedrigere Überflüge stehen ausgegraut in der Liste und werden nicht aufgenommen"><span>Nur Überflüge ab … höchster Höhe</span><select id="satMinEl"><option value="10">10°</option><option value="20">20°</option><option value="30">30°</option><option value="45">45°</option><option value="60">60°</option></select></label>
+        </div>
+        <p class="hint">Horizont: Liegt der Pi in einem Tal, zwischen Häusern oder hinter einem Hang, ist der Himmel unten verdeckt. Aufgenommen wird dann nur, solange der Satellit darüber steht – kürzere Aufnahmen, weniger Rauschen, der Stick ist früher wieder frei. Überflüge, die nie darüber kommen, entfallen. Mindesthöhe: Flache Überflüge sind kurz und schwach; mit 30° oder mehr bleiben die guten.</p>
+        <div class="table-wrap"><table class="table satprio-table"><thead><tr><th>Kanal</th><th>Priorität</th><th>Zuletzt (14 Tage)</th></tr></thead><tbody id="satPrio"></tbody></table></div>
+        <div class="save-note" id="satPrioNote" aria-live="polite"></div>
+      </section>
+      <section class="panel" id="panel-follow" data-sub="sat">
+        <h2>Weiter aufnehmen</h2>
+        <p class="hint">Wie lange der Scan an einem Signal dranbleibt, um möglichst viel davon aufzunehmen und zu dekodieren. Längere Werte bringen mehr Text, Pakete und Rufzeichen – der Scan dauert dafür länger, wenn viel los ist. Auf einem ruhigen Band ändert sich nichts. Leer = Vorgabe (grau).</p>
+        <div class="filter-grid">
+          <label class="field" title="So lange Stille, dann gilt ein Gespräch auf UKW (FM, Relais, AM, Digitalfunk) als beendet."><span>UKW-Sprache: Pause bis Ende (s)</span><input type="number" data-follow="qso_hang_seconds" min="1" max="30" step="1" placeholder="4"></label>
+          <label class="field" title="Obergrenze je Gespräch. 0 = nicht verfolgen."><span>UKW-Sprache: höchstens (s)</span><input type="number" data-follow="qso_max_seconds" min="0" max="600" step="1" placeholder="120"></label>
+          <label class="field" title="APRS und POCSAG: Kommt innerhalb dieser Zeit ein neues Paket, bleibt der Scan dran."><span>Datenpakete: warten auf nächstes (s)</span><input type="number" data-follow="data_follow_hang_seconds" min="2" max="120" step="1" placeholder="20"></label>
+          <label class="field" title="Obergrenze je Paketkanal. 0 = aus (nur das kurze Hörfenster)."><span>Datenpakete: höchstens (s)</span><input type="number" data-follow="data_follow_max_seconds" min="0" max="600" step="1" placeholder="60"></label>
+          <label class="field" title="CW, RTTY und SSB-Sprache: so lange nichts mehr gesendet, dann Schluss."><span>Kurzwelle: Pause bis Ende (s)</span><input type="number" data-follow="hf_follow_hang_seconds" min="2" max="60" step="1" placeholder="6"></label>
+          <label class="field" title="Obergrenze je CW-/RTTY-Treffer. 0 = aus (fest wie früher)."><span>Kurzwelle CW/RTTY: höchstens (s)</span><input type="number" data-follow="hf_follow_max_seconds" min="0" max="600" step="1" placeholder="60"></label>
+          <label class="field" title="Obergrenze je SSB-Treffer (mindestens die normale Aufnahmezeit)."><span>Kurzwelle SSB-Sprache: höchstens (s)</span><input type="number" data-follow="hf_voice_max_seconds" min="10" max="600" step="1" placeholder="90"></label>
+          <label class="field" title="Weitere 15-s-Takte (FT4 7,5 s) direkt hinterher, wenn viel los ist. 0 = nur einer."><span>FT8/FT4: weitere Takte</span><input type="number" data-follow="ft8_extra_cycles" min="0" max="4" step="1" placeholder="1"></label>
+          <label class="field" title="So viele Nachrichten muss ein Takt haben, damit der nächste mitgenommen wird."><span>FT8/FT4: weiter ab Nachrichten</span><input type="number" data-follow="ft8_extra_min_msgs" min="1" max="50" step="1" placeholder="3"></label>
+        </div>
+        <div class="actions" hidden><button class="btn" id="followSave" type="button">Speichern</button></div>
+        <div class="save-note" id="followNote" aria-live="polite"></div>
+      </section>
     </div>
   </div>
 </section>
 
 <section class="view" data-view="stations" hidden>
-  <section class="panel" id="panel-stations-1">
+  <section class="panel" id="panel-stations-1" data-sub="stationen">
     <h2>Gehörte Stationen</h2>
     <p class="hint">Rufzeichen aus FT8/FT4, APRS, CW und RTTY – nur sendende Stationen. Entfernung und Richtung aus dem Locator der Station (FT8, APRS-Position) und deinem eigenen Locator.</p>
     <div class="row filter-row">
@@ -274,7 +304,7 @@
     <p class="hint src-note" id="stExtSrc" hidden></p>
     <p class="hint">ADIF ist das Austauschformat der Logbuchprogramme. Der Export ist ein SWL-Log (jede gehörte Aussendung ein Eintrag, SWL=Y) – mit deinem Rufzeichen und Locator aus den Einstellungen.</p>
   </section>
-  <section class="panel" id="panel-mesh" hidden>
+  <section class="panel" id="panel-mesh" data-sub="mesh" hidden>
     <h2>MeshCore-Node (Companion)</h2>
     <p class="hint" id="meshState">–</p>
     <details class="mesh-setup" id="meshSetup"><summary>Konfiguration Node</summary>
@@ -349,12 +379,12 @@
     <div class="save-note" id="meshNote" aria-live="polite"></div>
     <p class="hint">Ein MeshCore-Node mit der Firmware „Companion Radio (USB)“ (z. B. Heltec V3/V4, RAK) am USB des Pi: Hesperos DX liest mit, was er empfängt – Nachrichten in seinen Kanälen, Direktnachrichten an ihn und die Nodes in Reichweite. Ins Mesh gesendet wird nur, was du oben schreibst oder als Advert versendest; am Node geändert wird nur, was du unter „Konfiguration Node“ wählst, und die Uhr. Nachrichten bleiben 90 Tage, Positionen zeigt die Karte oben unter „Mesh“.</p>
   </section>
-  <section class="panel" id="panel-meshsrv" hidden>
+  <section class="panel" id="panel-meshsrv" data-sub="mesh" hidden>
     <h2 id="meshSrvTitle">MeshCore Room-Server</h2>
     <div id="meshServers"></div>
     <p class="hint">Ein Room-Server oder Repeater mit MeshCore-Firmware am USB des Pi (eigenes Gerät, neben dem Companion-Node). Hesperos DX zeigt Firmware, Funkdaten, Akku, Laufzeit, Rauschen, Sendezeit und Paketzähler, stellt die Uhr und verwaltet ihn über seine Konsole. Das schwarze Brett eines Room-Servers kommt nur über einen Companion-Node am Pi, den Hesperos DX dafür am Server anmeldet.</p>
   </section>
-  <section class="panel" id="panel-stations-2">
+  <section class="panel" id="panel-stations-2" data-sub="rundfunk">
     <h2>Störlinien</h2>
     <p class="hint">Frequenzen, auf denen immer wieder ein Träger ohne Inhalt auftaucht (mindestens 5 Läufe über 2 Stunden, nur Träger, keine Dekodierung) oder die der Satelliten-Wasserfall als örtliche Störung erkannt hat. Treffer dort werden in der Trefferliste ausgeblendet. Typische Quellen: Schaltnetzteile, Monitore, Router, LED-Treiber, Störlinien des Sticks selbst. Mit „keine Störung“ nimmst du eine Frequenz dauerhaft aus.</p>
     <div class="table-wrap"><table class="table interf-table">
@@ -362,14 +392,14 @@
       <tbody id="interfTable"></tbody></table></div>
     <p class="hint" id="interfHidden"></p>
   </section>
-  <section class="panel" id="panel-stations-3">
+  <section class="panel" id="panel-stations-3" data-sub="rundfunk">
     <h2>UKW-Sender (RDS)</h2>
     <p class="hint">Aus den Scans des Bands „Rundfunk“: je Frequenz der Sender mit Kennung (PI), Namen, Programmart und dem zuletzt gesendeten Text. Neue Sender und Überreichweiten (Tropo, Sporadic-E) fallen hier auf.</p>
     <div class="table-wrap"><table class="table fm-table">
       <thead><tr><th>MHz</th><th>Sender</th><th>PI</th><th>Programmart</th><th>Jetzt / Radiotext</th><th>SNR</th><th>Zuletzt (<span class="tzl">UTC</span>)</th><th title="Anzahl Empfänge">×</th></tr></thead>
       <tbody id="fmTable"></tbody></table></div>
   </section>
-  <section class="panel" id="panel-stations-4">
+  <section class="panel" id="panel-stations-4" data-sub="stationen">
     <h2>Aktivität</h2>
     <p class="hint">Wann auf welchem Band etwas zu hören war – Treffer je Abstimmung, damit die Zahl der Scans das Bild nicht verfälscht. Stunden in <span class="tzl">UTC</span>.</p>
     <div class="row filter-row">
@@ -516,7 +546,7 @@
 </section>
 
 <section class="view" data-view="system" hidden>
-  <section class="panel" id="panel-notices">
+  <section class="panel" id="panel-notices" data-sub="zustand">
     <h2>Hinweise <small class="muted" id="noticeSummary"></small></h2>
     <div id="noticeList"><div class="muted">–</div></div>
     <div class="row pager-row">
@@ -527,7 +557,7 @@
   </section>
   <div class="two-col">
     <div class="col">
-      <section class="panel" id="panel-now">
+      <section class="panel" id="panel-now" data-sub="zustand">
         <h2>Jetzt <small class="muted" id="sysLiveAge"></small></h2>
         <div class="sysgrid" id="sysNow"><div class="muted">–</div></div>
         <h3 class="sub">Prozessor je Kern</h3>
@@ -537,7 +567,7 @@
         <div class="memlegend" id="sysMemLegend"></div>
         <p class="hint" id="sysNowNote"></p>
       </section>
-      <section class="panel" id="panel-procs">
+      <section class="panel" id="panel-procs" data-sub="zustand">
         <h2>Hesperos DX</h2>
         <div class="sysgrid" id="sysActivity"></div>
         <div class="table-wrap"><table class="table procs-table">
@@ -545,7 +575,7 @@
           <tbody id="sysProcs"></tbody></table></div>
         <p class="hint">CPU in Prozent des ganzen Prozessors (alle Kerne zusammen), gemessen seit der letzten Anzeige.</p>
       </section>
-      <section class="panel" id="panel-services">
+      <section class="panel" id="panel-services" data-sub="zustand">
         <h2>Dienste</h2>
         <div class="table-wrap"><table class="table"><thead><tr><th>Dienst</th><th>Zustand</th><th>Speicher</th><th>Neustarts</th><th></th></tr></thead>
           <tbody id="svcList"><tr><td colspan="5" class="muted">–</td></tr></tbody></table></div>
@@ -555,7 +585,7 @@
         <p class="hint" id="svcMdns"></p>
         <p class="hint" id="svcHint">Hängt das Dashboard, hilft die <a id="svcRescue" href="#" target="_blank" rel="noopener">Notfall-Seite</a> (eigener Dienst, Port 8081): dort lassen sich die Dienste und der Pi ebenso neu starten und die Diagnose herunterladen. Zusätzlich starten Webserver und Zeitplaner von selbst neu, wenn sie 3 bzw. 5 Minuten nicht mehr reagieren. Die Diagnose (Protokolle, Kernel- und Dienstmeldungen der letzten 2 Tage, Systemverlauf, Einstellungen ohne Zugangsdaten) hilft bei der Fehlersuche.</p>
       </section>
-      <section class="panel" id="panel-wifi" hidden>
+      <section class="panel" id="panel-wifi" data-sub="geraete" hidden>
         <h2>WLAN <small class="muted" id="wifiNow"></small></h2>
         <p class="hint">Hesperos DX prüft jede Minute, ob der Router erreichbar ist, und repariert die Verbindung selbst: nach 2 min neu verbinden, nach 5 min WLAN aus/an, nach 9 min Netzwerkdienst neu starten, nach 14 min WLAN-Treiber neu laden – danach alle 30 min von vorn. Mit Netzwerkkabel bleibt das WLAN unangetastet.</p>
         <p class="hint">Antwortet der Router nur bei einer Prüfung nicht, ist das ein kurzer Aussetzer: Er wird gezählt, aber nicht gemeldet. Nach Mitternacht steht die Zahl des Vortags einmal still bei den Hinweisen.</p>
@@ -572,7 +602,7 @@
         <h3>Letzte Ausfälle</h3>
         <div id="wifiLog" class="hint">–</div>
       </section>
-      <section class="panel" id="panel-sticks">
+      <section class="panel" id="panel-sticks" data-sub="geraete">
         <h2>Geräte</h2>
         <details class="ant-profiles" id="antBox"><summary><b>Antennen</b> <small class="muted" id="antCount"></small></summary>
           <p class="hint">Jede Antenne einmal anlegen. Welche benutzt wird, wählst du im Scan-Kasten (gilt auch für Überflüge) und in Live – fest oder „automatisch nach Band“: dann gilt das Profil, dessen Frequenzbereich passt. „gilt für“: Frequenzbereich in MHz – nur ein Hinweis, gescannt wird auch außerhalb (Satelliten außerhalb gelten als „falsches Band“); Richtung/Öffnungswinkel/Erhebung nur bei Richtantennen.</p>
@@ -586,13 +616,13 @@
         <p class="hint">Hesperos DX benutzt für VHF/UHF, Satelliten und Live nur den <b>Haupt-Stick</b> und spricht ihn über seine Seriennummer an – egal an welchem USB-Port. Steckt nur ein Stick, wird er benutzt, auch ohne Festlegen (Stickwechsel ohne Einstellen); bei mehreren entscheidet die Rolle, ein neuer zweiter Stick wird nie von selbst benutzt. ppm und Verstärkung (unter „Erweitert“) leer = Werte aus dem Bandplan. Die PMSDR (Kurzwelle) ist davon unabhängig.</p>
         <p class="hint"><b>Antennen</b> sind nur eine Beschriftung (mit Frequenzbereich und Richtung für die Überflugplanung): Hesperos DX kann nicht sehen, welche Antenne tatsächlich angeschlossen ist. Profile oben unter „Antennen“ anlegen, gewählt wird im Scan-Kasten (gilt auch für Überflüge) und in Live – beim Umschalten dort das passende Profil wählen.</p>
       </section>
-      <section class="panel" id="panel-pi">
+      <section class="panel" id="panel-pi" data-sub="zustand">
         <h2>Raspberry Pi</h2>
         <dl class="kv" id="sysPi"></dl>
       </section>
     </div>
     <div class="col">
-      <section class="panel" id="panel-hist">
+      <section class="panel" id="panel-hist" data-sub="zustand">
         <h2>Verlauf</h2>
         <div class="chips" id="histRange">
           <button type="button" class="chip" data-h="1">1 h</button><button type="button" class="chip" data-h="6">6 h</button>
@@ -603,13 +633,13 @@
         <div class="histlegend"><span class="act act-scan"></span>Scan <span class="act act-sat"></span>Überflug <span class="act act-live"></span>Live <span class="act act-thr"></span>gedrosselt</div>
         <p class="hint" id="histNote">Der Zeitplaner schreibt einmal pro Minute einen Messpunkt (7 Tage aufbewahrt). Antippen oder mit der Maus zeigen die Werte zu einem Zeitpunkt.</p>
       </section>
-      <section class="panel" id="panel-system">
+      <section class="panel" id="panel-system" data-sub="zustand">
         <h2>Status</h2>
         <div class="sys-stamp"><small class="muted no-i18n" id="sysStamp"></small> <button type="button" class="btn btn-small" id="sysReload" title="Status neu laden">↻ neu laden</button></div>
         <div class="sysgrid" id="sysGrid"><div class="muted">–</div></div>
         <p class="hint" id="sysNote"></p>
       </section>
-      <section class="panel" id="panel-update" hidden>
+      <section class="panel" id="panel-update" data-sub="wartung" hidden>
         <h2>Version <span class="no-i18n" id="updVer">–</span> · Update <small class="muted" id="updNew"></small></h2>
         <div class="update-box" id="updBox">
           <div class="upd-banner" id="updBanner" hidden role="status"><b id="updBannerTitle"></b><span id="updBannerSub"></span></div>
@@ -623,7 +653,7 @@
           <pre class="update-log" id="updLog" hidden></pre>
         </div>
       </section>
-      <section class="panel" id="panel-sysupd">
+      <section class="panel" id="panel-sysupd" data-sub="wartung">
         <h2>Systemupdates <small class="muted">Raspberry Pi OS</small> <small class="muted" id="suSum"></small></h2>
         <p class="hint" id="suChecked"></p>
         <p class="warn-text su-kernel" id="suKernel" hidden></p>
@@ -639,13 +669,13 @@
         <div class="save-note" id="suNote" aria-live="polite"></div>
         <p class="hint">Hesperos DX prüft einmal pro Woche, ob es Updates für Raspberry Pi OS gibt. Installiert wird nie von selbst – nur mit „System aktualisieren“. Das Update startet, sobald kein Scan läuft und kein Überflug in den nächsten 20 Minuten ansteht; solange es läuft, ruhen neue Scans. Selbst geänderte Konfigurationsdateien bleiben, wie sie sind. Der nächtliche Neustart wartet, bis kein Scan oder Überflug läuft und niemand Live im Browser hört – sonst in der nächsten Nacht.</p>
       </section>
-      <section class="panel" id="panel-psk">
+      <section class="panel" id="panel-psk" data-sub="geraete">
         <h2>PSK Reporter – letzte Meldung <small class="muted" id="pskWhen"></small></h2>
         <div class="table-wrap"><table class="table"><thead><tr><th>Rufzeichen</th><th>Frequenz</th><th>Band</th><th>Art</th><th>SNR</th><th>Locator</th><th>gehört (<span class="tzl">UTC</span>)</th><th>Antenne</th></tr></thead>
           <tbody id="pskList"><tr><td colspan="8" class="muted">–</td></tr></tbody></table></div>
         <p class="hint" id="pskHint"></p>
       </section>
-      <section class="panel" id="panel-cleanup">
+      <section class="panel" id="panel-cleanup" data-sub="wartung">
         <h2>Aufräumen</h2>
         <h3>Einmal löschen</h3>
         <div class="row">
@@ -679,7 +709,7 @@
         <p class="hint">Geschützte Treffer (★) werden nie automatisch gelöscht.</p>
         <details><summary>Löschprotokoll</summary><ul class="plain" id="deletionLog"></ul></details>
       </section>
-      <section class="panel" id="panel-backup">
+      <section class="panel" id="panel-backup" data-sub="wartung">
         <h2>Sicherung</h2>
         <p class="hint">Alles Wichtige in einer Datei – zum Aufbewahren auf dem PC, einem USB-Stick oder in der Cloud. Nach einem Kartenverlust: neu installieren, Sicherung hier einspielen, fertig.</p>
         <div class="backup-scopes" id="backupScopes">
@@ -894,38 +924,6 @@
           <label class="field"><span>RTL-SDR (VHF/UHF)</span><select id="rasterRtlsdr"></select></label>
         </div>
         <div class="save-note" id="rasterNote" aria-live="polite"></div>
-      </section>
-      <section class="panel" id="panel-follow">
-        <h2>Weiter aufnehmen</h2>
-        <p class="hint">Wie lange der Scan an einem Signal dranbleibt, um möglichst viel davon aufzunehmen und zu dekodieren. Längere Werte bringen mehr Text, Pakete und Rufzeichen – der Scan dauert dafür länger, wenn viel los ist. Auf einem ruhigen Band ändert sich nichts. Leer = Vorgabe (grau).</p>
-        <div class="filter-grid">
-          <label class="field" title="So lange Stille, dann gilt ein Gespräch auf UKW (FM, Relais, AM, Digitalfunk) als beendet."><span>UKW-Sprache: Pause bis Ende (s)</span><input type="number" data-follow="qso_hang_seconds" min="1" max="30" step="1" placeholder="4"></label>
-          <label class="field" title="Obergrenze je Gespräch. 0 = nicht verfolgen."><span>UKW-Sprache: höchstens (s)</span><input type="number" data-follow="qso_max_seconds" min="0" max="600" step="1" placeholder="120"></label>
-          <label class="field" title="APRS und POCSAG: Kommt innerhalb dieser Zeit ein neues Paket, bleibt der Scan dran."><span>Datenpakete: warten auf nächstes (s)</span><input type="number" data-follow="data_follow_hang_seconds" min="2" max="120" step="1" placeholder="20"></label>
-          <label class="field" title="Obergrenze je Paketkanal. 0 = aus (nur das kurze Hörfenster)."><span>Datenpakete: höchstens (s)</span><input type="number" data-follow="data_follow_max_seconds" min="0" max="600" step="1" placeholder="60"></label>
-          <label class="field" title="CW, RTTY und SSB-Sprache: so lange nichts mehr gesendet, dann Schluss."><span>Kurzwelle: Pause bis Ende (s)</span><input type="number" data-follow="hf_follow_hang_seconds" min="2" max="60" step="1" placeholder="6"></label>
-          <label class="field" title="Obergrenze je CW-/RTTY-Treffer. 0 = aus (fest wie früher)."><span>Kurzwelle CW/RTTY: höchstens (s)</span><input type="number" data-follow="hf_follow_max_seconds" min="0" max="600" step="1" placeholder="60"></label>
-          <label class="field" title="Obergrenze je SSB-Treffer (mindestens die normale Aufnahmezeit)."><span>Kurzwelle SSB-Sprache: höchstens (s)</span><input type="number" data-follow="hf_voice_max_seconds" min="10" max="600" step="1" placeholder="90"></label>
-          <label class="field" title="Weitere 15-s-Takte (FT4 7,5 s) direkt hinterher, wenn viel los ist. 0 = nur einer."><span>FT8/FT4: weitere Takte</span><input type="number" data-follow="ft8_extra_cycles" min="0" max="4" step="1" placeholder="1"></label>
-          <label class="field" title="So viele Nachrichten muss ein Takt haben, damit der nächste mitgenommen wird."><span>FT8/FT4: weiter ab Nachrichten</span><input type="number" data-follow="ft8_extra_min_msgs" min="1" max="50" step="1" placeholder="3"></label>
-        </div>
-        <div class="actions" hidden><button class="btn" id="followSave" type="button">Speichern</button></div>
-        <div class="save-note" id="followNote" aria-live="polite"></div>
-      </section>
-      <section class="panel" id="panel-satprio">
-        <h2>Satelliten-Prioritäten</h2>
-        <p class="hint">Überschneiden sich zwei Überflüge, gewinnt die höhere Punktzahl: Priorität × 10, dazu bis 15 Punkte für die Höhe des Überflugs und bis 15 Punkte für die Wartezeit seit der letzten Aufnahme (1 Punkt je 4 Stunden). Abgezogen werden bis 15 Punkte, wenn ein Satellit in den letzten 14 Tagen mehrmals ohne jedes Signal aufgenommen wurde – ein einziger Treffer hebt das wieder auf. Passen die Frequenzen in ein Empfangsfenster, werden beide gemeinsam aufgenommen. 0 = nie aufnehmen, „immer zuerst“ schlägt alles.</p>
-        <label class="field" title="Verstärkung nur für Satellitenaufnahmen. „Wie Haupt-Stick“ nimmt den Wert aus System → Geräte."><span>Verstärkung für Satelliten</span><select id="satGain"></select></label>
-        <label class="check" title="Überflüge, die durch die Keule der Richtantenne laufen, werden bei Überschneidungen vorgezogen; andere zurückgestellt."><input type="checkbox" id="satBeamPrefer"> Überflüge im Strahl der Richtantenne bevorzugen</label>
-        <p class="hint">Gilt nur, wenn beim Haupt-Stick unter System → Geräte eine Richtung eingetragen ist: Überflüge, die mindestens 1 min durch die Keule laufen, bekommen bis zu 15 Punkte dazu, die übrigen und Frequenzen außerhalb des Antennenbereichs 20 Punkte weniger. „Immer zuerst“ bleibt davon unberührt.</p>
-        <p class="hint">Satelliten sind viel schwächer als Ortssender: 35–45 dB sind üblich. „Wie Haupt-Stick“ nimmt den Wert aus System → Geräte, der auch für Scan und Live gilt – so kann der Scan niedrig bleiben (weniger Übersteuerung) und die Satelliten trotzdem empfindlich aufgenommen werden.</p>
-        <div class="filter-grid sat-limits">
-          <label class="field" title="Unterhalb dieser Höhe verdecken Gelände oder Gebäude den Himmel – rundherum gleich. Aufgenommen wird nur der Teil eines Überflugs darüber."><span>Horizont (Mindesthöhe rundherum)</span><select id="satHorizon"><option value="0">0° (freie Sicht)</option><option value="5">5°</option><option value="10">10°</option><option value="15">15°</option><option value="20">20°</option><option value="25">25°</option><option value="30">30°</option></select></label>
-          <label class="field" title="Niedrigere Überflüge stehen ausgegraut in der Liste und werden nicht aufgenommen"><span>Nur Überflüge ab … höchster Höhe</span><select id="satMinEl"><option value="10">10°</option><option value="20">20°</option><option value="30">30°</option><option value="45">45°</option><option value="60">60°</option></select></label>
-        </div>
-        <p class="hint">Horizont: Liegt der Pi in einem Tal, zwischen Häusern oder hinter einem Hang, ist der Himmel unten verdeckt. Aufgenommen wird dann nur, solange der Satellit darüber steht – kürzere Aufnahmen, weniger Rauschen, der Stick ist früher wieder frei. Überflüge, die nie darüber kommen, entfallen. Mindesthöhe: Flache Überflüge sind kurz und schwach; mit 30° oder mehr bleiben die guten.</p>
-        <div class="table-wrap"><table class="table satprio-table"><thead><tr><th>Kanal</th><th>Priorität</th><th>Zuletzt (14 Tage)</th></tr></thead><tbody id="satPrio"></tbody></table></div>
-        <div class="save-note" id="satPrioNote" aria-live="polite"></div>
       </section>
     </div>
     <div class="col">

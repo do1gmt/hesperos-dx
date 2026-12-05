@@ -111,11 +111,14 @@ shortwave.
   recorded **together**, each with its own Doppler correction.
 
 **Dashboard**
-- Scan, hits, live, log and settings – mobile first, no page reloads.
+- Tabs by task, each with sections as buttons below it – mobile first, no page reloads:
+  *Reception* (Scan · Live · Satellites · Events), *Heard* (Hits · Stations · MeshCore · Broadcast & interference),
+  *System* (State · Devices & network · Maintenance · Log) and *Settings*. The last section of every tab is kept in
+  the view profile; a link to a card (e.g. from a notice) opens its tab and section.
 - Scan history with paging, a readable event log, scan duration estimate, adjustable scan raster,
   satellite priorities, mail and push notifications (also when the Pi gets a new IP address or network).
 - Hits: "new in last run" counts the hits of the last completed run; tapping it (or the number on the *Hits*
-  tab) shows only those, "show all hits" goes back. The list is shown page by page (*Per page* 25–200 below the
+  tab *Heard*) shows only those, "show all hits" goes back. The list is shown page by page (*Per page* 25–200 below the
   list, ◀ ▶ above and below); the page size is kept in the view profile.
 - Antenna profiles, automatic backups, a rescue page and a diagnostics package for when something goes wrong.
 - **New version at a glance:** when an update is available, a highlighted "⬆ 1.8.xx" button appears in the header
@@ -253,7 +256,7 @@ step by step by what was actually heard on that channel in the last 30 days. Fix
 in the Doppler-corrected waterfall as a mirrored Doppler curve; from 3.5 dB they are recognised and remembered as
 interference lines instead of counting as a satellite signal.
 
-**Satellites – horizon and minimum elevation** (Settings → Satellite priorities): *Horizon* is the elevation
+**Satellites – horizon and minimum elevation** (Reception → Satellites → Satellite priorities): *Horizon* is the elevation
 below which terrain or buildings hide the sky, the same all around (0–30°, default 0°): only the part of a pass
 above it is recorded, passes that never get above it are dropped. *Only passes reaching at least …* (10–60°,
 default 10°): lower passes stay greyed out in the list ("too low") and are not recorded.
