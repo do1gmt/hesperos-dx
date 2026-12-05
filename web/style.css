@@ -1104,12 +1104,12 @@ input[type=date] { font: inherit; color: var(--text); background: var(--panel-2)
 /* Übersicht am PC (1.8.96): feste Anordnung, damit keine Kachel halb leer neben einer Lücke steht */
 @media (min-width: 1000px) {
   .ov-grid { grid-template-columns: repeat(6, minmax(0, 1fr));
-    grid-template-areas: "pi pi pi pi pi pi" "now now now pass pass pass" "heard heard heard heard note note" "heard heard heard heard log log"; }
-  .ov-grid:has(#ovLog[hidden]) { grid-template-areas: "pi pi pi pi pi pi" "now now now pass pass pass" "heard heard heard heard note note"; }
+    grid-template-areas: "note note note note note note" "pi pi pi pi pi pi" "now now now pass pass pass" "heard heard heard heard log log"; }
+  .ov-grid:has(#ovLog[hidden]) { grid-template-areas: "note note note note note note" "pi pi pi pi pi pi" "now now now pass pass pass" "heard heard heard heard heard heard"; }
 }
 @media (min-width: 600px) and (max-width: 999px) {
-  .ov-grid { grid-template-columns: 1fr; grid-template-areas: "pi" "now" "pass" "note" "heard" "log"; }
-  .ov-grid:has(#ovLog[hidden]) { grid-template-areas: "pi" "now" "pass" "note" "heard"; }
+  .ov-grid { grid-template-columns: 1fr; grid-template-areas: "note" "pi" "now" "pass" "heard" "log"; }
+  .ov-grid:has(#ovLog[hidden]) { grid-template-areas: "note" "pi" "now" "pass" "heard"; }
 }
 @media (min-width: 600px) {
   #ovTNow { grid-area: now; } #ovTPass { grid-area: pass; } #ovTNote { grid-area: note; } #ovHeard { grid-area: heard; }
@@ -1166,3 +1166,9 @@ table.pr-heat td.now, table.pr-heat th.now { outline: 2px solid var(--accent); o
 
 /* POTA/SOTA: gerade aktiv (1.8.102) */
 .badge-xota { background: rgba(34, 197, 94, .15); color: var(--green); border: 1px solid rgba(34, 197, 94, .45); white-space: nowrap; }
+
+/* Hinweise ganz oben (1.8.107): eine flache Zeile – Zahl, Zustand, die offenen Hinweise nebeneinander */
+#ovTNote { flex-direction: row; flex-wrap: wrap; align-items: baseline; column-gap: 1rem; }
+#ovTNote h3 { flex: 0 0 auto; margin: 0; }
+#ovTNote .ov-notes { margin: 0; display: flex; flex-wrap: wrap; gap: .2rem 1.4rem; flex: 1 1 100%; }
+@media (min-width: 600px) { #ovTNote .ov-notes { flex: 1 1 auto; } }

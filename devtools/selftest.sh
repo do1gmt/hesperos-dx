@@ -6103,7 +6103,7 @@ assert ".btn.busy::after" in css and ".save-note.busy::before" in css
 html = (src / "web" / "index.html").read_text()
 ov = html[html.index('<section class="view" data-view="overview"'):html.index('<section class="view" data-view="hits"')]
 assert 'id="ovPassList"' in ov and 'id="ovMeshList"' in ov and 'id="ovSysNow"' in ov and "Letzte 24 h" not in ov
-assert '"pi pi pi pi pi pi" "now now now pass pass pass"' in css and ".ov-grid:has(#ovLog[hidden])" in css and "#ovPassList { flex: 1;" in css   # 1.8.96: feste Anordnung am PC
+assert '"note note note note note note" "pi pi pi pi pi pi" "now now now pass pass pass"' in css and ".ov-grid:has(#ovLog[hidden])" in css and "#ovPassList { flex: 1;" in css   # 1.8.96: feste Anordnung am PC
 PY
 
 echo "== 154 Wavelog API v2: Schlüssel wl2_ erkannt, Rechte und Ablauf, Standorte, QSOs seitenweise ab since_id, verständliche Fehler"

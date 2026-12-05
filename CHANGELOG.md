@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.8.107 – 2026-12-06
+
+- Overview: *Notices* moved to the very top, as one flat row (count, state, the open notices side by side); then the
+  *Raspberry Pi*, *Now* and *Next passes*, *Stations heard* next to *New for the logbook*.
+
 ## 1.8.106 – 2026-12-06
 
 - Overview, *Stations heard*: callsigns and MeshCore nodes are clearly two groups now – more space between them and
