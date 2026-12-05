@@ -119,6 +119,8 @@ shortwave.
   open notices and the Pi – every tile leads to its tab), *Reception* (Scan · Live · Satellites · Events), *Heard* (Hits · Stations · MeshCore · Broadcast & interference),
   *System* (State · Devices & network · Maintenance · Log) and *Settings*. The last section of every tab is kept in
   the view profile; a link to a card (e.g. from a notice) opens its tab and section.
+  If a section has cards in one column only, that column takes the full width; while dragging a card, the empty
+  column shows up as a drop zone.
   Folded cards load nothing from the Pi; a card loads when it is unfolded, and refreshes only while it is open
   (cards that show a summary in their title line load once when their tab opens).
   *Settings* has four sections – *Station*, *Alerts*, *Services & sharing*, *Access & view* – and a search field on

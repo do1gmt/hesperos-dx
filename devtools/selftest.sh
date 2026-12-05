@@ -5403,7 +5403,7 @@ assert "localStorage.getItem('satShowAll') === '1' ? 'all' : '5'" in js and "p.o
 assert "if (p.other) plan = '<span class=\"muted\">nicht ausgewählt</span>';" in js
 # Laden nur offener Karten
 assert "const panelOpen = id => panelShown(id) && !$(id).classList.contains('folded');" in js
-assert "document.addEventListener('layoutchange', () => lazyRun());" in js and "lazyDone = new Set(); setTimeout(() => lazyRun(), 0);" in js
+assert "document.addEventListener('layoutchange', () => { lazyRun();" in js and "lazyDone = new Set(); setTimeout(() => lazyRun(), 0);" in js
 assert "[['panel-stations-4'], () => loadActivity()]" in js and "[['panel-sysupd'], () => loadSysupd(), 1]" in js
 assert "loadStations(); loadActivity(); loadFm(); loadInterf();" not in js and "sysVisible()) loadSysLive()" not in js
 assert "if (panelOpen('panel-hist')) loadHistory();" in js and "if (panelOpen('panel-liveimg')) loadLiveImgs();" in js
@@ -5617,6 +5617,17 @@ assert 'id="panel-wavelog" data-sub="dienste"' in html and 'id="wlKey"' in html 
 for ev in ("wavelog_set", "wavelog_fetched", "wavelog_full", "wavelog_failed", "cty_updated", "cty_failed"):
     assert f"'{ev}':" in js, ev
 assert '"wavelog"' in (src / "bin" / "backup.py").read_text()
+PY
+
+echo "== 145 Spalten: ausgeblendete Karten zählen nicht, leere Spalte nimmt keinen Platz, beim Ziehen Ablage"
+(timeout 30 python3 - "$SRC" <<'PY') && ok "leere Spalte (nur ausgeblendete oder andere Unterreiter) gibt ihre Breite ab, wird bei jeder Änderung neu geprüft und erscheint beim Ziehen einer Karte als Ablage" || bad "leere Spalte"
+import sys
+from pathlib import Path
+src = Path(sys.argv[1]); js = (src / "web" / "app.js").read_text(); css = (src / "web" / "style.css").read_text()
+assert "p => !p.classList.contains('sub-off') && !p.hidden" in js
+assert "try { applySub(curView, curSub); }" in js and "renderSubTabs(); applySub(curView, curSub);" in js
+assert "body.dragging-card .two-col > .col.col-empty { display: block; min-height: 160px;" in css
+assert "body.dragging-card .two-col.one-col { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }" in css
 PY
 
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt

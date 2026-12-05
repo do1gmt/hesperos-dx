@@ -2002,7 +2002,7 @@
       try { const r = fn(); if (r && r.catch) r.catch(() => {}); } catch (e) { /* nächste Runde */ }
     });
   }
-  document.addEventListener('layoutchange', () => lazyRun());
+  document.addEventListener('layoutchange', () => { lazyRun(); try { applySub(curView, curSub); } catch (e) { /* noch beim Start */ } });
   const NAV = {
     empfang: [{ view: 'scan', sub: 'scan', de: 'Scan', en: 'Scan' }, { view: 'live', de: 'Live', en: 'Live' },
               { view: 'scan', sub: 'sat', de: 'Satelliten', en: 'Satellites' }, { view: 'scan', sub: 'termine', de: 'Termine', en: 'Events' }],
@@ -2025,7 +2025,8 @@
     // eine Spalte ohne sichtbare Karte nimmt keinen Platz weg
     v.querySelectorAll(':scope > .two-col').forEach(tc => {
       const cols = [...tc.querySelectorAll(':scope > .col')];
-      const empty = cols.map(c => ![...c.querySelectorAll(':scope > .panel')].some(p => !p.classList.contains('sub-off')));
+      // sichtbar = im gewählten Unterreiter und nicht ausgeblendet (z. B. Funkwetter/Kalender ohne afu.tools) – 1.8.87
+      const empty = cols.map(c => ![...c.querySelectorAll(':scope > .panel')].some(p => !p.classList.contains('sub-off') && !p.hidden));
       cols.forEach((c, i) => c.classList.toggle('col-empty', empty[i]));
       tc.classList.toggle('one-col', empty.some(Boolean));
     });
@@ -2100,7 +2101,7 @@
   $('setResults').addEventListener('click', e => { const b = e.target.closest('[data-sethit]'); if (b) setJump(setHits[Number(b.dataset.sethit)]); });
 
   $('subTabs').addEventListener('click', e => { const b = e.target.closest('[data-sview]'); if (b) showView(b.dataset.sview, b.dataset.ssub || null); });
-  setInterval(renderSubTabs, 10000);
+  setInterval(() => { renderSubTabs(); applySub(curView, curSub); }, 10000);   // Karten, die erst ihre Daten ein-/ausblenden
   function showView(name, sub) {
     if (!VIEW_MAIN[name]) name = 'overview';
     const subs = subsOf(name), mem = subMem();

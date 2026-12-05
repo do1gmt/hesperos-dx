@@ -1022,6 +1022,11 @@ input[type=date] { font: inherit; color: var(--text); background: var(--panel-2)
 .panel.sub-off { display: none !important; }
 .two-col > .col.col-empty { display: none; }
 @media (min-width: 960px) { .two-col.one-col { grid-template-columns: minmax(0, 1fr); } }
+/* beim Ziehen einer Karte: die leere Spalte als Ablage zeigen (1.8.87) */
+@media (min-width: 960px) {
+  body.dragging-card .two-col.one-col { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  body.dragging-card .two-col > .col.col-empty { display: block; min-height: 160px; align-self: stretch; border: 2px dashed var(--line); border-radius: var(--radius); }
+}
 
 /* Übersicht – Startreiter (1.8.82) */
 .ov-head { display: flex; align-items: baseline; justify-content: space-between; gap: .8rem; margin: 0 0 .6rem; }

@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.8.87 – 2026-12-05
+
+- **Fix – empty column in a section:** a column whose cards are all hidden (e.g. *Radio weather* and *Contests & DX*
+  without afu.tools under *Reception → Events*) counted as filled, so the other cards stayed squeezed into one half
+  and could not be moved over. Hidden cards no longer count: the remaining column takes the full width, and the
+  check runs again whenever a card appears or disappears or the layout changes.
+- While a card is dragged (PC), an empty column shows up as a dashed drop zone, so cards can be moved there.
+- Self-test section 145.
+
 ## 1.8.86 – 2026-12-05
 
 - **Logbook from Wavelog (part D, step 1):** new card *Settings → Services & sharing → Logbook (Wavelog)*. Address and
