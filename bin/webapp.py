@@ -2680,6 +2680,81 @@ def sat_passes():
                 tle=SAT.tle_status(), tle_fetching=_tle_fetch["running"], tle_result=_tle_fetch["result"])
 
 
+_ov_cache = {"t": 0.0, "data": None}
+_ov_lock = threading.Lock()
+
+
+def overview():
+    """Startreiter „Übersicht“ (1.8.82): das Wichtigste auf einen Blick – letzte 24 h, nächster Überflug, neueste
+    Treffer, gehörte Stationen, MeshCore, offene Hinweise und der Pi. Nur bereits vorhandene, leichte Abfragen;
+    15 s zwischengespeichert, das Dashboard fragt nur, solange die Übersicht offen ist."""
+    with _ov_lock:
+        if _ov_cache["data"] is not None and time.time() - _ov_cache["t"] < 15:
+            return _ov_cache["data"]
+        out = {"t": time.time()}
+        try:
+            out["day"] = scan_summary()
+        except Exception:
+            out["day"] = None
+        try:                                                     # wie die Liste unter Gehört → Treffer
+            out["hits"] = [{k: h.get(k) for k in ("id", "time", "band", "rf_hz", "mode", "snr_db", "protected", "watch", "sstv_call")}
+                           for h in list_hits({"limit": 5})]
+        except Exception:
+            out["hits"] = []
+        try:
+            sp, now = sat_passes(), time.time()
+            nxt = next((x for x in sp.get("passes", []) if x.get("los", 0) > now
+                        and x.get("status") not in ("skipped", "joined")), None)
+            out["sat"] = {"preview": bool(sp.get("preview")), "count": len(sp.get("passes", [])),
+                          "next": {k: nxt.get(k) for k in ("name", "aos", "los", "max_el", "norad")} if nxt else None}
+        except Exception:
+            out["sat"] = None
+        since = (datetime.now(timezone.utc) - timedelta(hours=24)).isoformat(timespec="seconds")
+        try:
+            db = db_connect()
+            ST.ensure_tables(db)
+            n = db.execute("SELECT COUNT(DISTINCT call) FROM heard WHERE time >= ?", (since,)).fetchone()[0]
+            last = [dict(r) for r in db.execute("""SELECT call, MAX(time) last, MAX(band) band, MAX(mode) mode FROM heard
+                                                   WHERE time >= ? GROUP BY call ORDER BY last DESC LIMIT 5""", (since,))]
+            db.close()
+            out["heard"] = {"calls": n, "last": last}
+        except Exception:
+            out["heard"] = None
+        try:
+            ms = MESH.status()
+            on = ms.get("state") == "connected"
+            msgs = 0
+            if on:
+                db = MESH._db()
+                MESH.ensure_tables(db)
+                msgs = db.execute("SELECT COUNT(*) FROM mesh_msg WHERE time >= ?", (since,)).fetchone()[0]
+                db.close()
+            out["mesh"] = {"state": ms.get("state"), "messages": msgs, "packets_hour": ms.get("packets_hour", 0),
+                           "nodes": ms.get("nodes_known", 0)} if ms.get("state") in ("connected", "error") else None   # nur mit Node
+        except Exception:
+            out["mesh"] = None
+        try:
+            import notices as NT
+            nl = NT.listing()
+            act = [r for r in nl["items"] if r.get("active")]
+            out["notices"] = {"open": nl["open"], "active": len(act), "worst": nl["worst"],
+                              "top": [{"level": r.get("level"), "title": r.get("title"), "en": (r.get("en") or {}).get("title")}
+                                      for r in act[:3]]}
+        except Exception:
+            out["notices"] = None
+        try:
+            import shutil
+            du = shutil.disk_usage(str(BASE))
+            mem = SYSMON.meminfo() or {}
+            out["pi"] = {"temp_c": SYSMON.cpu_temp(), "load": round(os.getloadavg()[0], 2), "cores": os.cpu_count() or 1,
+                         "mem_pct": round(100 * mem["used"] / mem["total"]) if mem.get("total") else None, "disk_free_gb": round(du.free / 1e9, 1),
+                         "disk_pct": round(100 * du.used / du.total) if du.total else None}
+        except Exception:
+            out["pi"] = None
+        _ov_cache.update(t=time.time(), data=out)
+        return out
+
+
 _tle_fetch = {"running": False, "result": None}
 
 
@@ -3346,6 +3421,8 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if path == "/api/system/history":
                 return self.send_json(SYSMON.history(int(qs.get("hours", 24) or 24)))
+            if path == "/api/overview":
+                return self.send_json(overview())
             if path == "/api/scan-summary":
                 return self.send_json(scan_summary())
             if path == "/api/stats":

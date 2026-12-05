@@ -724,6 +724,7 @@
     liveBanner(s, busy);
     holdBanner(s);
     if (s.hold && !busy && !s.live_active && !s.live_watch) setPill(EN ? 'Stopped (power cut)' : 'Angehalten (Stromausfall)', 'error');
+    ovStatus();
     // nur bei einem Fehler, der gerade passiert (nicht beim Öffnen der Seite für einen alten Lauf)
     if (s.state === 'error' && lastState && lastState !== 'error') { toast('Scan fehlgeschlagen: ' + (s.message || ''), 8000); const tb = tabBtn('logs'); if (tb && !tb.querySelector('.n')) tb.insertAdjacentHTML('beforeend', '<span class="n">!</span>'); }
     if (lastState && lastState !== s.state && (s.state === 'done' || s.state === 'error' || s.state === 'cancelled')) { refreshData(); if (s.state === 'done') toast('Scan abgeschlossen – Treffer aktualisiert'); }
@@ -1893,6 +1894,87 @@
 
   // Reiter nach Aufgaben mit Unterreitern (1.8.81): die bisherigen Ansichten bleiben die Behälter der Karten,
   // ein Unterreiter blendet die Karten seiner Gruppe ein (data-sub an der Karte). Wahl je Reiter im Ansicht-Profil.
+  // ---------- Übersicht (Startreiter, 1.8.82) ----------
+  // Das Wichtigste auf einen Blick; jede Kachel führt zu ihrem Bereich. Daten aus /api/overview (auf dem Pi 15 s
+  // zwischengespeichert) – geholt nur, solange die Übersicht offen und die Seite sichtbar ist.
+  let ovTimer = 0;
+  const ovRel = t => { const m = Math.round((t - Date.now() / 1000) / 60); return m <= 0 ? (EN ? 'now' : 'jetzt') : m < 60 ? `in ${m} min` : `in ${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')} h`; };
+  function ovStatus() {
+    if (curView !== 'overview') return;
+    const pill = $('statusPill');
+    $('ovState').textContent = $('statusPillText').textContent;
+    $('ovState').className = 'ov-big ' + ((pill.className.match(/\b(running|error|live|done|idle)\b/) || [''])[0]);
+    $('ovNext').textContent = $('nextRun').textContent;
+  }
+  async function loadOverview() {
+    clearTimeout(ovTimer);
+    if (curView !== 'overview') return;
+    if (!document.hidden) {
+      let d; try { d = await api('/api/overview'); } catch (e) { d = null; }
+      if (d && curView === 'overview') renderOverview(d);
+    }
+    ovStatus();
+    ovTimer = setTimeout(loadOverview, 30000);
+  }
+  function renderOverview(d) {
+    const day = d.day || {};
+    $('ovHits').textContent = day.hits ?? '–'; $('ovSat').textContent = day.sat_passes ?? '–';
+    $('ovSstv').textContent = day.sstv ?? '–'; $('ovRuns').textContent = day.runs ?? '–';
+    $('ovRunsLbl').textContent = day.runs_failed ? `Scans · ${day.runs_failed} Fehler` : 'Scans';
+    $('ovRunsLbl').classList.toggle('bad', !!day.runs_failed);
+    // nächster Überflug
+    const n = d.sat && d.sat.next, now = Date.now() / 1000;
+    $('ovPass').textContent = n ? (n.aos <= now ? (d.sat.preview ? 'am Himmel' : 'läuft') : ovRel(n.aos)) : '–';
+    $('ovPassLbl').textContent = n ? `${n.name.split(' (')[0]} · ${Math.round(n.max_el)}° · ${tfmt(new Date(n.aos * 1000).toISOString(), { date: 'auto' })}`
+      : (d.sat ? 'kein Überflug geplant' : 'Satelliten nicht verfügbar');
+    $('ovPassNote').hidden = !(n && d.sat.preview);
+    // neueste Treffer
+    const hs = d.hits || [];
+    $('ovHitList').innerHTML = hs.length ? hs.map(h => `<button type="button" class="ov-row" data-hit="${h.id}">`
+      + `<span class="mono">${(h.rf_hz / 1e6).toFixed(3).replace('.', DS)} MHz</span><span>${esc(h.band || '')}${h.mode && h.mode !== 'unknown' ? ' · ' + esc(I18N.t((modes && modes[h.mode]) || h.mode)) : ''}${h.protected ? ' ★' : ''}</span>`
+      + `<span class="muted">${esc(fmtRel(h.time))}</span></button>`).join('') : '<div class="hint">Noch keine Treffer.</div>';
+    // gehörte Stationen
+    const he = d.heard;
+    $('ovCalls').textContent = he ? he.calls : '–';
+    $('ovCallList').innerHTML = he && he.last.length ? he.last.map(c => `<span class="ov-call mono">${esc(c.call)}</span>`).join(' ')
+      : '<span class="hint">In den letzten 24 h keine Rufzeichen dekodiert.</span>';
+    // MeshCore nur mit Node
+    const m = d.mesh;
+    $('ovMesh').hidden = !m;
+    if (m) {
+      $('ovMeshMsgs').textContent = m.messages;
+      $('ovMeshLbl').textContent = m.state === 'connected' ? `Nachrichten 24 h · ${m.nodes} Nodes bekannt · ${m.packets_hour} Pakete/h` : 'Node steckt, aber keine Verbindung';
+    }
+    // Hinweise
+    const nt = d.notices;
+    const lv = nt && nt.active ? (nt.top.some(x => x.level === 'error') ? 'bad' : nt.top.some(x => x.level === 'warn') ? 'warn' : '') : 'ok';
+    $('ovNotes').textContent = nt ? (nt.active ? nt.active : '✓') : '–';
+    $('ovNotes').className = 'ov-big ' + lv;
+    $('ovNotesLbl').textContent = !nt ? '' : nt.active ? (nt.open ? `offen · ${nt.open} ungelesen` : 'offen') : 'Alles in Ordnung';
+    $('ovNoteList').innerHTML = nt && nt.top.length ? nt.top.map(x => `<li class="${x.level === 'error' ? 'bad' : x.level === 'warn' ? 'warn' : ''}">${esc(EN && x.en ? x.en : x.title)}</li>`).join('') : '';
+    // der Pi
+    const pi = d.pi;
+    if (pi) {
+      const lvT = pi.temp_c == null ? '' : pi.temp_c >= 80 ? 'bad' : pi.temp_c >= 70 ? 'warn' : '';
+      $('ovTemp').textContent = pi.temp_c == null ? '–' : `${String(pi.temp_c).replace('.', DS)} °C`;
+      $('ovTemp').className = 'ov-big ' + lvT;
+      const ld = pi.load / pi.cores;
+      $('ovPiLbl').innerHTML = `<span class="${ld > 1.5 ? 'warn' : ''}">Last ${String(pi.load).replace('.', DS)}</span> · RAM ${pi.mem_pct ?? '–'} % · `
+        + `<span class="${pi.disk_pct >= 90 ? 'bad' : pi.disk_pct >= 80 ? 'warn' : ''}">${String(pi.disk_free_gb).replace('.', DS)} GB frei</span>`;
+    }
+    $('ovStamp').textContent = (EN ? 'as of ' : 'Stand ') + tfmt(new Date(d.t * 1000).toISOString(), { date: false });
+  }
+  $('ovGrid').addEventListener('click', e => {
+    const h = e.target.closest('[data-hit]');
+    if (h) { $('stDetail').hidden = true; filter.id = h.dataset.hit; $('hits').innerHTML = ''; showView('hits'); loadHits(); return; }
+    const t = e.target.closest('[data-ov]'); if (!t) return;
+    const [v, s, card] = t.dataset.ov.split(':');
+    showView(v, s || undefined);
+    if (card) setTimeout(() => scrollToPanel($(card)), 100);
+  });
+  $('ovGrid').addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('.ov-tile[data-ov]')) { e.preventDefault(); e.target.click(); } });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && curView === 'overview') loadOverview(); });
+
   const NAV = {
     empfang: [{ view: 'scan', sub: 'scan', de: 'Scan', en: 'Scan' }, { view: 'live', de: 'Live', en: 'Live' },
               { view: 'scan', sub: 'sat', de: 'Satelliten', en: 'Satellites' }, { view: 'scan', sub: 'termine', de: 'Termine', en: 'Events' }],
@@ -1900,9 +1982,9 @@
               { view: 'stations', sub: 'mesh', de: 'MeshCore', en: 'MeshCore' }, { view: 'stations', sub: 'rundfunk', de: 'Rundfunk & Störungen', en: 'Broadcast & interference' }],
     system: [{ view: 'system', sub: 'zustand', de: 'Zustand', en: 'State' }, { view: 'system', sub: 'geraete', de: 'Geräte & Netz', en: 'Devices & network' },
              { view: 'system', sub: 'wartung', de: 'Wartung', en: 'Maintenance' }, { view: 'logs', de: 'Protokoll', en: 'Log' }],
-    settings: []
+    settings: [], uebersicht: []
   };
-  const VIEW_MAIN = { scan: 'empfang', live: 'empfang', hits: 'gehoert', stations: 'gehoert', system: 'system', logs: 'system', settings: 'settings' };
+  const VIEW_MAIN = { overview: 'uebersicht', scan: 'empfang', live: 'empfang', hits: 'gehoert', stations: 'gehoert', system: 'system', logs: 'system', settings: 'settings' };
   const tabBtn = view => document.querySelector(`.tabs-main [data-main="${VIEW_MAIN[view] || view}"]`);
   let curView = 'scan', curSub = null;
   const subMem = () => { try { return JSON.parse(localStorage.getItem('nav.sub') || '{}') || {}; } catch (e) { return {}; } };
@@ -1932,7 +2014,7 @@
   $('subTabs').addEventListener('click', e => { const b = e.target.closest('[data-sview]'); if (b) showView(b.dataset.sview, b.dataset.ssub || null); });
   setInterval(renderSubTabs, 10000);
   function showView(name, sub) {
-    if (!VIEW_MAIN[name]) name = 'scan';
+    if (!VIEW_MAIN[name]) name = 'overview';
     const subs = subsOf(name), mem = subMem();
     if (sub === undefined) sub = mem[name];
     if (subs.length) { if (!subs.includes(sub)) sub = subs[0]; } else sub = null;
@@ -1947,8 +2029,10 @@
     const tb = tabBtn(name); if (tb) tb.dataset.view = name;      // Reiter öffnet beim nächsten Antippen wieder hier
     renderSubTabs();
     localStorage.setItem('view', name);
+    try { sessionStorage.setItem('view', name); } catch (e) { /* egal */ }
     window.scrollTo({ top: 0 });
     setTimeout(jumpCurrent, 400);
+    if (name === 'overview') setTimeout(loadOverview, 0); else clearTimeout(ovTimer);
     if (name === 'logs') loadLogs();
     if (name === 'hits') loadHits();
     if (name === 'scan') setTimeout(() => { loadRadioWx(); loadCalendar(); }, 0);
@@ -1960,11 +2044,12 @@
     if (b.dataset.main === VIEW_MAIN[curView]) return;
     showView(b.dataset.view);
   }));
-  showView(localStorage.getItem('view') || 'scan');
-  // Logo oben links: zurück zur Startseite (Reiter Scan), ohne die Seite neu zu laden
+  // Start: in einem neu geöffneten Browser-Tab die Übersicht; beim Neuladen (auch nach einem Update) bleibt die Ansicht
+  showView((() => { try { return sessionStorage.getItem('view'); } catch (e) { return null; } })() || 'overview');
+  // Logo oben links: zurück zur Startseite (Übersicht), ohne die Seite neu zu laden
   $('brandHome').addEventListener('click', e => {
     if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey) return;   // Mittelklick/Strg: neuer Tab wie gewohnt
-    e.preventDefault(); showView('scan');
+    e.preventDefault(); showView('overview');
   });
   // ---------- Live-Favoriten (auf dem Pi: Einstellungen „live_favorites“) ----------
   let liveFavs = [];

@@ -5303,7 +5303,7 @@ import re, sys
 from pathlib import Path
 src = Path(sys.argv[1]); html = (src / "web" / "index.html").read_text(); js = (src / "web" / "app.js").read_text(); pj = (src / "web" / "prefs.js").read_text()
 nav = html[html.index('<nav class="tabs-main"'):html.index('</nav>', html.index('<nav class="tabs-main"'))]
-assert re.findall(r'data-main="(\w+)"', nav) == ["empfang", "gehoert", "system", "settings"], nav
+assert re.findall(r'data-main="(\w+)"', nav) == ["uebersicht", "empfang", "gehoert", "system", "settings"], nav   # Übersicht seit 1.8.82
 assert 'id="subTabs"' in html
 def view(v):
     i = html.index(f'<section class="view" data-view="{v}"'); j = html.find('<section class="view"', i + 10)
@@ -5320,6 +5320,44 @@ assert "const NAV = {" in js and "function applySub(view, sub)" in js and "funct
 assert "const tsys = tabBtn('system');" in js and "const tb = tabBtn('logs');" in js and "const tb = tabBtn('stations');" in js
 assert "pv.hidden || el.classList.contains('sub-off')" in js and "'nav.sub'," in pj
 assert ".panel.sub-off { display: none !important; }" in (src / "web" / "style.css").read_text()
+PY
+
+echo "== 140 Neue Struktur, Schritt 2: Startreiter Übersicht – das Wichtigste auf einen Blick, jede Kachel führt zu ihrem Bereich"
+(cd bin && timeout 60 python3 - "$SRC" <<'PY') && ok "/api/overview: letzte 24 h, neueste Treffer (wie die Liste), gehörte Rufzeichen, Hinweise, Pi; 15 s zwischengespeichert; MeshCore nur mit Node; Übersicht ist Startreiter (neuer Browser-Tab), Kacheln führen zu Reiter und Unterreiter, Abfrage nur solange sichtbar" || bad "Übersicht"
+import re, sys
+from datetime import datetime, timezone, timedelta
+from pathlib import Path
+import webapp as W, stations as ST
+W.ensure_schema(); db = W.db_connect(); ST.ensure_tables(db)
+t = (datetime.now(timezone.utc) - timedelta(minutes=5)).isoformat(timespec="seconds")
+sid = db.execute("INSERT INTO scan (time, band, center_hz, noise_db, rms_i, rms_q) VALUES (?,?,?,?,?,?)", (t, "20m", 14074000, 0, 0, 0)).lastrowid
+pid = db.execute("INSERT INTO peak (scan_id, rf_hz, offset_hz, level_db, snr_db, mode) VALUES (?,?,?,?,?,?)", (sid, 14074000, 0, 10, 15, "ft8")).lastrowid
+pint = db.execute("INSERT INTO peak (scan_id, rf_hz, offset_hz, level_db, snr_db, mode, interference) VALUES (?,?,?,?,?,?,1)", (sid, 14075000, 0, 10, 15, "unknown")).lastrowid
+db.execute("INSERT INTO heard (peak_id, time, call, band, mode) VALUES (?,?,?,?,?)", (pid, t, "T140XX", "20m", "ft8"))
+db.commit(); db.close()
+try:
+    W._ov_cache.update(t=0.0, data=None)
+    d = W.overview()
+    for k in ("day", "hits", "sat", "heard", "mesh", "notices", "pi"):
+        assert k in d, k
+    assert pid in [h["id"] for h in d["hits"]] and all(h["id"] != pint for h in d["hits"]), d["hits"]   # Störlinie wie in der Liste ausgeblendet
+    assert d["day"]["hits"] >= 1 and d["heard"]["calls"] >= 1 and "T140XX" in [c["call"] for c in d["heard"]["last"]]
+    assert d["mesh"] is None                                                   # ohne Node keine Kachel
+    assert d["pi"]["disk_free_gb"] > 0 and d["notices"]["active"] >= 0
+    assert W.overview() is d                                                   # zwischengespeichert
+finally:
+    db = W.db_connect(); db.execute("DELETE FROM heard WHERE call = 'T140XX'"); db.execute("DELETE FROM peak WHERE id IN (?,?)", (pid, pint))
+    db.execute("DELETE FROM scan WHERE id = ?", (sid,)); db.commit(); db.close()
+    W._ov_cache.update(t=0.0, data=None)
+src = Path(sys.argv[1]); html = (src / "web" / "index.html").read_text(); js = (src / "web" / "app.js").read_text()
+nav = html[html.index('<nav class="tabs-main"'):html.index('</nav>', html.index('<nav class="tabs-main"'))]
+assert re.findall(r'data-main="(\w+)"', nav)[0] == "uebersicht"
+ov = html[html.index('<section class="view" data-view="overview"'):html.index('<section class="view" data-view="hits"')]
+for target in ("scan:scan", "scan:sat", "hits", "stations:stationen", "stations:mesh", "system:zustand", "system:zustand:panel-notices"):
+    assert f'data-ov="{target}"' in ov, target
+assert '<section class="view" data-view="scan" hidden>' in html
+assert "sessionStorage.getItem('view')" in js and "|| 'overview');" in js and "if (name === 'overview') setTimeout(loadOverview, 0); else clearTimeout(ovTimer);" in js
+assert "if (!document.hidden) {" in js and "ovTimer = setTimeout(loadOverview, 30000);" in js and '"/api/overview"' in (src / "bin" / "webapp.py").read_text()
 PY
 
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt

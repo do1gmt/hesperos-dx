@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.8.82 – 2026-12-05
+
+- **New structure, step 2 – start tab *Overview*:** the most important things at a glance, as tiles: *Now* (scan
+  state and next scan), *Next pass*, *Last 24 h* (hits, passes, SSTV images, scans and failures), *Notices* (open,
+  the first three), *Latest hits* (five, tap one to open it), *Stations heard* (callsigns in 24 h, the latest five),
+  *MeshCore* (only with a node) and *Raspberry Pi* (temperature, load, RAM, free space). Every tile leads to its tab
+  and section. A newly opened browser tab starts on *Overview*; a reload (also after an update) keeps the current
+  view. The logo now leads to *Overview*.
+- New `GET /api/overview`: only existing light queries, cached 15 s on the Pi; the dashboard asks every 30 s and only
+  while *Overview* is open and the page is visible.
+- Self-test section 140.
+
 ## 1.8.81 – 2026-12-05
 
 - **New structure, step 1 – tabs by task with sections:** four tabs instead of seven, each with a row of section

@@ -112,7 +112,8 @@ shortwave.
 
 **Dashboard**
 - Tabs by task, each with sections as buttons below it – mobile first, no page reloads:
-  *Reception* (Scan · Live · Satellites · Events), *Heard* (Hits · Stations · MeshCore · Broadcast & interference),
+  *Overview* (start tab: what is running now, the next pass, the last 24 h, latest hits, stations heard, MeshCore,
+  open notices and the Pi – every tile leads to its tab), *Reception* (Scan · Live · Satellites · Events), *Heard* (Hits · Stations · MeshCore · Broadcast & interference),
   *System* (State · Devices & network · Maintenance · Log) and *Settings*. The last section of every tab is kept in
   the view profile; a link to a card (e.g. from a notice) opens its tab and section.
 - Scan history with paging, a readable event log, scan duration estimate, adjustable scan raster,

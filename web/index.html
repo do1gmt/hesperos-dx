@@ -26,7 +26,8 @@
   </div>
 </header>
 <nav class="tabs-main" aria-label="Bereiche">
-  <button type="button" data-main="empfang" data-view="scan" class="on">Empfang</button>
+  <button type="button" data-main="uebersicht" data-view="overview" class="on"><span class="tl">Übersicht</span><span class="ts" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24" width="18" height="18"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></span></button>
+  <button type="button" data-main="empfang" data-view="scan">Empfang</button>
   <button type="button" data-main="gehoert" data-view="hits">Gehört</button>
   <button type="button" data-main="system" data-view="system"><span class="tl">System</span><span class="ts" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24" width="18" height="18"><path d="M3 20h18M5 16l4-5 4 3 6-8" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></span></button>
   <button type="button" data-main="settings" data-view="settings"><span class="tl">Einstellungen</span><span class="ts" aria-hidden="true">⚙</span></button>
@@ -36,6 +37,42 @@
 <main class="views">
 <div class="live-banner hold-banner" id="holdBanner" hidden role="alert"><span class="dot"></span><span id="holdBannerText">Nach einem Stromausfall angehalten</span><button type="button" class="btn btn-small" id="holdRelease">Weiterlaufen lassen</button></div>
 <div class="live-banner" id="liveBanner" hidden role="status"><span class="dot"></span><span id="liveBannerText"></span><button type="button" class="btn btn-small" id="liveBannerGo">Zu Live</button><button type="button" class="btn btn-small btn-danger" id="liveBannerStop">Live beenden</button></div>
+
+<section class="view" data-view="overview">
+  <div class="ov-head"><h2 class="ov-title">Übersicht</h2><span class="hint" id="ovStamp"></span></div>
+  <div class="ov-grid" id="ovGrid">
+    <div class="ov-tile" data-ov="scan:scan" role="button" tabindex="0" title="Zu Empfang → Scan">
+      <h3>Jetzt</h3><b class="ov-big" id="ovState">–</b><span class="ov-sub"><span>Nächster Scan:</span> <span id="ovNext"></span></span>
+    </div>
+    <div class="ov-tile" data-ov="scan:sat" role="button" tabindex="0" title="Zu Empfang → Satelliten">
+      <h3>Nächster Überflug</h3><b class="ov-big teal" id="ovPass">–</b><span class="ov-sub" id="ovPassLbl"></span>
+      <span class="ov-sub hint" id="ovPassNote" hidden>nur Vorschau – Satelliten werden gerade nicht aufgenommen</span>
+    </div>
+    <div class="ov-tile" data-ov="hits" role="button" tabindex="0" title="Zu Gehört → Treffer">
+      <h3>Letzte 24 h</h3>
+      <div class="ov-nums">
+        <div><b id="ovHits">–</b><span>Treffer</span></div><div><b id="ovSat">–</b><span>Überflüge</span></div>
+        <div><b id="ovSstv">–</b><span>SSTV-Bilder</span></div><div><b id="ovRuns">–</b><span id="ovRunsLbl">Scans</span></div>
+      </div>
+    </div>
+    <div class="ov-tile" data-ov="system:zustand:panel-notices" role="button" tabindex="0" title="Zu System → Zustand">
+      <h3>Hinweise</h3><b class="ov-big" id="ovNotes">–</b><span class="ov-sub" id="ovNotesLbl"></span><ul class="ov-notes" id="ovNoteList"></ul>
+    </div>
+    <div class="ov-tile ov-wide">
+      <h3>Neueste Treffer <button type="button" class="btn btn-small" data-ov="hits">Alle Treffer</button></h3>
+      <div class="ov-list" id="ovHitList"></div>
+    </div>
+    <div class="ov-tile" data-ov="stations:stationen" role="button" tabindex="0" title="Zu Gehört → Stationen">
+      <h3>Gehörte Stationen</h3><b class="ov-big" id="ovCalls">–</b><span class="ov-sub">Rufzeichen in 24 h</span><div class="ov-calls" id="ovCallList"></div>
+    </div>
+    <div class="ov-tile" id="ovMesh" data-ov="stations:mesh" role="button" tabindex="0" title="Zu Gehört → MeshCore" hidden>
+      <h3>MeshCore</h3><b class="ov-big" id="ovMeshMsgs">–</b><span class="ov-sub" id="ovMeshLbl"></span>
+    </div>
+    <div class="ov-tile" data-ov="system:zustand" role="button" tabindex="0" title="Zu System → Zustand">
+      <h3>Raspberry Pi</h3><b class="ov-big" id="ovTemp">–</b><span class="ov-sub" id="ovPiLbl"></span>
+    </div>
+  </div>
+</section>
 
 <section class="view" data-view="hits" hidden>
 <section class="panel" id="panel-hits-1">
@@ -76,7 +113,7 @@
 </section>
 
 
-<section class="view" data-view="scan">
+<section class="view" data-view="scan" hidden>
   <section class="panel panel-mini" id="panel-scan-1" data-sub="scan">
     <div class="stats stats-mini" id="scanStats">
       <button type="button" class="stat" data-go="hits" title="Zu den Treffern"><b id="ssHits">–</b><span>Treffer 24 h</span></button>
