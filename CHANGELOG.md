@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.8.105 – 2026-12-06
+
+- Overview: the time is shown only once, in the header – „as of …“ next to the title and the time in the
+  *Raspberry Pi* tile are gone (a connection problem still shows there).
+
 ## 1.8.104 – 2026-12-06
 
 - Overview, *Raspberry Pi* tile: receivers that are not plugged in are left out (a PMSDR without its sound card

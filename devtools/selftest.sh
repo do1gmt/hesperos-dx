@@ -6096,6 +6096,7 @@ assert BK.check_dir("x: y", {"kind": "remote"}) is None                     # Se
 src = Path(sys.argv[1]); js = (src / "web" / "app.js").read_text(); css = (src / "web" / "style.css").read_text()
 w = (src / "bin" / "webapp.py").read_text()
 assert '"/api/backup/now"' in w and "Eine Sicherung läuft gerade" in w and "dir=None if remote" in w
+assert "ovStamp" not in js and "ovStamp" not in (src / "web" / "index.html").read_text()                                       # 1.8.105: Uhr nur oben
 assert "await sysActTiles(s, true)" in js and "if (hw.rtlsdr.present || !onlyPlugged)" in js     # 1.8.104: Übersicht ohne „nicht angesteckt“
 assert "lastBtn" in js and "aria-busy" in js and "el.classList.toggle('busy', busy)" in js and "bkNowShow" in js and "loadOvSys" in js
 assert ".btn.busy::after" in css and ".save-note.busy::before" in css

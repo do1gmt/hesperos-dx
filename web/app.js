@@ -1979,7 +1979,6 @@
     $('ovNotes').className = 'ov-big ' + lv;
     $('ovNotesLbl').textContent = !nt ? '' : nt.active ? (nt.open ? `offen · ${nt.open} ungelesen` : 'offen') : 'Alles in Ordnung';
     $('ovNoteList').innerHTML = nt && nt.top.length ? nt.top.map(x => `<li class="${x.level === 'error' ? 'bad' : x.level === 'warn' ? 'warn' : ''}">${esc(EN && x.en ? x.en : x.title)}</li>`).join('') : '';
-    $('ovStamp').textContent = (EN ? 'as of ' : 'Stand ') + tfmt(new Date(d.t * 1000).toISOString(), { date: false });
   }
   $('ovGrid').addEventListener('click', e => {
     const h = e.target.closest('[data-hit]');
@@ -4900,7 +4899,7 @@
     let s; try { s = await api('/api/system/live'); } catch (e) { $('ovSysAge').textContent = '· keine Verbindung'; return; }
     if (curView !== 'overview') return;
     const nt = sysNowTiles(s);
-    $('ovSysAge').textContent = '· ' + tfmt(s.t, { date: false, sec: true });
+    $('ovSysAge').textContent = '';                 // die Uhr steht oben – hier keine zweite (1.8.105)
     $('ovSysNow').innerHTML = nt.html + await sysActTiles(s, true);   // eine Reihe: Werte und Geräte
   }
   async function loadSysLive() {
