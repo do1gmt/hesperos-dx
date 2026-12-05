@@ -6160,5 +6160,43 @@ finally:
 assert "Authorization" in (src / "bin" / "wavelog.py").read_text() and "w.api === 'v2'" in (src / "web" / "app.js").read_text()
 PY
 
+echo "== 155 Einstellungen: gleichzeitige Änderungen überschreiben sich nicht (Threads und Prozesse), unverändert wird nicht geschrieben"
+(cd bin && timeout 120 python3 - "$SRC" <<'PY') && ok "zwei Anfragen ändern verschiedene Felder desselben Bereichs – beide bleiben; gelöschte Schlüssel bleiben gelöscht; 8 Threads × 20 und 4 Prozesse × 30 Änderungen kommen alle an; Speichern ohne Änderung schreibt die Datei nicht; Webserver, Wavelog und Sicherung benutzen es" || bad "Einstellungen gleichzeitig"
+import json, os, subprocess, sys, tempfile, threading, time
+from pathlib import Path
+import settings_io as S
+src = Path(sys.argv[1])
+d = Path(tempfile.mkdtemp(prefix="hsp155_")); p = d / "web_settings.json"
+try:
+    p.write_text(json.dumps({"a": 1, "wavelog": {"url": "x", "api_key": "k"}, "old": {"x": 1}}))
+    A, B = S.read(p), S.read(p)                                    # zwei Anfragen lesen denselben Stand
+    A["wavelog"]["url"] = "y"
+    B["wavelog"]["api_key"] = "k2"; B["new"] = 5; del B["old"]
+    S.write(p, A); S.write(p, B)
+    assert json.loads(p.read_text()) == {"a": 1, "wavelog": {"url": "y", "api_key": "k2"}, "new": 5}
+    assert B["wavelog"]["url"] == "y"                              # das Wörterbuch kennt danach den ganzen Stand
+    m = p.stat().st_mtime_ns; time.sleep(0.02)
+    S.write(p, S.read(p)); assert p.stat().st_mtime_ns == m          # nichts geändert: nicht geschrieben
+    p.write_text("{}")
+    def worker(i):
+        for j in range(20):
+            st = S.read(p); st[f"t{i}_{j}"] = j; S.write(p, st)
+    ts = [threading.Thread(target=worker, args=(i,)) for i in range(8)]
+    [t.start() for t in ts]; [t.join() for t in ts]
+    assert len(json.loads(p.read_text())) == 160
+    p.write_text("{}")
+    code = (f"import sys; sys.path.insert(0, {str(src / 'bin')!r}); import settings_io as S\n"
+            f"for j in range(30):\n    st = S.read({str(p)!r}); st['p' + sys.argv[1] + '_' + str(j)] = j; S.write({str(p)!r}, st)\n")
+    ps = [subprocess.Popen([sys.executable, "-c", code, str(i)]) for i in range(4)]
+    assert all(x.wait(60) == 0 for x in ps)
+    assert len(json.loads(p.read_text())) == 120
+    plain = {"z": 1}; S.write(p, plain); assert json.loads(p.read_text()) == {"z": 1}   # nicht von read(): ganz geschrieben
+finally:
+    __import__("shutil").rmtree(d, ignore_errors=True)
+w = (src / "bin" / "webapp.py").read_text()
+assert "return SIO.read(path, default)" in w and "SIO.write(path, data)" in w
+assert "SIO.write(path, st)" in (src / "bin" / "wavelog.py").read_text() and "SIO.update(p, fix)" in (src / "bin" / "backup.py").read_text()
+PY
+
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

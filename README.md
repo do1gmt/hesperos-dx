@@ -118,6 +118,9 @@ shortwave.
   recorded **together**, each with its own Doppler correction.
 
 **Dashboard**
+- Settings are saved as you change them, without a save button. Changes made at the same moment (two fields, two
+  browsers, web server and scheduler) never overwrite each other: only what changed is written, under a lock
+  (`bin/settings_io.py`), and an unchanged save does not rewrite the file.
 - Every button that sends a job to the Pi shows an hourglass until the answer is there, and progress lines
   („checking …“) stay with a spinner until the result replaces them. *Back up now* runs in the background and shows
   the elapsed time.

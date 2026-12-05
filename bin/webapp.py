@@ -40,6 +40,7 @@ import sticks as STK
 import stations as ST
 import mesh as MESH
 import backup as BK
+import settings_io as SIO
 import bandplan as BPL
 
 BASE = Path(__file__).resolve().parent.parent
@@ -83,6 +84,8 @@ def now_iso():
 
 
 def read_json(path, default):
+    if Path(path) == SETTINGS:                           # merkt sich den Stand – write_json schreibt nur die Änderungen
+        return SIO.read(path, default)
     try:
         return json.loads(Path(path).read_text(encoding="utf-8"))
     except Exception:
@@ -91,6 +94,9 @@ def read_json(path, default):
 
 def write_json(path, data):
     path = Path(path)
+    if path == SETTINGS:                                 # gleichzeitige Änderungen überschreiben sich nicht (1.8.98)
+        SIO.write(path, data)
+        return
     tmp = path.with_suffix(path.suffix + ".tmp")
     tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
     tmp.replace(path)

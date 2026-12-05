@@ -122,11 +122,9 @@ def _save(data, settings_path=None):
     """Einstellungen → Logbuch (Wavelog). Schlüssel nur bei echter Eingabe (leer bleibt der alte), clear_key entfernt
     ihn samt abgeholten QSOs; andere Adresse = anderes Logbuch (QSOs verworfen); Standorte ab-/zugewählt: deren QSOs
     weg bzw. beim nächsten Abruf alle. Rückgabe (Einstellungen, Liste der Änderungen fürs Protokoll – ohne Werte)."""
+    import settings_io as SIO
     path = settings_path or SETTINGS
-    try:
-        st = json.loads(path.read_text(encoding="utf-8"))
-    except Exception:
-        st = {}
+    st = SIO.read(path, {})
     c = dict(st.get("wavelog") or {})
     changed, drop_all = [], False
     if "url" in data:
@@ -177,9 +175,7 @@ def _save(data, settings_path=None):
                     finally:
                         db.close()
     st["wavelog"] = c
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(st, indent=2, ensure_ascii=False), encoding="utf-8")
-    os.replace(tmp, path)
+    SIO.write(path, st)
     if drop_all and changed:
         forget()
     return st, changed

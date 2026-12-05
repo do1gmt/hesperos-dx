@@ -724,18 +724,17 @@ def reset_error():
 def migrate_plain_secrets():
     """Bis 1.8.21 kamen die Zugangsdaten im Klartext in die automatische Sicherung („secrets“: true). Seit 1.8.22
     gibt es das nicht mehr: einmal auf „ohne“ umstellen und Bescheid sagen (verschlüsselt geht es auf Wunsch)."""
+    import settings_io as SIO
     p = BASE / "config" / "web_settings.json"
-    try:
-        st = json.loads(p.read_text(encoding="utf-8"))
-    except Exception:
+
+    def fix(st):
+        ab = st.get("auto_backup")
+        if not isinstance(ab, dict) or ab.get("secrets") is not True:
+            return False
+        ab["secrets"] = "none"
+        return True
+    if not p.exists() or not SIO.update(p, fix):
         return False
-    ab = st.get("auto_backup")
-    if not isinstance(ab, dict) or ab.get("secrets") is not True:
-        return False
-    ab["secrets"] = "none"
-    tmp = p.with_suffix(".tmp")
-    tmp.write_text(json.dumps(st, indent=2, ensure_ascii=False), encoding="utf-8")
-    os.replace(tmp, p)
     import notices as NT
     NT.event("backup_secrets", "info", "storage", "Sicherungen ohne Zugangsdaten im Klartext",
              "Die automatische Sicherung nimmt Mail-Passwort, Tokens und Zugangsschutz nicht mehr im Klartext mit.",

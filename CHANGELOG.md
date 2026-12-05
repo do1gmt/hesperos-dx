@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.8.98 – 2026-12-05
+
+- **Settings no longer overwrite each other:** every change of `config/web_settings.json` goes through the new
+  `bin/settings_io.py`. A change is written under a lock that also holds between processes (web server and
+  scheduler, file `config/.web_settings.lock`), and only what that request changed since it read the settings is
+  taken over – down into nested sections. Two fields saved at the same moment (e.g. address and key of the logbook,
+  or a card's autosave while another card saves) both arrive; a key deleted stays deleted. Saving without a change
+  no longer rewrites the file (fewer SD writes).
+- Web server (`read_json`/`write_json` for the settings), Wavelog and the backup migration use it.
+- Self-test section 155.
+
 ## 1.8.97 – 2026-12-05
 
 - **Wavelog API v2:** a key starting with `wl2_` (Wavelog 3.1 or later) is detected automatically and used with the
