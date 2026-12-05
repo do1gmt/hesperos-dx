@@ -25,7 +25,7 @@ shortwave.
 ![Scan page: bands, satellite passes and scan status](docs/screenshots/scan.png)
 
 > **Status:** works daily on the author's station (Raspberry Pi, RTL-SDR, PMSDR).
-> The dashboard speaks **English and German** – switch under *Settings → Station*. Missing
+> The dashboard speaks **English and German** – switch under *Settings → Access & view → Operation & view* (or search for "language"). Missing
 > translations live in `web/i18n.js`; pull requests are welcome.
 
 ## What it does
@@ -61,7 +61,7 @@ shortwave.
   the last run with its hits. A schedule whose bands the selected SDR stick cannot receive is framed in red and
   does not apply.
 - On repeaters and FM channels the scanner stays until the QSO ends and records it as a whole.
-- **Own frequencies** (*Settings → Own frequencies*): e.g. the club frequency or a local repeater – each appears
+- **Own frequencies** (*Settings → Station → Own frequencies*): e.g. the club frequency or a local repeater – each appears
   under *Bands & modes* in its band as a ★ button and, when on, is tuned to directly in every scan.
 
 **Stations and alerts**
@@ -106,7 +106,7 @@ shortwave.
   Keep SSTV images*, on by default) and are part of every backup from *+ data* upwards and what was received
   here in the last 48 h. **Alert to your phone:** before an event (15 min – 2 h, default 30 min, chosen in the card)
   and when it starts, once per event, by mail/push – always at once, never collected into a digest; switchable under
-  *Settings → Notifications → "SSTV event"*. If "Satellites" is off in *Bands & modes*, the message says that
+  *Settings → Alerts → Notifications → "SSTV event"*. If "Satellites" is off in *Bands & modes*, the message says that
   nothing would be recorded.
 - **Scheduling:** when passes overlap, a score decides (priority × 10, elevation, time since the
   satellite was last recorded, and a penalty for satellites that stayed silent for many passes).
@@ -121,6 +121,9 @@ shortwave.
   the view profile; a link to a card (e.g. from a notice) opens its tab and section.
   Folded cards load nothing from the Pi; a card loads when it is unfolded, and refreshes only while it is open
   (cards that show a summary in their title line load once when their tab opens).
+  *Settings* has four sections – *Station*, *Alerts*, *Services & sharing*, *Access & view* – and a search field on
+  top that finds every setting by its label, its explanation or its choices, also those under *Reception* and
+  *System* (e.g. "horizon", "backup", "Telegram"); a result opens the tab, section and card and highlights it.
 - Scan history with paging, a readable event log, scan duration estimate, adjustable scan raster,
   satellite priorities, mail and push notifications (also when the Pi gets a new IP address or network).
 - Hits: "new in last run" counts the hits of the last completed run; tapping it (or the number on the *Hits*
@@ -147,7 +150,7 @@ shortwave.
   tab, Live volume and gain, map and history view are stored on the Pi – the same in every browser and in every
   backup, separately for PC and phone. The profile is chosen automatically (phone = touch screen whose shorter
   side is at most 600 CSS pixels, so a phone stays a phone in landscape and a tablet counts as PC) or fixed under
-  *Settings → Station → View profile*, where you can also take over the other profile or reset this one. An
+  *Settings → Access & view → Operation & view → View profile*, where you can also take over the other profile or reset this one. An
   empty profile takes over the settings of the first browser that opens it.
 
 ## Screenshots
@@ -319,7 +322,7 @@ priority instead of showing "requested".
 nothing by itself – no scheduled scans, no schedules, no satellite passes, no continuous watch – until you press
 *Release* in the red bar at the top (a notice and, if set up, a message say so). Starting a scan or Live by hand still
 works. A restart with the buttons (dashboard, rescue page, system update) or a clean shutdown carries on as before.
-*Settings → Station → After a power cut or crash* switches between *stop until I release* (default) and *carry on
+*Settings → Access & view → Operation & view → After a power cut or crash* switches between *stop until I release* (default) and *carry on
 right away*; on the Pi: `python3 bin/powerhold.py release`.
 
 **Wi-Fi that repairs itself:** every minute Hesperos DX checks whether the router answers. If not, it helps in
@@ -444,11 +447,11 @@ hotplug – plug in the PMSDR and it is ready (see [docs/pmsdr.md](docs/pmsdr.md
 
 **4. Open the dashboard:** `http://hesperosdx.local:8080/` or `http://<IP-of-the-Pi>:8080/` (Android phones often do
 not resolve `.local` – use the IP there; `hostname -I` on the Pi shows it). Then, all in the dashboard:
-- *Settings → Station*: locator, callsign, language, country/band plan;
-- *Settings → Access protection*: a password (recommended – without it everyone in your network can use it);
+- *Settings → Station*: locator, callsign, country/band plan (language: *Settings → Access & view*);
+- *Settings → Access & view → Access protection*: a password (recommended – without it everyone in your network can use it);
 - *System → Devices*: with a single stick nothing to do (it is used right away); with several, make one the
   **main stick** (it is recognised by its serial number);
-- *Settings → Notifications*: mail or push, if wanted;
+- *Settings → Alerts → Notifications*: mail or push, if wanted;
 - choose bands and satellites on the *Scan* page and start a scan.
 
 **Check the installation** (optional): `bash devtools/selftest.sh` runs about 40 checks against simulated signals
@@ -610,7 +613,7 @@ Keep the old card as an emergency spare – put it back in and the Pi starts as 
 
 ## Times: UTC or local time
 
-*Settings → Station → Times*: **UTC** (default, the radio standard) or the **local time of the Pi**. It applies
+*Settings → Access & view → Operation & view → Times*: **UTC** (default, the radio standard) or the **local time of the Pi**. It applies
 everywhere – dashboard, notices, mail, Telegram, the website – and every time carries its label (UTC, CET/MEZ,
 CEST/MESZ …); the clock top right always shows both. Internally everything is stored in UTC. Schedules keep the
 time zone they were entered in (a weekly net at 19:00 local time stays at 19:00 across the change to summer
@@ -621,14 +624,14 @@ time) and are shown converted. Times burnt into images (waterfalls) stay UTC and
 Every SSTV image (satellite, HF, Live) can go to your own WordPress site with all details on satellite, pass,
 reception, station and Pi – shown there as a gallery (grouped by day, source or pass, adjustable in WordPress)
 with a lightbox. Older or rejected images can be sent by hand with *↑ Auf Webseite* in the hit card. The WordPress plugin is in
-`share/wordpress/` (download it in *Settings → SSTV export*); set-up, what is sent and how to adapt the look:
+`share/wordpress/` (download it in *Settings → Services & sharing → SSTV export*); set-up, what is sent and how to adapt the look:
 [docs/wordpress.md](docs/wordpress.md).
 
 ## Access protection
 
 By default the dashboard is open to everyone who can reach it – a quiet notice "Dashboard without password" says
 so once (acknowledge it if this is intended, e.g. in an isolated network). Set a password under
-*Settings → Access protection* (or during `./install.sh`). Then every device has to log in once
+*Settings → Access & view → Access protection* (or during `./install.sh`). Then every device has to log in once
 (session cookie, 30 days); after 5 wrong passwords an address is blocked for 5 minutes. You can
 list networks that need no login, e.g. your home network `192.168.178.0/24`. The Pi itself
 (localhost) never needs to log in.
@@ -668,7 +671,7 @@ Adverts*, each with its count; the choice is kept in the view profile):
   arriving over another path is not stored again; kept for 30 days, page by page (needs a companion firmware that
   reports received packets; packets that do not parse cleanly are dropped),
 - the radio settings of the node and how many packets it received in the last hour.
-- alerts by mail/push through the watchlist (*Settings → Watchlist*): *Mesh node (name)* – a node announces
+- alerts by mail/push through the watchlist (*Settings → Alerts → Watchlist*): *Mesh node (name)* – a node announces
   itself or writes in a channel (`*` as wildcard, e.g. `DB0FRK*`); *Mesh keyword* – a word in a message;
   *Event → Mesh: direct message to my node*.
 
@@ -723,14 +726,14 @@ and restarts the server.
 
 ### afu.tools (optional)
 
-*Settings → afu.tools*: enter the free API key from your [afu.tools](https://afu.tools) account and a radius
+*Settings → Services & sharing → afu.tools*: enter the free API key from your [afu.tools](https://afu.tools) account and a radius
 (10–200 km). Below the key, tick what Hesperos fetches from afu.tools – every part can be switched off on its own,
 so only what you want appears (repeaters and locations are on; parts added later start switched off). Once a day the Pi fetches the repeaters around your locator (one request, cached in
 `data/afutools_repeaters.json`; again at once after changing key, locator or radius; after a failure at most once an
 hour). Then
 - a hit on a repeater output shows the repeater – callsign (linked), site, distance, mode, CTCSS tone – as a 📡 badge
   and a line in the card, with the sources;
-- *Settings → Own frequencies* lists *Repeaters nearby* (band filter, 25 per page): ★ *add* takes one over as an own
+- *Settings → Station → Own frequencies* lists *Repeaters nearby* (band filter, 25 per page): ★ *add* takes one over as an own
   frequency (FM as FM, DMR/D-Star/C4FM as digital voice; ATV and outside the band plan cannot be added).
 
 Sources are named as afu.tools requires, in short form: "Sources: afu.tools · PSK Reporter · Reverse Beacon Network

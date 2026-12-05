@@ -737,7 +737,7 @@
     if (!el) return;
     const pv = el.closest('section.view');
     if (pv && (pv.hidden || el.classList.contains('sub-off'))) { showView(pv.dataset.view, el.dataset.sub || null); setTimeout(() => scrollToPanel(el), 60); return; }
-    const sticky = [...document.querySelectorAll('.topbar, .tabs-main')]
+    const sticky = [...document.querySelectorAll('.topbar, .tabs-main, .subtabs')]
       .filter(x => getComputedStyle(x).position === 'sticky' && x.offsetParent !== null)
       .reduce((h, x) => Math.max(h, x.getBoundingClientRect().bottom), 0);
     const y = window.scrollY + el.getBoundingClientRect().top - sticky - 10;
@@ -2009,7 +2009,9 @@
               { view: 'stations', sub: 'mesh', de: 'MeshCore', en: 'MeshCore' }, { view: 'stations', sub: 'rundfunk', de: 'Rundfunk & Störungen', en: 'Broadcast & interference' }],
     system: [{ view: 'system', sub: 'zustand', de: 'Zustand', en: 'State' }, { view: 'system', sub: 'geraete', de: 'Geräte & Netz', en: 'Devices & network' },
              { view: 'system', sub: 'wartung', de: 'Wartung', en: 'Maintenance' }, { view: 'logs', de: 'Protokoll', en: 'Log' }],
-    settings: [], uebersicht: []
+    settings: [{ view: 'settings', sub: 'station', de: 'Station', en: 'Station' }, { view: 'settings', sub: 'melden', de: 'Melden', en: 'Alerts' },
+               { view: 'settings', sub: 'dienste', de: 'Dienste & Teilen', en: 'Services & sharing' }, { view: 'settings', sub: 'zugang', de: 'Zugang & Ansicht', en: 'Access & view' }],
+    uebersicht: []
   };
   const VIEW_MAIN = { overview: 'uebersicht', scan: 'empfang', live: 'empfang', hits: 'gehoert', stations: 'gehoert', system: 'system', logs: 'system', settings: 'settings' };
   const tabBtn = view => document.querySelector(`.tabs-main [data-main="${VIEW_MAIN[view] || view}"]`);
@@ -2038,6 +2040,64 @@
       return `<button type="button" class="chip${on ? ' on' : ''}" data-sview="${s.view}" data-ssub="${s.sub || ''}" aria-pressed="${on}">${esc(EN ? s.en : s.de)}</button>`;
     }).join('');
   }
+  // ---------- Einstellungen durchsuchen (1.8.84) ----------
+  // Sucht in den Beschriftungen (und ihren Erklärungen) aller Einstellungen – auch der, die bei Empfang und System
+  // stehen. Ein Treffer öffnet Reiter, Unterreiter und Karte, klappt sie auf und hebt die Einstellung kurz hervor.
+  const SET_VIEWS = ['settings', 'scan', 'system'];
+  const setNorm = t => String(t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/ß/g, 'ss');
+  function setIndex() {
+    const out = [];
+    SET_VIEWS.forEach(v => document.querySelectorAll(`section.view[data-view="${v}"] .panel:not([hidden])`).forEach(p => {
+      const card = (p.querySelector('h2') ? p.querySelector('h2').firstChild.textContent : '').trim();
+      p.querySelectorAll('label.field > span:first-child, div.field > span:first-child, label.check, h3, details > summary').forEach(el => {
+        const box = el.closest('label, .field, details, h3') || el;
+        // in der Karte ausgeblendet (z. B. nur mit Gerät oder je nach Auswahl): nicht anbieten – die Auswahl findet die Optionen
+        for (let n = box; n && n !== p; n = n.parentElement) if (n.hidden || getComputedStyle(n).display === 'none') return;
+        const txt = el.textContent.replace(/\s+/g, ' ').trim();
+        if (!txt || txt.length > 140) return;
+        out.push({ el: box, txt, card, view: v, sub: p.dataset.sub || null, panel: p, name: setNorm(txt),
+                   opts: setNorm([...box.querySelectorAll('option')].map(o => o.textContent).join(' ')),
+                   hay: setNorm(txt + ' ' + card + ' ' + (box.title || '') + ' ' + (el.title || '') + ' ' + [...box.querySelectorAll('option')].map(o => o.textContent).join(' ')) });
+      });
+      if (card) out.push({ el: p, txt: card, card: '', view: v, sub: p.dataset.sub || null, panel: p, name: setNorm(card), opts: '', hay: setNorm(card), isCard: true });
+    }));
+    return out;
+  }
+  let setHits = [];
+  function setSearch() {
+    const q = setNorm($('setSearch').value).split(/\s+/).filter(Boolean), box = $('setResults');
+    if (!q.length || q.join('').length < 2) { box.hidden = true; box.innerHTML = ''; setHits = []; return; }
+    const where = x => { const m = NAV[VIEW_MAIN[x.view]] || [], s = m.find(e => e.view === x.view && (e.sub || null) === x.sub);
+      const main = { settings: EN ? 'Settings' : 'Einstellungen', scan: EN ? 'Reception' : 'Empfang', system: 'System' }[x.view];
+      return [main, s ? (EN ? s.en : s.de) : null].filter(Boolean).join(' › '); };
+    // Reihenfolge: Wort in der Beschriftung, dann in den Auswahlmöglichkeiten, dann nur in Erklärung oder Kartenname
+    const rank = x => q.every(w => x.name.includes(w)) ? (x.isCard ? 4 : 3) : q.every(w => (x.name + ' ' + x.opts).includes(w)) ? 2 : 1;
+    setHits = setIndex().filter(x => q.every(w => x.hay.includes(w))).map(x => (x.rank = rank(x), x))
+      .sort((a, b) => b.rank - a.rank).slice(0, 15);
+    box.hidden = false;
+    box.innerHTML = setHits.length ? setHits.map((x, i) => `<button type="button" class="set-hit" data-sethit="${i}"><b>${esc(x.txt)}</b>`
+      + `<small class="muted">${esc(where(x))}${x.card && !x.isCard ? ' › ' + esc(x.card) : ''}</small></button>`).join('')
+      : `<p class="hint">${EN ? 'Nothing found – try another word.' : 'Nichts gefunden – ein anderes Wort probieren.'}</p>`;
+  }
+  function setJump(x) {
+    const p = x.panel;
+    showView(x.view, x.sub || undefined);
+    if (p.classList.contains('folded')) { const f = p.querySelector('.pt-fold'); if (f) f.click(); }
+    const d = x.el.closest('details'); if (d && !d.open) d.open = true;
+    setTimeout(() => {
+      scrollToPanel(x.el);
+      x.el.classList.add('set-flash'); setTimeout(() => x.el.classList.remove('set-flash'), 2200);
+      const inp = x.el.matches('label') ? x.el.querySelector('input:not([type=checkbox]), select, textarea') : null;
+      if (inp && !matchMedia('(pointer: coarse)').matches) inp.focus({ preventScroll: true });
+    }, 120);
+  }
+  $('setSearch').addEventListener('input', setSearch);
+  $('setSearch').addEventListener('keydown', e => {
+    if (e.key === 'Enter' && setHits.length) { e.preventDefault(); setJump(setHits[0]); }
+    if (e.key === 'Escape') { $('setSearch').value = ''; setSearch(); }
+  });
+  $('setResults').addEventListener('click', e => { const b = e.target.closest('[data-sethit]'); if (b) setJump(setHits[Number(b.dataset.sethit)]); });
+
   $('subTabs').addEventListener('click', e => { const b = e.target.closest('[data-sview]'); if (b) showView(b.dataset.sview, b.dataset.ssub || null); });
   setInterval(renderSubTabs, 10000);
   function showView(name, sub) {

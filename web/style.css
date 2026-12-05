@@ -1056,3 +1056,15 @@ input[type=date] { font: inherit; color: var(--text); background: var(--panel-2)
   .ov-nums b { font-size: 1.1rem; }
   .ov-row { gap: .5rem; font-size: .8rem; padding: .35rem .5rem; } .ov-row > span:nth-child(3) { font-size: .72rem; }
 }
+
+/* Einstellungen: Suchfeld (1.8.84) */
+.set-search { position: relative; margin: 0 0 .8rem; }
+.set-search input { width: 100%; font: inherit; font-size: 1rem; min-height: var(--tap); padding: .5rem .8rem; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); color: var(--text); }
+.set-search input:focus { outline: 2px solid var(--accent); outline-offset: 0; }
+.set-results { display: grid; gap: .25rem; margin-top: .4rem; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: .4rem; }
+.set-results .hint { margin: .3rem .4rem; }
+.set-hit { display: flex; flex-direction: column; align-items: flex-start; gap: .1rem; text-align: left; font: inherit; color: var(--text); background: var(--panel-2); border: 1px solid transparent; border-radius: 6px; padding: .45rem .6rem; min-height: var(--tap); cursor: pointer; }
+.set-hit:hover, .set-hit:focus-visible { border-color: var(--accent); outline: none; }
+.set-hit b { font-weight: 600; font-size: .9rem; }
+.set-hit small { font-size: .75rem; }
+.set-flash { outline: 2px solid var(--amber); outline-offset: 3px; border-radius: 6px; transition: outline-color .3s; }

@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.8.84 – 2026-12-05
+
+- **New structure, step 4 – settings in groups, with search:** *Settings* gets four sections like the other tabs:
+  *Station* (station, own frequencies, frequency raster), *Alerts* (watchlist, notifications), *Services & sharing*
+  (afu.tools, SSTV export) and *Access & view* (access protection and the new card *Operation & view* with language,
+  after a power cut, times, design, card layout and view profile – taken out of the *Station* card).
+- **Search field** on top of *Settings*: finds every setting by its label, its explanation (tooltip) or its choices
+  – also the settings under *Reception* (bands, schedules, satellite priorities, keep recording) and *System*
+  (devices, cleanup, backup …). From two letters on, up to 15 results with where they are; *Enter* takes the first.
+  A result opens tab, section and card (unfolds it, opens a folded box), scrolls to the setting and highlights it.
+  Fields hidden by a choice (e.g. Telegram token while ntfy is chosen) are not offered – the choice itself is.
+  Accents and ß are ignored, works in English and German.
+- Jumping to a card also leaves room for the section bar.
+- Self-test section 142.
+
 ## 1.8.83 – 2026-12-05
 
 - **New structure, step 3 – folded cards load when opened:** a card only asks the Pi for its data while it is open

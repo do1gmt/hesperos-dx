@@ -5410,5 +5410,51 @@ assert "if (panelOpen('panel-hist')) loadHistory();" in js and "if (panelOpen('p
 assert ".sat-sel" in (src / "web" / "style.css").read_text() and "'sat_other_failed':" in js
 PY
 
+echo "== 142 Neue Struktur, Schritt 4: Einstellungen in Gruppen, Suchfeld über alle Einstellungen"
+(timeout 30 python3 - "$SRC" <<'PY') && ok "Einstellungen mit 4 Unterreitern (Station, Melden, Dienste & Teilen, Zugang & Ansicht), jede Karte zugeordnet, „Bedienung & Ansicht“ eigene Karte; Suche in Beschriftung, Erklärung und Auswahl auch bei Empfang und System, ausgeblendete Felder nicht, Treffer öffnet Reiter/Unterreiter/Karte" || bad "Einstellungen: Gruppen und Suche"
+import re, sys
+from pathlib import Path
+src = Path(sys.argv[1]); html = (src / "web" / "index.html").read_text(); js = (src / "web" / "app.js").read_text()
+i = html.index('<section class="view" data-view="settings"'); body = html[i:html.find('<section class="view"', i + 10) if html.find('<section class="view"', i + 10) > 0 else len(html)]
+ids = re.findall(r'<section class="panel[^"]*" id="(panel-[\w-]+)"([^>]*)>', body)
+assert ids and all("data-sub=" in rest for _, rest in ids), ids
+assert {m for m in re.findall(r'data-sub="(\w+)"', body)} == {"station", "melden", "dienste", "zugang"}
+assert 'id="panel-ui" data-sub="zugang"' in body and 'id="setSearch"' in body and 'id="setResults"' in body
+st = body[body.index('id="panel-station"'):body.index('id="panel-ui"')]
+assert 'id="myLocator"' in st and 'id="uiLang"' not in st and 'id="stationNote"' in st
+ui = body[body.index('id="panel-ui"'):]
+for x in ("uiLang", "afterPowerLoss", "uiTime", "uiTheme", "layoutReset", "uiProfile"):
+    assert f'id="{x}"' in ui[:ui.index('</section>')], x
+assert "{ view: 'settings', sub: 'station'" in js and "{ view: 'settings', sub: 'zugang'" in js
+assert "const SET_VIEWS = ['settings', 'scan', 'system'];" in js and "getComputedStyle(n).display === 'none'" in js
+assert "querySelectorAll('option')" in js and "function setJump(x)" in js and "if (p.classList.contains('folded'))" in js
+assert "'.topbar, .tabs-main, .subtabs'" in js and ".set-flash" in (src / "web" / "style.css").read_text()
+PY
+if command -v node >/dev/null && node -e "require('jsdom')" 2>/dev/null; then
+    timeout 60 node - "$SRC" <<'JS' | grep -q '^ok$' && ok "Suche in der Seite (jsdom): Locator, Horizont bei Empfang, Telegram über die Auswahl „Dienst“, ausgeblendete Felder nicht, erst ab 2 Zeichen, Treffer öffnet Empfang → Satelliten" || bad "Einstellungen-Suche (jsdom)"
+const { JSDOM } = require('jsdom');
+const fs = require('fs');
+const src = process.argv[2];
+const html = fs.readFileSync(src + '/web/index.html', 'utf8').replace(/<script[^>]*src=[^>]*><\/script>/g, '');
+const dom = new JSDOM(html, { runScripts: 'outside-only', url: 'http://localhost/' });
+const w = dom.window;
+w.fetch = () => new Promise(() => {}); w.scrollTo = () => {}; w.matchMedia = () => ({ matches: false, addEventListener() {}, addListener() {} });
+w.Element.prototype.scrollIntoView = () => {}; w.localStorage.setItem('lang', 'de');
+w.eval(fs.readFileSync(src + '/web/i18n.js', 'utf8'));
+w.eval(fs.readFileSync(src + '/web/app.js', 'utf8'));
+const d = w.document, q = s => { const i = d.getElementById('setSearch'); i.value = s; i.dispatchEvent(new w.Event('input')); return [...d.querySelectorAll('#setResults .set-hit')].map(b => b.querySelector('b').textContent); };
+let r = q('locator'); if (!r.some(t => /Locator/.test(t))) throw new Error('locator: ' + r);
+r = q('horizont'); if (!/Horizont/.test(r[0])) throw new Error('horizont: ' + r);
+d.querySelectorAll('.push-tg, .push-ntfy').forEach(e => e.style.display = 'none');     // wie ohne gewählten Dienst
+r = q('telegram'); if (!r.includes('Dienst')) throw new Error('telegram: ' + r);                // über die Auswahl, ausgeblendete Felder nicht
+if (r.some(t => /Telegram-Bot-Token/.test(t))) throw new Error('ausgeblendet angeboten');
+r = q('x'); if (!d.getElementById('setResults').hidden) throw new Error('1 Zeichen sucht schon');
+q('horizont'); d.querySelector('#setResults .set-hit').click();
+const v = d.querySelector('section.view:not([hidden])').dataset.view, sp = d.getElementById('panel-satprio');
+if (v !== 'scan' || sp.classList.contains('sub-off')) throw new Error('Sprung: ' + v);
+console.log('ok'); process.exit(0);
+JS
+fi
+
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

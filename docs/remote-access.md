@@ -15,7 +15,7 @@ encrypted tunnel, and the dashboard stays invisible to everyone else. Two ways w
 | Reaches | the Pi (and optionally the whole home network) | the whole home network |
 | Software on the Pi | `tailscale` (a small service) | nothing |
 
-Either way, **set a password** for the dashboard first (*Settings → Access protection*) and do not list the VPN
+Either way, **set a password** for the dashboard first (*Settings → Access & view → Access protection*) and do not list the VPN
 address range as "network without login" – then a lost phone with an active VPN still cannot change anything
 without the password.
 
