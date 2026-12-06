@@ -350,6 +350,17 @@ def _db_snapshot(name, tmpdir):
     return dst
 
 
+# Fortschritt des laufenden Sicherungslaufs (1.8.118) – fürs Dashboard („Jetzt sichern“), nur im Arbeitsspeicher.
+# phase: pack (Dateien packen) · upload (Server/Cloud: hochladen) · done. raw_*: Rohdaten (vor dem Packen),
+# out: geschriebene Bytes (gepackt), sent/total/rate/eta: Hochladen laut rclone.
+PROGRESS = {}
+
+
+def progress_reset(phase="pack"):
+    PROGRESS.clear()
+    PROGRESS.update(phase=phase, t0=time.time(), raw_done=0, raw_total=0, files_done=0, files_total=0, out=0)
+
+
 def write(fileobj, scope="data", secrets="none", stream=False, parts=None):
     """Sicherung als tar.gz in fileobj schreiben (stream=True: ohne Zurückspulen, für die direkte Ausgabe).
     parts: Bausteine (PARTS), sonst aus der früheren Stufe scope. secrets: „none“ oder „encrypted“."""
@@ -378,6 +389,12 @@ def write(fileobj, scope="data", secrets="none", stream=False, parts=None):
                     "created": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "host": socket.gethostname(),
                     "call": st.get("my_call", ""), "locator": st.get("my_locator", ""), "scope": scope, "parts": list(parts),
                     "secrets": mode, "files": len(files)}
+        def _size(src):
+            try:
+                return len(src) if isinstance(src, (bytes, bytearray)) else Path(src).stat().st_size
+            except OSError:
+                return 0
+        PROGRESS.update(raw_total=sum(_size(src) for _, src in files), files_total=len(files), raw_done=0, files_done=0)
         with tarfile.open(fileobj=fileobj, mode="w|gz" if stream else "w:gz") as tar:
             data = json.dumps(manifest, indent=2, ensure_ascii=False).encode("utf-8")
             ti = tarfile.TarInfo("manifest.json")
@@ -397,6 +414,8 @@ def write(fileobj, scope="data", secrets="none", stream=False, parts=None):
                         tar.add(str(src), arcname=arc, recursive=False)
                     except FileNotFoundError:
                         pass                                   # zwischendurch gelöscht (Aufräumen)
+                PROGRESS["raw_done"] = PROGRESS.get("raw_done", 0) + _size(src)
+                PROGRESS["files_done"] = PROGRESS.get("files_done", 0) + 1
     return manifest
 
 
@@ -648,6 +667,7 @@ def check_dir(d, target=None):
 def run_auto(cfg=None, log=print):
     """Sicherung in den Zielordner schreiben (erst .part, dann umbenennen), alte über „keep“ hinaus löschen."""
     cfg = cfg or auto_cfg()
+    progress_reset()
     if (cfg.get("target") or {}).get("kind") in ("usb", "nas"):
         try:
             import storage as STO
@@ -699,7 +719,7 @@ def _run_remote(cfg, parts, log):
         sz = sizes()
         need = sz["settings"] + sum(sz["parts"].get(k, 0) for k in parts)
     size, man = RM.upload(lambda f: write(f, secrets=secrets_mode(cfg.get("secrets")), stream=True, parts=parts), name, t,
-                          need=need)
+                          need=need, progress=PROGRESS)
     keep = max(1, int(cfg.get("keep", 7)))
     gone = RM.prune(t, STO.BACKUP_RE, keep, STO.backup_stamp, name)
     where = f"{RM.TYPES[t['rtype']][0].split(' ')[0]} {t.get('host')}"

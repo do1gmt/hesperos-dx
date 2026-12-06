@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.8.118 – 2026-12-06
+
+- *Back up now* shows its progress, next to the elapsed time:
+  - while packing, the raw data read so far of the total (with %) and the packed size;
+  - for a server/cloud backup the upload as rclone reports it (sent of total, %, speed, time left), read from
+    rclone's statistics every 5 s;
+  - "finishing on the server" at the end.
+
+  A running backup is also a tile ("Backup 52 % · uploading · 31:20") in the Hesperos DX card under System → State
+  and on the overview. Before, an upload of several GB to Nextcloud looked like a hang (25 min without a sign of
+  life).
+- System → State → Status: the "reload" button is gone. The card already updates itself every 30 s, and the time
+  stamp now says so.
+- Self-test 170.
+
 ## 1.8.117 – 2026-12-06
 
 - MeshCore → website, new choice *Map*: every 15 min Hesperos DX sends the heard nodes that announce a position to

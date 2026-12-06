@@ -3076,6 +3076,7 @@ def backup_now_state():
     out = dict(_bk_now)
     if out["running"] and out["started"]:
         out["elapsed"] = round(time.time() - out["started"])
+        out["progress"] = {k: v for k, v in BK.PROGRESS.items() if k != "t0"}   # packen/hochladen (1.8.118)
     return out
 
 
@@ -3649,7 +3650,10 @@ class Handler(BaseHTTPRequestHandler):
                     pass
                 return self.send_json(st)
             if path == "/api/system/live":
-                return self.send_json(SYSMON.live())
+                lv = SYSMON.live()
+                if _bk_now["running"]:                   # laufende Sicherung als Kachel (1.8.118)
+                    lv = dict(lv, backup=backup_now_state())
+                return self.send_json(lv)
             if path == "/api/sticks":
                 return self.send_json(STK.overview())
             if path == "/api/ping":                       # für den systemd-Wächter (siehe watchdog_loop)

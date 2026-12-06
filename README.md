@@ -127,7 +127,9 @@ shortwave.
   (`bin/settings_io.py`), and an unchanged save does not rewrite the file.
 - Every button that sends a job to the Pi shows an hourglass until the answer is there, and progress lines
   („checking …“) stay with a spinner until the result replaces them. *Back up now* runs in the background and shows
-  the elapsed time.
+  the elapsed time and the progress (since 1.8.118): while packing the raw data read so far of the total, then
+  for a server/cloud backup the upload as rclone reports it (sent of total, %, speed, time left). A running
+  backup also shows as a tile in the Hesperos DX card and on the overview.
 - Tabs by task, each with sections as buttons below it – mobile first, no page reloads:
   *Overview* (start tab: the Pi with the *Now* and *Hesperos DX* blocks from *System → State* at the top; *Now* – what is running, the next scan, a propagation line (MUF and foF2 from afu.tools if radio weather is on, and *heard (1 h)*: the lowest and highest shortwave band with decoded stations in the last hour – measured, not a calculated LUF) and the latest hits; the next 3 passes of all
   amateur satellites, the selected ones (recorded) in colour; open notices; stations heard – callsigns with their

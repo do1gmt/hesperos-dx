@@ -17,6 +17,7 @@ import re
 import shutil
 import socket
 import subprocess
+import threading
 from pathlib import Path
 
 BASE = Path(os.environ.get("HSP_BASE", Path(__file__).resolve().parent.parent))
@@ -226,10 +227,41 @@ def spool_dir(need, candidates=None):
                   f"{gb(best or 0)} GB – weniger Bausteine wählen oder einen USB-Stick zum Zwischenspeichern anstecken")
 
 
-def upload(write, name, t, timeout=6 * 3600, need=0):
+_STATS = re.compile(r"([\d.]+ ?[KMGT]?i?B) / ([\d.]+ ?[KMGT]?i?B), (\d+)%, ([\d.]+ ?[KMGT]?i?B/s), ETA (\S+)")
+_UNIT = {"B": 1, "KiB": 1024, "MiB": 1024 ** 2, "GiB": 1024 ** 3, "TiB": 1024 ** 4,
+         "KB": 1000, "MB": 1000 ** 2, "GB": 1000 ** 3, "TB": 1000 ** 4}
+
+
+def _bytes(txt):
+    m = re.match(r"([\d.]+) ?([KMGT]?i?B)", txt.strip())
+    return int(float(m.group(1)) * _UNIT.get(m.group(2), 1)) if m else None
+
+
+def _eta_s(txt):
+    """rclone-ETA „1h2m3s“ / „17m10s“ / „-“ → Sekunden oder None."""
+    if not txt or txt == "-":
+        return None
+    n = 0
+    for v, u in re.findall(r"(\d+)([hms])", txt):
+        n += int(v) * {"h": 3600, "m": 60, "s": 1}[u]
+    return n
+
+
+def parse_stats(line):
+    """Eine Statistik-Zeile von rclone (--stats-one-line) → {sent, total, pct, rate, eta} oder None."""
+    m = _STATS.search(line)
+    if not m:
+        return None
+    return {"sent": _bytes(m.group(1)), "total": _bytes(m.group(2)), "pct": int(m.group(3)),
+            "rate": _bytes(m.group(4).replace("/s", "")), "eta": _eta_s(m.group(5))}
+
+
+def upload(write, name, t, timeout=6 * 3600, need=0, progress=None):
     """Sicherung direkt hochladen: write(fileobj) schreibt das tar.gz in die Leitung zu rclone. Erst „.part“, dann
-    umbenennen. need: ungefähre Größe (für den Zwischenspeicher bei Nextcloud). Rückgabe (Größe in Bytes, Rückgabe
-    von write)."""
+    umbenennen. need: ungefähre Größe (für den Zwischenspeicher bei Nextcloud). progress: dict, das hier während des
+    Laufs ergänzt wird (out, phase „upload“, sent/total/pct/rate/eta laut rclone – 1.8.118). Rückgabe (Größe in
+    Bytes, Rückgabe von write)."""
+    progress = progress if progress is not None else {}
     d = host_dir(t)
     env = None
     if t.get("rtype") in SPOOLING:
@@ -239,13 +271,30 @@ def upload(write, name, t, timeout=6 * 3600, need=0):
         env = dict(os.environ, TMPDIR=str(sd))
     _mkdirs(d)
     part = f"{REMOTE}:{d}/{name}.part"
-    p = subprocess.Popen(["rclone", "--config", str(CONF), "--contimeout", "15s", "--timeout", "120s", "-q", "rcat", part],
-                         stdin=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
+    # Statistik alle 5 s auf stderr (eine Zeile) – in einem eigenen Faden gelesen, sonst liefe die Leitung voll
+    p = subprocess.Popen(["rclone", "--config", str(CONF), "--contimeout", "15s", "--timeout", "120s",
+                          "--log-level", "NOTICE", "--stats", "5s", "--stats-one-line", "--stats-log-level", "NOTICE",
+                          "rcat", part], stdin=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
     count = [0]
+    errlines = []
+
+    def _read_err():
+        for raw in iter(p.stderr.readline, b""):
+            ln = raw.decode("utf-8", "replace").rstrip()
+            st = parse_stats(ln)
+            if st:
+                if st["total"]:                         # beim Zwischenspeichern meldet rclone noch nichts Sinnvolles
+                    progress.update(st)
+            elif ln and not re.search(r", ETA \S+$", ln):       # leere Statistik („0 B / 0 B, -“) nicht als Fehler
+                errlines.append(ln)
+                del errlines[:-40]
+    reader = threading.Thread(target=_read_err, daemon=True)
+    reader.start()
 
     class Counter:
         def write(self, b):
             count[0] += len(b)
+            progress["out"] = count[0]
             p.stdin.write(b)
             return len(b)
 
@@ -262,8 +311,10 @@ def upload(write, name, t, timeout=6 * 3600, need=0):
             p.stdin.close()
         except BrokenPipeError:
             pass
-    err = p.stderr.read().decode("utf-8", "replace")
+    progress["phase"] = "upload"                        # gepackt – jetzt (bei Nextcloud: erst jetzt) hochladen
     rc = p.wait(timeout=timeout)
+    reader.join(timeout=10)
+    err = "\n".join(errlines)
     if env:                                              # Zwischenspeicher: Reste und den leeren Ordner wegräumen
         sd = Path(env["TMPDIR"])
         for old in sd.glob("rclone-spool*"):
@@ -278,6 +329,7 @@ def upload(write, name, t, timeout=6 * 3600, need=0):
         except Exception:
             pass
         raise RuntimeError(_why(err))
+    progress["phase"] = "finish"
     _rc(["moveto", part, f"{REMOTE}:{d}/{name}"], timeout=600)
     return count[0], res
 

@@ -4203,7 +4203,7 @@
   async function loadSystem() {
     let s; try { s = await api('/api/system'); } catch (e) { $('sysStamp').textContent = EN ? 'no connection – values may be old' : 'keine Verbindung – Werte evtl. alt'; return; }
     sysTimeSync = s.time_sync;
-    $('sysStamp').textContent = (EN ? 'As of ' : 'Stand ') + tfmt(Date.now() / 1000, { date: false, sec: true });
+    $('sysStamp').textContent = (EN ? 'As of ' : 'Stand ') + tfmt(Date.now() / 1000, { date: false, sec: true }) + (EN ? ' · updates every 30 s' : ' · aktualisiert sich alle 30 s');
     const tiles = [], warn = [];
     const tile = (val, label, cls = '') => tiles.push(`<div class="stat ${cls}"><b>${val}</b><span>${label}</span></div>`);
     const d = s.disk; const dcls = d.used_pct >= 95 ? 'bad' : d.used_pct >= 85 ? 'warn' : '';
@@ -4766,9 +4766,28 @@
       else { bkNowTick(); bkPoll(3000); }
     }, ms);
   }
+  let bkProg = null;
+  // Fortschritt (1.8.118): packen (Rohdaten gelesen / gesamt), dann bei Server/Cloud hochladen (laut rclone)
+  function bkProgText(p) {
+    if (!p || !p.phase) return EN ? ' – may take a few minutes' : ' – kann einige Minuten dauern';
+    const pct = (a, b) => b ? Math.min(100, Math.round(100 * a / b)) : null;
+    const eta = s => s == null ? '' : s >= 3600 ? `${Math.floor(s / 3600)} h ${Math.round((s % 3600) / 60)} min` : s >= 60 ? `${Math.round(s / 60)} min` : `${s} s`;
+    if (p.phase === 'pack') {
+      const q = pct(p.raw_done || 0, p.raw_total);
+      return (EN ? ' · packing ' : ' · packe ') + `${fmtSize(p.raw_done || 0)} ${EN ? 'of' : 'von'} ${fmtSize(p.raw_total || 0)}` + (q != null ? ` (${q} %)` : '')
+        + (p.out ? (EN ? ` · packed ${fmtSize(p.out)}` : ` · gepackt ${fmtSize(p.out)}`) : '');
+    }
+    if (p.phase === 'upload') {
+      if (!p.total) return EN ? ` · upload starts (${fmtSize(p.out || 0)}) …` : ` · Hochladen beginnt (${fmtSize(p.out || 0)}) …`;
+      return (EN ? ' · uploading ' : ' · lade hoch ') + `${fmtSize(p.sent || 0)} ${EN ? 'of' : 'von'} ${fmtSize(p.total)} (${p.pct ?? pct(p.sent, p.total)} %)`
+        + (p.rate ? ` · ${fmtSize(p.rate)}/s` : '') + (p.eta != null ? (EN ? ` · ${eta(p.eta)} left` : ` · noch ${eta(p.eta)}`) : '');
+    }
+    if (p.phase === 'finish') return EN ? ' · finishing on the server …' : ' · auf dem Server fertigstellen …';
+    return '';
+  }
   function bkNowTick() {                 // Laufzeit im Browser weiterzählen, auch wenn der Pi gerade nicht antwortet
     const sec = bkNowT0 ? Math.max(0, Math.round((Date.now() - bkNowT0) / 1000)) : 0;
-    note($('abNote'), (EN ? 'backing up … ' : 'sichere … ') + bkMs(sec) + (EN ? ' – may take a few minutes' : ' – kann einige Minuten dauern'));
+    note($('abNote'), (EN ? 'backing up … ' : 'sichere … ') + bkMs(sec) + bkProgText(bkProg));
   }
   function bkNowShow(n) {
     clearTimeout(bkNowTimer); bkNowTimer = null;
@@ -4776,10 +4795,11 @@
     $('abNow').disabled = !!n.running; $('abNow').classList.toggle('busy', !!n.running);
     if (n.running) {
       bkNowT0 = Date.now() - 1000 * (n.elapsed || 0);
+      bkProg = n.progress || null;
       bkNowTick();
       bkPoll(1500);
     } else if (bkNowWatch) {
-      bkNowWatch = false; bkNowT0 = 0;
+      bkNowWatch = false; bkNowT0 = 0; bkProg = null;
       if (n.error) note($('abNote'), 'Fehler: ' + n.error, true);
       else if (n.result) note($('abNote'), `✓ gesichert: ${n.result.file} (${fmtSize(n.result.size || 0)})`);
       loadBackup();
@@ -4956,8 +4976,7 @@
   });
 
   const sysVisible = () => document.visibilityState === 'visible' && !$('panel-system').closest('[hidden]');
-  loadSystem(); setInterval(() => { if (panelOpen('panel-system')) loadSystem(); }, 30000);
-  $('sysReload').addEventListener('click', () => loadSystem());
+  loadSystem(); setInterval(() => { if (panelOpen('panel-system')) loadSystem(); }, 30000);   // aktualisiert sich selbst (1.8.118: Knopf weg)
   // Seite wieder sichtbar (Handy aus der Tasche, Tab gewechselt) oder Netz zurück: sofort neu laden statt bis zum
   // nächsten Takt alte Werte zu zeigen – Browser bremsen Takte im Hintergrund stark (1.8.76)
   let backT = 0;
@@ -5006,6 +5025,12 @@
     const at = [];
     if (!(onlyPlugged && s.activity === 'idle'))     // Übersicht: „Leerlauf“ sagt nichts – nur zeigen, wenn etwas läuft (1.8.110)
       at.push(`<div class="stat ${s.activity === 'idle' ? '' : 'act-on'}"><b>${ACT_TEXT[s.activity] || s.activity}</b><span>gerade</span></div>`);
+    if (s.backup && s.backup.running) {               // laufende Sicherung mit Fortschritt (1.8.118)
+      const p = s.backup.progress || {}, pc = (a, b) => b ? Math.min(100, Math.round(100 * a / b)) : null;
+      const q = p.phase === 'upload' ? (p.total ? (p.pct ?? pc(p.sent, p.total)) : null) : pc(p.raw_done || 0, p.raw_total);
+      const what = p.phase === 'upload' ? (EN ? 'uploading' : 'lädt hoch') : p.phase === 'finish' ? (EN ? 'finishing' : 'stellt fertig') : (EN ? 'packing' : 'packt');
+      at.push(`<div class="stat act-on" title="${EN ? 'Details: System → Maintenance → Backup' : 'Einzelheiten: System → Wartung → Sicherung'}"><b>${EN ? 'Backup' : 'Sicherung'} ${q != null ? q + ' %' : '…'}</b><span>${what} · ${bkMs(s.backup.elapsed || 0)}</span></div>`);
+    }
     if (hw) {
       // angesteckt = grün, nicht angesteckt = grau – ein Zustand, kein Fehler (1.8.66: nie mehr rot/gelb)
       if (hw.rtlsdr.present || !onlyPlugged)

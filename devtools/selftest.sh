@@ -5065,7 +5065,7 @@ assert "'satellite_invalid':" in js and "'tle_fetch_now':" in js
 PY
 
 echo "== 134 Status-Karte bleibt aktuell: NTP über die 5-s-Abfrage, Stand und „neu laden“, sofort nach Rückkehr"
-(cd bin && timeout 30 python3 - "$SRC" <<'PY') && ok "Uhrzustand in /api/system/live (höchstens alle 15 s gefragt), Karte lädt bei Wechsel nach, Stand-Zeile und Knopf, Neuladen bei Sichtbar/Online/Fokus" || bad "Status aktuell"
+(cd bin && timeout 30 python3 - "$SRC" <<'PY') && ok "Uhrzustand in /api/system/live (höchstens alle 15 s gefragt), Karte lädt bei Wechsel nach, Stand-Zeile (aktualisiert sich selbst, ohne Knopf), Neuladen bei Sichtbar/Online/Fokus" || bad "Status aktuell"
 import os, stat, sys, tempfile, time
 from pathlib import Path
 import sysmon as SM
@@ -5088,7 +5088,7 @@ assert SM.time_sync() is True and len(calls) == 2
 src = Path(sys.argv[1]); js = (src / "web" / "app.js").read_text(); html = (src / "web" / "index.html").read_text()
 assert '"time_sync": time_sync()' in (src / "bin" / "sysmon.py").read_text()
 assert "s.time_sync !== sysTimeSync) loadSystem()" in js and "setInterval(() => { if (panelOpen('panel-system')) loadSystem(); }, 30000)" in js   # nur offene Karte (1.8.83)
-assert 'id="sysStamp"' in html and 'id="sysReload"' in html and "$('sysReload').addEventListener('click'" in js
+assert 'id="sysStamp"' in html and 'id="sysReload"' not in html and "aktualisiert sich alle 30 s" in js   # 1.8.118: kein Knopf, aktualisiert sich selbst
 for ev in ("document.addEventListener('visibilitychange', comeBack)", "window.addEventListener('online', comeBack)", "window.addEventListener('focus', comeBack)"):
     assert ev in js, ev
 assert "document.addEventListener('hsp:back', () => loadSatPasses())" in js
@@ -6906,6 +6906,40 @@ wa = open("webapp.py", encoding="utf-8").read()
 assert "WPM.flush_map(st, MESH.map_nodes" in wa and '("map", WPM.MAP_ROUTE, "map" in w)' in wa
 js = open(os.environ["SRC"] + "/web/app.js", encoding="utf-8").read()
 assert "NAME = { lora: 'LoRa Monitor', map: 'Mesh Map' }" in js
+PY
+
+echo "== 170 Sicherung: Fortschritt beim Packen und Hochladen, Kachel im System"
+(cd bin && SRC="$SRC" timeout 180 python3 - <<'PY') && ok "rclone-Statistik gelesen (GiB/MiB, Prozent, Rate, Restzeit), Packen zählt Rohdaten und Dateien, Hochladen mit dem echten rclone läuft bis „finish“ ohne volle Leitung; Kachel und Status ohne Knopf" || bad "Sicherung: Fortschritt"
+import io, os, shutil, tempfile, threading
+from pathlib import Path
+import remote as RM, backup as BK
+st = RM.parse_stats("2026/12/06 10:19:36 NOTICE:    1.234 GiB / 2.300 GiB, 54%, 1.120 MiB/s, ETA 1h16m10s")
+assert st["pct"] == 54 and st["total"] == int(2.3 * 1024 ** 3) and st["rate"] == int(1.12 * 1024 ** 2) and st["eta"] == 4570, st
+assert RM.parse_stats("NOTICE:   0 B / 0 B, -, 0 B/s, ETA -") is None and RM.parse_stats("Failed to rcat: x") is None
+assert RM.parse_stats("Transferred: 10 MiB / 100 MiB, 10%, 2 MiB/s, ETA -")["eta"] is None
+# Packen: Rohdaten und Dateien werden mitgezählt
+BK.progress_reset()
+BK.write(io.BytesIO(), scope="settings")
+p = dict(BK.PROGRESS)
+assert p["phase"] == "pack" and p["files_total"] > 0 and p["files_done"] == p["files_total"] and p["raw_done"] == p["raw_total"] > 0, p
+# Hochladen mit dem echten rclone (Ziel: lokaler Ordner) – viel Statistik auf stderr darf die Leitung nicht verstopfen
+if shutil.which("rclone"):
+    d = Path(tempfile.mkdtemp(prefix="hsp170_"))
+    RM.CONF = d / "rclone.conf"; RM.CONF.write_text("[hsp]\ntype = local\n")
+    big = os.urandom(3 << 20)
+    def w(f):
+        for i in range(0, len(big), 65536):
+            f.write(big[i:i + 65536])
+        return {"files": 1}
+    prog = {}
+    size, res = RM.upload(w, "t.tar.gz", {"folder": str(d / "ziel"), "rtype": "sftp"}, progress=prog)
+    assert size == len(big) and prog["phase"] == "finish" and prog["out"] == len(big), prog
+    assert (d / "ziel").exists() and any(x.name == "t.tar.gz" for x in (d / "ziel").rglob("*"))
+js = open(os.environ["SRC"] + "/web/app.js", encoding="utf-8").read()
+html = open(os.environ["SRC"] + "/web/index.html", encoding="utf-8").read()
+assert "bkProgText(bkProg)" in js and "s.backup && s.backup.running" in js and 'id="sysReload"' not in html and "sysReload" not in js
+wa = open("webapp.py", encoding="utf-8").read()
+assert 'out["progress"] = {k: v for k, v in BK.PROGRESS.items() if k != "t0"}' in wa and "lv = dict(lv, backup=backup_now_state())" in wa
 PY
 
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
