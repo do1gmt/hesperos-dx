@@ -3041,6 +3041,7 @@ def overview_warm_loop():
 
 
 OV_HITS_H = 3
+OV_SLOW_S = 120
 
 
 def _overview_build():
@@ -3066,43 +3067,49 @@ def _overview_build():
         except Exception:
             out["hits"] = []
         mark("hits")
-        try:                                                     # nächste 3 Überflüge aller Amateurfunk-Satelliten (1.8.95)
-            sp = sat_passes(others=True)
-            nx = next_passes(3, sp)
-            out["sat"] = {"preview": bool(sp.get("preview")), "next": nx, "pending": bool(sp.get("others_pending")) and len(nx) < 3}
-        except Exception:
-            out["sat"] = None
-        mark("sat")
-        since = (datetime.now(timezone.utc) - timedelta(hours=24)).isoformat(timespec="seconds")
-        try:
-            db = db_connect()
-            ST.ensure_tables(db)
-            n = db.execute("SELECT COUNT(DISTINCT call) FROM heard WHERE time >= ?", (since,)).fetchone()[0]
-            last = [dict(r) for r in db.execute("""SELECT call, MAX(time) last, GROUP_CONCAT(DISTINCT band) bands FROM heard
-                                                   WHERE time >= ? GROUP BY call ORDER BY last DESC LIMIT 10""", (since,))]
-            db.close()
-            try:                                             # gerade bei POTA/SOTA aktiv (1.8.102)
-                import xota as XO
-                if XO.config()["enabled"]:
-                    for c in last:
-                        x = XO.active(c["call"])
-                        if x:
-                            c["xota"] = {"prog": x["prog"], "ref": x["ref"]}
+        # Schwere Teile (Stationen 24 h, Logbuch, Überflüge, Ausbreitung) nur alle 2 min (1.8.128): auf dem Pi
+        # brauchten sie 5–7 s – alle 15 s neu gerechnet war das rund ein halber Prozessorkern, die Dauerwache stockte.
+        slow_due = not _ov_cache.get("slow") or time.time() - _ov_cache.get("slow_t", 0) >= OV_SLOW_S
+        if slow_due:
+            try:                                                     # nächste 3 Überflüge aller Amateurfunk-Satelliten (1.8.95)
+                sp = sat_passes(others=True)
+                nx = next_passes(3, sp)
+                out["sat"] = {"preview": bool(sp.get("preview")), "next": nx, "pending": bool(sp.get("others_pending")) and len(nx) < 3}
             except Exception:
-                pass
-            out["heard"] = {"calls": n, "last": last}
-        except Exception:
-            out["heard"] = None
-        mark("heard")
-        try:                                                 # fürs Logbuch neu (Wavelog, 1.8.88)
-            db = db_connect()
+                out["sat"] = None
+            mark("sat")
+            since = (datetime.now(timezone.utc) - timedelta(hours=24)).isoformat(timespec="seconds")
             try:
-                out["logbook"] = __import__("wavelog").new_heard(db, since)
-            finally:
+                db = db_connect()
+                ST.ensure_tables(db)
+                n = db.execute("SELECT COUNT(DISTINCT call) FROM heard WHERE time >= ?", (since,)).fetchone()[0]
+                last = [dict(r) for r in db.execute("""SELECT call, MAX(time) last, GROUP_CONCAT(DISTINCT band) bands FROM heard
+                                                       WHERE time >= ? GROUP BY call ORDER BY last DESC LIMIT 10""", (since,))]
                 db.close()
-        except Exception:
-            out["logbook"] = None
-        mark("logbook")
+                try:                                             # gerade bei POTA/SOTA aktiv (1.8.102)
+                    import xota as XO
+                    if XO.config()["enabled"]:
+                        for c in last:
+                            x = XO.active(c["call"])
+                            if x:
+                                c["xota"] = {"prog": x["prog"], "ref": x["ref"]}
+                except Exception:
+                    pass
+                out["heard"] = {"calls": n, "last": last}
+            except Exception:
+                out["heard"] = None
+            mark("heard")
+            try:                                                 # fürs Logbuch neu (Wavelog, 1.8.88)
+                db = db_connect()
+                try:
+                    out["logbook"] = __import__("wavelog").new_heard(db, since)
+                finally:
+                    db.close()
+            except Exception:
+                out["logbook"] = None
+            mark("logbook")
+        else:
+            out.update({k: _ov_cache["slow"].get(k) for k in ("sat", "heard", "logbook")})
         try:
             ms = MESH.status()
             on = ms.get("state") == "connected"
@@ -3119,10 +3126,14 @@ def _overview_build():
         except Exception:
             out["mesh"] = None
         mark("mesh")
-        try:
-            out["prop"] = prop_now()                             # MUF, foF2, gehörte Spanne (1.8.113)
-        except Exception:
-            out["prop"] = None
+        if slow_due:
+            try:
+                out["prop"] = prop_now()                         # MUF, foF2, gehörte Spanne (1.8.113)
+            except Exception:
+                out["prop"] = None
+            _ov_cache.update(slow={k: out.get(k) for k in ("sat", "heard", "logbook", "prop")}, slow_t=time.time())
+        else:
+            out["prop"] = _ov_cache["slow"].get("prop")
         mark("prop")
         try:
             import notices as NT

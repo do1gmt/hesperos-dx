@@ -6998,6 +6998,7 @@ def prop():
     time.sleep(slow["s"]); builds.append(time.time()); return None
 W.prop_now = prop
 W._ov_cache.update(t=0.0, data=None, asked=0.0, busy=False)
+W.OV_SLOW_S = 0                                                                     # hier: jedes Mal alle Teile
 d1 = W.overview(); assert d1 and len(builds) == 1
 d2 = W.overview(); assert d2["t"] == d1["t"] and len(builds) == 1                  # frisch: kein Rechnen
 W._ov_cache["t"] -= 20; slow["s"] = 0.5
@@ -7007,7 +7008,7 @@ W.overview(); W.overview()                                                      
 time.sleep(1.0)
 assert len(builds) == 2 and W._ov_cache["data"]["t"] != d1["t"] and not W._ov_cache["busy"], builds
 # langsam: Teile im Protokoll, einmal je 10 min
-slow["s"] = 3.2; W._ov_cache["slow_logged"] = 0
+slow["s"] = 3.2; W._ov_cache["slow_logged"] = 0; W._ov_cache["slow"] = None      # schwere Teile fällig
 with W._ov_lock:
     W._overview_build()
 ev = [x for x in logs if x[0][2] == "overview_slow"]
@@ -7272,6 +7273,7 @@ def prop():
     return None
 W.prop_now = prop
 W._ov_cache.update(t=0.0, data=None, asked=0.0, busy=None, stuck_logged=0)
+W.OV_SLOW_S = 0
 d1 = W.overview(); assert len(calls) == 1
 W._ov_cache["t"] -= 30
 W.overview(); time.sleep(0.5)
@@ -7293,6 +7295,15 @@ fake = [{"id": 1, "time": (now - timedelta(minutes=10)).isoformat(timespec="seco
 W.list_hits = lambda p, with_total=False: fake
 W._overview_build()
 assert [h["id"] for h in W._ov_cache["data"]["hits"]] == [1]
+# schwere Teile (Stationen, Logbuch, Überflüge, Ausbreitung) nur alle 2 min, leichte jedes Mal
+heavy = []
+op = W.prop_now; W.prop_now = lambda: heavy.append(1) or {"muf": 7}
+W._ov_cache["slow"] = None; W.OV_SLOW_S = 120
+W._overview_build(); W._overview_build(); W._overview_build()
+assert len(heavy) == 1 and W._ov_cache["data"]["prop"] == {"muf": 7}
+W._ov_cache["slow_t"] -= W.OV_SLOW_S + 1
+W._overview_build(); assert len(heavy) == 2
+W.prop_now = op
 src = os.environ["SRC"]
 css = open(src + "/web/style.css", encoding="utf-8").read(); js = open(src + "/web/app.js", encoding="utf-8").read()
 assert ".brand-ver { min-width: 0; overflow: hidden; text-overflow: ellipsis;" in css and ".tabs-main button { min-width: 0; }" in css

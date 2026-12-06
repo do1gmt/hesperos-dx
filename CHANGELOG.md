@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.8.128 – 2026-12-06
+
+- Overview much lighter on the Pi. The heavy parts took 5–7 s on a Raspberry Pi with 1 GB, mostly heard stations of the last 24 h and
+  "new for the logbook". Recomputed every 15 s while the dashboard was open, that was about half a CPU core and made
+  the continuous watch stutter (`live_gap`). Those parts, together with passes and propagation, are now recomputed
+  every 2 minutes. Hits, MeshCore and notices still refresh every 15 s.
+- Self-tests 172 and 179 adjusted.
+
 ## 1.8.127 – 2026-12-06
 
 - Fix overview frozen on an old state (stations and MeshCore "1 h ago", passes still "in the sky" long after they
