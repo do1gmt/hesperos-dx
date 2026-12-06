@@ -157,6 +157,23 @@ def drives():
                     "size_gb": round(int(node.get("size") or 0) / 1e9, 1), "model": (disk.get("model") or "").strip(),
                     "mounted_at": node.get("mountpoint") or "", "supported": node["fstype"] in FS_OK,
                     "path": node.get("path") or ""})
+        mp = node.get("mountpoint")
+        if mp:                                          # eingehängt: Belegung und Zustand (1.8.111)
+            try:
+                du = shutil.disk_usage(mp)
+                res[-1].update(free_gb=round(du.free / 1e9, 1), used_pct=round(100 * du.used / du.total) if du.total else None)
+            except OSError:
+                pass
+            res[-1]["readonly"] = mp in ro
+
+    ro = set()
+    try:
+        for ln in Path("/proc/mounts").read_text().splitlines():
+            f = ln.split()
+            if len(f) >= 4 and "ro" in f[3].split(","):
+                ro.add(f[1].replace("\\040", " "))
+    except OSError:
+        pass
 
     for d in tree:
         if d.get("name") == rootd or d.get("type") != "disk" or str(d.get("name", "")).startswith(("loop", "zram", "ram")):

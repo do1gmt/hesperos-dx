@@ -184,16 +184,16 @@ def ping_text(msg, p, en=False, now=None, grid="", km=None):
 
 
 def help_text(c, p, en=False):
-    """Kurzinfo (1.8.103): Name des Nodes, Locator, Sendedaten, was !ping liefert, die übrigen Befehle."""
-    T = (lambda de, e: e) if en else (lambda de, e: de)
+    """Kurzinfo (1.8.103, gekürzt 1.8.111): Locator, Sendedaten, Befehle – ohne „Hesperos“ und ohne Node-Namen (beides
+    zeigt die App schon als Absender), damit es in eine Nachricht passt und wenig Sendezeit braucht."""
     dec = (lambda v: f"{v:g}") if en else (lambda v: f"{v:g}".replace(".", ","))
     n = (p.get("node") or (lambda: {}))() or {}
-    parts = [T("Hesperos-Bot", "Hesperos bot") + (f" {n['name']}" if n.get("name") else "")]
+    parts = []
     if p.get("grid"):
         parts.append(p["grid"])
     radio = []
     if n.get("freq_mhz"):
-        radio.append(f"{dec(round(n['freq_mhz'], 3))} MHz")
+        radio.append(dec(round(n["freq_mhz"], 3)))
     if n.get("sf"):
         radio.append(f"SF{n['sf']}")
     if n.get("bw_khz"):
@@ -201,16 +201,25 @@ def help_text(c, p, en=False):
     if n.get("cr"):
         radio.append(f"CR{n['cr']}")
     if n.get("tx_power") is not None:
-        radio.append(f"{n['tx_power']} dBm")
+        radio.append(f"{n['tx_power']}dBm")
     if radio:
         parts.append(" ".join(radio))
     names = {"ping": "!ping", "status": "!status", "sat": "!sat", "wx": "!wx" if en else "!wetter", "dx": "!dx"}
+    cmds = [names[x] for x in c["commands"]]
+    if cmds:
+        parts.append(" ".join(cmds))
     if "ping" in c["commands"]:
-        parts.append(T("!ping = Signalbericht (SNR, RSSI, Weg, Entfernung)", "!ping = signal report (SNR, RSSI, path, distance)"))
-    rest = [names[x] for x in c["commands"] if x != "ping"]
-    if rest:
-        parts.append(T("dazu ", "also ") + " ".join(rest))
+        parts.append("!ping = SNR/RSSI/" + ("path/km" if en else "Weg/km"))
     return " · ".join(parts)
+
+
+def hops_text(msg, en=False):
+    """„direkt“ / „2 Hops“ – wie weit die Anfrage kam (1.8.111), oder ""."""
+    rx = msg.get("rx") or {}
+    h = rx.get("hops") if rx else msg.get("hops")
+    if h is None:
+        return ""
+    return ("direct" if en else "direkt") if h == 0 else f"{h} Hop" + ("" if h == 1 else "s")
 
 
 def answer(cmd, msg, c, p, en=False):
@@ -230,7 +239,7 @@ def answer(cmd, msg, c, p, en=False):
         s = p["status"]() or {}
         act = {"idle": T("Bereit", "Ready"), "scan": T("Scan läuft", "scanning"), "live": T("Live-Empfang", "Live"),
                "sat": T("Überflug läuft", "pass recording")}.get(s.get("activity"), s.get("activity") or "?")
-        out = [f"Hesperos: {act}"]
+        out = [act] + ([hops_text(msg, en)] if hops_text(msg, en) else [])
         if s.get("next_scan"):
             out.append(T("nächster Scan ", "next scan ") + _hm(s["next_scan"]))
         ps = p["passes"](1)

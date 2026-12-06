@@ -678,12 +678,13 @@ def check_backup_target(st):
 
 
 def check_auth(st):
-    """Dashboard ohne Passwort: einmal ein ruhiger Hinweis. Quittiert bleibt er still (gewolltes offenes Netz)."""
+    """Dashboard ohne Passwort: deutlicher Hinweis (seit 1.8.111 gelb statt blau – ging zwischen den anderen unter),
+    ohne Benachrichtigung. Quittiert bleibt er still (gewolltes offenes Netz)."""
     import auth as AUTH
     if AUTH.enabled():
         NT.clear("auth_none", "Passwort gesetzt")
         return
-    NT.raise_("auth_none", "info", "system", "Dashboard ohne Passwort",
+    NT.raise_("auth_none", "warn", "system", "Dashboard ohne Passwort",
               "Jeder in deinem Netz kann Einstellungen ändern, WLAN eintragen, Updates starten und den Pi neu starten.",
               fix="Einstellungen → Zugangsschutz: Passwort setzen. Ist das so gewollt (abgeschottetes Netz), "
                   "den Hinweis quittieren – er kommt dann nicht wieder.", notify=False)

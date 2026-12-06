@@ -631,7 +631,11 @@ when moving to a new one) can be checked and restored directly from the list.
 (installed by the update). Choose the type, enter address, port (fixed list), user, password and folder; *Check and
 use* creates the folder, writes a small test file and deletes it again – only then is the target taken. *Check
 connection* repeats this test later. The backup is streamed straight to the server (`rclone rcat`, first as
-`….part`, renamed when complete) – nothing is written to the SD card. Old backups beyond *keep* are deleted on the
+`….part`, renamed when complete) – nothing is written to the SD card. Exception Nextcloud: rclone cannot stream to
+WebDAV without knowing the size and keeps the whole backup in a temporary file first. That file goes onto the
+mounted backup USB stick if there is one, otherwise onto the SD card (`data/.rclone-spool`, deleted after the
+upload) – never into `/tmp`, which lives in RAM on the Pi. If there is not enough room for the backup plus 200 MB,
+the backup stops before it starts and says so. Old backups beyond *keep* are deleted on the
 server, the list on the dashboard is refreshed at most every 10 minutes, and a backup from the server is fetched
 and checked with *Check …* like one from a stick. *Don't check certificate* (FTPS, Nextcloud) is for a FRITZ!Box
 or an own server with a self-signed certificate; for Nextcloud an app password (Settings → Security) is
@@ -785,11 +789,12 @@ and restarts the server.
 / `!test` (a signal report: SNR and RSSI as the Pi heard it, hops with the names of the repeaters in between, the Pi's
 locator from *Settings → Station* (6 characters) and the distance if the sender's node announces a position, flood
 or direct route, time in transit and time received – e.g. `pong DL1ABC · SNR +6,5 dB · RSSI -98 dBm · 2 Sprünge über
-Rpt Hesselberg>KATIT R3 · Flood · 3 s unterwegs · empfangen 21:40z`), `!status` (what Hesperos is doing, next scan and pass), `!sat` /
+Rpt Hesselberg>KATIT R3 · Flood · 3 s unterwegs · empfangen 21:40z`), `!status` (what Hesperos is doing, how many hops the request took, next scan and pass), `!sat` /
 `!pass` (next 3 passes), `!wetter` / `!wx` (radio weather from afu.tools, if switched on), `!dx` (DX stations heard
-in the last 24 h, `*` = new for the logbook) and `help` / `hilfe` / `info` / `?` (with or without `!`): a short info
-with the node name, the locator, the radio data (frequency, SF, bandwidth, CR, TX power), what `!ping` returns and
-the other commands – if needed as two messages. Each command can be switched off. It answers
+in the last 24 h, `*` = new for the logbook) and `help` / `hilfe` / `info` / `?` (with or without `!`): one short
+message with the locator, the radio data (frequency in MHz, SF, bandwidth, CR, TX power), the commands and what
+`!ping` returns – without the node name, which the app already shows as the sender (e.g. `JN59hh · 869,618 SF8
+BW62,5 CR8 10dBm · !ping !status !sat !wetter !dx · !ping = SNR/RSSI/Weg/km`). Each command can be switched off. It answers
 direct messages only, or in addition in one channel you choose (the answer goes into that channel). Answers are in
 the dashboard language with times in UTC; at most one answer per sender and command per minute and 10 in 10
 minutes overall; own messages and notice board posts are never answered. It runs on the companion node that is

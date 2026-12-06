@@ -1,5 +1,29 @@
 # Changelog
 
+## 1.8.111 – 2026-12-06
+
+- Fix backup to Nextcloud: rclone cannot stream to WebDAV and kept the whole backup in `/tmp` – in RAM on the Pi.
+  After about 400 MB it failed with "no space left", the Pi swapped hard, and the message wrongly blamed the server.
+  The temporary file now goes onto the mounted backup USB stick, or else onto the SD card. If there is not enough room, the backup stops
+  before it starts with a clear message. A full temporary store is reported as such, not as "no space on the server".
+- Fix "Back up now": the time stopped (e.g. at 0:58) and no result appeared when one status request hung. Requests
+  now have a 10 s limit and are retried, and the clock keeps running in the browser.
+- Backup target: when backups do not go to a USB stick (network share, server/cloud), the target line is highlighted.
+  The active target (stick, share, server) has a green frame. Each drive shows free space, how full it is and its state
+  ("OK", or "read-only – check the file system").
+- MeshCore sub-tab missing: the MeshCore data are now loaded once when the page opens and every minute while the card
+  is still hidden. Before, the sub-tab only appeared when the page came to "Heard" by one particular route.
+- Answer bot: `help` is one short message without "Hesperos" and without the node name (the app shows the sender
+  already); `!status` starts with the state and the number of hops the request took.
+- Logbook → Awards: an opened "missing" / "worked, not confirmed" list no longer folds up by itself on the next refresh.
+- "Dashboard without password" is a yellow warning now (was a blue info that got lost among the others).
+- MeshCore: "Send advert" buttons stand out; the message, node and advert tables have alternating row shades.
+- Wi-Fi "Recent outages": the entries are translated in the English dashboard.
+- PSK Reporter – last report: hovering over a locator shows distance and bearing from your locator.
+- WSJT-X test packet after a restart: the last reported frequency lives in RAM and was gone, so the test went to
+  20 m and OpenHamClock cleared its list. It now uses the band of the last FT8 hit in the database.
+- Self-test 163.
+
 ## 1.8.110 – 2026-12-06
 
 - Wi-Fi: a check no longer counts as "no answer" just because the router ignores pings. When the pings get no reply,

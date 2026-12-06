@@ -150,6 +150,8 @@ def _why(err):
     if len(e) > 160:
         e = "…" + e[-160:].split(" ", 1)[-1]
     low = err.lower()
+    if "rclone-spool" in low and "no space" in low:
+        return f"Zwischenspeicher auf dem Pi voll ({e})"
     for pat, txt in (("530", "Anmeldung abgelehnt – Benutzer oder Passwort falsch"),
                      ("401", "Anmeldung abgelehnt – Benutzer oder App-Passwort falsch"),
                      ("unable to authenticate", "Anmeldung abgelehnt – Benutzer oder Passwort falsch"),
@@ -193,14 +195,52 @@ def test(t):
     return None
 
 
-def upload(write, name, t, timeout=6 * 3600):
+# Arten, bei denen rclone die Sicherung nicht durchreichen kann (WebDAV: Größe muss vorher feststehen) und sie erst
+# ganz zwischenspeichert – sonst in /tmp, das auf dem Pi im Arbeitsspeicher liegt (1.8.111: „no space left“ nach
+# gut 400 MB, der Pi lagerte aus, das Dashboard hing)
+SPOOLING = ("nextcloud",)
+SPOOL_RESERVE = 200 * 1024 * 1024
+USB_MP = Path("/mnt/hesperosdx-usb")
+
+
+def spool_dir(need, candidates=None):
+    """Ort für den Zwischenspeicher: der Sicherungs-Stick, wenn eingehängt, sonst die Speicherkarte – der erste mit
+    genug Platz (Größe der Sicherung + 200 MB Reserve). Alte Reste eines abgebrochenen Laufs werden gelöscht.
+    Rückgabe (Pfad, None) oder (None, Fehlertext)."""
+    if candidates is None:
+        candidates = ([USB_MP / ".hesperosdx-spool"] if os.path.ismount(USB_MP) else []) + [BASE / "data" / ".rclone-spool"]
+    best = None
+    for c in candidates:
+        try:
+            c.mkdir(parents=True, exist_ok=True)
+            for old in c.glob("rclone-spool*"):
+                old.unlink(missing_ok=True)
+            free = shutil.disk_usage(c).free
+        except OSError:
+            continue
+        if free >= need + SPOOL_RESERVE:
+            return c, None
+        best = max(best or 0, free)
+    gb = lambda b: f"{b / 1e9:.1f}".replace(".", ",")
+    return None, (f"Nextcloud braucht die Sicherung erst als Datei auf dem Pi ({gb(need)} GB), frei sind nur "
+                  f"{gb(best or 0)} GB – weniger Bausteine wählen oder einen USB-Stick zum Zwischenspeichern anstecken")
+
+
+def upload(write, name, t, timeout=6 * 3600, need=0):
     """Sicherung direkt hochladen: write(fileobj) schreibt das tar.gz in die Leitung zu rclone. Erst „.part“, dann
-    umbenennen. Rückgabe (Größe in Bytes, Rückgabe von write)."""
+    umbenennen. need: ungefähre Größe (für den Zwischenspeicher bei Nextcloud). Rückgabe (Größe in Bytes, Rückgabe
+    von write)."""
     d = host_dir(t)
+    env = None
+    if t.get("rtype") in SPOOLING:
+        sd, why = spool_dir(int(need or 0))
+        if not sd:
+            raise RuntimeError(why)
+        env = dict(os.environ, TMPDIR=str(sd))
     _mkdirs(d)
     part = f"{REMOTE}:{d}/{name}.part"
     p = subprocess.Popen(["rclone", "--config", str(CONF), "--contimeout", "15s", "--timeout", "120s", "-q", "rcat", part],
-                         stdin=subprocess.PIPE, stderr=subprocess.PIPE)
+                         stdin=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
     count = [0]
 
     class Counter:
@@ -223,7 +263,16 @@ def upload(write, name, t, timeout=6 * 3600):
         except BrokenPipeError:
             pass
     err = p.stderr.read().decode("utf-8", "replace")
-    if p.wait(timeout=timeout) != 0:
+    rc = p.wait(timeout=timeout)
+    if env:                                              # Zwischenspeicher: Reste und den leeren Ordner wegräumen
+        sd = Path(env["TMPDIR"])
+        for old in sd.glob("rclone-spool*"):
+            old.unlink(missing_ok=True)
+        try:
+            sd.rmdir()
+        except OSError:
+            pass
+    if rc != 0:
         try:
             _rc(["deletefile", part], timeout=60)
         except Exception:

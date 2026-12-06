@@ -44,6 +44,16 @@ KEEP_S = 120                       # so lange werden Dekodierungen bei Netzausfa
 HEARTBEAT_S = 15
 IDENT_KEEP_S = 900                 # Kennungen (je Band) so lange mit Heartbeats wach halten
 TEST_DIAL = (14_074_000, "FT8")    # Testpaket, wenn noch nie etwas gemeldet wurde
+FT8_DIALS = (1_840_000, 3_573_000, 5_357_000, 7_074_000, 10_136_000, 14_074_000, 18_100_000, 21_074_000, 24_915_000,
+             28_074_000, 50_313_000, 144_174_000)
+
+
+def dial_of(rf_hz):
+    """FT8-Dialfrequenz zu einer gehörten Frequenz (Signal liegt 0–4 kHz darüber) – oder None."""
+    for d in FT8_DIALS:
+        if 0 <= float(rf_hz) - d <= 4000:
+            return d
+    return None
 try:
     LAST = _RD.path("wsjtx_last.json")
 except Exception:
@@ -357,7 +367,7 @@ def flush(timeout=3.0):
 TEST_TEXT = "HESPEROS TEST"
 
 
-def test(targets_text, ident="Hesperos DX"):
+def test(targets_text, ident="Hesperos DX", fallback=None):
     """„Testpaket senden“: Heartbeat, Status und eine Dekodierung direkt (ohne Warteschlange) – Ergebnis je Ziel.
     Auf der zuletzt gemeldeten Dial-Frequenz (sonst 20 m): ein fremdes Band ließe OpenHamClock seine Liste leeren –
     samt Testpaket, zwei Sekunden später."""
@@ -365,7 +375,17 @@ def test(targets_text, ident="Hesperos DX"):
     s = Sender.__new__(Sender)
     s.addr_cache, s.sock = {}, None
     c = cfg()
-    dial, mode = last_dial() or TEST_DIAL
+    # Nach einem Neustart ist der RAM-Ordner leer: dann das Band des letzten FT8-Treffers (fallback, 1.8.111) –
+    # sonst sprang der Test auf 20 m und OpenHamClock leerte seine Liste beim nächsten echten Paket
+    got = last_dial()
+    if not got and fallback:
+        try:
+            got = fallback()
+        except Exception:
+            got = None
+        if got:
+            _remember_dial(*got)
+    dial, mode = got or TEST_DIAL
     mode = mode if mode in MODE_CHAR else "FT8"
     ident = ident_for(dict(c, ident=ident), dial)
     for tg in parse_targets(targets_text):

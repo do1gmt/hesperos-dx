@@ -4293,7 +4293,18 @@ class Handler(BaseHTTPRequestHandler):
                 write_json(SETTINGS, st)
                 APPLOG.log("INFO", "webapp", "wsjtx_udp_set", enabled=c.get("enabled"), targets=c.get("targets"),
                            per_band=c.get("per_band", True) is not False)
-                res = WX.test(c["targets"], c.get("ident") or "Hesperos DX") if data.get("test") and c.get("targets") else None
+                def _last_ft8():                         # Band des letzten FT8-Treffers (nach einem Neustart)
+                    db = db_connect()
+                    try:
+                        for r in db.execute("SELECT rf_hz FROM peak WHERE lower(mode)='ft8' ORDER BY id DESC LIMIT 20"):
+                            d = WX.dial_of(r["rf_hz"])
+                            if d:
+                                return d, "FT8"
+                    finally:
+                        db.close()
+                    return None
+                res = WX.test(c["targets"], c.get("ident") or "Hesperos DX", fallback=_last_ft8) \
+                    if data.get("test") and c.get("targets") else None
                 return self.send_json({"ok": True, "config": WX.cfg(), "test": res})
             if path == "/api/hold":
                 # nach Stromausfall: „Weiterlaufen lassen“ bzw. Einstellung „anhalten“/„weiterlaufen“

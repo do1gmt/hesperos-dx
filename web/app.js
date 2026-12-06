@@ -2126,7 +2126,13 @@
   $('setResults').addEventListener('click', e => { const b = e.target.closest('[data-sethit]'); if (b) setJump(setHits[Number(b.dataset.sethit)]); });
 
   $('subTabs').addEventListener('click', e => { const b = e.target.closest('[data-sview]'); if (b) showView(b.dataset.sview, b.dataset.ssub || null); });
-  setInterval(() => { renderSubTabs(); applySub(curView, curSub); }, 10000);   // Karten, die erst ihre Daten ein-/ausblenden
+  setInterval(() => {
+    renderSubTabs(); applySub(curView, curSub);
+    // MeshCore-Karte noch verborgen: jede Minute nachsehen, ob ein Node da ist – sonst fehlte der Unterreiter,
+    // wenn die Seite auf einem anderen Weg nach „Gehört“ kam (1.8.111)
+    if ($('panel-mesh').hidden && $('panel-meshsrv').hidden && Date.now() - meshLoadedAt > 60000) loadMesh();
+  }, 10000);
+  setTimeout(() => { if (!meshLoadedAt) loadMesh(); }, 1500);   // Karten, die erst ihre Daten ein-/ausblenden
   function showView(name, sub) {
     if (!VIEW_MAIN[name]) name = 'overview';
     const subs = subsOf(name), mem = subMem();
@@ -3087,6 +3093,12 @@
     $('prSum').textContent = `· ${esc(d.band)}`;
     cardStatus('panel-prop', d.band);
   }
+  // Liste neu zeichnen, ohne aufgeklappte Teile (<details data-k>) wieder zuzuklappen (1.8.111)
+  function keepOpenHTML(el, html) {
+    const open = new Set([...el.querySelectorAll('details[data-k][open]')].map(x => x.dataset.k));
+    el.innerHTML = html;
+    if (open.size) el.querySelectorAll('details[data-k]').forEach(x => { if (open.has(x.dataset.k)) x.open = true; });
+  }
   // ---------- Diplome und Contests laut Logbuch (1.8.92) ----------
   const AW_WHAT = { dxcc: ['Länder', 'entities'], '5bdxcc': ['Länder je Band (80/40/20/15/10 m)', 'entities per band (80/40/20/15/10 m)'], waz: ['CQ-Zonen', 'CQ zones'],
                     wac: ['Kontinente', 'continents'], was: ['US-Staaten', 'US states'] };
@@ -3094,18 +3106,18 @@
     let d; try { d = await api('/api/logbook/awards'); } catch (e) { return; }
     if (!d.active) return;
     const fmt = n => Number(n || 0).toLocaleString(I18N.locale);
-    $('awList').innerHTML = d.awards.map(a => {
+    keepOpenHTML($('awList'), d.awards.map(a => {
       const what = AW_WHAT[a.id] ? AW_WHAT[a.id][EN ? 1 : 0] : (EN ? 'grid squares' : 'Locator-Felder');
       const pw = Math.min(100, 100 * a.worked / a.target), pc = Math.min(100, 100 * a.confirmed / a.target);
       const heard = (a.heard || []).length ? `<div class="aw-heard"><span class="muted">${EN ? 'heard now:' : 'gerade gehört:'}</span>${a.heard.map(h => `<span class="badge wl-new" title="${esc(h.calls.join(', '))}">${esc(h.label)}</span>`).join('')}</div>` : '';
-      const miss = a.missing && a.missing.length && a.missing.length <= 60 ? `<details><summary>${EN ? 'missing' : 'fehlt'} (${a.missing.length})</summary><span class="mono no-i18n">${esc(a.missing.join(' · '))}</span></details>` : '';
-      const unc = (a.unconfirmed || []).length ? `<details><summary>${EN ? 'worked, not confirmed' : 'gearbeitet, nicht bestätigt'} (${a.worked - a.confirmed})</summary><span class="mono no-i18n">${esc(a.unconfirmed.join(' · '))}${a.worked - a.confirmed > a.unconfirmed.length ? ' …' : ''}</span></details>` : '';
+      const miss = a.missing && a.missing.length && a.missing.length <= 60 ? `<details data-k="${esc(a.id)}-miss"><summary>${EN ? 'missing' : 'fehlt'} (${a.missing.length})</summary><span class="mono no-i18n">${esc(a.missing.join(' · '))}</span></details>` : '';
+      const unc = (a.unconfirmed || []).length ? `<details data-k="${esc(a.id)}-unc"><summary>${EN ? 'worked, not confirmed' : 'gearbeitet, nicht bestätigt'} (${a.worked - a.confirmed})</summary><span class="mono no-i18n">${esc(a.unconfirmed.join(' · '))}${a.worked - a.confirmed > a.unconfirmed.length ? ' …' : ''}</span></details>` : '';
       const bands = a.bands ? `<table class="aw-bands"><tr><th></th>${a.bands.map(b => `<th>${esc(b.band)}</th>`).join('')}</tr>`
         + `<tr><td>${EN ? 'worked' : 'gearbeitet'}</td>${a.bands.map(b => `<td>${b.worked}</td>`).join('')}</tr><tr><td>${EN ? 'confirmed' : 'bestätigt'}</td>${a.bands.map(b => `<td>${b.confirmed}</td>`).join('')}</tr></table>` : '';
       return `<div class="aw-row${a.done ? ' done' : ''}"><div class="aw-head"><span><b class="no-i18n">${esc(a.name)}</b> <small class="muted">${esc(what)}</small></span>`
         + `<span class="aw-num">${fmt(a.confirmed)} / ${fmt(a.target)} ${EN ? 'confirmed' : 'bestätigt'} · ${fmt(a.worked)} ${EN ? 'worked' : 'gearbeitet'}</span></div>`
         + `<div class="aw-bar" title="${Math.round(pc)} %"><i class="w" style="width:${pw}%"></i><i class="c" style="width:${pc}%"></i></div>${heard}${bands}${miss}${unc}</div>`;
-    }).join('') || `<p class="muted">${EN ? 'No QSOs yet.' : 'Noch keine QSOs.'}</p>`;
+    }).join('') || `<p class="muted">${EN ? 'No QSOs yet.' : 'Noch keine QSOs.'}</p>`);
     const c = d.contests || {};
     $('awContests').innerHTML = !c.on ? `<p class="hint">${EN ? 'Switch on the contest and DX calendar under Settings → Services & sharing → afu.tools to see contests on your bands here.' : 'Den Contest- und DX-Kalender unter Einstellungen → Dienste & Teilen → afu.tools einschalten – dann stehen hier die Contests auf deinen Bändern.'}</p>`
       : (c.contests.length ? c.contests.map(x => `<div class="cal-row${x.running ? ' cal-now' : ''}"><span class="cal-when mono-num">${x.running ? `<b>${EN ? 'now' : 'jetzt'}</b> · ${EN ? 'until' : 'bis'} ${calTime(x.end)}` : calTime(x.start)}</span>`
@@ -3415,7 +3427,7 @@
             <div class="mesh-set-row"><label class="field"><span>${EN ? 'Owner info' : 'Angaben zum Betreiber'}</span><textarea class="sv-owner" rows="2" maxlength="119"></textarea></label><button type="button" class="btn" data-sv="owner">${EN ? 'Save' : 'Speichern'}</button></div>
             ${room ? `<div class="mesh-set-row"><label class="field"><span>${EN ? 'Guest password (to read and write)' : 'Gast-Passwort (lesen und schreiben)'}</span><input type="password" class="sv-pw" maxlength="15" autocomplete="new-password"></label><button type="button" class="btn" data-sv="pw">${EN ? 'Set' : 'Setzen'}</button></div>
             <label class="check"><input type="checkbox" class="sv-ro"> ${EN ? 'others without password may read (read-only guests)' : 'ohne Passwort nur lesen erlaubt (Gäste)'}</label>` : ''}
-            <div class="actions"><button type="button" class="btn" data-sv="advert">${EN ? 'Send advert' : 'Advert versenden'}</button><button type="button" class="btn" data-sv="acl">${EN ? 'Access list' : 'Zugriffsliste'}</button><button type="button" class="btn btn-danger" data-sv="reboot">${EN ? 'Restart' : 'Neu starten'}</button></div>
+            <div class="actions"><button type="button" class="btn btn-primary" data-sv="advert">${EN ? 'Send advert' : 'Advert versenden'}</button><button type="button" class="btn" data-sv="acl">${EN ? 'Access list' : 'Zugriffsliste'}</button><button type="button" class="btn btn-danger" data-sv="reboot">${EN ? 'Restart' : 'Neu starten'}</button></div>
             <div class="sv-acl"></div>
           </details>
           ${room ? `<h4 class="sub">${EN ? 'Notice board' : 'Schwarzes Brett'}</h4><p class="hint sv-login"></p>
@@ -3590,7 +3602,9 @@
     catch (e) { note($('meshBotNote'), 'Fehler: ' + e.message, true); }
   }
   $('meshBotBox').addEventListener('change', meshBotSave);
+  let meshLoadedAt = 0;
   async function loadMesh() {
+    meshLoadedAt = Date.now();
     let d; try { d = await api(`/api/mesh?limit=${meshPage.per}&offset=${meshPage.offset}&chan=${encodeURIComponent($('meshChan').value)}&nlimit=${meshNodesPage.per}&noffset=${meshNodesPage.offset}&alimit=${meshAdvPage.per}&aoffset=${meshAdvPage.offset}`); } catch (e) { return; }
     const st = d.status, me = st.self || {}, dev = st.device || {};
     // ohne Node und ohne Daten bleibt die Karte weg (nicht jeder Pi hat einen)
@@ -4188,7 +4202,12 @@
       || `<tr><td colspan="3" class="muted">${d.helper ? '–' : (EN ? 'Not available yet – install the update once.' : 'Noch nicht verfügbar – einmal das Update einspielen.')}</td></tr>`;
     const fmt = t => tfmt(t, { date: true });
     const bl = d.blips ? `<div class="muted">${EN ? `Short dropouts today: ${d.blips.n} (last ${tfmt(d.blips.last, { date: false })}) – under 2 min, not reported` : `Kurze Aussetzer heute: ${d.blips.n} (zuletzt ${tfmt(d.blips.last, { date: false })}) – unter 2 min, ohne Meldung`}</div>` : '';
-    $('wifiLog').innerHTML = ((d.log || []).length ? (d.log || []).map(x => `<div>${fmt(x.from)} · ${x.minutes} min · ${esc(x.fixed_by)}</div>`).join('')
+    // gespeichert wird der deutsche Text – auf Englisch übersetzen (1.8.111)
+    const FIX_EN = { 'von selbst wieder verbunden': 'reconnected by itself', 'neu verbunden': 'reconnected',
+                     'WLAN aus- und wieder eingeschaltet': 'Wi-Fi switched off and on', 'Netzwerkdienst neu gestartet': 'network service restarted',
+                     'WLAN-Treiber neu geladen': 'Wi-Fi driver reloaded' };
+    const fixTxt = t => EN ? (FIX_EN[t] || t) : t;
+    $('wifiLog').innerHTML = ((d.log || []).length ? (d.log || []).map(x => `<div>${fmt(x.from)} · ${x.minutes} min · ${esc(fixTxt(x.fixed_by))}</div>`).join('')
       : (EN ? 'No outage recorded.' : 'Kein Ausfall aufgezeichnet.')) + bl;
   }
   $('wifiAdapterMode').addEventListener('change', async () => {
@@ -4563,12 +4582,16 @@
   // ---------- System: zuletzt an PSK Reporter gemeldet ----------
   async function loadPsk() {
     let d; try { d = await api('/api/pskreporter'); } catch (e) { return; }
+    // Maus über dem Locator: Entfernung und Richtung vom eigenen Locator (1.8.111)
+    const me = settings?.my_locator ? gridToLatLon(settings.my_locator) : null;
+    const pskDistTitle = g => { const p = me && g ? gridToLatLon(g) : null; if (!p) return '';
+      const db = distBearing(me, p); return ` title="${db.km.toLocaleString(I18N.locale)} km · ${db.deg}°" style="cursor:help;text-decoration:underline dotted"`; };
     const L = d.last, utc = t => tfmt(t, { date: false, sec: true, label: false });
     const sinceTxt = t => { const m = Math.round((Date.now() / 1000 - t) / 60); return m < 60 ? `vor ${m} min` : `vor ${Math.round(m / 60)} h`; };
     $('pskWhen').textContent = L ? `· ${tfmt(L.t, { date: true })} (${sinceTxt(L.t)}) · ${L.spots} Spots` : '';
     $('pskList').innerHTML = L && L.list && L.list.length ? L.list.slice(0, 15).map(x => `<tr><td><b class="no-i18n">${esc(x.call)}</b></td>`
       + `<td class="mono-num">${(x.freq_hz / 1e6).toFixed(6)}</td><td>${esc(x.band || '')}</td><td>${esc(x.mode)}</td>`
-      + `<td class="mono-num">${x.snr != null ? (x.snr > 0 ? '+' : '') + Math.round(x.snr) + ' dB' : '–'}</td><td class="no-i18n">${esc(x.grid || '')}</td>`
+      + `<td class="mono-num">${x.snr != null ? (x.snr > 0 ? '+' : '') + Math.round(x.snr) + ' dB' : '–'}</td><td class="no-i18n"${pskDistTitle(x.grid)}>${esc(x.grid || '')}</td>`
       + `<td class="mono-num">${utc(x.t)}</td><td>${esc(x.antenna || '')}</td></tr>`).join('')
       : '<tr><td colspan="8" class="muted">Noch nichts gemeldet.</td></tr>';
     cardStatus('panel-psk', !d.enabled ? (EN ? 'off' : 'aus') : L ? '' : (EN ? 'nothing sent yet' : 'noch nichts gemeldet'),
@@ -4665,15 +4688,33 @@
   // „Jetzt sichern“ läuft auf dem Pi im Hintergrund (1.8.95); hier: Knopf mit Sanduhr, Laufzeit, dann das Ergebnis
   let bkNowTimer = null;
   const bkMs = sec => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+  // Abfrage mit Zeitlimit (1.8.111): hing eine Anfrage (Pi lagerte aus), blieb die Uhr stehen und es kam nie ein Ergebnis
+  let bkNowT0 = 0;
+  function bkPoll(ms) {
+    clearTimeout(bkNowTimer);
+    bkNowTimer = setTimeout(async () => {
+      const ac = new AbortController(), kill = setTimeout(() => ac.abort(), 10000);
+      let n = null;
+      try { n = await api('/api/backup/now', { signal: ac.signal }); } catch (e) { /* gleich noch einmal */ }
+      clearTimeout(kill);
+      if (n) bkNowShow(n);
+      else { bkNowTick(); bkPoll(3000); }
+    }, ms);
+  }
+  function bkNowTick() {                 // Laufzeit im Browser weiterzählen, auch wenn der Pi gerade nicht antwortet
+    const sec = bkNowT0 ? Math.max(0, Math.round((Date.now() - bkNowT0) / 1000)) : 0;
+    note($('abNote'), (EN ? 'backing up … ' : 'sichere … ') + bkMs(sec) + (EN ? ' – may take a few minutes' : ' – kann einige Minuten dauern'));
+  }
   function bkNowShow(n) {
     clearTimeout(bkNowTimer); bkNowTimer = null;
     if (!n) return;
     $('abNow').disabled = !!n.running; $('abNow').classList.toggle('busy', !!n.running);
     if (n.running) {
-      note($('abNote'), (EN ? 'backing up … ' : 'sichere … ') + bkMs(n.elapsed || 0) + (EN ? ' – may take a few minutes' : ' – kann einige Minuten dauern'));
-      bkNowTimer = setTimeout(async () => { try { bkNowShow(await api('/api/backup/now')); } catch (e) { bkNowTimer = setTimeout(() => bkNowShow(n), 3000); } }, 1500);
+      bkNowT0 = Date.now() - 1000 * (n.elapsed || 0);
+      bkNowTick();
+      bkPoll(1500);
     } else if (bkNowWatch) {
-      bkNowWatch = false;
+      bkNowWatch = false; bkNowT0 = 0;
       if (n.error) note($('abNote'), 'Fehler: ' + n.error, true);
       else if (n.result) note($('abNote'), `✓ gesichert: ${n.result.file} (${fmtSize(n.result.size || 0)})`);
       loadBackup();
@@ -4724,6 +4765,10 @@
     }
     else tgt = 'Noch kein Ziel gewählt.';
     $('stoTarget').innerHTML = tgt;
+    // Sicherung geht nicht auf einen USB-Stick: deutlich zeigen, wohin (1.8.111); aktives Ziel grün umrandet
+    $('stoTarget').classList.toggle('sto-elsewhere', t.kind === 'nas' || t.kind === 'remote');
+    $('stoNasBox').classList.toggle('sto-active', t.kind === 'nas' && !!n.mounted);
+    $('stoRemBox').classList.toggle('sto-active', t.kind === 'remote' && !!(d.remote || {}).rclone && !(d.remote || {}).error);
     remRender(d);
     const drv = d.drives || [];
     $('stoDrives').innerHTML = !d.helper ? '' : drv.length ? drv.map(x => {
@@ -4735,7 +4780,10 @@
       else if (!x.supported) act = `<span class="muted">${esc(x.fs_name)} wird nicht unterstützt</span>`;
       else if (x.mounted_at && !mine) act = `<span class="muted">eingehängt unter ${esc(x.mounted_at)}</span>`;
       else act = `<button class="btn btn-small" type="button" data-sto="usb" data-uuid="${esc(x.uuid)}">Für Sicherungen verwenden</button>`;
-      return `<div class="sto-drive"><span><b class="no-i18n">${name}</b> <small class="muted">${esc(x.fs_name)} · ${x.size_gb} GB</small></span> ${act}</div>`;
+      const fill = x.free_gb != null ? ` · ${x.free_gb} GB ${EN ? 'free' : 'frei'}${x.used_pct != null ? ` (${x.used_pct} % ${EN ? 'used' : 'belegt'})` : ''}` : '';
+      const state = x.readonly ? ` · <span class="warn-text">${EN ? 'read-only – check the file system' : 'nur lesbar – Dateisystem prüfen'}</span>`
+        : x.mounted_at || (mine && u.mounted) ? ` · <span class="ok-text">${EN ? 'OK' : 'in Ordnung'}</span>` : '';
+      return `<div class="sto-drive${mine && u.mounted ? ' sto-active' : ''}"><span><b class="no-i18n">${name}</b> <small class="muted">${esc(x.fs_name)} · ${x.size_gb} GB${fill}${state}</small></span> ${act}</div>`;
     }).join('') : '<p class="hint">Kein USB-Stick und keine USB-Festplatte erkannt – einstecken, die Liste aktualisiert sich von selbst.</p>';
     $('stoNasSum').textContent = t.kind === 'nas' ? (n.mounted ? '· verbunden' : '· nicht erreichbar') : '';
     if (t.kind === 'nas' && !document.activeElement.closest?.('#stoNasBox')) { $('nasShare').value = t.share || ''; $('nasUser').value = t.user || ''; }

@@ -3110,7 +3110,7 @@ assert any(a[2] == "foreign_request_blocked" for a, k in logs)
 srv.shutdown()
 # kein Passwort: ruhiger Hinweis, quittiert bleibt er still, mit Passwort weg
 AUTH.enabled = lambda: False
-H.check_auth({}); n = NT._load()["auth_none"]; assert n["active"] and n["level"] == "info" and n["en"]["title"] == "Dashboard without password"
+H.check_auth({}); n = NT._load()["auth_none"]; assert n["active"] and n["level"] == "warn" and n["en"]["title"] == "Dashboard without password"
 NT.ack("auth_none"); m0 = os.stat(NT.FILE).st_mtime_ns; time.sleep(0.05)
 H.check_auth({}); assert NT._load()["auth_none"]["acked"] and os.stat(NT.FILE).st_mtime_ns == m0   # unverändert: nicht geschrieben
 AUTH.enabled = lambda: True
@@ -6278,25 +6278,28 @@ pkt = bytes([0x01 | (2 << 2), 0x02, 0xA1, 0xB2]) + b"payload"                   
 assert ME.parse_header(pkt) == {"route": "flood", "path": ["a1", "b2"]}
 ME._RXTXT.clear(); ME._RXTXT.append(dict(ME.parse_header(pkt), t=time.time(), pt=2, snr=6.5, rssi=-98))
 assert ME.rx_meta("dm") == {"snr": 6.5, "rssi": -98, "route": "flood", "hops": 2, "path": ["a1", "b2"]} and ME.rx_meta("chan") is None
-assert a("status").startswith("Hesperos: Scan läuft · nächster Scan ") and "Überflug ISS" in a("status")
+assert a("status").startswith("Scan läuft · ") and " · nächster Scan " in a("status") and "Überflug ISS" in a("status") and "Hesperos" not in a("status")
+assert MB.hops_text(dict(dm, rx={"hops": 2})) == "2 Hops" and MB.hops_text(dict(dm, rx={"hops": 0})) == "direkt" and MB.hops_text({}) == ""
+assert MB.answer("status", dict(dm, rx={"hops": 3}), c, P).startswith("Scan läuft · 3 Hops · nächster Scan")
 assert a("sat").count("°") == 3 and a("sat").startswith("ISS ")
 assert a("wx") == "SFI 152 · Kp 2 · A 8 · MUF 14,2 MHz · gut: 20m", a("wx")
 assert "MUF 14.2 MHz · good: 20m" in a("wx", en=True)
 assert a("dx") == "DX: Z38DX 40m * · EA9AR 80m"
 assert MB.answer("wx", dm, c, dict(P, wx=lambda: {"on": False}), en=True).startswith("Radio weather not switched on")
-assert a("help") == "Hesperos-Bot · !ping = Signalbericht (SNR, RSSI, Weg, Entfernung) · dazu !status !sat !wetter !dx", a("help")
+assert a("help") == "!ping !status !sat !wetter !dx · !ping = SNR/RSSI/Weg/km", a("help")
 assert [MB.parse(x) for x in ("help", "Hilfe", "info", "?", "help me", "hallo")] == ["help"] * 4 + [None, None]
 # 1.8.103: Hilfe mit Name, Locator und Sendedaten (zwei Nachrichten, wenn nötig); !ping mit Locator und Entfernung
 P2 = dict(P, grid="JO50ab", dist=lambda k: 23, node=lambda: {"name": "Hesperos-T", "freq_mhz": 869.618, "sf": 8, "bw_khz": 62.5, "cr": 8, "tx_power": 22})
 h = MB.answer("help", dm, c, P2)
-assert h.startswith("Hesperos-Bot Hesperos-T · JO50ab · 869,618 MHz SF8 BW62,5 CR8 22 dBm · !ping = Signalbericht"), h
-parts = MB.split(h, 100)
-assert len(parts) == 2 and all(len(x.encode()) <= 100 for x in parts) and parts[1].endswith("!dx"), parts
+assert h == "JO50ab · 869,618 SF8 BW62,5 CR8 22dBm · !ping !status !sat !wetter !dx · !ping = SNR/RSSI/Weg/km", h   # 1.8.111: kurz, eine Nachricht
+assert len(h.encode()) <= 100 and "Hesperos" not in h
+parts = MB.split(h + " · " + "x" * 40, 100)
+assert len(parts) == 2 and all(len(x.encode()) <= 100 for x in parts), parts
 assert " · Pi in JO50ab · 23 km" in MB.answer("ping", dm, c, P2)
 sent2 = []
 MB._seen.clear(); MB._sent.clear()
 MB.handle(dict(dm, text="help"), {"mesh_bot": c}, {}, P2, lambda kw: (sent2.append(kw), {"ok": True})[1], limit_dm=100)
-assert len(sent2) == 2 and all(x["to"] == "a1b2c3d4e5f6" for x in sent2), sent2
+assert len(sent2) == 1 and all(x["to"] == "a1b2c3d4e5f6" for x in sent2), sent2
 MB._seen.clear(); MB._sent.clear()
 assert len(MB.fit("x" * 400, 150).encode()) <= 150 and MB.fit("ä" * 100, 150).endswith("…") and len(MB.fit("ä" * 100, 150).encode()) <= 150
 sent = []
@@ -6566,6 +6569,47 @@ time.sleep(1.5); assert not W._INFLIGHT, W._INFLIGHT                          # 
 js = open(os.environ.get("SRC", "..") + "/web/app.js", encoding="utf-8").read()
 assert "'webapp.mem_jump'" in js and "if (!(onlyPlugged && s.activity === 'idle'))" in js
 srv.shutdown()
+PY
+
+echo "== 163 Nextcloud-Zwischenspeicher auf Datenträger, WSJT-X-Test nach Neustart, Sicherungs-Uhr, aufgeklappte Listen"
+(cd bin && SRC="$SRC" timeout 120 python3 - <<'PY') && ok "Nextcloud puffert auf Stick/Karte statt im RAM (/tmp), zu wenig Platz = klare Meldung vorab; Fehler „Zwischenspeicher voll“ nicht mehr „Server“; Test auf dem Band des letzten FT8-Treffers; Abfrage „Jetzt sichern“ mit Zeitlimit; Awards bleiben aufgeklappt; MeshCore lädt auch ohne Umweg" || bad "Sicherung/WSJT-X/Oberfläche 1.8.111"
+import os, tempfile, json
+from pathlib import Path
+import remote as RM, wsjtx_udp as WX
+d1 = Path(tempfile.mkdtemp(prefix="hsp163a_")); d2 = Path(tempfile.mkdtemp(prefix="hsp163b_"))
+(d1 / "rclone-spool123").write_bytes(b"x" * 10)
+got, why = RM.spool_dir(1000, candidates=[d1, d2])
+assert got == d1 and why is None and not (d1 / "rclone-spool123").exists()           # alte Reste weg
+got, why = RM.spool_dir(10 ** 15, candidates=[d1, d2])
+assert got is None and "Nextcloud braucht" in why and "USB-Stick" in why, why
+assert RM._why("write /tmp/rclone-spool9/x.part: no space left on device").startswith("Zwischenspeicher auf dem Pi voll")
+assert RM._why("Failed: 507 quota exceeded no space").startswith("Kein Platz mehr auf dem Server")
+assert "nextcloud" in RM.SPOOLING and "sftp" not in RM.SPOOLING
+src = Path("remote.py").read_text(encoding="utf-8")
+assert 'env = dict(os.environ, TMPDIR=str(sd))' in src and "env=env" in src
+assert 'need=need' in Path("backup.py").read_text(encoding="utf-8")
+# WSJT-X: RAM-Ordner leer → Band des letzten FT8-Treffers, und gemerkt
+WX.LAST = d2 / "wsjtx_last.json"
+assert WX.dial_of(7_075_210) == 7_074_000 and WX.dial_of(14_076_000) == 14_074_000 and WX.dial_of(7_080_000) is None
+WX.cfg = lambda: {"enabled": True, "targets": "127.0.0.1:9", "my_call": "", "my_locator": "", "ident": "Hesperos DX", "per_band": False}
+r = WX.test("127.0.0.1:9", fallback=lambda: (7_074_000, "FT8"))
+assert r and r[0]["dial"] == 7_074_000 and WX.last_dial() == (7_074_000, "FT8"), r
+r = WX.test("127.0.0.1:9", fallback=lambda: (21_074_000, "FT8"))
+assert r[0]["dial"] == 7_074_000                                                       # gemerkter Wert hat Vorrang
+WX.LAST.unlink(); assert WX.test("127.0.0.1:9")[0]["dial"] == 14_074_000               # ganz ohne: wie bisher 20 m
+# Oberfläche
+js = open(os.environ.get("SRC", "..") + "/web/app.js", encoding="utf-8").read()
+assert "ac.abort(), 10000" in js and "bkNowTick()" in js                                # Zeitlimit, Uhr läuft weiter
+assert "keepOpenHTML($('awList')" in js and 'data-k="${esc(a.id)}-miss"' in js
+assert "Date.now() - meshLoadedAt > 60000" in js and "if (!meshLoadedAt) loadMesh()" in js
+assert "sto-elsewhere" in js and "sto-active" in js and "used_pct" in js and "pskDistTitle" in js and "FIX_EN" in js
+assert 'btn-primary" data-sv="advert"' in js
+html = open(os.environ.get("SRC", "..") + "/web/index.html", encoding="utf-8").read()
+assert 'btn-primary" id="meshAdvert"' in html
+css = open(os.environ.get("SRC", "..") + "/web/style.css", encoding="utf-8").read()
+assert ".mesh-adverts tbody tr:nth-child(even)" in css and "#stoTarget.sto-elsewhere" in css
+st = Path("storage.py").read_text(encoding="utf-8")
+assert 'res[-1]["readonly"] = mp in ro' in st
 PY
 
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt

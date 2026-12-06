@@ -694,7 +694,12 @@ def _run_remote(cfg, parts, log):
     if not RM.CONF.exists():
         raise RuntimeError("Server-Zugang fehlt – unter System → Sicherung neu eintragen")
     name = filename(label(parts))
-    size, man = RM.upload(lambda f: write(f, secrets=secrets_mode(cfg.get("secrets")), stream=True, parts=parts), name, t)
+    need = 0
+    if t.get("rtype") in RM.SPOOLING:                  # Zwischenspeicher nötig: Größe vorher schätzen (unkomprimiert)
+        sz = sizes()
+        need = sz["settings"] + sum(sz["parts"].get(k, 0) for k in parts)
+    size, man = RM.upload(lambda f: write(f, secrets=secrets_mode(cfg.get("secrets")), stream=True, parts=parts), name, t,
+                          need=need)
     keep = max(1, int(cfg.get("keep", 7)))
     gone = RM.prune(t, STO.BACKUP_RE, keep, STO.backup_stamp, name)
     where = f"{RM.TYPES[t['rtype']][0].split(' ')[0]} {t.get('host')}"
