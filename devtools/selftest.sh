@@ -7059,5 +7059,28 @@ assert got == d and why is None, why
 assert not list(d.glob("rclone-spool*")) and (d / "andere.txt").exists()
 PY
 
+echo "== 175 Sicherung herunterladen: Drehrad bis der Download startet (1.8.123)"
+(cd bin && SRC="$SRC" timeout 60 python3 - <<'PY') && ok "Kopfzeilen erst mit den ersten 64 KB (oder am Ende), Cookie hsp_dl mit bereinigter Kennung; Knopf dreht, bis das Cookie da ist" || bad "Download-Drehrad"
+import io, os, re
+from pathlib import Path
+import webapp as W
+raw, calls = io.BytesIO(), []
+o = W.DeferredOut(raw, lambda: calls.append(raw.tell()))
+o.write(b"a" * 1000); assert not calls and raw.tell() == 0                  # noch nichts geschickt
+o.write(b"b" * W.DeferredOut.LIMIT); assert calls == [0] and raw.tell() == 1000 + W.DeferredOut.LIMIT
+o.write(b"c"); o.flush(); assert calls == [0] and raw.getvalue().endswith(b"c")
+raw2, c2 = io.BytesIO(), []
+o2 = W.DeferredOut(raw2, lambda: c2.append(1)); o2.write(b"klein"); o2.flush()
+assert c2 == [1] and raw2.getvalue() == b"klein"                            # kleine Sicherung: am Ende
+wa = Path("webapp.py").read_text(encoding="utf-8")
+seg = wa[wa.index('if path == "/api/backup/download":'):wa.index('if path == "/api/system/history":')]
+assert 're.sub(r"[^a-z0-9]", "", str(qs.get("dl", "")).lower())[:16]' in seg and "hsp_dl={tok}; Path=/; Max-Age=120; SameSite=Strict" in seg
+assert "DeferredOut(self.wfile, _head)" in seg and "out.flush()" in seg
+js = Path(os.environ["SRC"], "web/app.js").read_text(encoding="utf-8")
+blk = js[js.index("$('bkDownload').addEventListener('click'"):]
+blk = blk[:blk.index("});\n") + 4]
+assert "'&dl=' + tok" in blk and "document.cookie.includes('hsp_dl=' + tok)" in blk and "classList.add('busy')" in blk and "Max-Age=0" in blk
+PY
+
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

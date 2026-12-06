@@ -4709,6 +4709,18 @@
     try { localStorage.setItem('bk.parts', parts.join(',') || '-'); } catch (e) { /* egal */ }
     $('bkDownload').href = `/api/backup/download?parts=${parts.join(',')}&secrets=${$('bkSecrets').value}`;
   }
+  // Drehrad am Download-Knopf, bis der Browser die Datei bekommt (1.8.123): Kennung in die Adresse, der Pi setzt
+  // mit den ersten Daten das Cookie hsp_dl=<Kennung> – dann ist der Download gestartet.
+  $('bkDownload').addEventListener('click', () => {
+    const a = $('bkDownload'), tok = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    a.href = a.href.replace(/&dl=[a-z0-9]*/, '') + '&dl=' + tok;
+    const t0 = Date.now(), bt = setTimeout(() => { a.classList.add('busy'); a.setAttribute('aria-busy', 'true'); }, 300);
+    const iv = setInterval(() => {
+      if (!document.cookie.includes('hsp_dl=' + tok) && Date.now() - t0 < 120000) return;
+      clearInterval(iv); clearTimeout(bt); a.classList.remove('busy'); a.removeAttribute('aria-busy');
+      document.cookie = 'hsp_dl=; Path=/; Max-Age=0; SameSite=Strict';
+    }, 250);
+  });
   try { const v = localStorage.getItem('bk.parts'); if (v) { const on = v === '-' ? [] : v.split(','); document.querySelectorAll('[data-bp]').forEach(x => { x.checked = on.includes(x.dataset.bp); }); } } catch (e) { /* egal */ }
   function bkShowUpload(m) {
     $('bkUploaded').hidden = !m;

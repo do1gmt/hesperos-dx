@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.8.123 – 2026-12-06
+
+- *Download backup* now shows the turning knob on the button until the download really starts. The Pi sends the
+  response headers only together with the first 64 KB of data, after the database copy and file list are ready.
+  The browser therefore reports the download at that moment, not after a silent pause. A short-lived cookie
+  (`hsp_dl`, no secret) tells the page that the file has arrived.
+- Self-test 175.
+
 ## 1.8.122 – 2026-12-06
 
 - Fix Nextcloud backup refusing to start ("SD card: not writable (Is a directory)", before: "only 0.0 GB free"):

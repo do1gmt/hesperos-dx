@@ -3399,6 +3399,35 @@ def _live_state_write():
 
 # ------------------------------------------------------------------ HTTP
 
+class DeferredOut:
+    """Schreibziel, das die Kopfzeilen der Antwort erst schickt, wenn genug Daten da sind (oder am Ende) –
+    für Downloads, deren Inhalt erst vorbereitet wird (1.8.123). Bis dahin liegen höchstens LIMIT Bytes im Speicher."""
+    LIMIT = 64 * 1024
+
+    def __init__(self, raw, head):
+        self.raw, self.head, self.buf, self.started = raw, head, bytearray(), False
+
+    def write(self, b):
+        if self.started:
+            return self.raw.write(b)
+        self.buf += b
+        if len(self.buf) >= self.LIMIT:
+            self.flush()
+        return len(b)
+
+    def flush(self):
+        if not self.started:
+            self.started = True
+            self.head()
+            if self.buf:
+                self.raw.write(bytes(self.buf))
+            self.buf = bytearray()
+        try:
+            self.raw.flush()
+        except (AttributeError, OSError):
+            pass
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "PMSDR/2"
 
@@ -3883,14 +3912,24 @@ class Handler(BaseHTTPRequestHandler):
                 secrets = BK.secrets_mode(qs.get("secrets"))          # none | encrypted (nie Klartext)
                 if secrets == "encrypted" and not BK.key_set():
                     raise ValueError("Für verschlüsselte Zugangsdaten zuerst ein Passwort festlegen")
-                self.send_response(200)
-                self.send_header("Content-Type", "application/gzip")
-                self.send_header("Content-Disposition", f'attachment; filename="{BK.filename(scope)}"')
-                self.send_header("Cache-Control", "no-store")
-                self.send_header("Connection", "close")
-                self.end_headers()
-                self.close_connection = True
-                man = BK.write(self.wfile, secrets=secrets, stream=True, parts=parts)
+                # Kopfzeilen erst mit den ersten 64 KB Daten (1.8.123): Datenbank-Kopie und Dateiliste dauern ein paar
+                # Sekunden – so lange dreht im Dashboard das Rad, und erst dann meldet der Browser den Download.
+                # Das Cookie hsp_dl=<Kennung> sagt der Seite, dass er angekommen ist (kein Geheimnis, 2 min gültig).
+                tok = re.sub(r"[^a-z0-9]", "", str(qs.get("dl", "")).lower())[:16]
+                h = self
+                def _head():
+                    h.send_response(200)
+                    h.send_header("Content-Type", "application/gzip")
+                    h.send_header("Content-Disposition", f'attachment; filename="{BK.filename(scope)}"')
+                    h.send_header("Cache-Control", "no-store")
+                    h.send_header("Connection", "close")
+                    if tok:
+                        h.send_header("Set-Cookie", f"hsp_dl={tok}; Path=/; Max-Age=120; SameSite=Strict")
+                    h.end_headers()
+                    h.close_connection = True
+                out = DeferredOut(self.wfile, _head)
+                man = BK.write(out, secrets=secrets, stream=True, parts=parts)
+                out.flush()
                 APPLOG.log("INFO", "webapp", "backup_downloaded", scope=scope, parts=",".join(parts) or None, secrets=secrets, files=man["files"])
                 return
             if path == "/api/system/history":
