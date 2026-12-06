@@ -6710,5 +6710,97 @@ js = open(os.environ["SRC"] + "/web/app.js", encoding="utf-8").read()
 assert "lang: $('meshBotLang').value" in js and 'id="meshBotLang"' in open(os.environ["SRC"] + "/web/index.html", encoding="utf-8").read()
 PY
 
+echo "== 167 MeshCore an die Webseite (LoRa-Monitor-Plugin): Auswahl, Format, gebündelt schicken, nachholen"
+(cd bin && SRC="$SRC" timeout 120 python3 - <<'PY') && ok "nur öffentliche Kanäle (nie Direktnachrichten, private Kanäle, schwarzes Brett), Adverts als nodeinfo + position, Gerätewerte höchstens alle 15 min; Thema …/!ID, from als Zahl; ohne Netz bleibt es liegen und geht nach, älter als 1 h verworfen; 401 verständlich; Passwort nicht im Protokoll" || bad "MeshCore an die Webseite"
+import json, os, threading, time, base64
+from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
+import wpmesh as W
+got, mode = [], {"code": 200}
+class H(BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+    def _ok(self):
+        if self.headers.get("Authorization") != "Basic " + base64.b64encode(b"u:geheim-123").decode() or mode["code"] == 401:
+            self.send_response(401); self.end_headers(); return False
+        if mode["code"] != 200:
+            self.send_response(mode["code"]); self.end_headers(); return False
+        return True
+    def do_GET(self):
+        if self._ok():
+            b = json.dumps({"ok": True, "version": "0.10.0"}).encode(); self.send_response(200); self.end_headers(); self.wfile.write(b)
+    def do_POST(self):
+        n = int(self.headers["Content-Length"]); body = json.loads(self.rfile.read(n))
+        if self._ok():
+            got.append(body); b = json.dumps({"ok": True, "saved": len(body["packets"])}).encode()
+            self.send_response(200); self.end_headers(); self.wfile.write(b)
+srv = ThreadingHTTPServer(("127.0.0.1", 0), H); threading.Thread(target=srv.serve_forever, daemon=True).start()
+st = {"publish": {"url": f"http://127.0.0.1:{srv.server_address[1]}", "user": "u", "app_password": "geheim-123"},
+      "wp_mesh": {"enabled": True, "what": list(W.WHAT)}}
+me = {"key": "64b572467f1e" + "ab" * 26, "name": "DO1GMT-Home"}
+now = time.time()
+ev = lambda k, d, t=0, s=st: W.on_event(k, d, s, me, now=now + t)
+assert W.cfg({})["enabled"] is False and W.cfg({})["what"] == list(W.WHAT)
+assert not ev("msg", {"kind": "chan", "channel": 1, "channel_name": "#x", "text": "a"}, s={"wp_mesh": {"enabled": True}})  # ohne Zugang
+assert ev("msg", {"kind": "chan", "channel": 1, "channel_name": "#hesperosdx", "sender": "DL1ABC", "text": "hallo", "rx": {"snr": 6.5, "rssi": -90, "hops": 2}})
+assert ev("msg", {"kind": "chan", "channel": 0, "channel_name": "Public", "sender": "B", "text": "hi"})
+assert not ev("msg", {"kind": "chan", "channel": 3, "channel_name": "Familie", "sender": "C", "text": "privat"})
+assert not ev("msg", {"kind": "dm", "sender": "D", "text": "dm"}) and not ev("msg", {"kind": "room", "channel": -2, "text": "brett"})
+assert ev("sent", {"kind": "chan", "channel": 1, "channel_name": "#hesperosdx", "text": "pong"})
+assert not ev("sent", {"kind": "chan", "channel": 3, "channel_name": "Familie", "text": "x"})
+assert ev("advert_sent", {"flood": True})
+assert ev("advert", {"key": "0d820da2b60b" + "11" * 26, "name": "Rpt", "type": 2, "lat": 49.06, "lon": 10.6, "snr": 4.0, "rssi": -100, "hops": 1})
+assert ev("server_stats", {"key": "3b16215ce40d", "battery_mv": 4120, "uptime_secs": 3600, "noise_floor": -110})
+assert not ev("server_stats", {"key": "3b16215ce40d", "battery_mv": 4100}, t=60)          # 15 min Ruhe je Gerät
+assert ev("server_stats", {"key": "3b16215ce40d", "battery_mv": 4100}, t=901)
+assert not W.on_event("advert", {"key": "ab"}, dict(st, wp_mesh={"enabled": True, "what": ["own"]}), me)   # abgewählt
+q = list(W._Q); tps = [x[2] for x in q]
+assert tps[:2] == ["meshcore/text/!64b572467f1e"] * 2 and "meshcore/position/!64b572467f1e" in tps and "meshcore/telemetry/!3b16215ce40d" in tps, tps
+txt = q[0][3]
+assert txt["type"] == "text" and txt["payload"]["text"] == "DL1ABC: hallo" and txt["rxSnr"] == 6.5 and txt["sender"] == "!64b572467f1e" and "from" not in txt
+own = q[2][3]; assert own["from"] == int("64b572467f1e", 16) and own["payload"]["text"] == "pong"
+pos = [x[3] for x in q if x[3]["type"] == "position"][0]
+assert pos["from"] == int("0d820da2b60b", 16) and pos["payload"] == {"latitude_i": 490600000, "longitude_i": 106000000}
+tel = [x[3] for x in q if x[3]["type"] == "telemetry"][0]["payload"]
+assert tel["voltage"] == 4.12 and tel["uptime_seconds"] == 3600 and tel["noise_floor_dbm"] == -110
+n = len(W._Q)
+# ohne Internet: bleibt liegen, eine Warnung
+logs = []
+mode["code"] = 503
+assert W.flush(st, log=lambda *a, **k: logs.append((a, k)), now=now + 2) == 0 and len(W._Q) == n and W.status()["error"]
+assert W.flush(st, log=lambda *a, **k: logs.append((a, k)), now=now + 3) == 0 and len(logs) == 1  # gleicher Fehler: einmal
+mode["code"] = 200
+assert W.flush(st, station="DO1GMT-Pi", log=lambda *a, **k: logs.append((a, k)), now=now + 4) == n and not W._Q and len(got) == 1
+b = got[0]; assert b["source"] == "DO1GMT-Pi" and len(b["packets"]) == n and all(set(p) == {"topic", "payload", "time"} for p in b["packets"])
+assert W.status()["error"] is None and W.status()["sent_total"] == n
+assert "geheim-123" not in json.dumps(logs) and "geheim-123" not in json.dumps(W.status())
+# älter als 1 h: verworfen; mehr als 200: in Portionen
+for i in range(250):
+    W._put(now - 4000 if i < 30 else now, me["key"], "text", {"type": "text", "payload": {"text": str(i)}})
+assert W.flush(st, now=now) == 200 and W.flush(st, now=now) == 20 and W.status()["dropped"] >= 30
+# falsches Passwort: verständlich
+mode["code"] = 401
+try:
+    W.ping(st); raise SystemExit("401 nicht gemeldet")
+except RuntimeError as e:
+    assert "Anwendungspasswort" in str(e)
+mode["code"] = 200
+assert W.ping(st)["version"] == "0.10.0"
+try:
+    W.ping({}); raise SystemExit("ohne Zugang kein Fehler")
+except ValueError as e:
+    assert "SSTV-Export" in str(e)
+assert W.validate({"what": ["own", "servers"]})["what"] == ["own", "servers"]
+try:
+    W.validate({"what": ["dm"]}); raise SystemExit("dm angenommen")
+except ValueError:
+    pass
+srv.shutdown()
+# Anbindung
+wa = open("webapp.py", encoding="utf-8").read(); me_ = open("mesh.py", encoding="utf-8").read()
+assert "wp_mesh_event(kind, data)" in wa and 'name="wpmesh"' in wa and 'if path == "/api/mesh/wp":' in wa
+assert '_emit("advert", a)' in me_ and '_emit("sent",' in me_ and '_emit("server_stats",' in me_ and '_emit("self_stats",' in me_ and '_emit("advert_sent",' in me_
+js = open(os.environ["SRC"] + "/web/app.js", encoding="utf-8").read()
+assert "wpMeshSave" in js and "'mesh.wp_mesh_failed'" in js
+PY
+
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

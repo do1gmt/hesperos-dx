@@ -1668,6 +1668,7 @@
     'wifi.wifi_blip': 'WLAN: kurzer Aussetzer (keine Meldung)', 'wifi.wifi_ping_quiet': 'WLAN: Router antwortet nicht auf Ping, aber auf Verbindungen – kein Ausfall', 'wifi.wifi_blips_summary': 'WLAN: kurze Aussetzer des Tages',
     'webapp.mem_jump': 'Webserver: Speicher kurz stark gestiegen (zur Fehlersuche)',
     'webapp.sat_prio_reset': 'Satelliten-Priorität auf Grundeinstellung, Statistik gelöscht',
+    'mesh.wp_mesh_failed': 'MeshCore an die Webseite: Fehler', 'mesh.wp_mesh_sent': 'MeshCore an die Webseite geschickt', 'webapp.wp_mesh_set': 'MeshCore an die Webseite eingestellt', 'webapp.wp_mesh_test_ok': 'MeshCore an die Webseite: Verbindung geprüft',
     'wifi.wifi_back_to_main': 'WLAN: zurück zum Haupt-WLAN',
     // 1.8.53
     'own_frequencies_set': 'Eigene Frequenzen geändert',
@@ -3627,6 +3628,35 @@
     catch (e) { note($('meshBotNote'), 'Fehler: ' + e.message, true); }
   }
   $('meshBotBox').addEventListener('change', meshBotSave);
+  // ---------- MeshCore an die Webseite (1.8.115) ----------
+  function wpMeshRender(d) {
+    if (!d) return;
+    const c = d.config || {}, s = d.state || {};
+    if (!(document.activeElement && document.activeElement.closest && document.activeElement.closest('#wpMeshBox .check-list, #wpMeshOn'))) {
+      $('wpMeshOn').checked = !!c.enabled;
+      document.querySelectorAll('[data-wpm]').forEach(x => { x.checked = (c.what || []).includes(x.dataset.wpm); });
+    }
+    $('wpMeshSum').textContent = c.enabled ? (EN ? '· on' : '· an') : (EN ? '· off' : '· aus');
+    const tt = t => t ? tfmt(t, { date: false, sec: true }) : '–';
+    $('wpMeshState').innerHTML = !d.site
+      ? `<span class="warn-text">${EN ? 'Website access missing – enter address, user and application password under Settings → Services & sharing → SSTV export.' : 'Zugang zur Webseite fehlt – unter Einstellungen → Dienste & Teilen → SSTV-Export Adresse, Benutzer und Anwendungspasswort eintragen.'}</span>`
+      : !c.enabled ? '' : (s.error ? `<span class="warn-text">${EN ? 'Last attempt failed' : 'Letzter Versuch fehlgeschlagen'}: ${esc(s.error)}</span> · ` : '')
+        + (EN ? `last delivery ${tt(s.last_ok)} · ${s.sent_total || 0} sent since start · ${s.pending || 0} waiting` : `zuletzt geliefert ${tt(s.last_ok)} · ${s.sent_total || 0} seit dem Start geschickt · ${s.pending || 0} warten`)
+        + (s.dropped ? (EN ? ` · ${s.dropped} dropped (older than 1 h)` : ` · ${s.dropped} verworfen (älter als 1 h)`) : '');
+  }
+  async function wpMeshLoad() { try { wpMeshRender(await api('/api/mesh/wp')); } catch (e) { /* nächstes Mal */ } }
+  async function wpMeshSave() {
+    const body = { enabled: $('wpMeshOn').checked, what: [...document.querySelectorAll('[data-wpm]:checked')].map(x => x.dataset.wpm) };
+    try { const d = await post('/api/mesh/wp', body); wpMeshRender(d); note($('wpMeshNote'), EN ? '✓ saved' : '✓ gespeichert'); }
+    catch (e) { note($('wpMeshNote'), 'Fehler: ' + e.message, true); }
+  }
+  $('wpMeshBox').addEventListener('change', wpMeshSave);
+  $('wpMeshBox').addEventListener('toggle', () => { if ($('wpMeshBox').open) wpMeshLoad(); });
+  $('wpMeshTest').addEventListener('click', async () => {
+    note($('wpMeshNote'), EN ? 'checking …' : 'prüfe …');
+    try { const d = await post('/api/mesh/wp', { test: true }); note($('wpMeshNote'), (EN ? '✓ plugin reached, version ' : '✓ Plugin erreicht, Version ') + (d.version || '?')); }
+    catch (e) { note($('wpMeshNote'), 'Fehler: ' + e.message, true); }
+  });
   let meshLoadedAt = 0;
   async function loadMesh() {
     meshLoadedAt = Date.now();
@@ -3647,6 +3677,7 @@
     // auch ohne Companion (sonst blieb die Karte leer, 1.8.54)
     renderMeshServers(servers, st, d.board || []);
     if (!any) return;
+    if ($('wpMeshBox').open) wpMeshLoad();
     const rx = st.last_rx;
     const radio = me.freq_mhz ? `${me.freq_mhz.toFixed(3)} MHz · SF${me.sf} · ${me.bw_khz} kHz` : '';
     const pk = `${st.packets_hour} ${EN ? (st.packets_hour === 1 ? 'packet' : 'packets') : (st.packets_hour === 1 ? 'Paket' : 'Pakete')} ${EN ? 'in the last hour' : 'in der letzten Stunde'}`

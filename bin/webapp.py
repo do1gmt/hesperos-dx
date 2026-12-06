@@ -1609,10 +1609,37 @@ def mesh_bot(data):
     threading.Thread(target=run, daemon=True, name="meshbot").start()
 
 
+def wp_mesh_event(kind, data):
+    """MeshCore an die Webseite (1.8.115): nur einsortieren (Arbeitsspeicher), geschickt wird in wp_mesh_loop."""
+    try:
+        import wpmesh as WPM
+        st = read_json(SETTINGS, {})
+        if not WPM.cfg(st)["enabled"]:
+            return
+        WPM.on_event(kind, data, st, (MESH.status().get("self") or {}))
+    except Exception as e:
+        APPLOG.log("WARN", "mesh", "wp_mesh_failed", error=f"{type(e).__name__}: {e}"[:200])
+
+
+def wp_mesh_loop():
+    import wpmesh as WPM
+    while True:
+        time.sleep(60)
+        try:
+            st = read_json(SETTINGS, {})
+            if WPM.cfg(st)["enabled"] and WPM.pending():
+                WPM.flush(st, station=STN.name(st), log=APPLOG.log)
+        except Exception as e:
+            APPLOG.log("WARN", "mesh", "wp_mesh_failed", error=f"{type(e).__name__}: {e}"[:200])
+
+
 def mesh_alert(kind, data):
     """Beobachtungsliste für den Mesh-Node (Rückruf aus bin/mesh.py, 1.8.47): Node gemeldet, Stichwort,
     Direktnachricht. Wie bei Live: je Regel und Node/Absender höchstens einmal in der Ruhezeit im Protokoll; die
     Meldung selbst begrenzt notify. Eigener Faden – der Lesefaden des Nodes wartet nie auf Netz oder Datenbank."""
+    wp_mesh_event(kind, data)                               # an die Webseite (1.8.115) – nur einsortieren
+    if kind not in ("msg", "node"):                         # advert, sent, Werte: nur für die Webseite
+        return
     if kind == "msg":
         mesh_bot(data)
     def run():
@@ -3538,6 +3565,10 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/station":
                 return self.send_json(station_detail(qs.get("call", ""), max(1, min(int(qs.get("limit", 200)), 1000)),
                                                      max(0, int(qs.get("offset", 0)))))
+            if path == "/api/mesh/wp":                           # MeshCore an die Webseite (1.8.115)
+                import wpmesh as WPM
+                st = read_json(SETTINGS, {})
+                return self.send_json({"config": WPM.cfg(st), "state": WPM.status(), "site": bool(WPM.site(st))})
             if path == "/api/mesh":
                 return self.send_json(mesh_overview(max(1, min(int(qs.get("limit", 100)), 500)), qs.get("before"),
                                                     max(1, min(int(qs.get("nlimit", 25)), 1000)), max(0, int(qs.get("noffset", 0))),
@@ -4123,6 +4154,22 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/auth/trusted":
                 AUTH.set_trusted(AUTH.parse_networks(data.get("networks", "")))
                 return self.send_json({"ok": True, "auth": AUTH.status()})
+            if path == "/api/mesh/wp":                          # MeshCore an die Webseite einstellen / prüfen (1.8.115)
+                import wpmesh as WPM
+                if data.get("test"):
+                    try:
+                        r = WPM.ping(read_json(SETTINGS, {}))
+                    except (ValueError, ConnectionError, RuntimeError) as e:
+                        return self.send_json({"ok": False, "error": str(e)}, 400)
+                    APPLOG.log("INFO", "webapp", "wp_mesh_test_ok", version=r.get("version"))
+                    return self.send_json({"ok": True, "version": r.get("version")})
+
+                def _set(st):
+                    st["wp_mesh"] = WPM.validate(data, st.get("wp_mesh"))
+                    return st["wp_mesh"]
+                c = SIO.update(SETTINGS, _set)
+                APPLOG.log("INFO", "webapp", "wp_mesh_set", enabled=c["enabled"], what=",".join(c["what"]) or None)
+                return self.send_json({"ok": True, "config": c, "state": WPM.status(), "site": bool(WPM.site(read_json(SETTINGS, {})))})
             if path == "/api/mesh/bot":                       # Antwortbot einstellen (1.8.100) – feste Auswahl
                 import meshbot as MB
                 st = read_json(SETTINGS, {})
@@ -5055,6 +5102,7 @@ def main():
                 APPLOG.log("WARN", "xota", "xota_failed", error=f"{type(e).__name__}: {e}")
             time.sleep(60)
     threading.Thread(target=xota_loop, daemon=True, name="xota").start()
+    threading.Thread(target=wp_mesh_loop, daemon=True, name="wpmesh").start()
     try:                                                     # MeshCore-Node am USB (nur empfangen)
         MESH.ON_EVENT[0] = mesh_alert                         # Beobachtungsliste: Node, Stichwort, Direktnachricht
         MESH.start(mesh_port, APPLOG.log, mesh_notice)

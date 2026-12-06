@@ -343,6 +343,8 @@ class Session:
                 st.update(recv=_u32(f[2:6]), sent=_u32(f[6:10]))
         st["time"] = _iso()
         STATUS["stats"] = st
+        _emit("self_stats", dict(st, key=(STATUS.get("self") or {}).get("key", "")[:12],
+                                 name=(STATUS.get("self") or {}).get("name", "")))
 
     def room_logins(self):
         """Am eigenen Room-Server (am USB, Text-Konsole) anmelden, damit er seine Beiträge an diesen Node schickt –
@@ -418,6 +420,7 @@ class Session:
             r = self.request(b"\x07" + bytes([1 if flood else 0]), (0, 1))
             if ok(r):
                 self.log("INFO", "mesh", "mesh_advert_sent", flood=flood)
+                _emit("advert_sent", {"flood": flood})
             return {"ok": ok(r)} if ok(r) else {"ok": False, "error": "Node hat das Advert abgelehnt"}
         return {"ok": False, "error": "unbekannter Auftrag"}
 
@@ -460,6 +463,8 @@ class Session:
         store_msg({"sender_ts": ts, "kind": "chan", "channel": ch, "channel_name": STATUS["channels"][ch], "sender": me,
                    "text": text, "snr": None, "hops": None}, outgoing=True)
         self.log("INFO", "mesh", "mesh_sent", kind="chan", channel=STATUS["channels"][ch])
+        _emit("sent", {"kind": "chan", "channel": ch, "channel_name": STATUS["channels"][ch], "sender": me, "text": text,
+                       "sender_ts": ts})
         return {"ok": True}
 
     def contacts(self):
@@ -533,7 +538,9 @@ class Session:
             if pt == 4:                                      # Ankündigung: auswerten (Name, Art, Position, Weg)
                 adv = parse_advert(f[3:])
                 if adv:
-                    store_advert(dict(adv, snr=_s8(f[1]) / 4, rssi=_s8(f[2])))
+                    a = dict(adv, snr=_s8(f[1]) / 4, rssi=_s8(f[2]))
+                    if store_advert(a):                      # neu (nicht dieselbe über einen zweiten Weg)
+                        _emit("advert", a)                   # z. B. an die Webseite (1.8.115)
 
     def loop(self, stop):
         t_sync, t_contacts, t_stats, t_clock = 0, time.time(), time.time(), time.time()
@@ -1132,6 +1139,8 @@ class CliSession:
         if st:
             st["time"] = _iso()
             SERVERS[self.port]["stats"] = st
+            sv = SERVERS[self.port]
+            _emit("server_stats", dict(st, key=sv.get("key", ""), name=sv.get("name", ""), role=sv.get("role", "")))
 
     def loop(self, stop):
         t_stats, t_clock = time.time(), time.time()

@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.8.115 – 2026-12-06
+
+- MeshCore → website: new *Send to the website* in the MeshCore card. Hesperos DX sends what its MeshCore devices
+  (companion, room server, repeater) send and receive to the WordPress plugin "DO1GMT LoRa Monitor" (0.10.0 or later,
+  new REST endpoint `/wp-json/do1gmt-lora/v1/ingest`), without an MQTT server. What goes out is chosen from a fixed
+  set: own transmissions, public channels, adverts (nodeinfo + position), device values every 15 min. Direct
+  messages, private channels and notice board posts never go out.
+  - The format is that of the Meshtastic MQTT bridge, so the plugin's importer, node filter and display work
+    unchanged. IDs are the first 12 characters of the public key.
+  - Packets are collected in RAM and sent once a minute in batches of up to 200. Without internet they wait up to
+    1 h. The website access is the one from the SSTV export, and the password is never logged.
+  - New mesh events (advert, sent, advert_sent, self_stats, server_stats) and new log events (`wp_mesh_set`,
+    `wp_mesh_test_ok`, `wp_mesh_failed`, `wp_mesh_sent`).
+- Self-test 167.
+
 ## 1.8.114 – 2026-12-06
 
 - Answer bot: new setting *Language of the answers* (like the dashboard / German / English). Before, it always

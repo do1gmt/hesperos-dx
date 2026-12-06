@@ -805,6 +805,21 @@ the language chosen under *Language of the answers* (like the dashboard, German 
 minutes overall; own messages and notice board posts are never answered. It runs on the companion node that is
 already plugged in.
 
+**To the website** (since 1.8.115): *Send to the website* in the MeshCore card sends what the MeshCore devices
+on the Pi send and receive to the WordPress plugin "DO1GMT LoRa Monitor" (version 0.10.0 or later) – directly, no
+MQTT server needed. You choose what goes out, as a fixed set of choices:
+- own messages in public channels (including the bot's answers) and own adverts;
+- received messages in public channels (Public and the #channels);
+- heard adverts (name, type, position);
+- device values of companion, room server and repeater (every 15 min).
+
+Direct messages, private channels and notice board posts are never sent. The packets use the JSON format of the
+Meshtastic MQTT bridge (`from`, `to`, `type`, `payload`, `rxRssi`, `rxSnr`), and the topic ends in `!<ID>` of the
+device on the Pi. In the plugin, enter these IDs as node IDs (match mode "gateway"). Access is the same as for the
+SSTV export (address, user, application password). Packets are collected in RAM and sent once a minute in batches
+of up to 200. Without internet they wait up to 1 h; nothing is written to the SD card. *Check connection* tests the
+plugin.
+
 ## Data sources
 
 - Orbital elements: [CelesTrak](https://celestrak.org) (fallback: AMSAT).

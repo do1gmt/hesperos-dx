@@ -1,0 +1,222 @@
+#!/usr/bin/env python3
+"""MeshCore an die eigene Webseite (1.8.115): was die MeshCore-Geräte am Pi senden und empfangen, geht gebündelt
+an das WordPress-Plugin „DO1GMT LoRa Monitor“ (ab 0.10.0) – ohne MQTT-Server.
+
+Format: wie die Meshtastic-MQTT-JSON-Bridge, damit der Importer des Plugins es ohne Umbau versteht –
+{from, to, type, payload, rxRssi, rxSnr, sender, timestamp}. Das Thema endet auf „!<ID>“ des Geräts am Pi, das das
+Paket empfangen oder gesendet hat; im Plugin (Match-Modus „gateway“) gehört es damit zu diesem Node. IDs sind die
+ersten 12 Zeichen des öffentlichen Schlüssels (wie im Dashboard), als Zahl in „from“.
+
+Was hinausgeht (Einstellung wp_mesh.what, feste Auswahl):
+  own      eigene Sendungen in öffentlichen Kanälen (auch die Antworten des Bots) und eigene Adverts
+  public   empfangene Nachrichten in öffentlichen Kanälen (Public und #Kanäle – deren Schlüssel steht im Namen)
+  adverts  empfangene Adverts: Name/Art (nodeinfo) und Position (position)
+  servers  Werte von Companion, Room-Server und Repeater (telemetry, höchstens alle 15 min je Gerät)
+Nie: Direktnachrichten, private Kanäle, Beiträge am schwarzen Brett eines Room-Servers.
+
+Zugang: Adresse, Benutzer und Anwendungspasswort aus dem Webseiten-Upload (Einstellungen → SSTV-Export) – das
+Passwort steht dort und nirgends sonst. Gesammelt wird im Arbeitsspeicher, einmal pro Minute geschickt (höchstens
+200 je Lieferung). Ohne Internet bleibt es bis zu 1 h liegen und geht dann nach; nichts wird auf die Karte geschrieben.
+"""
+import base64
+import json
+import re
+import socket
+import threading
+import time
+import urllib.error
+import urllib.request
+from collections import deque
+
+WHAT = ("own", "public", "adverts", "servers")
+ROUTE = "/wp-json/do1gmt-lora/v1"
+UA = "HesperosDX-wpmesh"
+BATCH = 200
+KEEP_S = 3600
+QUEUE_MAX = 3000
+STATS_EVERY_S = 900
+BROADCAST = 0xFFFFFFFF
+ROLE = {1: "Companion", 2: "Repeater", 3: "Room-Server", 4: "Sensor", "companion": "Companion",
+        "repeater": "Repeater", "room_server": "Room-Server"}
+
+_Q = deque(maxlen=QUEUE_MAX)                       # (Nummer, Zeit, Thema, Paket)
+_SEQ = [0]
+_LOCK = threading.Lock()
+_STATS_T = {}
+STATE = {"last_ok": None, "last_try": None, "error": None, "sent_total": 0, "dropped": 0}
+
+
+def cfg(settings):
+    c = (settings or {}).get("wp_mesh") if isinstance((settings or {}).get("wp_mesh"), dict) else {}
+    what = [x for x in (c.get("what") if isinstance(c.get("what"), list) else list(WHAT)) if x in WHAT]
+    return {"enabled": bool(c.get("enabled")), "what": what}
+
+
+def validate(data, old=None):
+    c = cfg({"wp_mesh": old or {}})
+    if "enabled" in data:
+        c["enabled"] = bool(data["enabled"])
+    if "what" in data:
+        if not isinstance(data["what"], list) or any(x not in WHAT for x in data["what"]):
+            raise ValueError("Unbekannte Auswahl")
+        c["what"] = [x for x in WHAT if x in data["what"]]
+    return c
+
+
+def site(settings):
+    """Zugang aus dem Webseiten-Upload: (url, user, app_password) oder None."""
+    p = (settings or {}).get("publish") or {}
+    url, user, pw = str(p.get("url") or "").rstrip("/"), str(p.get("user") or ""), str(p.get("app_password") or "")
+    return (url, user, pw) if url and user and pw else None
+
+
+def is_public(name, idx=None):
+    """Öffentlich: Public (Platz 0) und #Kanäle – deren Schlüssel ergibt sich aus dem Namen, jeder kann mitlesen."""
+    n = str(name or "").strip()
+    return str(idx) == "0" or n.lower() == "public" or n.startswith("#")
+
+
+def num(key):
+    """„64b572467f1e…“ → Zahl der ersten 12 Zeichen (wie das Plugin „!hex“ liest), sonst None."""
+    k = str(key or "").lower()[:12]
+    return int(k, 16) if len(k) == 12 and re.fullmatch(r"[0-9a-f]{12}", k) else None
+
+
+def _put(t, gw_key, kind, packet):
+    gw = str(gw_key or "").lower()[:12]
+    if num(gw) is None:
+        return False
+    packet = dict(packet, sender="!" + gw, timestamp=int(t))
+    with _LOCK:
+        if len(_Q) == _Q.maxlen:
+            STATE["dropped"] += 1
+        _SEQ[0] += 1
+        _Q.append((_SEQ[0], t, f"meshcore/{kind}/!{gw}", packet))
+    return True
+
+
+def on_event(kind, data, settings, me, now=None):
+    """Ereignis aus bin/mesh.py einsortieren. me: {"key", "name"} des Companion-Nodes. Rückgabe: aufgenommen ja/nein."""
+    me = me or {}
+    me_key = str(me.get("key") or "")[:12]
+    c = cfg(settings)
+    if not c["enabled"] or not site(settings):
+        return False
+    t = now or time.time()
+    w = set(c["what"])
+    d = data or {}
+    if kind == "msg" and "public" in w and d.get("kind") == "chan" and is_public(d.get("channel_name"), d.get("channel")):
+        rx = d.get("rx") or {}
+        p = {"to": BROADCAST, "type": "text", "channel": d.get("channel_name") or "",
+             "payload": {"text": f"{d.get('sender') or '?'}: {d.get('text') or ''}"[:500]},
+             "rxSnr": rx.get("snr", d.get("snr")), "rxRssi": rx.get("rssi"), "hops_away": rx.get("hops", d.get("hops"))}
+        return _put(t, me_key, "text", {k: v for k, v in p.items() if v is not None})
+    if kind == "sent" and "own" in w and d.get("kind") == "chan" and is_public(d.get("channel_name"), d.get("channel")):
+        p = {"from": num(me_key), "to": BROADCAST, "type": "text", "channel": d.get("channel_name") or "",
+             "payload": {"text": str(d.get("text") or "")[:500]}}
+        return _put(t, me_key, "text", {k: v for k, v in p.items() if v is not None})
+    if kind == "advert_sent" and "own" in w:
+        return _put(t, me_key, "nodeinfo", {"from": num(me_key), "to": BROADCAST, "type": "nodeinfo",
+                                            "payload": {"longname": me.get("name") or "", "role": "Companion",
+                                                        "flood": bool(d.get("flood"))}})
+    if kind == "advert" and "adverts" in w and num(d.get("key")) is not None:
+        base = {"from": num(d["key"]), "to": BROADCAST, "rxSnr": d.get("snr"), "rxRssi": d.get("rssi"),
+                "hops_away": d.get("hops")}
+        base = {k: v for k, v in base.items() if v is not None}
+        ok = _put(t, me_key, "nodeinfo", dict(base, type="nodeinfo",
+                                              payload={"longname": d.get("name") or "", "role": ROLE.get(d.get("type"), "")}))
+        if d.get("lat") is not None and d.get("lon") is not None:
+            _put(t, me_key, "position", dict(base, type="position",
+                                             payload={"latitude_i": round(d["lat"] * 1e7), "longitude_i": round(d["lon"] * 1e7)}))
+        return ok
+    if kind in ("self_stats", "server_stats") and "servers" in w and num(d.get("key")) is not None:
+        k = d["key"][:12]
+        if t - _STATS_T.get(k, 0) < STATS_EVERY_S:
+            return False
+        _STATS_T[k] = t
+        m = {}
+        mv = d.get("battery_mv")
+        if mv:
+            m["voltage"] = round(mv / 1000, 2)
+        up = d.get("uptime_s", d.get("uptime_secs"))
+        if up is not None:
+            m["uptime_seconds"] = int(up)
+        for a, b in (("noise_floor", "noise_floor_dbm"), ("recv", "packets_received"), ("sent", "packets_sent"),
+                     ("tx_air_s", "airtime_tx_s"), ("tx_air_secs", "airtime_tx_s"), ("rx_air_s", "airtime_rx_s"),
+                     ("rx_air_secs", "airtime_rx_s"), ("recv_errors", "receive_errors")):
+            if d.get(a) is not None:
+                m[b] = d[a]
+        if not m:
+            return False
+        return _put(t, k, "telemetry", {"from": num(k), "to": BROADCAST, "type": "telemetry", "payload": m})
+    return False
+
+
+def pending():
+    with _LOCK:
+        return len(_Q)
+
+
+def _request(site_, path, body=None, timeout=30):
+    url, user, pw = site_
+    tok = base64.b64encode(f"{user}:{pw}".encode()).decode()
+    data = json.dumps(body).encode() if body is not None else None
+    req = urllib.request.Request(url + ROUTE + path, data=data, method="POST" if data is not None else "GET",
+                                 headers={"Authorization": "Basic " + tok, "User-Agent": UA,
+                                          **({"Content-Type": "application/json"} if data is not None else {})})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return json.loads(r.read().decode("utf-8") or "{}")
+    except urllib.error.HTTPError as e:
+        hint = {401: "Benutzer oder Anwendungspasswort falsch",
+                403: "dieser WordPress-Benutzer darf keine Beiträge veröffentlichen",
+                404: "Plugin „DO1GMT LoRa Monitor“ ab 0.10.0 nicht gefunden – hochgeladen und aktiviert?"}.get(e.code)
+        raise RuntimeError(f"HTTP {e.code}: {hint or e.reason}")
+    except urllib.error.URLError as e:
+        raise ConnectionError(f"Webseite nicht erreichbar ({e.reason})")
+    except (TimeoutError, socket.timeout):
+        raise ConnectionError("Webseite antwortet nicht (Zeitüberschreitung)")
+
+
+def ping(settings):
+    s = site(settings)
+    if not s:
+        raise ValueError("Erst unter Einstellungen → Dienste & Teilen → SSTV-Export Adresse, Benutzer und "
+                         "Anwendungspasswort eintragen")
+    return _request(s, "/ping", timeout=20)
+
+
+def flush(settings, station="Hesperos DX", now=None, log=None):
+    """Einmal pro Minute: Gesammeltes schicken. Älteres als 1 h wird verworfen. Rückgabe: Zahl geschickt."""
+    now = now or time.time()
+    with _LOCK:
+        while _Q and now - _Q[0][1] > KEEP_S:
+            _Q.popleft()
+            STATE["dropped"] += 1
+        batch = list(_Q)[:BATCH]
+    if not batch:
+        return 0
+    s = site(settings)
+    if not s or not cfg(settings)["enabled"]:
+        return 0
+    STATE["last_try"] = now
+    body = {"source": station[:60], "packets": [{"topic": tp, "payload": p, "time": int(t)} for _, t, tp, p in batch]}
+    try:
+        r = _request(s, "/ingest", body)
+    except (ConnectionError, RuntimeError) as e:
+        if STATE["error"] != str(e) and log:
+            log("WARN", "mesh", "wp_mesh_failed", error=str(e)[:200])
+        STATE["error"] = str(e)
+        return 0
+    last = batch[-1][0]
+    with _LOCK:
+        while _Q and _Q[0][0] <= last:                # nur Geschicktes weg – Neues kam evtl. dazu
+            _Q.popleft()
+    STATE.update(last_ok=now, error=None, sent_total=STATE["sent_total"] + len(batch))
+    if log:
+        log("DEBUG", "mesh", "wp_mesh_sent", packets=len(batch), saved=r.get("saved"))
+    return len(batch)
+
+
+def status():
+    return dict(STATE, pending=pending())
