@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.8.120 – 2026-12-06
+
+- The loading indicator is now a VFO knob: a knurled rim, a knob face with a highlight and a finger dimple. It turns
+  back and forth like tuning. It is used for the hourglass in buttons, for running messages ("backing up …") and in
+  the overview tiles. It is pure CSS in the colour of the theme, and slower when reduced motion is set.
+
 ## 1.8.119 – 2026-12-06
 
 - Overview faster: it answers at once from a copy that is renewed in the background (once after the start, then

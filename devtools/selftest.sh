@@ -7013,6 +7013,8 @@ js = open(os.environ["SRC"] + "/web/app.js", encoding="utf-8").read(); html = op
 assert 'class="ov-grid ov-loading"' in html and "classList.remove('ov-loading')" in js
 i = js.index("async function loadOverview()"); assert js.index("loadOvSys();", i) < js.index("api('/api/overview')", i)
 assert 'name="overview-warm"' in open("webapp.py", encoding="utf-8").read()
+css = open(os.environ["SRC"] + "/web/style.css", encoding="utf-8").read()
+assert "@keyframes hsp-vfo" in css and "repeating-conic-gradient(var(--vfo-c)" in css    # 1.8.120: VFO-Knopf als Ladeanzeige
 PY
 
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
