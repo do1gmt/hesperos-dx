@@ -6581,7 +6581,9 @@ d1 = Path(tempfile.mkdtemp(prefix="hsp163a_")); d2 = Path(tempfile.mkdtemp(prefi
 got, why = RM.spool_dir(1000, candidates=[d1, d2])
 assert got == d1 and why is None and not (d1 / "rclone-spool123").exists()           # alte Reste weg
 got, why = RM.spool_dir(10 ** 15, candidates=[d1, d2])
-assert got is None and "Nextcloud braucht" in why and "USB-Stick" in why, why
+assert got is None and "Nextcloud braucht" in why and why.count("GB frei") == 2, why
+bad = Path(tempfile.mkdtemp(prefix="hsp163c_")) / "kein-ordner"; bad.write_text("x")          # 1.8.121: ein kaputter Ort
+got, why = RM.spool_dir(1000, candidates=[bad, d2]); assert got == d2 and why is None          # verdirbt die Wahl nicht
 assert RM._why("write /tmp/rclone-spool9/x.part: no space left on device").startswith("Zwischenspeicher auf dem Pi voll")
 assert RM._why("Failed: 507 quota exceeded no space").startswith("Kein Platz mehr auf dem Server")
 assert "nextcloud" in RM.SPOOLING and "sftp" not in RM.SPOOLING
@@ -7015,6 +7017,33 @@ i = js.index("async function loadOverview()"); assert js.index("loadOvSys();", i
 assert 'name="overview-warm"' in open("webapp.py", encoding="utf-8").read()
 css = open(os.environ["SRC"] + "/web/style.css", encoding="utf-8").read()
 assert "@keyframes hsp-vfo" in css and "repeating-conic-gradient(var(--vfo-c)" in css    # 1.8.120: VFO-Knopf als Ladeanzeige
+PY
+
+echo "== 173 Sicherungsziele: Angaben bleiben beim Umschalten; Anzeige-Auswahl wird gemerkt"
+(cd bin && SRC="$SRC" timeout 120 python3 - <<'PY') && ok "Server/Freigabe behalten ihre Angaben (ohne Passwort) beim Wechsel auf den Stick, Freigabe wird nur ausgehängt; gleicher Server wie zuletzt braucht kein neues Passwort; Ausbreitung, Stationen, Logbuch, Protokoll, EiBi, MeshCore-Kanal merken ihre Auswahl im Ansicht-Profil" || bad "Ziele behalten / Auswahl merken"
+import os, re
+from pathlib import Path
+import storage as STO
+st = {"auto_backup": {"target": {"kind": "usb", "uuid": "AB-12", "label": "BACKUP-HESP"},
+                      "saved": {"remote": {"kind": "remote", "rtype": "nextcloud", "host": "cloud.example.org", "port": 443, "user": "tom", "folder": "HDX", "password": "darf-nie-raus"},
+                                "nas": {"kind": "nas", "share": "//fritz.box/NAS", "user": "u"}}}}
+STO.drives = lambda: []; STO.mounted = lambda p: False
+out = STO.status(st)
+assert out["saved"]["remote"]["host"] == "cloud.example.org" and out["saved"]["nas"]["share"] == "//fritz.box/NAS"
+assert "password" not in str(out["saved"]) and "darf-nie-raus" not in str(out)
+wa = Path("webapp.py").read_text(encoding="utf-8")
+seg = wa[wa.index("def _remember_target(ab_):"):wa.index('if path == "/api/storage/delete":')]
+assert seg.count("_remember_target(ab)") == 3 and "STO.forget_nas()" in seg                     # nur bei „Trennen“
+assert seg.count('STO.helper("umount-nas")') == 2                                                 # Umschalten: nur aushängen
+assert 'prev = old if old.get("kind") == "remote" else (ab.get("saved") or {}).get("remote") or {}' in seg
+assert '(ab.get("saved") or {}).pop("remote", None)' in seg and '(ab.get("saved") or {}).pop("nas", None)' in seg
+src = os.environ["SRC"]
+html = Path(src, "web/index.html").read_text(encoding="utf-8"); js = Path(src, "web/app.js").read_text(encoding="utf-8")
+for i in ("prDays", "stDays", "stBand", "stWl", "lbBand", "actDays", "eibiBand", "eibiLang", "eibiCountry", "logLevel", "logComponent", "meshChan"):
+    assert re.search(rf'<select id="{i}" data-keep="[a-z.]+"', html), i
+assert "document.querySelectorAll('[data-keep]')" in js and "const key = 'f.' + el.dataset.keep" in js
+assert "k.indexOf('f.') === 0" in Path(src, "web/prefs.js").read_text(encoding="utf-8")       # f.* geht ins Profil auf dem Pi
+assert "(d.saved || {}).remote" in js and "(d.saved || {}).nas" in js
 PY
 
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt

@@ -512,9 +512,13 @@ def status(settings=None):
         import remote as RM
         rl, _ = RM.cached(t, BACKUP_RE)
         backups = sorted(backups + rl, key=lambda x: backup_stamp(x["name"]), reverse=True)
+    s_ = settings if settings is not None else _settings()
+    saved = {k: {f: v.get(f) for f in ("kind", "uuid", "label", "share", "user", "domain", "rtype", "host", "port", "folder", "insecure")}
+             for k, v in (((s_.get("auto_backup") or {}).get("saved")) or {}).items() if isinstance(v, dict)}
     return {
         "target": {k: t.get(k) for k in ("kind", "uuid", "label", "share", "user", "domain",
                                          "rtype", "host", "port", "folder", "insecure")},
+        "saved": saved,                                   # zuletzt benutzte Ziele je Art (1.8.121), ohne Passwörter
         "usb": {"mounted": usb_on, "free_gb": _free_gb(USB_MP) if usb_on else None, "ejected": bool(st.get("ejected")),
                 "error": st.get("usb_error"), "dir": str(host_dir(USB_MP))},
         "nas": {"mounted": nas_on, "free_gb": _free_gb(NAS_MP) if nas_on else None, "error": st.get("nas_error"),

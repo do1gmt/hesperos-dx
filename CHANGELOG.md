@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.8.121 – 2026-12-06
+
+- Fix backup target: choosing the USB stick deleted the server/cloud details (Nextcloud address, user, folder), and
+  choosing anything else forgot the network share credentials. Now each kind keeps its last details. They stay in the
+  form marked "saved, not in use", and the share is only unmounted. Switching back to the same server needs no new
+  password, because the stored one is kept. Only *Disconnect* or *Remove* deletes anything.
+- Fix Nextcloud temporary store: each place (backup stick, SD card) is checked on its own, so a full or hanging
+  stick no longer spoils the choice. The message now names every place it checked with its free space or error.
+  Before it said "only 0.0 GB free" even with a nearly empty SD card.
+- Fix view choices not remembered: the period under *Propagation* (and the same for stations, logbook band, activity,
+  log level and component, EiBi filters and MeshCore channel) was reset on every reload. Each such field now keeps its
+  value in the view profile on the Pi, so another browser gets it too.
+- Self-test 173.
+
 ## 1.8.120 – 2026-12-06
 
 - The loading indicator is now a VFO knob: a knurled rim, a knob face with a highlight and a finger dimple. It turns

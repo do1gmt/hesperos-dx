@@ -4,6 +4,24 @@
 (() => {
   'use strict';
   const $ = id => document.getElementById(id);
+  // Anzeige-Auswahl merken (1.8.121): jedes Feld mit data-keep="name" behält seinen Wert – im Browser und über das
+  // Ansicht-Profil auf dem Pi (Schlüssel „f.name“, siehe prefs.js). Felder, deren Auswahl erst später gefüllt wird
+  // (Bänder, Kanäle, Sprachen), bekommen den gemerkten Wert, sobald es ihn gibt – dann einmal „change“ zum Neuladen.
+  document.querySelectorAll('[data-keep]').forEach(el => {
+    const key = 'f.' + el.dataset.keep;
+    let want = null; try { want = localStorage.getItem(key); } catch (e) { /* ohne Speicher */ }
+    const apply = fire => {
+      if (want == null) return;
+      if (el.type === 'checkbox') { el.checked = want === '1'; want = null; return; }
+      if (![...(el.options || [])].some(o => o.value === want)) return;   // noch nicht da
+      const changed = el.value !== want;
+      el.value = want; want = null;
+      if (fire && changed) el.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+    apply(false);
+    if (want != null) { const mo = new MutationObserver(() => { apply(true); if (want == null) mo.disconnect(); }); mo.observe(el, { childList: true }); }
+    el.addEventListener('change', () => { want = null; try { localStorage.setItem(key, el.type === 'checkbox' ? (el.checked ? '1' : '0') : el.value); } catch (e) { /* egal */ } });
+  });
   // Kurzzustand einer Karte (1.8.38): zugeklappt steht er in der Überschrift; braucht sie Aufmerksamkeit, bekommt sie
   // einen roten Rand – auch zugeklappt (z. B. SSTV-Termin läuft, Neustart nötig, WLAN weg)
   const cardStatus = (id, text, attn) => {
@@ -4885,8 +4903,10 @@
       return `<div class="sto-drive${mine && u.mounted ? ' sto-active' : ''}"><span><b class="no-i18n">${name}</b> <small class="muted">${esc(x.fs_name)} · ${x.size_gb} GB${fill}${state}</small></span> ${act}</div>`;
     }).join('') : '<p class="hint">Kein USB-Stick und keine USB-Festplatte erkannt – einstecken, die Liste aktualisiert sich von selbst.</p>';
     $('stoNasSum').textContent = t.kind === 'nas' ? (n.mounted ? '· verbunden' : '· nicht erreichbar') : '';
-    if (t.kind === 'nas' && !document.activeElement.closest?.('#stoNasBox')) { $('nasShare').value = t.share || ''; $('nasUser').value = t.user || ''; }
-    $('nasForget').hidden = t.kind !== 'nas';
+    { const nt = t.kind === 'nas' ? t : ((d.saved || {}).nas || {});        // auch nicht aktiv: zuletzt benutzte Freigabe
+      if (nt.share && !document.activeElement.closest?.('#stoNasBox')) { $('nasShare').value = nt.share || ''; $('nasUser').value = nt.user || ''; }
+      $('nasForget').hidden = !(t.kind === 'nas' || nt.share);
+      if (t.kind !== 'nas' && nt.share) $('stoNasSum').textContent = EN ? '· saved, not in use' : '· gespeichert, nicht in Benutzung'; }
     const bks = d.backups || [];
     $('stoBackupsWrap').hidden = !bks.length;
     $('stoBackups').innerHTML = bks.slice(0, 30).map(b => `<tr><td class="no-i18n">${esc(tfmt(b.mtime, { date: true, year: true }))}</td>
@@ -4927,14 +4947,16 @@
     $('remUser').placeholder = type === 'ftp' ? 'leer = anonymous' : '';
   }
   function remRender(d) {
-    const t = d.target || {}, mine = t.kind === 'remote', r = d.remote || {};
-    $('stoRemSum').textContent = mine ? (r.error ? '· nicht erreichbar' : '· in Benutzung') : '';
-    $('remForget').hidden = !mine; $('remTest').hidden = !mine;
-    if (mine && !document.activeElement.closest?.('#stoRemBox')) {
+    const t0 = d.target || {}, mine = t0.kind === 'remote', r = d.remote || {};
+    // nicht aktiv: die zuletzt benutzten Server-Angaben stehen trotzdem im Formular (1.8.121)
+    const t = mine ? t0 : ((d.saved || {}).remote || {});
+    $('stoRemSum').textContent = mine ? (r.error ? '· nicht erreichbar' : '· in Benutzung') : (t.host ? (EN ? '· saved, not in use' : '· gespeichert, nicht in Benutzung') : '');
+    $('remForget').hidden = !(mine || t.host); $('remTest').hidden = !mine;
+    if (t.rtype && !document.activeElement.closest?.('#stoRemBox')) {
       $('remType').value = t.rtype; remPorts(t.rtype, t.port);
       $('remHost').value = t.host || ''; $('remUser').value = t.user || ''; $('remFolder').value = t.folder || '';
       $('remInsecure').checked = !!t.insecure;
-      $('remPass').placeholder = r.password ? '•••••• gespeichert' : '';
+      $('remPass').placeholder = r.password ? (EN ? '•••••• stored – leave empty to keep' : '•••••• gespeichert – leer lassen zum Behalten') : '';
     }
   }
   remPorts($('remType').value);

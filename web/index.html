@@ -320,10 +320,10 @@
     <p class="hint">Rufzeichen aus FT8/FT4, APRS, CW und RTTY – nur sendende Stationen. Entfernung und Richtung aus dem Locator der Station (FT8, APRS-Position) und deinem eigenen Locator.</p>
     <div class="row filter-row">
       <label class="field"><span>Rufzeichen</span><input id="stQuery" type="text" placeholder="DL1ABC oder DL*" autocapitalize="characters" autocomplete="off"></label>
-      <label class="field"><span>Band</span><select id="stBand"><option value="">alle</option></select></label>
+      <label class="field"><span>Band</span><select id="stBand" data-keep="st.band"><option value="">alle</option></select></label>
       <label class="field" title="Rufzeichen eingeben und Enter drücken: alle gesammelten Daten zu dieser Station"><span>Station öffnen</span><input id="stOpen" type="search" placeholder="z. B. HB9MZI" autocomplete="off" list="stOpenList"><datalist id="stOpenList"></datalist></label>
-      <label class="field"><span>Zeitraum</span><select id="stDays"><option value="0.5">30 min</option><option value="1">1 h</option><option value="6">6 h</option><option value="12">12 h</option><option value="24">24 h</option><option value="168">1 Woche</option><option value="720" selected>1 Monat</option><option value="4380">6 Monate</option><option value="8760">1 Jahr</option><option value="0">alles</option></select></label>
-      <label class="field" id="stWlBox" hidden title="Vergleich mit deinem Wavelog-Logbuch (Einstellungen → Dienste & Teilen)"><span>Logbuch</span><select id="stWl"><option value="">alle Stationen</option><option value="new">neue Länder oder Bänder</option><option value="entity">nur neue Länder</option><option value="call">nie gearbeitete Rufzeichen</option></select></label>
+      <label class="field"><span>Zeitraum</span><select id="stDays" data-keep="st.days"><option value="0.5">30 min</option><option value="1">1 h</option><option value="6">6 h</option><option value="12">12 h</option><option value="24">24 h</option><option value="168">1 Woche</option><option value="720" selected>1 Monat</option><option value="4380">6 Monate</option><option value="8760">1 Jahr</option><option value="0">alles</option></select></label>
+      <label class="field" id="stWlBox" hidden title="Vergleich mit deinem Wavelog-Logbuch (Einstellungen → Dienste & Teilen)"><span>Logbuch</span><select id="stWl" data-keep="st.wl"><option value="">alle Stationen</option><option value="new">neue Länder oder Bänder</option><option value="entity">nur neue Länder</option><option value="call">nie gearbeitete Rufzeichen</option></select></label>
       <a class="btn" id="stAdif" href="#" download>↓ ADIF-Export</a>
     </div>
     <details class="map-box" id="mapBox"><summary>Karte</summary>
@@ -419,7 +419,7 @@
     </div>
     <div class="mesh-pane" data-meshpane="msgs">
       <div class="row filter-row">
-        <label class="field"><span>Kanal</span><select id="meshChan"><option value="">alle</option></select></label>
+        <label class="field"><span>Kanal</span><select id="meshChan" data-keep="mesh.chan"><option value="">alle</option></select></label>
       </div>
       <div class="table-wrap"><table class="table mesh-table">
         <thead><tr><th>Zeit (<span class="tzl">UTC</span>)</th><th>Kanal</th><th>Von</th><th>Nachricht</th><th>SNR</th><th title="Weiterleitungen über Repeater">Hops</th></tr></thead>
@@ -485,7 +485,7 @@
     </div>
     <div class="table-wrap"><table class="table lb-bands"><thead><tr><th>Band</th><th>QSOs</th><th>Länder</th><th>davon bestätigt</th><th>Felder</th></tr></thead><tbody id="lbBands"></tbody></table></div>
     <div class="row filter-row">
-      <label class="field"><span>Band</span><select id="lbBand"><option value="">alle</option></select></label>
+      <label class="field"><span>Band</span><select id="lbBand" data-keep="lb.band"><option value="">alle</option></select></label>
     </div>
     <details class="map-box" id="lbMapBox"><summary>Karte der Locator-Felder</summary>
       <div id="lbMap" class="st-map"></div>
@@ -507,7 +507,7 @@
     <p class="hint">Wohin du auf einem Band zu welcher Stunde kommst: oben deine QSOs laut Logbuch (alle Jahre), unten die Rufzeichen, die Hesperos gehört hat. Stunden in <span class="tzl">UTC</span>; die Spalte „jetzt“ ist markiert.</p>
     <div class="row filter-row">
       <label class="field"><span>Band</span><select id="prBand"></select></label>
-      <label class="field"><span>Gehört im Zeitraum</span><select id="prDays"><option value="7">7 Tage</option><option value="30" selected>30 Tage</option><option value="90">90 Tage</option></select></label>
+      <label class="field"><span>Gehört im Zeitraum</span><select id="prDays" data-keep="prop.days"><option value="7">7 Tage</option><option value="30" selected>30 Tage</option><option value="90">90 Tage</option></select></label>
     </div>
     <p class="pr-now" id="prNow"></p>
     <h3 class="sub">Deine QSOs (Logbuch)</h3>
@@ -526,7 +526,7 @@
     <h2>Aktivität</h2>
     <p class="hint">Wann auf welchem Band etwas zu hören war – Treffer je Abstimmung, damit die Zahl der Scans das Bild nicht verfälscht. Stunden in <span class="tzl">UTC</span>.</p>
     <div class="row filter-row">
-      <label class="field"><span>Zeitraum</span><select id="actDays"><option value="7">7 Tage</option><option value="30" selected>30 Tage</option><option value="90">90 Tage</option><option value="365">1 Jahr</option></select></label>
+      <label class="field"><span>Zeitraum</span><select id="actDays" data-keep="act.days"><option value="7">7 Tage</option><option value="30" selected>30 Tage</option><option value="90">90 Tage</option><option value="365">1 Jahr</option></select></label>
     </div>
     <div class="table-wrap"><table class="heat" id="actBands"></table></div>
     <h3 class="sub">Wochentag und Stunde (alle Bänder)</h3>
@@ -619,9 +619,9 @@
   <section class="panel" id="panel-eibi">
     <h2>Kurzwelle – jetzt auf Sendung <small class="muted">EiBi</small> <small class="muted" id="eibiCount"></small></h2>
     <div class="filter-grid eibi-filters">
-      <label class="field"><span>Band</span><select id="eibiBand"><option value="">alle Rundfunkbänder</option></select></label>
-      <label class="field"><span>Sendesprache</span><select id="eibiLang"><option value="">alle</option></select></label>
-      <label class="field"><span>Land</span><select id="eibiCountry"><option value="">alle</option></select></label>
+      <label class="field"><span>Band</span><select id="eibiBand" data-keep="eibi.band"><option value="">alle Rundfunkbänder</option></select></label>
+      <label class="field"><span>Sendesprache</span><select id="eibiLang" data-keep="eibi.lang"><option value="">alle</option></select></label>
+      <label class="field"><span>Land</span><select id="eibiCountry" data-keep="eibi.country"><option value="">alle</option></select></label>
       <label class="field" title="Station, Land, Sprache, Senderstandort oder Frequenz (z. B. 6070)"><span>Suche</span><input id="eibiQ" type="search" placeholder="z. B. Romania, German, 6070" autocomplete="off"></label>
     </div>
     <div class="table-wrap eibi-wrap"><table class="table eibi-table"><thead><tr><th>kHz</th><th>Station</th><th>Sendesprache</th><th>Ziel</th><th>Senderstandort</th><th>bis (<span class="tzl">UTC</span>)</th></tr></thead>
@@ -650,8 +650,8 @@
     <h2>Protokoll</h2>
     <div class="log-summary" id="logSummary"></div>
     <div class="row">
-      <label class="field"><span>Stufe ab</span><select id="logLevel"><option value="DEBUG">Debug</option><option value="INFO" selected>Info</option><option value="WARN">Warnung</option><option value="ERROR">Fehler</option></select></label>
-      <label class="field"><span>Komponente</span><select id="logComponent"><option value="">alle</option><option>scanner</option><option>cycle</option><option>scheduler</option><option>webapp</option><option>satellite</option><option>live</option><option>notify</option></select></label>
+      <label class="field"><span>Stufe ab</span><select id="logLevel" data-keep="log.level"><option value="DEBUG">Debug</option><option value="INFO" selected>Info</option><option value="WARN">Warnung</option><option value="ERROR">Fehler</option></select></label>
+      <label class="field"><span>Komponente</span><select id="logComponent" data-keep="log.comp"><option value="">alle</option><option>scanner</option><option>cycle</option><option>scheduler</option><option>webapp</option><option>satellite</option><option>live</option><option>notify</option></select></label>
       <label class="field grow"><span>Suche</span><input id="logQuery" type="search" placeholder="Text"></label>
       <label class="field"><span>Pro Seite</span><select id="logPerPage"><option>5</option><option>10</option><option>25</option><option>50</option><option selected>100</option><option>250</option><option>500</option></select></label>
       <label class="check"><input type="checkbox" id="logGroup" checked> Wiederholungen zusammenfassen</label>

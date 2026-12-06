@@ -4924,6 +4924,12 @@ class Handler(BaseHTTPRequestHandler):
                     png.unlink(missing_ok=True)
                     return self.send_json({"ok": True, "result": r})
                 return self.send_json({"ok": True, "result": PUB.ping(c)})
+            def _remember_target(ab_):
+                """Bisheriges Ziel je Art merken (1.8.121): wer auf einen Stick umschaltet und zurück, findet Server-
+                bzw. Freigabe-Angaben wieder (ohne Passwort – das liegt ohnehin nur auf dem Pi und bleibt dort)."""
+                old_ = ab_.get("target") or {}
+                if old_.get("kind") in ("usb", "nas", "remote"):
+                    ab_["saved"] = dict(ab_.get("saved") or {}, **{old_["kind"]: dict(old_)})
             if path in ("/api/storage/remote", "/api/storage/remote/test", "/api/storage/remote/forget"):
                 # Server/Cloud (1.8.94): FTP, FTPS, SFTP, Nextcloud über rclone. Passwort nur in config/.remote_backup.conf
                 # (0600, verschleiert), nie in den Einstellungen, nie im Protokoll, nie zurück an das Dashboard.
@@ -4935,6 +4941,7 @@ class Handler(BaseHTTPRequestHandler):
                     RM.forget()
                     if ab.get("target", {}).get("kind") == "remote":
                         ab["target"], ab["dir"] = {}, ""
+                    (ab.get("saved") or {}).pop("remote", None)
                     APPLOG.log("INFO", "webapp", "backup_target_remote_removed")
                 elif path == "/api/storage/remote/test":
                     t = ab.get("target") or {}                 # nur das gespeicherte Ziel prüfen
@@ -4952,7 +4959,9 @@ class Handler(BaseHTTPRequestHandler):
                         raise ValueError("rclone fehlt – „Jetzt aktualisieren“ (System → Update) installiert es")
                     t = RM.clean(data)
                     old = ab.get("target") or {}
-                    same = old.get("kind") == "remote" and all(old.get(k) == t.get(k) for k in ("rtype", "host", "port", "user"))
+                    prev = old if old.get("kind") == "remote" else (ab.get("saved") or {}).get("remote") or {}
+                    # gleicher Server wie zuletzt (auch wenn inzwischen ein Stick gewählt war): Passwort bleibt
+                    same = bool(prev) and RM.CONF.exists() and all(prev.get(k) == t.get(k) for k in ("rtype", "host", "port", "user"))
                     pw = data.get("password") or None
                     if not pw and not same and t["rtype"] != "ftp":
                         raise ValueError("Passwort eintragen")
@@ -4969,7 +4978,8 @@ class Handler(BaseHTTPRequestHandler):
                     if old.get("kind") == "usb":
                         STO.helper("umount-usb")
                     elif old.get("kind") == "nas":
-                        STO.forget_nas()
+                        STO.helper("umount-nas")                # nur aushängen – Zugangsdaten bleiben (1.8.121)
+                    _remember_target(ab)
                     ab["target"] = t
                     ab["dir"] = f"{t['host']}: {RM.host_dir(t)}"
                     RM.invalidate()
@@ -4992,14 +5002,16 @@ class Handler(BaseHTTPRequestHandler):
                     if not d["supported"]:
                         raise ValueError(f"Dateisystem {d['fs']} wird nicht unterstützt (FAT32, exFAT, NTFS oder ext4 nehmen)")
                     if ab.get("target", {}).get("kind") == "nas":
-                        STO.forget_nas()
+                        STO.helper("umount-nas")                # nur aushängen – Zugangsdaten bleiben (1.8.121)
                     ab["dir"] = STO.use_usb(d["uuid"])
+                    _remember_target(ab)
                     ab["target"] = {"kind": "usb", "uuid": d["uuid"], "label": d["label"] or d["model"] or d["fs_name"]}
                     APPLOG.log("INFO", "webapp", "backup_target_usb", uuid=d["uuid"], fs=d["fs"], label=d["label"])
                 elif path == "/api/storage/nas":
                     if ab.get("target", {}).get("kind") == "usb":
                         STO.helper("umount-usb")
                     share, ab["dir"] = STO.use_nas(data.get("share"), data.get("user"), data.get("password"), data.get("domain"))
+                    _remember_target(ab)
                     ab["target"] = {"kind": "nas", "share": share, "user": str(data.get("user") or "").strip(),
                                     "domain": str(data.get("domain") or "").strip()}
                     APPLOG.log("INFO", "webapp", "backup_target_nas", share=share)
@@ -5010,6 +5022,7 @@ class Handler(BaseHTTPRequestHandler):
                     STO.forget_nas()
                     if ab.get("target", {}).get("kind") == "nas":
                         ab["target"] = {}
+                    (ab.get("saved") or {}).pop("nas", None)
                     APPLOG.log("INFO", "webapp", "backup_target_nas_removed")
                 if path != "/api/storage/eject":
                     st["auto_backup"] = ab

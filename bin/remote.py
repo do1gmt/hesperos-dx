@@ -205,26 +205,31 @@ USB_MP = Path("/mnt/hesperosdx-usb")
 
 
 def spool_dir(need, candidates=None):
-    """Ort für den Zwischenspeicher: der Sicherungs-Stick, wenn eingehängt, sonst die Speicherkarte – der erste mit
-    genug Platz (Größe der Sicherung + 200 MB Reserve). Alte Reste eines abgebrochenen Laufs werden gelöscht.
-    Rückgabe (Pfad, None) oder (None, Fehlertext)."""
+    """Ort für den Zwischenspeicher: der Sicherungs-Stick, wenn eingehängt und mit genug Platz, sonst die Speicherkarte
+    (Größe der Sicherung + 200 MB Reserve). Jeder Ort wird für sich geprüft – ein voller oder hängender Stick verdirbt
+    die Wahl nicht mehr (1.8.121). Alte Reste eines abgebrochenen Laufs werden gelöscht.
+    Rückgabe (Pfad, None) oder (None, Fehlertext mit jedem geprüften Ort)."""
     if candidates is None:
-        candidates = ([USB_MP / ".hesperosdx-spool"] if os.path.ismount(USB_MP) else []) + [BASE / "data" / ".rclone-spool"]
-    best = None
-    for c in candidates:
+        candidates = ([("USB-Stick", USB_MP / ".hesperosdx-spool")] if os.path.ismount(USB_MP) else []) \
+            + [("Speicherkarte", BASE / "data" / ".rclone-spool")]
+    else:
+        candidates = [(str(c), c) for c in candidates]
+    gb = lambda b: f"{b / 1e9:.1f}".replace(".", ",")
+    seen = []
+    for label, c in candidates:
         try:
             c.mkdir(parents=True, exist_ok=True)
             for old in c.glob("rclone-spool*"):
                 old.unlink(missing_ok=True)
             free = shutil.disk_usage(c).free
-        except OSError:
+        except OSError as e:
+            seen.append(f"{label}: nicht beschreibbar ({e.strerror or e})")
             continue
         if free >= need + SPOOL_RESERVE:
             return c, None
-        best = max(best or 0, free)
-    gb = lambda b: f"{b / 1e9:.1f}".replace(".", ",")
-    return None, (f"Nextcloud braucht die Sicherung erst als Datei auf dem Pi ({gb(need)} GB), frei sind nur "
-                  f"{gb(best or 0)} GB – weniger Bausteine wählen oder einen USB-Stick zum Zwischenspeichern anstecken")
+        seen.append(f"{label}: {gb(free)} GB frei")
+    return None, (f"Nextcloud braucht die Sicherung erst als Datei auf dem Pi ({gb(need)} GB) – " + " · ".join(seen)
+                  + " – weniger Bausteine wählen oder Platz schaffen")
 
 
 _STATS = re.compile(r"([\d.]+ ?[KMGT]?i?B) / ([\d.]+ ?[KMGT]?i?B), (\d+)%, ([\d.]+ ?[KMGT]?i?B/s), ETA (\S+)")
