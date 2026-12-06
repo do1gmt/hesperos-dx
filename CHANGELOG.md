@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.8.109 – 2026-12-06
+
+- Fix (found in a diagnostic package): during a *continuous watch* (Live without browser) a satellite pass that was
+  due made the scheduler fail every 10 s with „KeyError: 'los'“ for the length of the pass – the pass was not
+  recorded and the rest of that scheduler round (health check, scans) was skipped. Live is now asked to free the
+  stick until the end of the recording, as intended. Self-test section 160.
+
 ## 1.8.108 – 2026-12-06
 
 - Fix: the section *MeshCore* (and others that show up only with their data, e.g. *Logbook*) appeared under *Heard*

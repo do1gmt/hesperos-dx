@@ -847,7 +847,10 @@ def start_sat_pass(p):
         except (OSError, ValueError):
             y = {}
         if y.get("sat") != p["name"]:
-            yf.write_text(json.dumps({"why": "sat", "until": float(p["los"]) + 30, "sat": p["name"]}), encoding="utf-8")
+            # bis zum Ende der Aufnahme (rec_end) – die Planeinträge haben kein „los“; das führte während einer
+            # Dauerwache zu „KeyError: 'los'“ alle 10 s und der Überflug wurde nicht aufgenommen (1.8.109)
+            until = float(p.get("rec_end") or p.get("los") or time.time() + 900) + 30
+            yf.write_text(json.dumps({"why": "sat", "until": until, "sat": p["name"]}), encoding="utf-8")
             applog("INFO", "scheduler", "satellite_live_yield", sat=p["name"])
             _sat.setdefault("yield_t", {})[p["key"]] = time.time()
         elif time.time() - _sat.get("yield_t", {}).get(p["key"], time.time()) > 120:

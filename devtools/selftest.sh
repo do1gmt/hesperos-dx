@@ -6477,5 +6477,25 @@ assert "function xoBadge" in a and "mode === 'xota'" in a and "'xota_heard'" in 
 assert 'id="panel-xota"' in (src / "web" / "index.html").read_text()
 PY
 
+echo "== 160 Überflug während einer Dauerwache: Stick über live_yield.json erbitten – ohne „KeyError: 'los'“"
+(cd bin && timeout 60 python3 - <<'PY') && ok "Planeintrag mit rec_start/rec_end (ohne los): Live wird bis Aufnahmeende + 30 s um den Stick gebeten, nächster Versuch in 10 s, kein Fehler" || bad "Überflug während Dauerwache"
+import ast, json, tempfile, time
+from pathlib import Path
+src = Path("scheduler.py").read_text(encoding="utf-8")
+fn = next(n for n in ast.parse(src).body if isinstance(n, ast.FunctionDef) and n.name == "start_sat_pass")
+base = Path(tempfile.mkdtemp(prefix="hsp160_")); (base / "data").mkdir()
+logs = []
+ns = {"json": json, "time": time, "BASE": base, "live_active_now": lambda: True,
+      "applog": lambda *a, **k: logs.append(a[2]), "_sat": {"started": set()}}
+exec(compile(ast.Module([fn], []), "scheduler.py", "exec"), ns)
+now = time.time()
+p = {"key": "25544_1", "keys": ["25544_1"], "name": "ISS", "channels": [], "rec_start": now - 5, "rec_end": now + 600,
+     "prio": 5, "max_el": 40, "status": "single"}                                  # so baut next_passes() die Einträge
+assert ns["start_sat_pass"](p) is False                                              # Stick erbeten, in 10 s erneut
+y = json.loads((base / "data" / "live_yield.json").read_text())
+assert y["why"] == "sat" and y["sat"] == "ISS" and abs(y["until"] - (now + 630)) < 2 and logs == ["satellite_live_yield"], (y, logs)
+__import__("shutil").rmtree(base, ignore_errors=True)
+PY
+
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi
