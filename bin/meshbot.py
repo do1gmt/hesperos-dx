@@ -336,7 +336,7 @@ def handle(msg, settings, channels, providers, send, log=None, limit_dm=150, lim
     sender = msg.get("sender_key") or msg.get("sender") or "?"
     if not allowed(sender, cmd):
         if log:
-            log("INFO", "mesh", "mesh_bot_skipped", cmd=cmd, sender=msg.get("sender"), why="Ruhezeit")
+            log("INFO", "mesh", "mesh_bot_skipped", cmd=cmd, sender=None if msg.get("private") else msg.get("sender"), why="Ruhezeit")
         return None
     en = is_en(c, settings)
     try:
@@ -358,6 +358,7 @@ def handle(msg, settings, channels, providers, send, log=None, limit_dm=150, lim
     text = " / ".join(texts)
     if log:
         log("INFO" if r.get("ok") else "WARN", "mesh", "mesh_bot_reply" if r.get("ok") else "mesh_bot_failed",
-            cmd=cmd, sender=msg.get("sender"), where="dm" if "to" in target else "channel",
+            cmd=cmd, sender=None if msg.get("private") else msg.get("sender"),
+            where="dm" if "to" in target else ("privat" if msg.get("private") else "channel"),
             **({} if r.get("ok") else {"error": r.get("error")}))
     return text if r.get("ok") else None

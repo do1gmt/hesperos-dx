@@ -54,6 +54,38 @@ _started = [False]
 # Rückruf fürs Dashboard (Beobachtungsliste): ON_EVENT[0](art, daten) – art „msg“ (neue Nachricht) oder „node“
 # (Node hat sich gemeldet). Wird im Lesefaden gerufen und darf nicht blockieren.
 ON_EVENT = [None]
+# Private Kanäle (1.8.124): Schlüssel zufällig statt aus dem Namen. Ihre Nachrichten verlassen den Pi nie – keine
+# Webseite, keine Benachrichtigung, keine Sicherung, kein Name/Text im Protokoll. Angezeigt werden sie nur, wenn das
+# Dashboard ein Passwort hat: SHOW_PRIVATE[0]() setzt der Webserver (auth.enabled). Der Schlüssel liegt nur im Node.
+SHOW_PRIVATE = [lambda: True]
+PUBLIC_KEY = bytes.fromhex("8b3387e9c5cdea6ac9e5edbaa115cd72")   # Schlüssel des allgemeinen Kanals „Public“
+
+
+def key_is_public(name, secret):
+    """Öffentlich ist ein Kanal, dessen Schlüssel der von Public ist oder sich aus seinem Namen ergibt (#Kanal)."""
+    return secret == PUBLIC_KEY or secret == hashlib.sha256(str(name).encode("utf-8")).digest()[:16]
+
+
+def is_private(ch):
+    try:
+        return int(ch) in STATUS.get("private", [])
+    except (TypeError, ValueError):
+        return False
+
+
+def parse_secret(text):
+    """Schlüssel eines privaten Kanals aus der Eingabe: 32 Hex-Zeichen (Leerzeichen, Doppelpunkte, Bindestriche
+    egal) oder ein Link meshcore://…?…secret=<hex>…&name=… – Rückgabe (bytes, name aus dem Link oder "")."""
+    import urllib.parse
+    t, name = str(text or "").strip(), ""
+    if "://" in t or "secret=" in t:
+        q = urllib.parse.parse_qs(urllib.parse.urlsplit(t).query)
+        name = (q.get("name") or [""])[0].strip()
+        t = (q.get("secret") or q.get("key") or [""])[0]
+    h = "".join(c for c in t.lower() if c not in " :-")
+    if len(h) != 32 or any(c not in "0123456789abcdef" for c in h):
+        raise ValueError("Schlüssel: 32 Zeichen 0–9/a–f (wie in der MeshCore-App geteilt)")
+    return bytes.fromhex(h), name
 
 
 def _emit(kind, data):
@@ -82,7 +114,8 @@ def ensure_tables(db):
     db.execute("CREATE INDEX IF NOT EXISTS mesh_msg_time ON mesh_msg(time)")
     if not _MIGRATED:                                    # 1.8.60: eigene Nachrichten (Richtung, Bestätigung)
         cols = {r[1] for r in db.execute("PRAGMA table_info(mesh_msg)")}
-        for c, t in (("outgoing", "INTEGER DEFAULT 0"), ("ack", "TEXT"), ("delivered", "TEXT")):
+        for c, t in (("outgoing", "INTEGER DEFAULT 0"), ("ack", "TEXT"), ("delivered", "TEXT"),
+                     ("private", "INTEGER DEFAULT 0")):                 # 1.8.124: privater Kanal
             if c not in cols:
                 db.execute(f"ALTER TABLE mesh_msg ADD COLUMN {c} {t}")
         _MIGRATED.append(1)
@@ -297,7 +330,7 @@ class Session:
         return True
 
     def read_channels(self):
-        chans, n = {}, int(STATUS["device"].get("max_channels") or 16)
+        chans, priv, n = {}, [], int(STATUS["device"].get("max_channels") or 16)
         for i in range(min(n, 40)):
             c = self.request(b"\x1f" + bytes([i]), (18, 1), timeout=2)
             if not c or c[0] != 18:
@@ -305,7 +338,11 @@ class Session:
             name = _str(c[2:34])
             if name:
                 chans[i] = name
+                if not key_is_public(name, bytes(c[34:50])):    # Schlüssel nur prüfen, nie aufheben
+                    priv.append(i)
         STATUS["channels"] = chans
+        STATUS["private"] = priv
+        mark_private([chans[i] for i in priv])
         STATUS["free_channel"] = next((i for i in range(1, min(n, 40)) if i not in chans), None)
 
     def clock(self):
@@ -392,20 +429,46 @@ class Session:
             self.refresh_self()
             return {"ok": ok(r)}
         if name == "channel_add":
+            mode = str(kw.get("mode") or "public")              # public (#Kanal) · new (privat anlegen) · join (beitreten)
             n = str(kw.get("name", "")).strip()
-            if not n.startswith("#"):
-                n = "#" + n
-            if not 1 < len(n.encode("utf-8")) <= 31 or " " in n:
-                return {"ok": False, "error": "Kanal: #name ohne Leerzeichen, höchstens 30 Zeichen"}
+            if mode == "public":
+                if not n.startswith("#"):
+                    n = "#" + n
+                if not 1 < len(n.encode("utf-8")) <= 31 or " " in n:
+                    return {"ok": False, "error": "Kanal: #name ohne Leerzeichen, höchstens 30 Zeichen"}
+                secret = hashlib.sha256(n.encode("utf-8")).digest()[:16]   # öffentlicher #Kanal: Schlüssel aus dem Namen
+            elif mode in ("new", "join"):
+                if mode == "join":
+                    try:
+                        secret, link_name = parse_secret(kw.get("secret"))
+                    except ValueError as e:
+                        return {"ok": False, "error": str(e)}
+                    n = n or link_name
+                else:
+                    secret = os.urandom(16)                     # 128 Bit Zufall – nur im Node gespeichert
+                if not n or n.startswith("#") or not 0 < len(n.encode("utf-8")) <= 31 or not n.isprintable():
+                    return {"ok": False, "error": "Privater Kanal: Name ohne # davor, höchstens 31 Zeichen"}
+                if key_is_public(n, secret):
+                    return {"ok": False, "error": "Dieser Schlüssel ist der eines öffentlichen Kanals"}
+            else:
+                return {"ok": False, "error": "unbekannte Art"}
             if n.lower() in (v.lower() for v in STATUS["channels"].values()):
                 return {"ok": False, "error": "Kanal ist schon eingetragen"}
             idx = STATUS.get("free_channel")
             if idx is None:
                 return {"ok": False, "error": "Kein Kanalplatz mehr frei"}
-            secret = hashlib.sha256(n.encode("utf-8")).digest()[:16]   # öffentlicher #Kanal: Schlüssel aus dem Namen
             r = self.request(b"\x20" + bytes([idx]) + n.encode("utf-8").ljust(32, b"\0") + secret, (0, 1))
+            secret = None
             self.read_channels()
-            return {"ok": ok(r), "index": idx}
+            return {"ok": ok(r), "index": idx, "private": mode != "public"}
+        if name == "channel_secret":                         # nur private Kanäle, frisch aus dem Node (1.8.124)
+            idx = int(kw.get("index", -1))
+            if not is_private(idx):
+                return {"ok": False, "error": "Nur bei privaten Kanälen"}
+            c = self.request(b"\x1f" + bytes([idx]), (18, 1), timeout=3)
+            if not c or c[0] != 18:
+                return {"ok": False, "error": "Node antwortet nicht"}
+            return {"ok": True, "name": _str(c[2:34]), "secret": bytes(c[34:50]).hex()}
         if name == "channel_delete":
             idx = int(kw.get("index", -1))
             if idx <= 0 or idx not in STATUS["channels"]:
@@ -454,6 +517,9 @@ class Session:
             return {"ok": False, "error": "Kanal wählen"}
         if ch not in STATUS["channels"]:
             return {"ok": False, "error": "Diesen Kanal gibt es nicht"}
+        priv = is_private(ch)
+        if priv and not SHOW_PRIVATE[0]():
+            return {"ok": False, "error": "Privater Kanal: erst ein Passwort fürs Dashboard festlegen"}
         room = MAX_CHAN - len(me.encode("utf-8")) - 2           # der Node setzt „Name: “ davor
         if len(text.encode("utf-8")) > room:
             return {"ok": False, "error": f"Zu lang – höchstens {room} Byte"}
@@ -461,10 +527,10 @@ class Session:
         if not r or r[0] != 0:
             return {"ok": False, "error": "Node hat die Nachricht abgelehnt" if r else "Node antwortet nicht"}
         store_msg({"sender_ts": ts, "kind": "chan", "channel": ch, "channel_name": STATUS["channels"][ch], "sender": me,
-                   "text": text, "snr": None, "hops": None}, outgoing=True)
-        self.log("INFO", "mesh", "mesh_sent", kind="chan", channel=STATUS["channels"][ch])
+                   "text": text, "snr": None, "hops": None, "private": priv}, outgoing=True)
+        self.log("INFO", "mesh", "mesh_sent", kind="chan", channel="privat" if priv else STATUS["channels"][ch])
         _emit("sent", {"kind": "chan", "channel": ch, "channel_name": STATUS["channels"][ch], "sender": me, "text": text,
-                       "sender_ts": ts})
+                       "sender_ts": ts, "private": priv})
         return {"ok": True}
 
     def contacts(self):
@@ -492,6 +558,7 @@ class Session:
                 break
             m = parse_msg(f)
             m["channel_name"] = STATUS["channels"].get(m["channel"], "") if m["kind"] == "chan" else ""
+            m["private"] = m["kind"] == "chan" and is_private(m["channel"])
             if m["kind"] == "dm":
                 room = _node_by_prefix(m["sender"])
                 if room and room["type"] == 3 and m["author"]:   # Beitrag vom schwarzen Brett eines Room-Servers
@@ -502,8 +569,11 @@ class Session:
                 _emit("msg", dict(m, sender=_dm_name(m["sender"]) if m["kind"] == "dm" else m["sender"],
                                   sender_key=m["sender"] if m["kind"] == "dm" else None,      # Antwortbot (1.8.100)
                                   rx=rx_meta(m["kind"]) if m["kind"] in ("dm", "chan") else None))  # Signal und Weg (1.8.103)
-                self.log("DEBUG", "mesh", "mesh_msg", kind=m["kind"], channel=m["channel_name"] or m["channel"],
-                         sender=m["sender"], hops=m["hops"])
+                if m["private"]:                             # privat: weder Kanal noch Absender ins Protokoll
+                    self.log("DEBUG", "mesh", "mesh_msg", kind="chan", channel="privat", hops=m["hops"])
+                else:
+                    self.log("DEBUG", "mesh", "mesh_msg", kind=m["kind"], channel=m["channel_name"] or m["channel"],
+                             sender=m["sender"], hops=m["hops"])
         self.waiting = False
 
     def handle(self, f):
@@ -583,14 +653,30 @@ def store_msg(m, outgoing=False, ack=None):
     db = _db()
     try:
         ensure_tables(db)
-        cur = db.execute("""INSERT OR IGNORE INTO mesh_msg (time, sender_ts, kind, channel, channel_name, sender, text, snr, hops, outgoing, ack)
-                            VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
+        cur = db.execute("""INSERT OR IGNORE INTO mesh_msg (time, sender_ts, kind, channel, channel_name, sender, text, snr, hops, outgoing, ack, private)
+                            VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
                          (_iso(), m["sender_ts"], m["kind"], m["channel"], m.get("channel_name", ""), m["sender"],
-                          m["text"], m["snr"], m["hops"], 1 if outgoing else 0, ack))
+                          m["text"], m["snr"], m["hops"], 1 if outgoing else 0, ack, 1 if m.get("private") else 0))
         db.commit()
         if cur.rowcount > 0 and m["kind"] == "room":
             _BOARD.update(id=cur.lastrowid, board=m.get("channel_name", ""), sender=m["sender"], text=m["text"][:200])
         return cur.rowcount > 0
+    finally:
+        db.close()
+
+
+def mark_private(names):
+    """Nachrichten privater Kanäle als privat kennzeichnen – auch ältere, die vor dem Erkennen gespeichert wurden."""
+    if not names:
+        return
+    db = _db()
+    try:
+        ensure_tables(db)
+        db.execute(f"UPDATE mesh_msg SET private = 1 WHERE kind = 'chan' AND private = 0 AND channel_name IN "
+                   f"({','.join('?' * len(names))})", list(names))
+        db.commit()
+    except sqlite3.Error:
+        pass
     finally:
         db.close()
 
@@ -886,7 +972,11 @@ def status():
     recent = [p for x, p in list(_RX) if t - x < 3600]
     s["packets_hour"] = len(recent)
     s["packet_types"] = {PAYLOAD_TYPES[p] if p < len(PAYLOAD_TYPES) else str(p): recent.count(p) for p in set(recent)}
-    s["channels"] = {str(k): v for k, v in (s.get("channels") or {}).items()}
+    priv = set(s.get("private") or [])
+    show = SHOW_PRIVATE[0]()
+    s["channels"] = {str(k): v for k, v in (s.get("channels") or {}).items() if show or k not in priv}
+    s["private"] = [str(k) for k in sorted(priv)] if show else []
+    s["private_hidden"] = 0 if show else len(priv)          # ohne Dashboard-Passwort: nur die Zahl
     s["candidates"] = [p for p, _, _ in candidates()]
     s["unused"] = [p for p in s["candidates"] if p not in _ACTIVE]   # gesteckt, aber nicht in Gebrauch
     s["servers"] = [{k: v for k, v in sv.items() if not k.startswith("_")} for sv in list(SERVERS.values())]
@@ -899,7 +989,9 @@ def messages(limit=100, before=None, kind=None, not_kind=None, offset=0, channel
     db = _db()
     try:
         ensure_tables(db)
-        q, a, w = "SELECT id, time, kind, channel, channel_name, sender, text, snr, hops, outgoing, delivered FROM mesh_msg", [], []
+        q, a, w = "SELECT id, time, kind, channel, channel_name, sender, text, snr, hops, outgoing, delivered, private FROM mesh_msg", [], []
+        if not SHOW_PRIVATE[0]():
+            w.append("private = 0")
         if kind:
             w.append("kind = ?")
             a.append(kind)
@@ -919,13 +1011,13 @@ def messages(limit=100, before=None, kind=None, not_kind=None, offset=0, channel
     finally:
         db.close()
     out = []
-    for i, t, kind, ch, chn, sender, text, snr, hops, outg, dlv in rows:
+    for i, t, kind, ch, chn, sender, text, snr, hops, outg, dlv, prv in rows:
         key = sender if kind == "dm" else None                 # Direktnachricht: Schlüsselanfang zum Antworten
         if kind == "dm" and sender:
             sender = names.get(sender, sender)               # Direktnachricht: Name aus der Node-Liste
         out.append({"id": i, "time": t, "kind": kind, "channel": ch, "channel_name": chn, "sender": sender, "key": key,
                     "text": text, "snr": snr, "hops": hops, "outgoing": bool(outg), "delivered": dlv,
-                    "unreadable": _unreadable(text)})
+                    "unreadable": _unreadable(text), "private": bool(prv)})
     return {"messages": out, "total": total}
 
 

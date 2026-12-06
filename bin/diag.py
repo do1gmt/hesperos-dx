@@ -285,7 +285,13 @@ def write(fileobj, stream=True):
         try:                                               # Einstellungen ohne Zugangsdaten
             import backup as BK
             for arc, p in BK._config_files(False):
-                add(arc, p if isinstance(p, (bytes, bytearray)) else Path(p).read_bytes())
+                b = p if isinstance(p, (bytes, bytearray)) else Path(p).read_bytes()
+                if arc.endswith("web_settings.json"):        # Kanalnamen des Antwortbots nicht ins Paket (1.8.124)
+                    d = json.loads(b)
+                    if isinstance(d.get("mesh_bot"), dict) and d["mesh_bot"].get("channels"):
+                        d["mesh_bot"]["channels"] = f"{len(d['mesh_bot']['channels'])} Kanäle"
+                    b = json.dumps(d, indent=2, ensure_ascii=False).encode("utf-8")
+                add(arc, b)
         except Exception as e:
             add("config/FEHLER.txt", f"{type(e).__name__}: {e}")
 

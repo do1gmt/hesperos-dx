@@ -1,5 +1,28 @@
 # Changelog
 
+## 1.8.124 – 2026-12-06
+
+- New: private MeshCore channels.
+  - Under *Node configuration → Add channel* you can now create a private channel (random 128-bit key written into
+    the node) or join one (key as 32 hex characters or the MeshCore app's `meshcore://channel/add?…` link).
+  - A channel counts as private when its key is neither the one of *Public* nor derived from its name, so a
+    private channel called "#…" is still private.
+  - To share the key, enter the dashboard password again; key and link are then shown for 2 minutes. The key itself
+    stays only in the node.
+- Private channel messages never leave the Pi:
+  - not sent to the website, even if the channel name starts with "#";
+  - no watchlist mail or push;
+  - removed from every backup copy, overwritten with `secure_delete`;
+  - logged as "private" only, without name, sender or text;
+  - the answer bot's channel names are left out of the diagnostic package;
+  - not remembered as the chosen filter in the view profile.
+- Without a dashboard password, private channels cannot be created or joined. Existing ones are hidden (count
+  only) and cannot be written to.
+- Messages are marked private in the database (new column `mesh_msg.private`), older ones too as soon as the channel
+  is recognised.
+- Test node (`devtools/mesh_fake.py`) now keeps real channel keys.
+- Self-test 176.
+
 ## 1.8.123 – 2026-12-06
 
 - *Download backup* now shows the turning knob on the button until the download really starts. The Pi sends the

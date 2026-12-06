@@ -20,7 +20,10 @@
     };
     apply(false);
     if (want != null) { const mo = new MutationObserver(() => { apply(true); if (want == null) mo.disconnect(); }); mo.observe(el, { childList: true }); }
-    el.addEventListener('change', () => { want = null; try { localStorage.setItem(key, el.type === 'checkbox' ? (el.checked ? '1' : '0') : el.value); } catch (e) { /* egal */ } });
+    el.addEventListener('change', () => { want = null;
+      const so = el.selectedOptions && el.selectedOptions[0];
+      if (so && so.dataset.nokeep) { try { localStorage.removeItem(key); } catch (e) { /* egal */ } return; }   // privater Kanal (1.8.124)
+      try { localStorage.setItem(key, el.type === 'checkbox' ? (el.checked ? '1' : '0') : el.value); } catch (e) { /* egal */ } });
   });
   // Kurzzustand einer Karte (1.8.38): zugeklappt steht er in der Überschrift; braucht sie Aufmerksamkeit, bekommt sie
   // einen roten Rand – auch zugeklappt (z. B. SSTV-Termin läuft, Neustart nötig, WLAN weg)
@@ -1694,7 +1697,7 @@
     // 1.8.53
     'own_frequencies_set': 'Eigene Frequenzen geändert',
     // 1.8.42: Ereignisse ohne Beschreibung (sonst stand im Protokoll der Rohname)
-    'mesh_connected': 'Mesh: verbunden', 'mesh_lost': 'Mesh: Verbindung weg', 'mesh_no_access': 'Mesh: kein Zugriff auf den Node', 'mesh_no_answer': 'Mesh: Gerät antwortet nicht', 'mesh_stopped': 'Mesh: beendet', 'mesh_msg': 'Mesh-Nachricht', 'mesh_open_failed': 'Mesh: Gerät ließ sich nicht öffnen', 'mesh_start_failed': 'Mesh ließ sich nicht starten', 'mesh_port_set': 'Mesh: Anschluss gewählt', 'mesh_alert_failed': 'Mesh-Warnung ließ sich nicht melden', 'mesh_set': 'Mesh-Node eingestellt', 'mesh_set_failed': 'Mesh-Node ließ sich nicht einstellen', 'mesh_clock_set': 'Mesh: Uhr des Nodes gestellt', 'mesh_sent': 'Mesh: Nachricht gesendet', 'afutools_set': 'afu.tools: Einstellung geändert', 'afutools_repeaters': 'afu.tools: Relais abgerufen', 'afutools_failed': 'afu.tools: Abruf fehlgeschlagen', 'afutools_qth': 'afu.tools: Locator nachgefragt', 'afutools_wx': 'afu.tools: Funkwetter abgerufen', 'afutools_cal': 'afu.tools: Contest- und DX-Kalender abgerufen', 'afutools_spots': 'afu.tools: seltene DX-Spots abgerufen', 'afutools_los': 'afu.tools: Sichtlinie zu Relais berechnet', 'mesh_advert_sent': 'Mesh: Advert versendet', 'mesh_clock_failed': 'Mesh: Uhr ließ sich nicht stellen', 'mesh_server_connected': 'Mesh: Repeater/Room-Server verbunden', 'mesh_room_login': 'Mesh: am Room-Server angemeldet', 'mesh_room_login_failed': 'Mesh: Anmeldung am Room-Server abgelehnt', 'mesh_server_set': 'Mesh: Server eingestellt', 'mesh_server_set_failed': 'Mesh: Server ließ sich nicht einstellen',
+    'mesh_connected': 'Mesh: verbunden', 'mesh_lost': 'Mesh: Verbindung weg', 'mesh_no_access': 'Mesh: kein Zugriff auf den Node', 'mesh_no_answer': 'Mesh: Gerät antwortet nicht', 'mesh_stopped': 'Mesh: beendet', 'mesh_msg': 'Mesh-Nachricht', 'mesh_open_failed': 'Mesh: Gerät ließ sich nicht öffnen', 'mesh_start_failed': 'Mesh ließ sich nicht starten', 'mesh_port_set': 'Mesh: Anschluss gewählt', 'mesh_alert_failed': 'Mesh-Warnung ließ sich nicht melden', 'mesh_set': 'Mesh-Node eingestellt', 'mesh_set_failed': 'Mesh-Node ließ sich nicht einstellen', 'mesh_private_added': 'Mesh: privater Kanal eingetragen', 'mesh_secret_shown': 'Mesh: Schlüssel eines privaten Kanals angezeigt', 'mesh_secret_denied': 'Mesh: Schlüssel nicht angezeigt (Passwort falsch)', 'mesh_clock_set': 'Mesh: Uhr des Nodes gestellt', 'mesh_sent': 'Mesh: Nachricht gesendet', 'afutools_set': 'afu.tools: Einstellung geändert', 'afutools_repeaters': 'afu.tools: Relais abgerufen', 'afutools_failed': 'afu.tools: Abruf fehlgeschlagen', 'afutools_qth': 'afu.tools: Locator nachgefragt', 'afutools_wx': 'afu.tools: Funkwetter abgerufen', 'afutools_cal': 'afu.tools: Contest- und DX-Kalender abgerufen', 'afutools_spots': 'afu.tools: seltene DX-Spots abgerufen', 'afutools_los': 'afu.tools: Sichtlinie zu Relais berechnet', 'mesh_advert_sent': 'Mesh: Advert versendet', 'mesh_clock_failed': 'Mesh: Uhr ließ sich nicht stellen', 'mesh_server_connected': 'Mesh: Repeater/Room-Server verbunden', 'mesh_room_login': 'Mesh: am Room-Server angemeldet', 'mesh_room_login_failed': 'Mesh: Anmeldung am Room-Server abgelehnt', 'mesh_server_set': 'Mesh: Server eingestellt', 'mesh_server_set_failed': 'Mesh: Server ließ sich nicht einstellen',
     'analysis_skipped': 'Auswertung übersprungen', 'auto_backup': 'Automatische Sicherung', 'backup_now': 'Sicherung von Hand', 'backup_now_failed': 'Sicherung von Hand fehlgeschlagen', 'mesh_bot_reply': 'Antwortbot hat geantwortet', 'mesh_bot_skipped': 'Antwortbot: Ruhezeit', 'mesh_bot_failed': 'Antwortbot: Fehler', 'mesh_bot_set': 'Antwortbot eingestellt', 'wifi_adapter_set': 'WLAN-Adapter gewählt', 'wifi_adapter_use': 'WLAN-Adapter verbindet', 'wifi_adapter_parked': 'WLAN-Adapter geparkt', 'wifi_adapter_released': 'WLAN-Adapter freigegeben', 'wifi_adapter_fallback': 'WLAN-Adapter: der andere übernimmt', 'wifi_adapter_failed': 'WLAN-Adapter: Fehler', 'xota_spots': 'POTA/SOTA-Spots geholt', 'xota_failed': 'POTA/SOTA: Fehler', 'xota_set': 'Parks & Gipfel eingestellt', 'afutools_xota': 'afu.tools: Parks & Gipfel geholt', 'decode_skipped': 'Dekodieren übersprungen', 'stick_main_auto': 'Stick automatisch Haupt-Stick', 'stick_new': 'Neuer Stick erkannt', 'stick_serial_written': 'Seriennummer geschrieben', 'stick_unsupported': 'Gerät nicht unterstützt', 'check_failed': 'Prüfung fehlgeschlagen', 'internet_back': 'Internet wieder da', 'network_changed': 'Netz gewechselt', 'live_gap': 'Live: Lücke im Empfang', 'live_heard_failed': 'Live: Gehörte nicht gespeichert', 'live_recorded': 'Live: Aufnahme gespeichert', 'live.start_failed': 'Live ließ sich nicht starten', 'watch_loop_failed': 'Dauerwache: Fehler', 'watch_off': 'Dauerwache aus', 'watch_on': 'Dauerwache an', 'watch_restarted': 'Dauerwache neu gestartet', 'outbox_sent': 'Nachgeholte Nachrichten verschickt', 'test_mail_sent': 'Test-Mail verschickt', 'test_push_sent': 'Test-Push verschickt', 'sstv_upload_failed': 'SSTV-Bild: Upload fehlgeschlagen', 'sstv_uploaded': 'SSTV-Bild hochgeladen', 'rds_decoded': 'RDS dekodiert', 'rds_failed': 'RDS: Fehler', 'rundir_recreated': 'Arbeitsordner neu angelegt', 'pass_stick_restart': 'Überflug: Stick neu gestartet', 'publish_prepare_failed': 'Überflug: Webseiten-Upload nicht vorbereitet', 'waterfall_failed': 'Wasserfall ließ sich nicht erzeugen', 'band_summary_failed': 'Bandübersicht: Fehler', 'fm_watch_failed': 'UKW-Beobachtung: Fehler', 'pmsdr_fifo_reconnect': 'PMSDR: Datenstrom neu verbunden', 'pmsdr_input_set': 'PMSDR: Eingang umgestellt', 'rtl_orphans_killed': 'Verwaiste RTL-Prozesse beendet', 'run_exception': 'Scan: unerwarteter Fehler', 'scan_yielded': 'Scan gibt den Stick frei', 'health_failed': 'Selbstprüfung: Fehler', 'publish_failed': 'Webseiten-Upload: Fehler', 'restore_done': 'Sicherung eingespielt', 'restore_failed': 'Einspielen fehlgeschlagen', 'restore_stick_adopt_failed': 'Einspielen: Stick nicht übernommen', 'restore_stick_adopted': 'Einspielen: Stick übernommen', 'satellite_arming': 'Satelliten werden scharfgeschaltet', 'satellite_watchdog': 'Überflug hängt – beendet', 'scan_yield_requested': 'Scan soll den Stick freigeben', 'settings_unreadable': 'Einstellungen nicht lesbar', 'sticks_failed': 'Sticks: Fehler', 'sysmon_failed': 'Systemwerte: Fehler', 'reboot_requested': 'Neustart angefordert', 'restart_requested': 'Dienst-Neustart angefordert', 'dir_move_failed': 'Programmordner nicht umgezogen', 'dir_move_skipped': 'Programmordner-Umzug ausgelassen', 'dir_moved': 'Programmordner umgezogen', 'hostname_change_failed': 'Rechnername nicht geändert', 'hostname_changed': 'Rechnername geändert', 'hostname_notice_failed': 'Rechnername: Hinweis fehlgeschlagen', 'services_rename_failed': 'Dienste nicht umbenannt', 'services_renamed': 'Dienste umbenannt', 'backup_dir_move_failed': 'Sicherungsordner nicht umgezogen', 'backup_dir_rename_failed': 'Sicherungsordner nicht umbenannt', 'backup_dir_renamed': 'Sicherungsordner umbenannt', 'update_failed': 'Update fehlgeschlagen', 'auto_backup_set': 'Automatische Sicherung eingestellt', 'backup_downloaded': 'Sicherung heruntergeladen', 'backup_from_target': 'Sicherung vom Ziel eingespielt', 'backup_target_nas': 'Sicherungsziel: Netzwerkfreigabe', 'backup_target_nas_removed': 'Netzwerkfreigabe entfernt', 'backup_target_usb': 'Sicherungsziel: USB-Stick', 'backup_target_remote': 'Sicherungsziel: Server/Cloud', 'backup_target_remote_ok': 'Server/Cloud: Verbindung geprüft', 'backup_target_remote_failed': 'Server/Cloud: Verbindung fehlgeschlagen', 'backup_target_remote_removed': 'Server/Cloud-Ziel entfernt', 'backup_uploaded': 'Sicherung hochgeladen', 'backup_usb_ejected': 'USB-Stick ausgeworfen', 'diagnose_downloaded': 'Diagnose heruntergeladen', 'eibi_refresh_failed': 'EiBi: Herunterladen fehlgeschlagen', 'eibi_uploaded': 'EiBi-Liste hochgeladen', 'follow_updated': 'Satelliten-Nachführung eingestellt', 'hf_device_updated': 'Kurzwellengerät eingestellt', 'interference_changed': 'Störlinie geändert', 'live_favorites_saved': 'Live-Favoriten gespeichert', 'location_confirmed': 'Standort bestätigt', 'publish_set': 'Webseiten-Upload eingestellt', 'restore_requested': 'Einspielen angefordert', 'satellites_armed_now': 'Satelliten sofort scharf', 'satellites_arming': 'Satelliten in 1 Minute scharf', 'scan_stop_requested': 'Scan-Abbruch angefordert', 'scheduler_dead_fallback': 'Zeitplaner antwortet nicht – Scan direkt gestartet', 'sstv_event_added': 'SSTV-Termin eingetragen', 'sstv_event_deleted': 'SSTV-Termin gelöscht', 'sstv_events_failed': 'SSTV-Termine: Abruf fehlgeschlagen', 'sstv_manual_queued': 'SSTV-Bild für die Webseite vorgemerkt', 'stick_updated': 'Stick-Einstellungen gespeichert', 'time_mode_set': 'Zeitangaben umgestellt', 'ui_prefs_failed': 'Ansicht-Profil: Fehler', 'update_started': 'Update gestartet', 'watchdog_ping_failed': 'Watchdog-Meldung fehlgeschlagen', 'webapp_stall': 'Dashboard hing kurz', 'webapp_stall_probe_failed': 'Dashboard-Hänger: Prüfung fehlgeschlagen', 'wifi_fallback_added': 'Ersatz-WLAN eingetragen', 'wifi_fallback_removed': 'Ersatz-WLAN entfernt', 'wsjtx_udp_set': 'Weitergabe im Netz (WSJT-X) eingestellt',
     'notice_raised': 'Hinweis gemeldet', 'notice_resolved': 'Hinweis behoben', 'notice_event': 'Ereignis gemeldet', 'update_done': 'Update fertig', 'rescue.start': 'Notfallseite gestartet', 'sysupdate_checked': 'Systemupdates geprüft', 'sysupgrade_requested': 'Systemupdate angefordert', 'sysupgrade_started': 'Systemupdate gestartet', 'sysupgrade_done': 'Systemupdate fertig', 'sysupgrade_failed': 'Systemupdate fehlgeschlagen', 'sysupgrade_waiting': 'Systemupdate wartet auf eine freie Minute', 'sysupgrade_cancelled': 'Systemupdate nicht mehr angefordert', 'sysupgrade_start_failed': 'Systemupdate ließ sich nicht starten', 'reboot_after_update': 'Neustart nach Systemupdate', 'reboot_postponed': 'Neustart verschoben', 'reboot_done': 'Neustart nach Systemupdate erledigt', 'sysupdate_settings': 'Systemupdates eingestellt', 'sysupdate_failed': 'Systemupdates: Fehler', 'foreign_request_blocked': 'Anfrage einer fremden Webseite abgewiesen', 'backup_key_set': 'Passwort der Zugangsdaten gesetzt', 'backup_key_cleared': 'Passwort der Zugangsdaten gelöscht', 'live_image_keep': 'Bild aus Live behalten (★)', 'live_image_unkeep': 'Bild aus Live nicht mehr behalten', 'live_image_delete': 'Bild aus Live gelöscht', 'live_image_publish': 'Bild aus Live für die Webseite vorgemerkt', 'ui_prefs_replaced': 'Ansicht-Profil übernommen', 'ui_prefs_copied': 'Ansicht-Profil kopiert', 'backup_dir_moved': 'Sicherungsordner umgezogen', 'writewatch_failed': 'Schreib-Zählung: Fehler', 'db_keeper_failed': 'Ruhende Datenbank-Verbindung: Fehler', 'wavelog_set': 'Wavelog eingestellt', 'wavelog_test_ok': 'Wavelog-Verbindung geprüft', 'wavelog_test_failed': 'Wavelog-Verbindung fehlgeschlagen', 'wavelog_fetched': 'Wavelog: neue QSOs abgeholt', 'wavelog_full': 'Wavelog: Logbuch neu abgeholt', 'wavelog_failed': 'Wavelog: Abruf fehlgeschlagen', 'wavelog_entities': 'Wavelog: Länder neu zugeordnet', 'cty_updated': 'Länderdatei aktualisiert', 'cty_failed': 'Länderdatei: Abruf fehlgeschlagen', 'sat_other_failed': 'Überflüge der übrigen Satelliten: Fehler', 'live_yield': 'Live hält kurz an', 'live_resumed': 'Live läuft weiter', 'auth_none': 'Dashboard ohne Passwort', 'live_thumb_failed': 'Vorschaubild ließ sich nicht erzeugen',
     run_start: 'Scan gestartet', run_done: 'Scan fertig', run_failed: 'Scan fehlgeschlagen', run_cancelled: 'Scan abgebrochen',
@@ -3746,9 +3749,13 @@
       $('meshPosText').textContent = me.lat || me.lon ? (EN ? `Position: ${me.lat.toFixed(3)}, ${me.lon.toFixed(3)}` : `Position: ${me.lat.toFixed(3).replace('.', DS)}, ${me.lon.toFixed(3).replace('.', DS)}`)
         : (EN ? 'Position: none' : 'Position: keine');
       renderMeshBot(st);
-      $('meshChannels').innerHTML = Object.entries(st.channels || {}).map(([i, n]) => `<span class="mesh-chan"><b class="no-i18n">${esc(n)}</b>`
+      const priv = st.private || [];
+      $('meshChannels').innerHTML = Object.entries(st.channels || {}).map(([i, n]) => `<span class="mesh-chan${priv.includes(i) ? ' mesh-chan-priv' : ''}"><b class="no-i18n">${priv.includes(i) ? '🔒 ' : ''}${esc(n)}</b>`
+        + (priv.includes(i) ? `<button type="button" class="btn btn-small" data-mkey="${i}" title="${EN ? 'show the key to share it' : 'Schlüssel zum Teilen anzeigen'}">${EN ? 'key' : 'Schlüssel'}</button>` : '')
         + (i === '0' ? '' : `<button type="button" class="btn btn-small btn-danger" data-mch="${i}" title="${EN ? 'remove' : 'entfernen'}">✕</button>`) + '</span>').join('')
         || `<span class="muted">${EN ? 'none' : 'keine'}</span>`;
+      meshPrivState(d.protected, st.private_hidden || 0);
+      $('meshChannels').querySelectorAll('[data-mkey]').forEach(b => b.addEventListener('click', () => meshKeyAsk(b.dataset.mkey)));
       $('meshChannels').querySelectorAll('[data-mch]').forEach(b => b.addEventListener('click', () => {
         const n = (st.channels || {})[b.dataset.mch];
         if (confirm(EN ? `Remove channel ${n} from the node?` : `Kanal ${n} aus dem Node entfernen?`)) meshCmd({ cmd: 'channel_delete', index: Number(b.dataset.mch) });
@@ -3761,7 +3768,8 @@
     const chSel = $('meshChan'), cur = chSel.value, names = Object.values(st.channels || {});
     const want = ['', ...names, 'dm'];
     if ([...chSel.options].map(o => o.value).join('|') !== want.join('|')) {
-      chSel.innerHTML = `<option value="">${EN ? 'all' : 'alle'}</option>` + names.map(n => `<option>${esc(n)}</option>`).join('')
+      const privN = (st.private || []).map(i => (st.channels || {})[i]);
+      chSel.innerHTML = `<option value="">${EN ? 'all' : 'alle'}</option>` + names.map(n => `<option${privN.includes(n) ? ' data-nokeep="1"' : ''}>${esc(n)}</option>`).join('')
         + `<option value="dm">${EN ? 'direct messages' : 'Direktnachrichten'}</option>`;
       chSel.value = want.includes(cur) ? cur : '';
     }
@@ -3802,7 +3810,7 @@
   function chanTag(m) {
     const n = m.kind === 'dm' ? (EN ? 'direct' : 'direkt') : (m.channel_name || ('#' + m.channel));
     const h = m.kind === 'dm' ? 280 : chanHue(m.channel_name || m.channel);
-    return `<span class="chan-tag no-i18n" style="--ch:${h}">${esc(n)}</span>`;
+    return `<span class="chan-tag no-i18n" style="--ch:${h}">${m.private ? '🔒 ' : ''}${esc(n)}</span>`;
   }
   // Von-Spalte: eigene Nachrichten (1.8.60) mit Empfänger und Bestätigung
   function meshFrom(m) {
@@ -3832,7 +3840,7 @@
   let meshCanSend = false, meshDm = null, meshLast = {};
   function meshTargets(st) {
     const sel = $('meshTo'), cur = sel.value;
-    const ch = Object.entries(st.channels || {}).map(([i, n]) => `<option value="c${i}">${EN ? 'Channel' : 'Kanal'} ${esc(n)}</option>`).join('');
+    const ch = Object.entries(st.channels || {}).map(([i, n]) => `<option value="c${i}">${(st.private || []).includes(i) ? '🔒 ' : ''}${EN ? 'Channel' : 'Kanal'} ${esc(n)}</option>`).join('');
     const dm = meshDm ? `<option value="d${meshDm.key}">${EN ? 'Direct to' : 'Direkt an'} ${esc(meshDm.name)}</option>` : '';
     const html = ch + dm;
     if (sel.innerHTML !== html) { sel.innerHTML = html; if ([...sel.options].some(o => o.value === cur)) sel.value = cur; }
@@ -3886,7 +3894,59 @@
   $('meshNameSave').addEventListener('click', () => meshCmd({ cmd: 'name', name: $('meshName').value.trim() }, EN ? '✓ name saved in the node' : '✓ Name im Node gespeichert'));
   $('meshPosLoc').addEventListener('click', () => meshCmd({ cmd: 'position', where: 'locator' }, EN ? '✓ position set (approximate)' : '✓ Position gesetzt (ungefähr)'));
   $('meshPosNone').addEventListener('click', () => meshCmd({ cmd: 'position', where: 'none' }, EN ? '✓ position removed' : '✓ Position entfernt'));
-  $('meshChanAdd').addEventListener('click', async () => { await meshCmd({ cmd: 'channel_add', name: $('meshChanNew').value.trim() }, EN ? '✓ channel added' : '✓ Kanal hinzugefügt'); $('meshChanNew').value = ''; });
+  // Kanäle: öffentlich (#), privat anlegen oder beitreten (1.8.124). Schlüssel nie im Browser-Speicher, Feld wird geleert.
+  function meshPrivState(prot, hidden) {
+    const sel = $('meshChanMode');
+    [...sel.options].forEach(o => { if (o.value !== 'public') o.disabled = !prot; });
+    if (!prot && sel.value !== 'public') { sel.value = 'public'; meshChanMode(); }
+    const h = $('meshPrivHint');
+    h.hidden = prot && !hidden;
+    h.textContent = !prot ? (EN ? 'Private channels need a dashboard password (System → Access)' : 'Private Kanäle nur mit Passwort fürs Dashboard (System → Zugang)')
+      + (hidden ? (EN ? ` – ${hidden} private channel(s) on the node are hidden.` : ` – ${hidden} private Kanäle im Node sind ausgeblendet.`) : '') : '';
+  }
+  function meshChanMode() {
+    const m = $('meshChanMode').value;
+    $('meshChanKeyBox').hidden = m !== 'join';
+    $('meshChanNew').placeholder = m === 'public' ? '#franken' : (EN ? 'name without #' : 'Name ohne #');
+    $('meshChanAdd').textContent = m === 'new' ? (EN ? 'Create' : 'Anlegen') : m === 'join' ? (EN ? 'Join' : 'Beitreten') : (EN ? 'Add' : 'Hinzufügen');
+  }
+  $('meshChanMode').addEventListener('change', meshChanMode);
+  $('meshChanAdd').addEventListener('click', async () => {
+    const mode = $('meshChanMode').value;
+    note($('meshSetNote'), EN ? 'sending to the node …' : 'an den Node …');
+    try {
+      const r = await post('/api/mesh/cmd', { cmd: 'channel_add', mode, name: $('meshChanNew').value.trim(), secret: mode === 'join' ? $('meshChanKey').value : '' });
+      $('meshChanNew').value = ''; $('meshChanKey').value = '';
+      note($('meshSetNote'), mode === 'new' ? (EN ? '✓ private channel created – show the key to share it' : '✓ privater Kanal angelegt – zum Teilen den Schlüssel anzeigen')
+        : mode === 'join' ? (EN ? '✓ joined the private channel' : '✓ privatem Kanal beigetreten') : (EN ? '✓ channel added' : '✓ Kanal hinzugefügt'));
+      if (mode === 'new' && r.index != null) meshKeyAsk(String(r.index));
+    } catch (e) { $('meshChanKey').value = ''; note($('meshSetNote'), (EN ? 'Error: ' : 'Fehler: ') + I18N.t(e.message), true); }
+    loadMesh();
+  });
+  // Schlüssel eines privaten Kanals zum Teilen: nur nach erneuter Passworteingabe, nach 2 min wieder weg
+  let meshKeyIdx = null, meshKeyTimer = null;
+  function meshKeyHide() {
+    clearTimeout(meshKeyTimer); $('meshKeyOut').hidden = true; $('meshKeyAsk').hidden = true;
+    $('meshKeyHex').textContent = ''; $('meshKeyLink').textContent = ''; $('meshKeyPass').value = ''; meshKeyIdx = null;
+  }
+  function meshKeyAsk(i) { meshKeyHide(); meshKeyIdx = i; $('meshKeyAsk').hidden = false; $('meshKeyPass').focus(); }
+  $('meshKeyCancel').addEventListener('click', meshKeyHide);
+  $('meshKeyHide').addEventListener('click', meshKeyHide);
+  $('meshKeyPass').addEventListener('keydown', e => { if (e.key === 'Enter') $('meshKeyShow').click(); });
+  $('meshKeyShow').addEventListener('click', async () => {
+    try {
+      const r = await post('/api/mesh/cmd', { cmd: 'channel_secret', index: Number(meshKeyIdx), password: $('meshKeyPass').value });
+      $('meshKeyPass').value = ''; $('meshKeyAsk').hidden = true;
+      $('meshKeyName').textContent = '🔒 ' + r.name; $('meshKeyHex').textContent = r.secret;
+      $('meshKeyLink').textContent = `meshcore://channel/add?name=${encodeURIComponent(r.name)}&secret=${r.secret}`;
+      $('meshKeyOut').hidden = false;
+      meshKeyTimer = setTimeout(meshKeyHide, 120000);
+    } catch (e) { $('meshKeyPass').value = ''; note($('meshSetNote'), (EN ? 'Error: ' : 'Fehler: ') + I18N.t(e.message), true); }
+  });
+  $('meshKeyCopy').addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText($('meshKeyLink').textContent); note($('meshSetNote'), EN ? '✓ link copied' : '✓ Link kopiert'); }
+    catch (e) { const r = document.createRange(); r.selectNodeContents($('meshKeyLink')); const sl = getSelection(); sl.removeAllRanges(); sl.addRange(r); }
+  });
   $('meshPort').addEventListener('change', async () => {
     meshPortTouched = Date.now();
     try { await post('/api/mesh/port', { port: $('meshPort').value }); note($('meshNote'), EN ? '✓ saved – takes effect within 30 s' : '✓ gespeichert – wirkt innerhalb von 30 s'); }

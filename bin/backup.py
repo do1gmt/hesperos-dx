@@ -344,10 +344,25 @@ def _db_snapshot(name, tmpdir):
     b = sqlite3.connect(dst)
     try:
         a.backup(b)
+        if name == "scanner.db":
+            strip_private(b)
     finally:
         b.close()
         a.close()
     return dst
+
+
+def strip_private(db):
+    """Nachrichten privater MeshCore-Kanäle kommen in keine Sicherung (1.8.124) – gelöscht in der Kopie, mit
+    secure_delete überschrieben (sonst stünde der Text noch in freien Seiten der Datei)."""
+    try:
+        if "private" not in {r[1] for r in db.execute("PRAGMA table_info(mesh_msg)")}:
+            return
+        db.execute("PRAGMA secure_delete = ON")
+        db.execute("DELETE FROM mesh_msg WHERE private = 1")
+        db.commit()
+    except sqlite3.Error:
+        pass
 
 
 # Fortschritt des laufenden Sicherungslaufs (1.8.118) – fürs Dashboard („Jetzt sichern“), nur im Arbeitsspeicher.

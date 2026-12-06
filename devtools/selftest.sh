@@ -7082,5 +7082,106 @@ blk = blk[:blk.index("});\n") + 4]
 assert "'&dl=' + tok" in blk and "document.cookie.includes('hsp_dl=' + tok)" in blk and "classList.add('busy')" in blk and "Max-Age=0" in blk
 PY
 
+echo "== 176 Private MeshCore-Kanäle: anlegen, beitreten, Schlüssel nur auf Passwort, nichts verlässt den Pi (1.8.124)"
+MF=$(mktemp -d); (HSP_FAKE_PRIV=1 python3 "$SRC/devtools/mesh_fake.py" "$MF" > "$MF/out" 2>&1 &); sleep 1
+(cd bin && SRC="$SRC" HSP_MESH_DEV_GLOB="$MF/by-id/*" HSP_MESH_SYS_TTY="$MF/sys" timeout 120 python3 - <<'PY') && ok "Public/#Kanal öffentlich, zufälliger Schlüssel privat (auch „#…“-Namen); Nachricht im privaten Kanal gekennzeichnet, ohne Name/Absender/Text im Protokoll, nicht an Webseite/Beobachtungsliste, nicht in der Sicherung (überschrieben); ohne Dashboard-Passwort ausgeblendet und gesperrt; Schlüssel nur nach Passwort, nie im Protokoll" || bad "private Kanäle"
+import os, re, time, threading, tempfile, sqlite3, hashlib, json
+from pathlib import Path
+import mesh as M
+M.DB = Path(tempfile.mkdtemp()) / "scanner.db"
+# Einordnung und Eingabe
+assert M.key_is_public("Public", M.PUBLIC_KEY) and M.key_is_public("#franken", hashlib.sha256(b"#franken").digest()[:16])
+assert not M.key_is_public("#franken", b"\x42" * 16) and not M.key_is_public("Team", b"\x42" * 16)
+k = "0123456789abcdef0123456789ABCDEF"
+assert M.parse_secret(k) == (bytes.fromhex(k), "") and M.parse_secret("01:23:45:67:89:ab:cd:ef 01-23-45-67-89-ab-cd-ef")[0] == bytes.fromhex(k)
+assert M.parse_secret(f"meshcore://channel/add?name=Team%20Nord&secret={k}") == (bytes.fromhex(k), "Team Nord")
+for bad in ("zu kurz", "g" * 32, ""):
+    try:
+        M.parse_secret(bad); raise SystemExit("angenommen: " + bad)
+    except ValueError:
+        pass
+# nachgebildeter Node mit privatem Kanal „Team“ (Platz 3) und einer wartenden Nachricht darin
+logs, events, stop = [], [], [False]
+M.ON_EVENT[0] = lambda kind, d: events.append((kind, dict(d)))
+threading.Thread(target=M.run, args=(lambda: "auto", lambda *a, **k: logs.append((a[2], k)), None, lambda: stop[0], 2), daemon=True).start()
+for _ in range(60):
+    time.sleep(0.5)
+    if M.status()["state"] == "connected" and any(e[0] == "msg" and "geheim" in e[1].get("text", "") for e in events):
+        break
+s = M.status()
+assert s["private"] == ["3"] and s["channels"]["3"] == "Team" and "0" not in s["private"] and "1" not in s["private"]
+ev = [d for kd, d in events if kd == "msg" and "geheim" in d.get("text", "")]
+assert ev and ev[0]["private"] is True
+dump = json.dumps(logs, ensure_ascii=False)
+assert "geheim" not in dump and "Team" not in dump and "DL1XYZ" not in dump and "privat" in dump, dump[:400]
+m = M.messages(50)["messages"]
+assert any(x["private"] and "geheim" in x["text"] for x in m) and not any(x["private"] for x in m if "Franken" in x["text"])
+# Webseite: nichts aus dem privaten Kanal, auch wenn er „#…“ hieße
+import wpmesh as WPM
+wst = {"wp_mesh": {"enabled": True, "what": list(WPM.WHAT)}, "publish": {"url": "https://example.org", "user": "u", "app_password": "p"}}
+n0 = WPM.pending()
+assert WPM.on_event("msg", dict(ev[0], private=False, channel_name="#team"), wst, {"key": "64b572467f1e"})   # Gegenprobe: öffentlich geht
+n1 = WPM.pending()
+for kd, d in [("msg", ev[0]), ("msg", dict(ev[0], channel_name="#team")), ("sent", dict(ev[0], channel_name="#team", sender="DO1GMT Pi"))]:
+    assert not WPM.on_event(kd, d, wst, {"key": "64b572467f1e"})
+assert WPM.pending() == n1
+wsrc = Path("wpmesh.py").read_text(encoding="utf-8")
+assert wsrc.count('and not d.get("private") and is_public(') == 2
+# anlegen / beitreten / Schlüssel lesen
+r = M.command("channel_add", mode="new", name="Familie")
+assert r["ok"] and r["private"] and "secret" not in r and "2" in M.status()["private"]
+assert not M.command("channel_add", mode="new", name="#nein")["ok"]
+assert M.command("channel_add", mode="join", name="Club", secret=hashlib.sha256(b"Club").hexdigest()[:32])["error"].startswith("Dieser Schlüssel")
+sec = M.command("channel_secret", index=2)
+assert sec["ok"] and re.fullmatch(r"[0-9a-f]{32}", sec["secret"]) and not M.key_is_public("Familie", bytes.fromhex(sec["secret"]))
+assert not M.command("channel_secret", index=1)["ok"]                       # #franken: kein „Geheimnis“
+assert M.command("channel_delete", index=2)["ok"]
+assert M.command("send", channel=3, text="intern")["ok"]
+assert "intern" not in json.dumps(logs, ensure_ascii=False)
+sent = [d for kd, d in events if kd == "sent"]
+assert sent and sent[-1]["private"] is True
+# ohne Dashboard-Passwort: ausgeblendet, Senden gesperrt
+M.SHOW_PRIVATE[0] = lambda: False
+s = M.status()
+assert "3" not in s["channels"] and s["private"] == [] and s["private_hidden"] == 1
+assert not any(x["private"] for x in M.messages(50)["messages"]) and not any("geheim" in x["text"] for x in M.messages(50)["messages"])
+assert "Passwort" in M.command("send", channel=3, text="x")["error"]
+M.SHOW_PRIVATE[0] = lambda: True
+stop[0] = True
+time.sleep(1.5)
+# Sicherung: private Nachrichten raus, auch nicht mehr in freien Seiten der Datei
+import backup as BK
+BK.BASE = M.DB.parent.parent
+(BK.BASE / "data").mkdir(exist_ok=True)
+import shutil; shutil.copy(M.DB, BK.BASE / "data" / "scanner.db")
+with tempfile.TemporaryDirectory() as td:
+    snap = BK._db_snapshot("scanner.db", td)
+    raw = Path(snap).read_bytes()
+    c = sqlite3.connect(snap)
+    assert c.execute("SELECT COUNT(*) FROM mesh_msg WHERE private = 1").fetchone()[0] == 0
+    assert c.execute("SELECT COUNT(*) FROM mesh_msg").fetchone()[0] >= 2
+    c.close()
+    assert b"geheim" not in raw and b"intern" not in raw
+# Webserver: Beobachtungsliste/Webseite übergehen privat, Anlegen und Schlüssel nur mit Passwort, nichts davon im Protokoll
+wa = Path("webapp.py").read_text(encoding="utf-8")
+seg = wa[wa.index("def mesh_alert(kind, data):"):wa.index("    def run():", wa.index("def mesh_alert(kind, data):"))]
+assert 'if data.get("private"):' in seg
+assert 'if (data or {}).get("private"):' in wa[wa.index("def wp_mesh_event"):wa.index("def wp_mesh_event") + 400]
+cmd = wa[wa.index('elif cmd == "channel_add":'):wa.index('elif cmd == "channel_delete":')]
+assert 'if mode != "public" and not AUTH.enabled():' in cmd and "AUTH.login_attempt(ip," in cmd and "AUTH.login_blocked(ip)" in cmd
+assert 'APPLOG.log("INFO", "mesh", "mesh_secret_shown")' in cmd and "secret=" not in cmd.split("mesh_secret_shown")[1][:80]
+assert "MESH.SHOW_PRIVATE[0] = AUTH.enabled" in wa
+assert "sender=None if msg.get(\"private\")" in Path("meshbot.py").read_text(encoding="utf-8")
+assert '"channels"] = f"{len(' in Path("diag.py").read_text(encoding="utf-8")
+src = os.environ["SRC"]
+js = Path(src, "web/app.js").read_text(encoding="utf-8"); html = Path(src, "web/index.html").read_text(encoding="utf-8")
+assert "so.dataset.nokeep" in js and "data-nokeep" in js and "setTimeout(meshKeyHide, 120000)" in js
+assert 'id="meshChanKey" type="password"' in html and 'data-keep' not in html[html.index('id="meshChanMode"') - 60:html.index('id="meshKeyOut"')]
+assert "localStorage" not in js[js.index("function meshKeyHide"):js.index("$('meshKeyCopy')")]
+for ev_ in ("mesh_private_added", "mesh_secret_shown", "mesh_secret_denied"):
+    assert f"'{ev_}':" in js
+PY
+pkill -f "mesh_fake.py $MF" 2>/dev/null; rm -rf "$MF"
+
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

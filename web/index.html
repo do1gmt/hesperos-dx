@@ -360,11 +360,25 @@
       <h4 class="sub">Kanäle</h4>
       <div id="meshChannels"></div>
       <div class="mesh-set-row">
-        <label class="field"><span>#Kanal hinzufügen</span><input id="meshChanNew" type="text" maxlength="30" placeholder="#franken" autocomplete="off"></label>
+        <label class="field"><span>Kanal hinzufügen</span><select id="meshChanMode"><option value="public">öffentlicher #Kanal</option><option value="new">privaten Kanal anlegen</option><option value="join">privatem Kanal beitreten</option></select></label>
+        <label class="field"><span>Name</span><input id="meshChanNew" type="text" maxlength="31" placeholder="#franken" autocomplete="off"></label>
+        <label class="field" id="meshChanKeyBox" hidden><span>Schlüssel oder Link</span><input id="meshChanKey" type="password" autocomplete="off" spellcheck="false" placeholder="32 Zeichen 0–9/a–f oder meshcore://…"></label>
         <button type="button" class="btn" id="meshChanAdd">Hinzufügen</button>
       </div>
+      <p class="hint" id="meshPrivHint" hidden></p>
+      <div class="mesh-set-row" id="meshKeyAsk" hidden>
+        <label class="field"><span>Passwort fürs Dashboard</span><input id="meshKeyPass" type="password" autocomplete="current-password"></label>
+        <button type="button" class="btn btn-primary" id="meshKeyShow">Schlüssel anzeigen</button>
+        <button type="button" class="btn" id="meshKeyCancel">Abbrechen</button>
+      </div>
+      <div class="mesh-key" id="meshKeyOut" hidden>
+        <p><b id="meshKeyName" class="no-i18n"></b> – nur an Mitglieder weitergeben, nicht in Chats oder Foren posten.</p>
+        <p><span class="muted">Schlüssel</span> <code class="mono" id="meshKeyHex"></code></p>
+        <p><span class="muted">Link (MeshCore-App)</span> <code class="mono" id="meshKeyLink"></code></p>
+        <div class="actions"><button type="button" class="btn" id="meshKeyCopy">Link kopieren</button><button type="button" class="btn" id="meshKeyHide">Ausblenden</button></div>
+      </div>
       <div class="save-note" id="meshSetNote" aria-live="polite"></div>
-      <p class="hint">Wirkt sofort im Node (wie in der MeshCore-App). Die Uhr des Nodes stellt der Pi selbst – beim Verbinden und täglich, wenn sie mehr als 10 s danebenliegt. Position: Andere sehen deinen Node damit auf ihrer Karte; „ungefähr“ nimmt die Mitte deines Locator-Felds. Öffentliche #Kanäle haben ihren Schlüssel im Namen – wer den Namen kennt, liest mit. Die Funkdaten (Frequenz, SF, Bandbreite) bleiben, wie sie im Node eingestellt sind.</p>
+      <p class="hint">Wirkt sofort im Node (wie in der MeshCore-App). Die Uhr des Nodes stellt der Pi selbst – beim Verbinden und täglich, wenn sie mehr als 10 s danebenliegt. Position: Andere sehen deinen Node damit auf ihrer Karte; „ungefähr“ nimmt die Mitte deines Locator-Felds. Öffentliche #Kanäle haben ihren Schlüssel im Namen – wer den Namen kennt, liest mit. Private Kanäle (🔒) haben einen zufälligen Schlüssel, der nur im Node liegt; ihre Nachrichten verlassen den Pi nie – nicht an die Webseite, nicht in Benachrichtigungen, nicht in Sicherungen, ohne Namen und Text im Protokoll. Die Funkdaten (Frequenz, SF, Bandbreite) bleiben, wie sie im Node eingestellt sind.</p>
     </details>
     <details class="mesh-setup" id="meshBotBox"><summary>Antwortbot <small class="muted" id="meshBotSum"></small></summary>
       <label class="check check-long"><input type="checkbox" id="meshBotOn"> <span>Antwortbot an – beantwortet Befehle über diesen Node</span></label>

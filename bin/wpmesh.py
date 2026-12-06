@@ -115,13 +115,13 @@ def on_event(kind, data, settings, me, now=None):
     t = now or time.time()
     w = set(c["what"])
     d = data or {}
-    if kind == "msg" and "public" in w and d.get("kind") == "chan" and is_public(d.get("channel_name"), d.get("channel")):
+    if kind == "msg" and "public" in w and d.get("kind") == "chan" and not d.get("private") and is_public(d.get("channel_name"), d.get("channel")):
         rx = d.get("rx") or {}
         p = {"to": BROADCAST, "type": "text", "channel": d.get("channel_name") or "",
              "payload": {"text": f"{d.get('sender') or '?'}: {d.get('text') or ''}"[:500]},
              "rxSnr": rx.get("snr", d.get("snr")), "rxRssi": rx.get("rssi"), "hops_away": rx.get("hops", d.get("hops"))}
         return _put(t, me_key, "text", {k: v for k, v in p.items() if v is not None})
-    if kind == "sent" and "own" in w and d.get("kind") == "chan" and is_public(d.get("channel_name"), d.get("channel")):
+    if kind == "sent" and "own" in w and d.get("kind") == "chan" and not d.get("private") and is_public(d.get("channel_name"), d.get("channel")):
         p = {"from": num(me_key), "to": BROADCAST, "type": "text", "channel": d.get("channel_name") or "",
              "payload": {"text": str(d.get("text") or "")[:500]}}
         return _put(t, me_key, "text", {k: v for k, v in p.items() if v is not None})

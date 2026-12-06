@@ -111,6 +111,11 @@ def main(d, mode="companion"):
     buf, pushed, sent = b"", False, []
     me = {"name": "DO1GMT Pi", "lat": 49.8, "lon": 9.9}
     chans = {0: "Public", 1: "#franken"}
+    import hashlib
+    keys = {0: bytes.fromhex("8b3387e9c5cdea6ac9e5edbaa115cd72"), 1: hashlib.sha256(b"#franken").digest()[:16]}
+    if os.environ.get("HSP_FAKE_PRIV"):                      # privater Kanal mit wartender Nachricht (1.8.124)
+        chans[3], keys[3] = "Team", b"\x42" * 16
+        queue.append(bytes([17, 30, 0, 0, 3, 1, 0]) + now.to_bytes(4, "little") + "DL1XYZ: Treffen geheim 19 Uhr".encode())
     offset = -300                                            # Uhr des Nodes geht 5 min nach
     t0 = time.time()
     while True:
@@ -149,15 +154,16 @@ def main(d, mode="companion"):
             elif c == 0x1F:
                 i = p[1]
                 if i < 4:
-                    os.write(m, frame(bytes([18, i]) + chans.get(i, "").encode().ljust(32, b"\0") + bytes(16)))
+                    os.write(m, frame(bytes([18, i]) + chans.get(i, "").encode().ljust(32, b"\0") + keys.get(i, bytes(16))))
                 else:
                     os.write(m, frame(bytes([1, 2])))
             elif c == 0x20:                                  # Kanal setzen / löschen (leerer Name)
                 n = p[2:34].split(b"\0")[0].decode()
                 if n:
-                    chans[p[1]] = n
+                    chans[p[1]], keys[p[1]] = n, bytes(p[34:50])
                 else:
                     chans.pop(p[1], None)
+                    keys.pop(p[1], None)
                 os.write(m, frame(bytes([0])))
             elif c == 0x05:
                 os.write(m, frame(bytes([9]) + (int(time.time()) + offset).to_bytes(4, "little")))

@@ -1611,6 +1611,8 @@ def mesh_bot(data):
 
 def wp_mesh_event(kind, data):
     """MeshCore an die Webseite (1.8.115): nur einsortieren (Arbeitsspeicher), geschickt wird in wp_mesh_loop."""
+    if (data or {}).get("private"):                         # privater Kanal: verlässt den Pi nie (1.8.124)
+        return
     try:
         import wpmesh as WPM
         st = read_json(SETTINGS, {})
@@ -1650,6 +1652,10 @@ def mesh_alert(kind, data):
     Meldung selbst begrenzt notify. Eigener Faden – der Lesefaden des Nodes wartet nie auf Netz oder Datenbank."""
     wp_mesh_event(kind, data)                               # an die Webseite (1.8.115) – nur einsortieren
     if kind not in ("msg", "node"):                         # advert, sent, Werte: nur für die Webseite
+        return
+    if data.get("private"):                                 # privater Kanal (1.8.124): nur der Antwortbot, keine Meldung
+        if kind == "msg":
+            mesh_bot(data)
         return
     if kind == "msg":
         mesh_bot(data)
@@ -1701,6 +1707,7 @@ def mesh_overview(limit=100, before=None, nlimit=25, noffset=0, offset=0, chan="
     („dm“ = Direktnachrichten, sonst Kanalname, leer = alle außer dem schwarzen Brett)."""
     nt = []
     out = {"status": MESH.status(), "port_setting": mesh_port(), "nodes": MESH.nodes(nlimit, noffset, nt),
+           "protected": AUTH.enabled(),                                   # private Kanäle möglich (1.8.124)
            "board": MESH.messages(50, kind="room")["messages"]}          # schwarzes Brett (Room-Server)
     adv = MESH.adverts(alimit, aoffset)                                    # empfangene Ankündigungen (1.8.58)
     out["adverts"], out["adverts_total"], out["adverts_offset"] = adv["adverts"], adv["total"], aoffset
@@ -4326,7 +4333,30 @@ class Handler(BaseHTTPRequestHandler):
                     else:
                         return self.send_json({"ok": False, "error": "unbekannte Position"}, 400)
                 elif cmd == "channel_add":
-                    res = MESH.command("channel_add", name=str(data.get("name", "")))
+                    mode = str(data.get("mode") or "public")
+                    if mode not in ("public", "new", "join"):
+                        return self.send_json({"ok": False, "error": "unbekannte Art"}, 400)
+                    if mode != "public" and not AUTH.enabled():  # private Kanäle nur mit geschütztem Dashboard (1.8.124)
+                        return self.send_json({"ok": False, "error": "Private Kanäle nur mit Passwort fürs Dashboard (System → Zugang)"}, 403)
+                    res = MESH.command("channel_add", name=str(data.get("name", ""))[:64], mode=mode,
+                                       secret=str(data.get("secret") or "")[:300])
+                    if mode != "public":                         # Name und Schlüssel nie ins Protokoll
+                        data = {"index": res.get("index")}
+                        APPLOG.log("INFO" if res.get("ok") else "WARN", "mesh", "mesh_private_added" if res.get("ok") else "mesh_set_failed",
+                                   what="privater Kanal " + ("angelegt" if mode == "new" else "beigetreten"),
+                                   **({"error": res.get("error")} if not res.get("ok") else {}))
+                        return self.send_json(dict(res, status=MESH.status()), 200 if res.get("ok") else 400)
+                elif cmd == "channel_secret":                    # Schlüssel zum Teilen – nur mit Dashboard-Passwort (1.8.124)
+                    ip = self.client_ip()
+                    if not AUTH.enabled():
+                        return self.send_json({"ok": False, "error": "Nur mit Passwort fürs Dashboard"}, 403)
+                    if AUTH.login_blocked(ip) or not AUTH.login_attempt(ip, str(data.get("password", ""))):
+                        APPLOG.log("WARN", "mesh", "mesh_secret_denied")
+                        return self.send_json({"ok": False, "error": "Passwort falsch (nach mehreren Fehlversuchen kurz gesperrt)"}, 403)
+                    res = MESH.command("channel_secret", index=int(data.get("index", -1)))
+                    if res.get("ok"):
+                        APPLOG.log("INFO", "mesh", "mesh_secret_shown")       # ohne Kanal, ohne Schlüssel
+                    return self.send_json(res, 200 if res.get("ok") else 400)
                 elif cmd == "channel_delete":
                     res = MESH.command("channel_delete", index=int(data.get("index", -1)))
                 elif cmd == "send":                              # Nachricht ins Mesh (Kanal oder direkt, 1.8.60)
@@ -5266,6 +5296,7 @@ def main():
     threading.Thread(target=wp_mesh_loop, daemon=True, name="wpmesh").start()
     threading.Thread(target=overview_warm_loop, daemon=True, name="overview-warm").start()
     try:                                                     # MeshCore-Node am USB (nur empfangen)
+        MESH.SHOW_PRIVATE[0] = AUTH.enabled                    # private Kanäle nur mit Dashboard-Passwort (1.8.124)
         MESH.ON_EVENT[0] = mesh_alert                         # Beobachtungsliste: Node, Stichwort, Direktnachricht
         MESH.start(mesh_port, APPLOG.log, mesh_notice)
     except Exception as e:

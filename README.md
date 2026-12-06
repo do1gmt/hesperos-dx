@@ -777,6 +777,24 @@ the node are shown in the card's status line. Messages are kept for 90 days. The
 serial port, a notice says which command fixes it (`sudo usermod -aG dialout <user>`, then restart). *Node on USB*
 in the card switches detection off or picks a port.
 
+**Private channels** (since 1.8.124): under *Node configuration → Add channel*, choose *create private channel*
+or *join private channel*. *Create* writes a random 128-bit key into the node. *Join* takes the key as
+32 hex characters or as the MeshCore app's link `meshcore://channel/add?name=…&secret=…`. Private channels carry a 🔒.
+Whether a channel is private is decided by its key: if the key is neither the one of *Public* nor derived from
+the name, the channel is private, whatever its name.
+- The key lives only in the node. The Pi never stores it.
+- To share the key, click *Key* next to the channel and enter the dashboard password again. The key and the
+  link are then shown for 2 minutes. Wrong passwords count towards the login lock.
+- Messages in a private channel never leave the Pi:
+  - nothing goes to the website (LoRa Monitor), not even your own messages;
+  - the watchlist ignores them (no mail, no push);
+  - they are removed from every backup copy (download, stick, share, server/cloud) with SQLite `secure_delete`;
+  - the log shows only "private", without channel name, sender or text;
+  - the diagnostic package omits the answer bot's channel names;
+  - the view profile does not remember a private channel as the chosen filter.
+- Without a dashboard password, private channels cannot be created or joined. Existing ones are hidden, with a
+  count only, and cannot be written to.
+
 A MeshCore **repeater or room server** on the Pi's USB (a device of its own, also in addition to the companion) is
 found as well – its firmware speaks a text console instead of the companion protocol. It gets a card of its own,
 *MeshCore room server* (or *repeater*), which shows its role, name, firmware,
