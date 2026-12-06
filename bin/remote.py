@@ -385,6 +385,17 @@ def download(t, rel, dest):
     _rc(["copyto", f"{REMOTE}:{t.get('folder') or SUB}/{rel}", str(dest)], timeout=3600)
 
 
+def delete(t, rel, pattern):
+    """Eine Sicherung auf dem Server löschen (1.8.119) – nur Dateien mit dem Namen einer Sicherung."""
+    rel = str(rel or "")
+    if rel.startswith("remote:"):
+        rel = rel[len("remote:"):]
+    if ".." in rel.split("/") or rel.startswith("/") or not pattern.match(rel.rsplit("/", 1)[-1]):
+        raise ValueError("Sicherung nicht gefunden")
+    _rc(["deletefile", f"{REMOTE}:{t.get('folder') or SUB}/{rel}"], timeout=300)
+    invalidate()
+
+
 # ------------------------------------------------------------------ Liste fürs Dashboard (zwischengespeichert)
 _cache = {"key": None, "at": 0.0, "list": [], "error": None, "busy": False}
 

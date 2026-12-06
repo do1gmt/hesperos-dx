@@ -130,6 +130,11 @@ shortwave.
   the elapsed time and the progress (since 1.8.118): while packing the raw data read so far of the total, then
   for a server/cloud backup the upload as rclone reports it (sent of total, %, speed, time left). A running
   backup also shows as a tile in the Hesperos DX card and on the overview.
+- The overview answers at once from a copy that is renewed in the background (every 15 s while someone looks at it,
+  and once after the start). The Pi values load in parallel, and until the first data arrive each tile shows a
+  spinner. If computing takes longer than 3 s, the log gets `overview_slow` with the time per part.
+- Backups on the stick, the share or the server can be deleted one by one (*Delete* next to *Check …*, with a
+  confirmation). The size stands next to every tick of both backup lists, with the total of the ticked parts.
 - Tabs by task, each with sections as buttons below it – mobile first, no page reloads:
   *Overview* (start tab: the Pi with the *Now* and *Hesperos DX* blocks from *System → State* at the top; *Now* – what is running, the next scan, a propagation line (MUF and foF2 from afu.tools if radio weather is on, and *heard (1 h)*: the lowest and highest shortwave band with decoded stations in the last hour – measured, not a calculated LUF) and the latest hits; the next 3 passes of all
   amateur satellites, the selected ones (recorded) in colour; open notices; stations heard – callsigns with their

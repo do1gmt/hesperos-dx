@@ -2903,7 +2903,7 @@ def sat_passes(others=False):
                 tle=SAT.tle_status(), tle_fetching=_tle_fetch["running"], tle_result=_tle_fetch["result"])
 
 
-_ov_cache = {"t": 0.0, "data": None}
+_ov_cache = {"t": 0.0, "data": None, "asked": 0.0, "busy": False}
 _ov_lock = threading.Lock()
 
 
@@ -2980,21 +2980,74 @@ def overview():
     """Startreiter „Übersicht“ (1.8.82, umgebaut 1.8.95): Jetzt mit neuesten Treffern, die nächsten 3 Überflüge,
     Hinweise, gehörte Stationen und MeshCore-Nodes, Neues fürs Logbuch; der Pi kommt aus /api/system/live. Nur bereits vorhandene, leichte Abfragen;
     15 s zwischengespeichert, das Dashboard fragt nur, solange die Übersicht offen ist."""
-    with _ov_lock:
-        if _ov_cache["data"] is not None and time.time() - _ov_cache["t"] < 15:
-            return _ov_cache["data"]
+    # 1.8.119: sofort aus dem Zwischenspeicher antworten und im Hintergrund erneuern (vorher wartete der erste
+    # Aufruf auf alle Abfragen – auf dem Pi bis 10 s, bevor sich auf der Startseite etwas bewegte)
+    now = time.time()
+    _ov_cache["asked"] = now
+    if _ov_cache["data"] is not None:
+        if now - _ov_cache["t"] >= 15:
+            _overview_refresh_bg()
+        return _ov_cache["data"]
+    with _ov_lock:                                               # allererster Aufruf: einmal rechnen
+        if _ov_cache["data"] is None:
+            _overview_build()
+        return _ov_cache["data"]
+
+
+def _overview_refresh_bg():
+    if _ov_cache.get("busy"):
+        return
+    _ov_cache["busy"] = True
+
+    def run():
+        try:
+            with _ov_lock:
+                _overview_build()
+        except Exception as e:
+            APPLOG.log("WARN", "webapp", "overview_failed", error=f"{type(e).__name__}: {e}"[:200])
+        finally:
+            _ov_cache["busy"] = False
+    threading.Thread(target=run, daemon=True, name="overview").start()
+
+
+def overview_warm_loop():
+    """Übersicht warm halten: nach dem Start einmal rechnen, danach nur, solange jemand sie ansieht (2 min)."""
+    time.sleep(20)
+    while True:
+        try:
+            if _ov_cache["data"] is None or (time.time() - _ov_cache.get("asked", 0) < 120 and time.time() - _ov_cache["t"] >= 14):
+                with _ov_lock:
+                    _overview_build()
+        except Exception as e:
+            APPLOG.log("WARN", "webapp", "overview_failed", error=f"{type(e).__name__}: {e}"[:200])
+        time.sleep(15)
+
+
+def _overview_build():
+    """Alle Teile der Übersicht rechnen; dauert es länger als 3 s, einmal je 10 min ins Protokoll, welcher Teil
+    wie lange brauchte (zur Fehlersuche)."""
+    t0 = time.time()
+    tm = {}
+
+    def mark(name, _last=[t0]):
+        n = time.time()
+        tm[name] = round(n - _last[0], 2)
+        _last[0] = n
+    if True:
         out = {"t": time.time()}
         try:                                                     # wie die Liste unter Gehört → Treffer
             out["hits"] = [{k: h.get(k) for k in ("id", "time", "band", "rf_hz", "mode", "snr_db", "protected", "watch", "sstv_call")}
                            for h in list_hits({"limit": 5})]
         except Exception:
             out["hits"] = []
+        mark("hits")
         try:                                                     # nächste 3 Überflüge aller Amateurfunk-Satelliten (1.8.95)
             sp = sat_passes(others=True)
             nx = next_passes(3, sp)
             out["sat"] = {"preview": bool(sp.get("preview")), "next": nx, "pending": bool(sp.get("others_pending")) and len(nx) < 3}
         except Exception:
             out["sat"] = None
+        mark("sat")
         since = (datetime.now(timezone.utc) - timedelta(hours=24)).isoformat(timespec="seconds")
         try:
             db = db_connect()
@@ -3015,6 +3068,7 @@ def overview():
             out["heard"] = {"calls": n, "last": last}
         except Exception:
             out["heard"] = None
+        mark("heard")
         try:                                                 # fürs Logbuch neu (Wavelog, 1.8.88)
             db = db_connect()
             try:
@@ -3023,6 +3077,7 @@ def overview():
                 db.close()
         except Exception:
             out["logbook"] = None
+        mark("logbook")
         try:
             ms = MESH.status()
             on = ms.get("state") == "connected"
@@ -3038,7 +3093,9 @@ def overview():
                            } if ms.get("state") in ("connected", "error") else None   # nur mit Node
         except Exception:
             out["mesh"] = None
+        mark("mesh")
         out["prop"] = prop_now()                                 # MUF, foF2, gehörte Spanne (1.8.113)
+        mark("prop")
         try:
             import notices as NT
             nl = NT.listing()
@@ -3048,7 +3105,12 @@ def overview():
                                       for r in act[:5]]}
         except Exception:
             out["notices"] = None
+        mark("notices")
         _ov_cache.update(t=time.time(), data=out)
+        took = time.time() - t0
+        if took > 3 and time.time() - _ov_cache.get("slow_logged", 0) > 600:
+            _ov_cache["slow_logged"] = time.time()
+            APPLOG.log("INFO", "webapp", "overview_slow", seconds=round(took, 1), parts=tm)
         return out
 
 
@@ -4955,6 +5017,26 @@ class Handler(BaseHTTPRequestHandler):
                     BK.reset_error()                     # neues Ziel: alte Fehlermeldung gilt nicht mehr
                 return self.send_json({"ok": True, **STO.status(read_json(SETTINGS, {})),
                                        "auto": BK.auto_cfg(read_json(SETTINGS, {}))})
+            if path == "/api/storage/delete":
+                # einzelne Sicherung löschen (1.8.119): auf Stick/Freigabe oder auf dem Server – nur Sicherungsdateien
+                import storage as STO
+                p_ = str(data.get("path") or "")
+                if p_.startswith("remote:"):
+                    import remote as RM
+                    t = STO.target(read_json(SETTINGS, {}))
+                    if t.get("kind") != "remote":
+                        raise ValueError("Sicherung nicht gefunden")
+                    try:
+                        RM.delete(t, p_, STO.BACKUP_RE)
+                    except RuntimeError as e:
+                        raise ValueError(str(e))
+                    name = p_.rsplit("/", 1)[-1]
+                else:
+                    f = STO.checked_path(p_)
+                    name = f.name
+                    f.unlink()
+                APPLOG.log("INFO", "webapp", "backup_deleted", file=name)
+                return self.send_json({"ok": True, **STO.status(read_json(SETTINGS, {}))})
             if path == "/api/storage/restore":
                 # Sicherung vom Stick/von der Freigabe zum Einspielen bereitlegen (wie ein Hochladen)
                 import storage as STO
@@ -5130,6 +5212,7 @@ def main():
             time.sleep(60)
     threading.Thread(target=xota_loop, daemon=True, name="xota").start()
     threading.Thread(target=wp_mesh_loop, daemon=True, name="wpmesh").start()
+    threading.Thread(target=overview_warm_loop, daemon=True, name="overview-warm").start()
     try:                                                     # MeshCore-Node am USB (nur empfangen)
         MESH.ON_EVENT[0] = mesh_alert                         # Beobachtungsliste: Node, Stichwort, Direktnachricht
         MESH.start(mesh_port, APPLOG.log, mesh_notice)

@@ -6942,5 +6942,78 @@ wa = open("webapp.py", encoding="utf-8").read()
 assert 'out["progress"] = {k: v for k, v in BK.PROGRESS.items() if k != "t0"}' in wa and "lv = dict(lv, backup=backup_now_state())" in wa
 PY
 
+echo "== 171 Sicherungen einzeln löschen (Stick/Freigabe/Server), Größe an jedem Häkchen samt Summe"
+(cd bin && SRC="$SRC" timeout 120 python3 - <<'PY') && ok "Löschen nur für Sicherungsdateien unterhalb der Ziele bzw. im Server-Ordner (kein ../, keine fremden Namen), Server-Liste danach neu; Größe und Summe bei „Jetzt sichern“ und der automatischen Sicherung" || bad "Sicherungen löschen / Größen"
+import os, shutil, tempfile
+from pathlib import Path
+import storage as STO, remote as RM
+root = Path(tempfile.mkdtemp(prefix="hsp171_"))
+d = root / "HesperosDX-Sicherungen" / "pi"; d.mkdir(parents=True)
+f = d / "hesperosdx-backup-20261206-0300-all.tar.gz"; f.write_bytes(b"x")
+other = d / "notizen.txt"; other.write_bytes(b"y")
+STO.roots = lambda: [root]
+assert STO.checked_path(str(f)) == f.resolve()
+for bad in (str(other), str(root / ".." / "x" / f.name), "/etc/passwd"):
+    try:
+        STO.checked_path(bad); raise SystemExit(f"angenommen: {bad}")
+    except ValueError:
+        pass
+if shutil.which("rclone"):
+    srv = Path(tempfile.mkdtemp(prefix="hsp171s_"))
+    RM.CONF = srv / "rclone.conf"; RM.CONF.write_text("[hsp]\ntype = local\n")
+    t = {"folder": str(srv / "S")}
+    (srv / "S" / "pi").mkdir(parents=True)
+    rf = srv / "S" / "pi" / "hesperosdx-backup-20261205-0300-data.tar.gz"; rf.write_bytes(b"z")
+    RM._cache["at"] = 99e9
+    RM.delete(t, "remote:pi/" + rf.name, STO.BACKUP_RE)
+    assert not rf.exists() and RM._cache["at"] == 0.0, RM._cache
+    for bad in ("remote:../x/" + rf.name, "remote:pi/geheim.txt", "remote:/etc/" + rf.name):
+        try:
+            RM.delete(t, bad, STO.BACKUP_RE); raise SystemExit(f"angenommen: {bad}")
+        except ValueError:
+            pass
+wa = open("webapp.py", encoding="utf-8").read()
+seg = wa[wa.index('if path == "/api/storage/delete":'):wa.index('if path == "/api/storage/restore":')]
+assert "STO.checked_path(p_)" in seg and "RM.delete(t, p_, STO.BACKUP_RE)" in seg and 'APPLOG.log("INFO", "webapp", "backup_deleted"' in seg
+js = open(os.environ["SRC"] + "/web/app.js", encoding="utf-8").read(); html = open(os.environ["SRC"] + "/web/index.html", encoding="utf-8").read()
+assert "data-sto-delete" in js and "confirm(" in js[js.index("data-sto-delete]"):js.index("data-sto-delete]") + 400]
+for k in ("data", "images", "protected", "recordings", "spectra"):
+    assert html.count(f'data-bsp="{k}"') == 2, k                                       # oben und unten
+assert 'data-bsum="data-abp"' in html and 'data-bsum="data-bp"' in html and "function bkSums()" in js
+PY
+
+echo "== 172 Übersicht antwortet sofort aus dem Zwischenspeicher, erneuert im Hintergrund, meldet langsame Teile"
+(cd bin && SRC="$SRC" timeout 120 python3 - <<'PY') && ok "erster Aufruf rechnet einmal, danach sofort aus dem Speicher (auch wenn veraltet), Erneuerung im Hintergrund nur einmal gleichzeitig; über 3 s: overview_slow mit den Teilen; Ladekreis bis zu den ersten Daten" || bad "Übersicht schnell"
+import os, threading, time
+import webapp as W
+builds, logs = [], []
+W.APPLOG.log = lambda *a, **k: logs.append((a, k))
+slow = {"s": 0.0}
+orig_prop = W.prop_now
+def prop():
+    time.sleep(slow["s"]); builds.append(time.time()); return None
+W.prop_now = prop
+W._ov_cache.update(t=0.0, data=None, asked=0.0, busy=False)
+d1 = W.overview(); assert d1 and len(builds) == 1
+d2 = W.overview(); assert d2 is d1 and len(builds) == 1                            # frisch: kein Rechnen
+W._ov_cache["t"] -= 20; slow["s"] = 0.5
+t0 = time.time(); d3 = W.overview(); dt = time.time() - t0
+assert d3 is d1 and dt < 0.2, dt                                                    # veraltet: trotzdem sofort
+W.overview(); W.overview()                                                          # nicht noch einmal anstoßen
+time.sleep(1.0)
+assert len(builds) == 2 and W._ov_cache["data"] is not d1 and not W._ov_cache["busy"], builds
+# langsam: Teile im Protokoll, einmal je 10 min
+slow["s"] = 3.2; W._ov_cache["slow_logged"] = 0
+with W._ov_lock:
+    W._overview_build()
+ev = [x for x in logs if x[0][2] == "overview_slow"]
+assert len(ev) == 1 and ev[0][1]["parts"]["prop"] >= 3 and set(ev[0][1]["parts"]) >= {"hits", "sat", "heard", "logbook", "mesh", "prop", "notices"}, ev
+W.prop_now = orig_prop
+js = open(os.environ["SRC"] + "/web/app.js", encoding="utf-8").read(); html = open(os.environ["SRC"] + "/web/index.html", encoding="utf-8").read()
+assert 'class="ov-grid ov-loading"' in html and "classList.remove('ov-loading')" in js
+i = js.index("async function loadOverview()"); assert js.index("loadOvSys();", i) < js.index("api('/api/overview')", i)
+assert 'name="overview-warm"' in open("webapp.py", encoding="utf-8").read()
+PY
+
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

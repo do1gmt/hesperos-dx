@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.8.119 – 2026-12-06
+
+- Overview faster: it answers at once from a copy that is renewed in the background (once after the start, then
+  every 15 s while someone looks at it). Before, the first call waited for all queries, which took up to 10 s on the
+  Pi before anything moved.
+  - The Pi values load in parallel instead of afterwards.
+  - Each tile shows a spinner until the first data arrive.
+  - New log event `overview_slow` records the time per part when computing takes longer than 3 s.
+- Backups: single backups on the USB stick, the network share or the server can be deleted (*Delete* with
+  confirmation, log event `backup_deleted`). Only backup files below the targets are accepted. This helps when the
+  stick is full.
+- Backup: the size is shown at every tick of the automatic backup as well, with the total of the ticked parts
+  under both lists. Long tick labels no longer wrap below the box.
+- Self-tests 171, 172.
+
 ## 1.8.118 – 2026-12-06
 
 - *Back up now* shows its progress, next to the elapsed time:

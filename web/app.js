@@ -1670,6 +1670,8 @@
     'webapp.sat_prio_reset': 'Satelliten-Priorität auf Grundeinstellung, Statistik gelöscht',
     'mesh.wp_map_failed': 'MeshCore-Karte an die Webseite: Fehler', 'mesh.wp_map_sent': 'MeshCore-Karte an die Webseite geschickt',
     'mesh.wp_mesh_failed': 'MeshCore an die Webseite: Fehler', 'mesh.wp_mesh_sent': 'MeshCore an die Webseite geschickt', 'webapp.wp_mesh_set': 'MeshCore an die Webseite eingestellt', 'webapp.wp_mesh_test_ok': 'MeshCore an die Webseite: Verbindung geprüft',
+    'webapp.overview_slow': 'Übersicht langsam berechnet (Teile mit Zeit)', 'webapp.overview_failed': 'Übersicht: Fehler beim Berechnen',
+    'webapp.backup_deleted': 'Sicherung gelöscht',
     'wifi.wifi_back_to_main': 'WLAN: zurück zum Haupt-WLAN',
     // 1.8.53
     'own_frequencies_set': 'Eigene Frequenzen geändert',
@@ -1931,9 +1933,9 @@
     clearTimeout(ovTimer);
     if (curView !== 'overview') return;
     if (!document.hidden) {
+      loadOvSys();                        // Pi-Werte parallel, nicht erst nach der Übersicht (1.8.119)
       let d; try { d = await api('/api/overview'); } catch (e) { d = null; }
-      if (d && curView === 'overview') renderOverview(d);
-      loadOvSys();
+      if (d && curView === 'overview') { renderOverview(d); $('ovGrid').classList.remove('ov-loading'); }
     }
     ovStatus();
     ovTimer = setTimeout(loadOverview, 30000);
@@ -4704,6 +4706,7 @@
     $('abOn').checked = !!c.enabled; $('abInterval').value = c.interval || 'daily'; $('abHour').value = c.hour ?? 3;
     const ap = c.parts || ({ settings: [], all: Object.keys(BK_PARTS) }[c.scope] || ['data', 'images', 'protected']);
     document.querySelectorAll('[data-abp]').forEach(x => { x.checked = ap.includes(x.dataset.abp); });
+    bkSums();
     $('abKeep').value = c.keep || 7; $('abDir').value = c.dir || ''; $('abSecrets').value = c.secrets === 'encrypted' ? 'encrypted' : 'none';
     if ('key_set' in d) bkKey(d.key_set);
     if (c.dir && !(c.target || {}).kind) $('abDir').closest('details').open = true;   // bisher eigener Ordner eingetragen
@@ -4812,12 +4815,23 @@
     try { const d = await abPost({ run_now: true }); bkNowWatch = true; bkNowShow(d.now); }
     catch (e) { $('abNow').disabled = false; $('abNow').classList.remove('busy'); note($('abNote'), 'Fehler: ' + e.message, true); }
   });
-  let bkWaiting = null;
+  let bkWaiting = null, bkSizes = null;
+  function bkSums() {                     // Summe der angehakten Bausteine (Einstellungen sind immer dabei)
+    if (!bkSizes) return;
+    document.querySelectorAll('[data-bsum]').forEach(el => {
+      const attr = el.dataset.bsum;
+      const sum = (bkSizes.settings || 0) + [...document.querySelectorAll(`[${attr}]:checked`)].reduce((a, x) => a + ((bkSizes.parts || {})[x.getAttribute(attr)] || 0), 0);
+      el.textContent = (EN ? 'Together about ' : 'Zusammen etwa ') + fmtSize(sum) + (EN ? ' (before packing; recordings hardly get smaller)' : ' (vor dem Packen; Aufnahmen werden kaum kleiner)');
+    });
+  }
+  document.addEventListener('change', e => { if (e.target.matches && e.target.matches('[data-bp], [data-abp]')) bkSums(); });
   async function loadBackup() {
     let d; try { d = await api('/api/backup/info'); } catch (e) { return; }
     const sz = d.sizes || {};
     { const el = document.querySelector('[data-bs=settings]'); if (el && sz.settings != null) el.textContent = '≈ ' + fmtSize(sz.settings); }
-    for (const [k, v] of Object.entries(sz.parts || {})) { const el = document.querySelector(`[data-bsp=${k}]`); if (el) el.textContent = v ? '≈ ' + fmtSize(v) : (EN ? '(empty)' : '(leer)'); }
+    // Größe an jedem Häkchen – bei „Jetzt sichern“ und bei der automatischen Sicherung (1.8.119), dazu die Summe
+    for (const [k, v] of Object.entries(sz.parts || {})) document.querySelectorAll(`[data-bsp=${k}]`).forEach(el => { el.textContent = v ? '≈ ' + fmtSize(v) : (EN ? '(empty)' : '(leer)'); });
+    bkSizes = sz; bkSums();
     bkShowUpload(d.upload);
     renderAutoBackup(d);
     loadStorage();
@@ -4877,7 +4891,7 @@
     $('stoBackupsWrap').hidden = !bks.length;
     $('stoBackups').innerHTML = bks.slice(0, 30).map(b => `<tr><td class="no-i18n">${esc(tfmt(b.mtime, { date: true, year: true }))}</td>
       <td>${esc(b.where)}${b.host && b.host !== d.host ? ` · <span class="no-i18n">${esc(b.host)}</span>` : ''}</td><td>${{ settings: 'Einstellungen', data: '+ Daten', all: '+ Aufnahmen', custom: 'Auswahl' }[b.scope] || ''}</td>
-      <td>${fmtSize(b.size)}</td><td><button class="btn btn-small" type="button" data-sto-restore="${esc(b.path)}">Prüfen …</button></td></tr>`).join('');
+      <td>${fmtSize(b.size)}</td><td><button class="btn btn-small" type="button" data-sto-restore="${esc(b.path)}">Prüfen …</button> <button class="btn btn-small btn-danger" type="button" data-sto-delete="${esc(b.path)}" data-name="${esc(b.name || '')}" title="${EN ? 'Delete this backup' : 'Diese Sicherung löschen'}">${EN ? 'Delete' : 'Löschen'}</button></td></tr>`).join('');
   }
   $('stoDrives').addEventListener('click', async e => {
     const b = e.target.closest('[data-sto]'); if (!b) return;
@@ -4941,6 +4955,14 @@
     catch (err) { note($('stoNote'), 'Fehler: ' + err.message, true); }
   });
   $('stoBackups').addEventListener('click', async e => {
+    const del = e.target.closest('[data-sto-delete]');
+    if (del) {                            // einzelne Sicherung löschen (1.8.119), z. B. wenn der Stick voll ist
+      if (!confirm((EN ? 'Really delete this backup?\n' : 'Diese Sicherung wirklich löschen?\n') + del.dataset.name)) return;
+      del.disabled = true; note($('bkNote'), EN ? 'deleting …' : 'lösche …');
+      try { stoData = await post('/api/storage/delete', { path: del.dataset.stoDelete }); renderStorage(); loadBackup(); note($('bkNote'), (EN ? '✓ deleted: ' : '✓ gelöscht: ') + del.dataset.name); }
+      catch (err) { del.disabled = false; note($('bkNote'), 'Fehler: ' + err.message, true); }
+      return;
+    }
     const b = e.target.closest('[data-sto-restore]'); if (!b) return;
     note($('bkNote'), b.dataset.stoRestore.startsWith('remote:') ? 'hole die Sicherung vom Server …' : 'lese die Sicherung …');
     try { const d = await post('/api/storage/restore', { path: b.dataset.stoRestore }); bkShowUpload(d.upload); note($('bkNote'), '✓ geprüft – unten „Einspielen“ drücken, wenn es die richtige ist');

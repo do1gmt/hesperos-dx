@@ -1187,3 +1187,7 @@ table.pr-heat td.now, table.pr-heat th.now { outline: 2px solid var(--accent); o
 .ov-prop { margin: .35rem 0 .45rem; font-size: .92rem; }
 .ov-prop > span[title] { cursor: help; white-space: nowrap; }
 .ov-prop b { color: var(--muted); font-weight: 600; margin-right: .2em; }
+
+/* 1.8.119: Übersicht lädt – Ladekreis in jeder Kachel, bis die ersten Daten da sind */
+.ov-loading .ov-tile:not(#ovTPi) h3::after { content: ""; display: inline-block; width: .8em; height: .8em; margin-left: .5em; vertical-align: -.1em;
+  border: 2px solid var(--accent); border-right-color: transparent; border-radius: 50%; animation: hsp-spin .8s linear infinite; }
