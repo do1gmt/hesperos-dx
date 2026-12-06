@@ -648,11 +648,13 @@ when moving to a new one) can be checked and restored directly from the list.
 (installed by the update). Choose the type, enter address, port (fixed list), user, password and folder; *Check and
 use* creates the folder, writes a small test file and deletes it again – only then is the target taken. *Check
 connection* repeats this test later. The backup is streamed straight to the server (`rclone rcat`, first as
-`….part`, renamed when complete) – nothing is written to the SD card. Exception Nextcloud: rclone cannot stream to
+`….uploading`, renamed when complete; Nextcloud forbids `.part` names) – nothing is written to the SD card. Exception Nextcloud: rclone cannot stream to
 WebDAV without knowing the size and keeps the whole backup in a temporary file first. That file goes onto the
 mounted backup USB stick if there is one, otherwise onto the SD card (`data/.rclone-spool`, deleted after the
 upload) – never into `/tmp`, which lives in RAM on the Pi. If there is not enough room for the backup plus 200 MB,
-the backup stops before it starts and says so. Old backups beyond *keep* are deleted on the
+the backup stops before it starts and says so. While a
+backup goes through this temporary file, rclone counts the bytes twice (into the file, then up). The progress
+display corrects this and shows the real size of the backup. Old backups beyond *keep* are deleted on the
 server, the list on the dashboard is refreshed at most every 10 minutes, and a backup from the server is fetched
 and checked with *Check …* like one from a stick. *Don't check certificate* (FTPS, Nextcloud) is for a FRITZ!Box
 or an own server with a self-signed certificate; for Nextcloud an app password (Settings → Security) is
@@ -842,7 +844,10 @@ MQTT server needed. You choose what goes out, as a fixed set of choices:
 - own messages in public channels (including the bot's answers) and own adverts;
 - received messages in public channels (Public and the #channels);
 - heard adverts (name, type, position);
-- device values of companion, room server and repeater (every 15 min).
+- device values of companion, room server and repeater: at most every 15 min, once an hour (default), every 3,
+  6 or 12 hours, once a day, once a week or once a month (*Device values at most*). Untick *Device values* to stop
+  them. The time of the last delivery per device is kept in `data/wpmesh_stats.json`, so a restart does not send
+  again early.
 - **map** (since 1.8.117): every 15 min the heard nodes that announce a position (full public key, type, hops,
   SNR, last heard – last 30 days, plus the own node if it announces a position) to the WordPress plugin
   "DO1GMT Mesh Map" (6.0.0 or later, `POST /wp-json/do1gmt-mesh/v1/nodes`). A node that is also on the MeshCore

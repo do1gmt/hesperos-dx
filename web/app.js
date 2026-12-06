@@ -3656,10 +3656,12 @@
   function wpMeshRender(d) {
     if (!d) return;
     const c = d.config || {}, s = d.state || {};
-    if (!(document.activeElement && document.activeElement.closest && document.activeElement.closest('#wpMeshBox .check-list, #wpMeshOn'))) {
+    if (!(document.activeElement && document.activeElement.closest && document.activeElement.closest('#wpMeshBox .check-list, #wpMeshOn, #wpMeshEvery'))) {
       $('wpMeshOn').checked = !!c.enabled;
       document.querySelectorAll('[data-wpm]').forEach(x => { x.checked = (c.what || []).includes(x.dataset.wpm); });
+      if (c.stats_every) $('wpMeshEvery').value = String(c.stats_every);
     }
+    $('wpMeshEvery').disabled = !(c.what || []).includes('servers');   // aus = Häkchen „Gerätewerte“ weg
     $('wpMeshSum').textContent = c.enabled ? (EN ? '· on' : '· an') : (EN ? '· off' : '· aus');
     const tt = t => t ? tfmt(t, { date: false, sec: true }) : '–';
     $('wpMeshState').innerHTML = !d.site
@@ -3673,7 +3675,7 @@
   }
   async function wpMeshLoad() { try { wpMeshRender(await api('/api/mesh/wp')); } catch (e) { /* nächstes Mal */ } }
   async function wpMeshSave() {
-    const body = { enabled: $('wpMeshOn').checked, what: [...document.querySelectorAll('[data-wpm]:checked')].map(x => x.dataset.wpm) };
+    const body = { enabled: $('wpMeshOn').checked, what: [...document.querySelectorAll('[data-wpm]:checked')].map(x => x.dataset.wpm), stats_every: Number($('wpMeshEvery').value) };
     try { const d = await post('/api/mesh/wp', body); wpMeshRender(d); note($('wpMeshNote'), EN ? '✓ saved' : '✓ gespeichert'); }
     catch (e) { note($('wpMeshNote'), 'Fehler: ' + e.message, true); }
   }

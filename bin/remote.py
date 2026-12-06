@@ -2,7 +2,7 @@
 """Sicherung auf einen Server: FTP, FTPS, SFTP oder Nextcloud (1.8.94) – über rclone.
 
 Die Sicherung wird direkt zum Server gestreamt (rclone rcat), nie erst auf die Speicherkarte geschrieben: erst als
-„….part“, nach dem vollständigen Hochladen umbenannt – eine abgebrochene Übertragung hinterlässt keine halbe
+„….uploading“ (bis 1.8.124 „.part“ – das lehnt Nextcloud ab), nach dem vollständigen Hochladen umbenannt – eine abgebrochene Übertragung hinterlässt keine halbe
 Sicherung, die wie eine echte aussieht. Ordner auf dem Server: <Ordner>/<Name des Pi>/ – wie auf USB und Freigabe;
 Sicherungen anderer Hesperos-DX-Stationen im selben Ordner erscheinen zum Einspielen mit.
 
@@ -153,7 +153,8 @@ def _why(err):
     low = err.lower()
     if "rclone-spool" in low and "no space" in low:
         return f"Zwischenspeicher auf dem Pi voll ({e})"
-    for pat, txt in (("530", "Anmeldung abgelehnt – Benutzer oder Passwort falsch"),
+    for pat, txt in (("forbidden file type", "Der Server lehnt diesen Dateinamen ab"),
+                     ("530", "Anmeldung abgelehnt – Benutzer oder Passwort falsch"),
                      ("401", "Anmeldung abgelehnt – Benutzer oder App-Passwort falsch"),
                      ("unable to authenticate", "Anmeldung abgelehnt – Benutzer oder Passwort falsch"),
                      ("x509", "Zertifikat des Servers wird nicht anerkannt – bei FRITZ!Box/eigenem Server „Zertifikat nicht prüfen“ wählen"),
@@ -213,6 +214,17 @@ def _clear_spool(d):
             old.unlink(missing_ok=True)
 
 
+PART_SUFFIX = ".uploading"
+
+
+def spool_stats(st, packed):
+    """rclone-Statistik beim Zwischenspeichern richtigstellen: rclone zählt Zwischenspeichern + Hochladen, also
+    doppelt. Größe = gepackte Bytes, hochgeladen = Zähler minus Gepacktes (1.8.125)."""
+    sent = max(0, min(packed, (st.get("sent") or 0) - packed))
+    return dict(st, total=packed, sent=sent, pct=int(sent * 100 / packed) if packed else 0,
+                eta=int((packed - sent) / st["rate"]) if st.get("rate") else None)
+
+
 def spool_dir(need, candidates=None):
     """Ort für den Zwischenspeicher: der Sicherungs-Stick, wenn eingehängt und mit genug Platz, sonst die Speicherkarte
     (Größe der Sicherung + 200 MB Reserve). Jeder Ort wird für sich geprüft – ein voller oder hängender Stick verdirbt
@@ -270,7 +282,7 @@ def parse_stats(line):
 
 
 def upload(write, name, t, timeout=6 * 3600, need=0, progress=None):
-    """Sicherung direkt hochladen: write(fileobj) schreibt das tar.gz in die Leitung zu rclone. Erst „.part“, dann
+    """Sicherung direkt hochladen: write(fileobj) schreibt das tar.gz in die Leitung zu rclone. Erst „.uploading“, dann
     umbenennen. need: ungefähre Größe (für den Zwischenspeicher bei Nextcloud). progress: dict, das hier während des
     Laufs ergänzt wird (out, phase „upload“, sent/total/pct/rate/eta laut rclone – 1.8.118). Rückgabe (Größe in
     Bytes, Rückgabe von write)."""
@@ -283,7 +295,8 @@ def upload(write, name, t, timeout=6 * 3600, need=0, progress=None):
             raise RuntimeError(why)
         env = dict(os.environ, TMPDIR=str(sd))
     _mkdirs(d)
-    part = f"{REMOTE}:{d}/{name}.part"
+    # Zwischenname: nicht „.part“ – Nextcloud verbietet diese Endung („.part is a forbidden file type“, 400, 1.8.125)
+    part = f"{REMOTE}:{d}/{name}{PART_SUFFIX}"
     # Statistik alle 5 s auf stderr (eine Zeile) – in einem eigenen Faden gelesen, sonst liefe die Leitung voll
     p = subprocess.Popen(["rclone", "--config", str(CONF), "--contimeout", "15s", "--timeout", "120s",
                           "--log-level", "NOTICE", "--stats", "5s", "--stats-one-line", "--stats-log-level", "NOTICE",
@@ -296,6 +309,13 @@ def upload(write, name, t, timeout=6 * 3600, need=0, progress=None):
             ln = raw.decode("utf-8", "replace").rstrip()
             st = parse_stats(ln)
             if st:
+                if env:
+                    # Zwischenspeicher (Nextcloud): rclone zählt das Schreiben in den Zwischenspeicher und das Hochladen
+                    # zusammen – Gesamtgröße doppelt (1.8.125: „800 MB“ angehakt, „1,4 GB“ angezeigt). Erst nach dem Packen
+                    # rechnen: Größe = gepackte Bytes, hochgeladen = rclone-Zähler minus Gepacktes.
+                    if progress.get("phase") != "upload" or not count[0]:
+                        continue
+                    st = spool_stats(st, count[0])
                 if st["total"]:                         # beim Zwischenspeichern meldet rclone noch nichts Sinnvolles
                     progress.update(st)
             elif ln and not re.search(r", ETA \S+$", ln):       # leere Statistik („0 B / 0 B, -“) nicht als Fehler

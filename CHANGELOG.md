@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.8.125 – 2026-12-06
+
+- Fix Nextcloud backup failing at the very end with "\".part\" is a forbidden file type … 400 Bad Request". The upload
+  used the temporary name `….part`, which Nextcloud refuses. It is now `….uploading`, renamed when complete. The
+  error now reads "The server rejects this file name" instead of "Connection failed".
+- Fix the Nextcloud progress showing about twice the real size (e.g. "1.4 GB" for a backup of about 0.8 GB ticked).
+  When rclone has to keep the backup in a temporary file, it counts the bytes going into the file and the bytes
+  going up together. The display now shows the packed size as the total and only the upload as progress.
+- Device values (telemetry) sent to the website: choose *at most every 15 min, once an hour, every 3/6/12 hours,
+  once a day, once a week or once a month*. The default is now once an hour (fixed 15 min before); untick
+  *Device values* to stop them. The last send per device is kept across restarts (`data/wpmesh_stats.json`, written
+  only when values are sent).
+- Self-test 177.
+
 ## 1.8.124 – 2026-12-06
 
 - New: private MeshCore channels.

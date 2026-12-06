@@ -40,7 +40,10 @@ UA = "HesperosDX-wpmesh"
 BATCH = 200
 KEEP_S = 3600
 QUEUE_MAX = 3000
-STATS_EVERY_S = 900
+STATS_EVERY_S = 3600                                 # Vorgabe für Gerätewerte (bis 1.8.124 fest 15 min)
+# Gerätewerte höchstens alle … (1.8.125, feste Auswahl): 15 min bis 1 Monat; aus = Häkchen „Gerätewerte“ weg
+STATS_CHOICES = (900, 3600, 10800, 21600, 43200, 86400, 604800, 2592000)
+STATS_FILE = None                                    # data/wpmesh_stats.json – zuletzt geschickt je Gerät (übersteht Neustarts)
 BROADCAST = 0xFFFFFFFF
 ROLE = {1: "Companion", 2: "Repeater", 3: "Room-Server", 4: "Sensor", "companion": "Companion",
         "repeater": "Repeater", "room_server": "Room-Server"}
@@ -49,6 +52,33 @@ _Q = deque(maxlen=QUEUE_MAX)                       # (Nummer, Zeit, Thema, Paket
 _SEQ = [0]
 _LOCK = threading.Lock()
 _STATS_T = {}
+_STATS_LOADED = [False]
+
+
+def _stats_path():
+    from pathlib import Path
+    return Path(STATS_FILE) if STATS_FILE else Path(__file__).resolve().parent.parent / "data" / "wpmesh_stats.json"
+
+
+def _stats_load():
+    if _STATS_LOADED[0]:
+        return
+    _STATS_LOADED[0] = True
+    try:
+        _STATS_T.update({k: float(v) for k, v in json.loads(_stats_path().read_text(encoding="utf-8")).items()})
+    except (OSError, ValueError, AttributeError):
+        pass
+
+
+def _stats_save():
+    """Nur wenn Gerätewerte geschickt wurden (höchstens alle 15 min) – schont die Karte."""
+    try:
+        p = _stats_path()
+        tmp = p.with_suffix(".tmp")
+        tmp.write_text(json.dumps(_STATS_T), encoding="utf-8")
+        tmp.replace(p)
+    except OSError:
+        pass
 STATE = {"last_ok": None, "last_try": None, "error": None, "sent_total": 0, "dropped": 0}
 MAP_STATE = {"last_ok": None, "last_try": 0.0, "error": None, "nodes": 0}
 
@@ -58,7 +88,9 @@ def cfg(settings):
     what = [x for x in (c.get("what") if isinstance(c.get("what"), list) else list(WHAT)) if x in WHAT]
     if isinstance(c.get("what"), list) and "map" not in c["what"] and not c.get("map_offered"):
         what.append("map")                                 # 1.8.117: Karte für bestehende Einstellungen dazu
-    return {"enabled": bool(c.get("enabled")), "what": what}
+    every = c.get("stats_every")
+    return {"enabled": bool(c.get("enabled")), "what": what,
+            "stats_every": every if every in STATS_CHOICES else STATS_EVERY_S}
 
 
 def validate(data, old=None):
@@ -70,6 +102,14 @@ def validate(data, old=None):
         if not isinstance(data["what"], list) or any(x not in WHAT for x in data["what"]):
             raise ValueError("Unbekannte Auswahl")
         c["what"] = [x for x in WHAT if x in data["what"]]
+    if "stats_every" in data:
+        try:
+            v = int(data["stats_every"])
+        except (TypeError, ValueError):
+            v = -1
+        if v not in STATS_CHOICES:
+            raise ValueError("Gerätewerte: 15 min, 1 h, 3 h, 6 h, 12 h, 1 Tag, 1 Woche oder 1 Monat")
+        c["stats_every"] = v
     return c
 
 
@@ -141,9 +181,9 @@ def on_event(kind, data, settings, me, now=None):
         return ok
     if kind in ("self_stats", "server_stats") and "servers" in w and num(d.get("key")) is not None:
         k = d["key"][:12]
-        if t - _STATS_T.get(k, 0) < STATS_EVERY_S:
+        _stats_load()
+        if t - _STATS_T.get(k, 0) < c["stats_every"]:
             return False
-        _STATS_T[k] = t
         m = {}
         mv = d.get("battery_mv")
         if mv:
@@ -158,6 +198,8 @@ def on_event(kind, data, settings, me, now=None):
                 m[b] = d[a]
         if not m:
             return False
+        _STATS_T[k] = t
+        _stats_save()
         return _put(t, k, "telemetry", {"from": num(k), "to": BROADCAST, "type": "telemetry", "payload": m})
     return False
 

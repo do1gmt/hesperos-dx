@@ -6734,9 +6734,11 @@ class H(BaseHTTPRequestHandler):
         if self._ok():
             got.append(body); b = json.dumps({"ok": True, "saved": len(body["packets"])}).encode()
             self.send_response(200); self.end_headers(); self.wfile.write(b)
+import tempfile
+W.STATS_FILE = os.path.join(tempfile.mkdtemp(), "wpmesh_stats.json")         # nie in data/ des Repos
 srv = ThreadingHTTPServer(("127.0.0.1", 0), H); threading.Thread(target=srv.serve_forever, daemon=True).start()
 st = {"publish": {"url": f"http://127.0.0.1:{srv.server_address[1]}", "user": "u", "app_password": "geheim-123"},
-      "wp_mesh": {"enabled": True, "what": list(W.WHAT)}}
+      "wp_mesh": {"enabled": True, "what": list(W.WHAT), "stats_every": 900}}
 me = {"key": "64b572467f1e" + "ab" * 26, "name": "DO1GMT-Home"}
 now = time.time()
 ev = lambda k, d, t=0, s=st: W.on_event(k, d, s, me, now=now + t)
@@ -7182,6 +7184,54 @@ for ev_ in ("mesh_private_added", "mesh_secret_shown", "mesh_secret_denied"):
     assert f"'{ev_}':" in js
 PY
 pkill -f "mesh_fake.py $MF" 2>/dev/null; rm -rf "$MF"
+
+echo "== 177 Nextcloud: kein „.part“-Name, Fortschritt nicht doppelt; Gerätewerte an die Webseite wählbar bis 1× im Monat (1.8.125)"
+(cd bin && SRC="$SRC" timeout 120 python3 - <<'PY') && ok "Zwischenname „.uploading“ (Nextcloud verbietet .part), verständliche Meldung; doppelte rclone-Zählung beim Zwischenspeichern richtiggestellt; Gerätewerte 15 min … 1 Monat, Vorgabe 1 h, Zeitpunkt übersteht Neustart" || bad "Nextcloud-Name / Gerätewerte-Abstand"
+import os, json, tempfile, importlib
+from pathlib import Path
+import remote as RM
+assert RM.PART_SUFFIX == ".uploading" and not RM.PART_SUFFIX.endswith((".part", ".filepart"))
+src = Path("remote.py").read_text(encoding="utf-8")
+assert 'part = f"{REMOTE}:{d}/{name}{PART_SUFFIX}"' in src and '{name}.part"' not in src
+assert RM._why('Failed to rcat: ".part" is a forbidden file type.: OCA\\DAV\\Connector\\Sabre\\Exception\\InvalidPath: 400 Bad Request').startswith("Der Server lehnt diesen Dateinamen ab")
+# rclone zählt beim Zwischenspeichern doppelt: 1,4 GB „gesamt“ bei 0,7 GB Sicherung
+packed = 700_000_000
+st = RM.parse_stats("1.304 GiB / 1.304 GiB, 100%, 2.400 MiB/s, ETA 0s")
+assert st["total"] > 1.3e9
+r = RM.spool_stats(dict(st, sent=packed + 350_000_000, rate=2_500_000), packed)
+assert r["total"] == packed and r["sent"] == 350_000_000 and r["pct"] == 50 and r["eta"] == 140
+assert RM.spool_stats(dict(st, sent=10), packed)["sent"] == 0                          # noch beim Zwischenspeichern
+assert "if progress.get(\"phase\") != \"upload\" or not count[0]:" in src and "st = spool_stats(st, count[0])" in src
+# Gerätewerte-Abstand
+import wpmesh as W
+W.STATS_FILE = os.path.join(tempfile.mkdtemp(), "wpmesh_stats.json")
+assert W.cfg({})["stats_every"] == 3600 and W.STATS_CHOICES[0] == 900 and W.STATS_CHOICES[-1] == 2592000
+assert W.validate({"stats_every": 2592000})["stats_every"] == 2592000
+for bad in (60, "x", 99999):
+    try:
+        W.validate({"stats_every": bad}); raise SystemExit(f"angenommen: {bad}")
+    except ValueError:
+        pass
+st = {"publish": {"url": "http://127.0.0.1:9", "user": "u", "app_password": "p"},
+      "wp_mesh": {"enabled": True, "what": list(W.WHAT), "stats_every": 21600}}
+me = {"key": "64b572467f1e" + "ab" * 26}
+d = {"key": "3b16215ce40d", "battery_mv": 4120}
+t0 = 1_800_000_000
+assert W.on_event("server_stats", d, st, me, now=t0)
+assert not W.on_event("server_stats", d, st, me, now=t0 + 3 * 3600)                     # 6 h gewählt
+assert json.loads(Path(W.STATS_FILE).read_text())["3b16215ce40d"] == t0
+sf = W.STATS_FILE
+W2 = importlib.reload(W); W2.STATS_FILE = sf                                             # „Neustart“ des Webservers
+assert not W2.on_event("server_stats", d, st, me, now=t0 + 5 * 3600)
+assert W2.on_event("server_stats", d, st, me, now=t0 + 6 * 3600 + 1)
+off = dict(st, wp_mesh=dict(st["wp_mesh"], what=["own", "public"]))
+assert not W2.on_event("server_stats", d, off, me, now=t0 + 99 * 86400)                 # aus: Häkchen weg
+srcd = os.environ["SRC"]
+html = Path(srcd, "web/index.html").read_text(encoding="utf-8"); js = Path(srcd, "web/app.js").read_text(encoding="utf-8")
+vals = re.findall(r'<option value="(\d+)">', html[html.index('id="wpMeshEvery"'):html.index("</select>", html.index('id="wpMeshEvery"'))]) if (re := __import__("re")) else []
+assert [int(v) for v in vals] == list(W.STATS_CHOICES)
+assert "stats_every: Number($('wpMeshEvery').value)" in js and "$('wpMeshEvery').disabled = !(c.what || []).includes('servers')" in js
+PY
 
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi
