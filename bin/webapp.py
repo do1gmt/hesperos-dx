@@ -4082,7 +4082,7 @@ class Handler(BaseHTTPRequestHandler):
                 st["mesh_bot"] = c
                 write_json(SETTINGS, st)
                 APPLOG.log("INFO", "webapp", "mesh_bot_set", enabled=c["enabled"], where=c["where"],
-                           channel=c["channel"] or None, commands=",".join(c["commands"]) or None)
+                           channels=", ".join(c["channels"]) or None, commands=",".join(c["commands"]) or None)
                 return self.send_json({"ok": True, "mesh_bot": c})
             if path == "/api/mesh/cmd":
                 cmd = str(data.get("cmd", ""))
@@ -4319,6 +4319,20 @@ class Handler(BaseHTTPRequestHandler):
                     write_json(SETTINGS, st)
                     APPLOG.log("INFO", "webapp", "after_power_loss_set", mode=data["mode"])
                 return self.send_json({"ok": True, "hold": PH.active(), "mode": PH.mode()})
+            if path == "/api/sat/prio-reset":
+                # Grundeinstellung (1.8.112): eigene Prioritäten und „immer zuerst“ weg, Strahl bevorzugen wieder an,
+                # Statistik gelöscht – die Bewertung fängt von vorn an. Auswahl, Horizont und Mindesthöhe bleiben.
+                import satellites as SAT
+
+                def _reset(st):
+                    n = len(st.get("sat_prio") or {})
+                    st["sat_prio"] = {}
+                    st["sat_beam_prefer"] = True
+                    return n
+                n = SIO.update(SETTINGS, _reset)
+                SAT.reset_stats()
+                APPLOG.log("INFO", "webapp", "sat_prio_reset", own=n)
+                return self.send_json({"ok": True, "settings": load_settings()})
             if path == "/api/sat/tle-fetch":
                 return self.send_json({"ok": True, "started": tle_fetch_now()})
             if path == "/api/sat/arm":

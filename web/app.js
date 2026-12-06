@@ -1667,6 +1667,7 @@
     'wifi.wifi_lost': 'WLAN weg (Router antwortet nicht)', 'wifi.wifi_restored': 'WLAN wieder da', 'wifi.wifi_heal': 'WLAN: Reparaturschritt',
     'wifi.wifi_blip': 'WLAN: kurzer Aussetzer (keine Meldung)', 'wifi.wifi_ping_quiet': 'WLAN: Router antwortet nicht auf Ping, aber auf Verbindungen – kein Ausfall', 'wifi.wifi_blips_summary': 'WLAN: kurze Aussetzer des Tages',
     'webapp.mem_jump': 'Webserver: Speicher kurz stark gestiegen (zur Fehlersuche)',
+    'webapp.sat_prio_reset': 'Satelliten-Priorität auf Grundeinstellung, Statistik gelöscht',
     'wifi.wifi_back_to_main': 'WLAN: zurück zum Haupt-WLAN',
     // 1.8.53
     'own_frequencies_set': 'Eigene Frequenzen geändert',
@@ -2601,6 +2602,17 @@
       });
     });
   }
+  $('satPrioReset').addEventListener('click', async () => {
+    if (!confirm(EN ? 'Reset all priorities to default and delete the collected statistics? The rating starts from scratch.'
+                    : 'Alle Prioritäten auf Standard zurücksetzen und die gesammelte Statistik löschen? Die Bewertung fängt von vorn an.')) return;
+    try {
+      const d = await post('/api/sat/prio-reset', {});
+      settings.sat_prio = d.settings.sat_prio; settings.sat_beam_prefer = d.settings.sat_beam_prefer;
+      $('satBeamPrefer').checked = !!settings.sat_beam_prefer;
+      note($('satPrioNote'), EN ? '✓ reset – statistics deleted, the plan is recalculated' : '✓ zurückgesetzt – Statistik gelöscht, der Plan wird neu berechnet');
+      setTimeout(loadSatPasses, 800);
+    } catch (e) { note($('satPrioNote'), 'Fehler: ' + e.message, true); }
+  });
   $('satBeamPrefer').addEventListener('change', async e => {
     try { const d = await post('/api/settings', { sat_beam_prefer: e.target.checked }); settings.sat_beam_prefer = d.settings.sat_beam_prefer; note($('satPrioNote'), '✓ gespeichert – der Plan wird neu berechnet'); setTimeout(loadSatPasses, 800); }
     catch (ex) { note($('satPrioNote'), 'Fehler: ' + ex.message, true); }
@@ -3577,26 +3589,31 @@
   });
   // ---------- Antwortbot (1.8.100): Einstellungen speichern sich sofort ----------
   function renderMeshBot(st) {
-    const c = (settings && settings.mesh_bot) || { enabled: false, where: 'dm', channel: '', commands: [] };
+    const c = (settings && settings.mesh_bot) || { enabled: false, where: 'dm', channels: [], commands: [] };
     if (document.activeElement && document.activeElement.closest && document.activeElement.closest('#meshBotBox')) return;
     $('meshBotOn').checked = !!c.enabled; $('meshBotWhere').value = c.where || 'dm';
-    const chans = Object.values((st && st.channels) || {});
-    const opts = [...new Set([...chans, ...(c.channel && !chans.includes(c.channel) ? [c.channel] : [])])];
+    // Kanäle des Nodes zum Ankreuzen (1.8.112: mehrere), Public nie
+    const isPub = n => String(n || '').replace(/^#/, '').trim().toLowerCase() === 'public';
+    const chans = Object.values((st && st.channels) || {}).filter(n => n && !isPub(n));
+    const mine = c.channels || [];
+    const opts = [...new Set([...chans, ...mine.filter(n => !chans.includes(n))])];
     const h = opts.join('|');
-    if ($('meshBotChan').dataset.h !== h) {
-      $('meshBotChan').innerHTML = opts.map(n => `<option value="${esc(n)}" class="no-i18n">${esc(n)}</option>`).join('');
-      $('meshBotChan').dataset.h = h;
+    if ($('meshBotChans').dataset.h !== h) {
+      $('meshBotChans').innerHTML = opts.length ? opts.map(n => `<label class="check"><input type="checkbox" data-mbch="${esc(n)}"> <span class="no-i18n">${esc(n)}</span></label>`).join('')
+        : `<p class="muted">${EN ? 'The node has no channel besides Public.' : 'Der Node hat außer Public keinen Kanal.'}</p>`;
+      $('meshBotChans').dataset.h = h;
     }
-    if (c.channel) $('meshBotChan').value = c.channel;
+    document.querySelectorAll('[data-mbch]').forEach(x => { x.checked = mine.includes(x.dataset.mbch); });
     $('meshBotChanWrap').hidden = $('meshBotWhere').value !== 'dm_channel';
     document.querySelectorAll('[data-mbc]').forEach(x => { x.checked = (c.commands || []).includes(x.dataset.mbc); });
     $('meshBotSum').textContent = c.enabled ? (EN ? '· on' : '· an') : (EN ? '· off' : '· aus');
   }
   async function meshBotSave() {
     $('meshBotChanWrap').hidden = $('meshBotWhere').value !== 'dm_channel';
-    const body = { enabled: $('meshBotOn').checked, where: $('meshBotWhere').value, channel: $('meshBotWhere').value === 'dm_channel' ? $('meshBotChan').value : '',
+    const body = { enabled: $('meshBotOn').checked, where: $('meshBotWhere').value,
+                   channels: $('meshBotWhere').value === 'dm_channel' ? [...document.querySelectorAll('[data-mbch]:checked')].map(x => x.dataset.mbch) : [],
                    commands: [...document.querySelectorAll('[data-mbc]:checked')].map(x => x.dataset.mbc) };
-    if (body.where === 'dm_channel' && !body.channel) { note($('meshBotNote'), EN ? 'Error: choose a channel' : 'Fehler: Kanal wählen', true); return; }
+    if (body.where === 'dm_channel' && !body.channels.length) { note($('meshBotNote'), EN ? 'Error: tick at least one channel' : 'Fehler: mindestens einen Kanal ankreuzen', true); return; }
     try { const d = await post('/api/mesh/bot', body); settings.mesh_bot = d.mesh_bot; note($('meshBotNote'), EN ? '✓ saved' : '✓ gespeichert');
           $('meshBotSum').textContent = d.mesh_bot.enabled ? (EN ? '· on' : '· an') : (EN ? '· off' : '· aus'); }
     catch (e) { note($('meshBotNote'), 'Fehler: ' + e.message, true); }

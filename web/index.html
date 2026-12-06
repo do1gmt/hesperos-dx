@@ -288,6 +288,8 @@
         </div>
         <p class="hint">Horizont: Liegt der Pi in einem Tal, zwischen Häusern oder hinter einem Hang, ist der Himmel unten verdeckt. Aufgenommen wird dann nur, solange der Satellit darüber steht – kürzere Aufnahmen, weniger Rauschen, der Stick ist früher wieder frei. Überflüge, die nie darüber kommen, entfallen. Mindesthöhe: Flache Überflüge sind kurz und schwach; mit 30° oder mehr bleiben die guten.</p>
         <div class="table-wrap"><table class="table satprio-table"><thead><tr><th>Kanal</th><th>Priorität</th><th>Zuletzt (14 Tage)</th></tr></thead><tbody id="satPrio"></tbody></table></div>
+        <div class="actions"><button type="button" class="btn" id="satPrioReset">Grundeinstellung</button></div>
+        <p class="hint warn-text">„Grundeinstellung“ setzt alle Prioritäten auf Standard zurück, hebt „immer zuerst“ auf, schaltet „im Strahl bevorzugen“ wieder ein – und löscht die gesammelte Statistik (Aufnahmen, Treffer, Wartezeit, Kanäle ohne Signal). Die Bewertung fängt damit ganz von vorn an und braucht einige Tage, bis sie wieder aussagekräftig ist. Die Auswahl der Satelliten, Horizont, Mindesthöhe und Verstärkung bleiben.</p>
         <div class="save-note" id="satPrioNote" aria-live="polite"></div>
       </section>
       <section class="panel" id="panel-follow" data-sub="sat">
@@ -366,8 +368,11 @@
     <details class="mesh-setup" id="meshBotBox"><summary>Antwortbot <small class="muted" id="meshBotSum"></small></summary>
       <label class="check check-long"><input type="checkbox" id="meshBotOn"> <span>Antwortbot an – beantwortet Befehle über diesen Node</span></label>
       <div class="mesh-set-row">
-        <label class="field"><span>Wo antworten</span><select id="meshBotWhere"><option value="dm">nur auf Direktnachrichten</option><option value="dm_channel">Direktnachrichten und ein Kanal</option></select></label>
-        <label class="field" id="meshBotChanWrap"><span>Kanal</span><select id="meshBotChan"></select></label>
+        <label class="field"><span>Wo antworten</span><select id="meshBotWhere"><option value="dm">nur auf Direktnachrichten</option><option value="dm_channel">Direktnachrichten und gewählte Kanäle</option></select></label>
+      </div>
+      <div id="meshBotChanWrap">
+        <div class="check-list" id="meshBotChans"></div>
+        <p class="hint">Der Bot antwortet immer in dem Kanal, in dem gefragt wurde. Public steht nicht zur Wahl – dort lesen alle mit.</p>
       </div>
       <div class="check-list" id="meshBotCmds">
         <label class="check check-long"><input type="checkbox" data-mbc="ping"> <span><b>!ping</b> / !test – Signalbericht: SNR, RSSI, Sprünge samt Repeatern, dein Locator und die Entfernung (Reichweite testen)</span></label>
@@ -377,7 +382,7 @@
         <label class="check check-long"><input type="checkbox" data-mbc="dx"> <span><b>!dx</b> – zuletzt gehörte DX-Stationen, * = neu fürs Logbuch</span></label>
       </div>
       <div class="save-note" id="meshBotNote" aria-live="polite"></div>
-      <p class="hint">„help“, „hilfe“, „info“ oder „?“ (mit oder ohne !) schickt eine Kurzinfo: Name des Nodes, dein Locator laut Einstellungen → Station, die Sendedaten und die Befehle. Antworten kommen in der Sprache des Dashboards, Zeiten in UTC (z). Rücksicht aufs Netz: je Absender und Befehl höchstens eine Antwort pro Minute, insgesamt höchstens 10 in 10 Minuten. Eigene Nachrichten und Beiträge am schwarzen Brett werden nie beantwortet.</p>
+      <p class="hint">„help“, „hilfe“, „info“ oder „?“ (mit oder ohne !) schickt eine kurze Info in einer Nachricht: dein Locator laut Einstellungen → Station, die Sendedaten und die Befehle. Antworten kommen in der Sprache des Dashboards, Zeiten in UTC (z). Rücksicht aufs Netz: je Absender und Befehl höchstens eine Antwort pro Minute, insgesamt höchstens 10 in 10 Minuten. Eigene Nachrichten und Beiträge am schwarzen Brett werden nie beantwortet.</p>
     </details>
     <div class="mesh-compose" id="meshCompose" hidden>
       <div class="mesh-set-row">

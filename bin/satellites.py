@@ -663,6 +663,14 @@ def read_stats():
         return {}
 
 
+def reset_stats():
+    """Bewertung von vorn (1.8.112): Treffer, Wartezeit, Aktivität und Signal-Statistik je Kanal löschen."""
+    STATS_FILE.parent.mkdir(parents=True, exist_ok=True)
+    with open(STATS_FILE.with_suffix(".lock"), "w") as lk:
+        fcntl.flock(lk, fcntl.LOCK_EX)
+        STATS_FILE.unlink(missing_ok=True)
+
+
 def record_channel(cid, t, heard):
     """Nach jeder Aufnahme je Kanal: war ein Signal da (ja/nein)? Grundlage von channel_chance."""
     STATS_FILE.parent.mkdir(parents=True, exist_ok=True)

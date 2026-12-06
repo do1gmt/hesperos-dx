@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.8.112 – 2026-12-06
+
+- Satellite priority: new button *Default settings*. It sets every priority back to default, removes "always first",
+  switches "prefer passes in the beam" back on and deletes the collected statistics (recordings, hits, waiting time,
+  channels without signal), so the rating starts from scratch. A notice under the button says this and that the
+  rating needs a few days to become meaningful again. Selection, horizon, minimum elevation and gain stay. New log
+  event `sat_prio_reset`.
+- MeshCore answer bot: answers in several channels you tick (up to 8) instead of one. It always replies in the
+  channel where it was asked. Public is not offered and is never answered, by name or at slot 0. The old single
+  channel is taken over.
+- Self-test 164.
+
 ## 1.8.111 – 2026-12-06
 
 - Fix backup to Nextcloud: rclone cannot stream to WebDAV and kept the whole backup in `/tmp` – in RAM on the Pi.

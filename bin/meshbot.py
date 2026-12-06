@@ -11,8 +11,8 @@ Befehle (deutsch und englisch, Groß-/Kleinschreibung egal, nur am Anfang der Na
   !hilfe, !help           Kurzinfo: Name, Locator, Sendedaten, was !ping liefert, eingeschaltete Befehle –
                           auch „help“, „hilfe“, „info“ oder „?“ allein (ohne !)
 
-Wo: nur auf Direktnachrichten („dm“) oder zusätzlich in einem gewählten Kanal („dm_channel“; Antwort im selben
-Kanal). Die Hilfe darf zwei Nachrichten brauchen, alles andere bleibt eine. Einstellungen unter mesh_bot in config/web_settings.json, im Dashboard Gehört → MeshCore → Antwortbot.
+Wo: nur auf Direktnachrichten („dm“) oder zusätzlich in gewählten Kanälen („dm_channel“, bis 8; Antwort immer im
+Kanal der Anfrage, nie in Public – 1.8.112). Die Hilfe darf zwei Nachrichten brauchen, alles andere bleibt eine. Einstellungen unter mesh_bot in config/web_settings.json, im Dashboard Gehört → MeshCore → Antwortbot.
 
 Rücksicht aufs Funknetz: je Absender und Befehl höchstens alle 60 s eine Antwort, insgesamt höchstens 10 Antworten
 in 10 Minuten; Antworten passen in eine Nachricht (bei Kanälen samt Name davor). Eigene Nachrichten, Room-Server-
@@ -35,11 +35,30 @@ _seen = {}                                   # (Absender, Befehl) → Zeit der l
 _sent = []                                   # Zeiten der letzten Antworten (Grenze fürs ganze Netz)
 
 
+MAX_CHANNELS = 8
+
+
+def is_public(name):
+    """Der allgemeine Kanal „Public“ ist für den Bot tabu (1.8.112) – dort lesen alle mit, Antworten wären Lärm."""
+    return str(name or "").strip().lstrip("#").lower() == "public"
+
+
+def _chan_list(v):
+    out = []
+    for x in v if isinstance(v, list) else []:
+        n = str(x or "").strip()[:31]
+        if n and "\n" not in n and not is_public(n) and n.lower() not in [y.lower() for y in out]:
+            out.append(n)
+    return out[:MAX_CHANNELS]
+
+
 def cfg(settings):
     c = (settings or {}).get("mesh_bot") if isinstance((settings or {}).get("mesh_bot"), dict) else {}
     cmds = [x for x in (c.get("commands") if isinstance(c.get("commands"), list) else list(COMMANDS)) if x in COMMANDS]
+    # bis 1.8.111 ein Kanal („channel“), seither mehrere („channels“)
+    chans = _chan_list(c.get("channels") if isinstance(c.get("channels"), list) else [c.get("channel")])
     return {"enabled": bool(c.get("enabled")), "where": c.get("where") if c.get("where") in WHERE else "dm",
-            "channel": str(c.get("channel") or "")[:31], "commands": cmds}
+            "channels": chans, "commands": cmds}
 
 
 def validate(data, old=None):
@@ -51,11 +70,17 @@ def validate(data, old=None):
         if data["where"] not in WHERE:
             raise ValueError("Wo: nur Direktnachrichten oder Direktnachrichten und ein Kanal")
         c["where"] = data["where"]
-    if "channel" in data:
-        ch = str(data.get("channel") or "").strip()
-        if len(ch) > 31 or "\n" in ch:
-            raise ValueError("Kanalname zu lang")
-        c["channel"] = ch
+    if "channels" in data:
+        raw = data.get("channels")
+        if not isinstance(raw, list) or len(raw) > MAX_CHANNELS:
+            raise ValueError(f"Kanäle: höchstens {MAX_CHANNELS}")
+        for ch in raw:
+            ch = str(ch or "").strip()
+            if len(ch) > 31 or "\n" in ch:
+                raise ValueError("Kanalname zu lang")
+            if is_public(ch):
+                raise ValueError("Im Kanal Public antwortet der Bot nicht")
+        c["channels"] = _chan_list(raw)
     if "commands" in data:
         if not isinstance(data["commands"], list) or any(x not in COMMANDS for x in data["commands"]):
             raise ValueError("Unbekannter Befehl")
@@ -85,10 +110,13 @@ def applies(msg, c, channels):
         return None
     if msg.get("kind") == "dm" and msg.get("sender_key"):
         return cmd, {"to": msg["sender_key"]}
-    if msg.get("kind") == "chan" and c["where"] == "dm_channel" and c["channel"]:
+    if msg.get("kind") == "chan" and c["where"] == "dm_channel" and c["channels"]:
         idx = msg.get("channel")
         name = (channels or {}).get(str(idx)) or (channels or {}).get(idx)
-        if name and name.lower().lstrip("#") == c["channel"].lower().lstrip("#"):
+        # Antwort nur in dem Kanal, in dem gefragt wurde – und nie in Public (Name oder Platz 0)
+        if not name or is_public(name) or str(idx) == "0":
+            return None
+        if name.lower().lstrip("#") in [x.lower().lstrip("#") for x in c["channels"]]:
             return cmd, {"channel": idx}
     return None
 

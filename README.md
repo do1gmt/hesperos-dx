@@ -116,6 +116,10 @@ shortwave.
   satellite was last recorded, and a penalty for satellites that stayed silent for many passes).
   If the frequencies of simultaneous passes fit into one receive window, up to three satellites are
   recorded **together**, each with its own Doppler correction.
+  *Default settings* in the priority card (since 1.8.112) resets every own priority and "always first", switches
+  "prefer passes in the beam" back on and deletes the collected statistics (`data/sat_stats.json`: recordings,
+  hits, waiting time, channels without signal) – the rating starts from scratch. Selection, horizon, minimum
+  elevation and gain stay.
 
 **Dashboard**
 - Settings are saved as you change them, without a save button. Changes made at the same moment (two fields, two
@@ -795,7 +799,8 @@ in the last 24 h, `*` = new for the logbook) and `help` / `hilfe` / `info` / `?`
 message with the locator, the radio data (frequency in MHz, SF, bandwidth, CR, TX power), the commands and what
 `!ping` returns – without the node name, which the app already shows as the sender (e.g. `JN59hh · 869,618 SF8
 BW62,5 CR8 10dBm · !ping !status !sat !wetter !dx · !ping = SNR/RSSI/Weg/km`). Each command can be switched off. It answers
-direct messages only, or in addition in one channel you choose (the answer goes into that channel). Answers are in
+direct messages only, or in addition in channels you tick (up to 8; the answer always goes into the channel where
+it was asked). Public is never offered and never answered – everyone reads there. Answers are in
 the dashboard language with times in UTC; at most one answer per sender and command per minute and 10 in 10
 minutes overall; own messages and notice board posts are never answered. It runs on the companion node that is
 already plugged in.

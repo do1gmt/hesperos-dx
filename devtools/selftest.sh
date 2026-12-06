@@ -6612,5 +6612,41 @@ st = Path("storage.py").read_text(encoding="utf-8")
 assert 'res[-1]["readonly"] = mp in ro' in st
 PY
 
+echo "== 164 Antwortbot in mehreren Kanälen (nie Public), Satelliten-Priorität auf Grundeinstellung samt Statistik"
+(cd bin && SRC="$SRC" timeout 120 python3 - <<'PY') && ok "alter Einzelkanal wird übernommen; mehrere Kanäle, Antwort im Kanal der Anfrage; Public weder wählbar noch beantwortet (Name oder Platz 0); Grundeinstellung löscht eigene Prioritäten und die Statistik, Auswahl und Horizont bleiben" || bad "Antwortbot-Kanäle / Satelliten-Grundeinstellung"
+import os, json, tempfile
+from pathlib import Path
+import meshbot as MB
+assert MB.cfg({"mesh_bot": {"enabled": True, "where": "dm_channel", "channel": "#hesperosdx"}})["channels"] == ["#hesperosdx"]
+assert MB.cfg({"mesh_bot": {"channel": "Public"}})["channels"] == []
+c = MB.validate({"enabled": True, "where": "dm_channel", "channels": ["#hesperosdx", "#franken"], "commands": ["sat"]})
+assert c["channels"] == ["#hesperosdx", "#franken"] and "channel" not in c
+for bad in (["Public"], ["#public"], ["x"] * 9, "abc"):
+    try:
+        MB.validate({"channels": bad}); raise SystemExit(f"angenommen: {bad}")
+    except ValueError:
+        pass
+chans = {"0": "Public", "1": "#hesperosdx", "2": "#franken", "3": "#test"}
+m = lambda idx: {"kind": "chan", "channel": idx, "sender": "DL1ABC", "text": "!sat"}
+assert MB.applies(m(1), c, chans) == ("sat", {"channel": 1}) and MB.applies(m(2), c, chans) == ("sat", {"channel": 2})
+assert MB.applies(m(3), c, chans) is None and MB.applies(m(0), c, chans) is None
+assert MB.applies(m(0), dict(c, channels=["Public"]), chans) is None                 # selbst wenn es drinstünde
+assert MB.applies(m(0), c, {"0": "#hesperosdx"}) is None                              # Platz 0 ist Public
+assert MB.applies({"kind": "dm", "sender_key": "ab12", "text": "!sat"}, c, chans) == ("sat", {"to": "ab12"})
+js = open(os.environ["SRC"] + "/web/app.js", encoding="utf-8").read()
+assert "data-mbch" in js and ".filter(n => n && !isPub(n))" in js and "satPrioReset" in js and "'webapp.sat_prio_reset'" in js
+# Satelliten: Statistik zurücksetzen
+import satellites as SAT
+SAT.STATS_FILE = Path(tempfile.mkdtemp(prefix="hsp164_")) / "sat_stats.json"
+SAT.record_stats(25544, 1e9, 3, 600); SAT.record_channel("iss", 1e9, True)
+assert SAT.read_stats()
+SAT.reset_stats(); assert SAT.read_stats() == {} and not SAT.STATS_FILE.exists()
+SAT.reset_stats()                                                                     # zweimal: kein Fehler
+src = Path("webapp.py").read_text(encoding="utf-8")
+i = src.index('if path == "/api/sat/prio-reset":'); seg = src[i:src.index('if path == "/api/sat/tle-fetch":', i)]
+assert 'st["sat_prio"] = {}' in seg and 'st["sat_beam_prefer"] = True' in seg and "SAT.reset_stats()" in seg and "SIO.update(SETTINGS" in seg
+assert "sat_horizon" not in seg and "sat_min_el" not in seg and "sat_selected" not in seg
+PY
+
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi
