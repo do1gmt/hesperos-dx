@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.8.122 – 2026-12-06
+
+- Fix Nextcloud backup refusing to start ("SD card: not writable (Is a directory)", before: "only 0.0 GB free"):
+  rclone leaves its temporary store as a *folder* after an interrupted run, and the clean-up could only delete files,
+  so the whole SD card was skipped. Leftover folders and files are now removed before and after each upload.
+- Self-test 174.
+
 ## 1.8.121 – 2026-12-06
 
 - Fix backup target: choosing the USB stick deleted the server/cloud details (Nextcloud address, user, folder), and

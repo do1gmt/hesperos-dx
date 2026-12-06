@@ -7046,5 +7046,18 @@ assert "k.indexOf('f.') === 0" in Path(src, "web/prefs.js").read_text(encoding="
 assert "(d.saved || {}).remote" in js and "(d.saved || {}).nas" in js
 PY
 
+echo "== 174 Nextcloud-Zwischenspeicher: liegengebliebener rclone-Ordner verdirbt die Speicherkarte nicht (1.8.122)"
+(cd bin && timeout 60 python3 - <<'PY') && ok "Reste eines abgebrochenen Laufs (Ordner und Dateien rclone-spool…) werden weggeräumt, die Karte wird genommen; fremde Dateien bleiben" || bad "Zwischenspeicher-Reste"
+import tempfile
+from pathlib import Path
+import remote as RM
+d = Path(tempfile.mkdtemp()) / ".rclone-spool"; d.mkdir()
+(d / "rclone-spool123456").mkdir(); (d / "rclone-spool123456" / "chunk").write_bytes(b"x" * 100)
+(d / "rclone-spool999").write_bytes(b"y"); (d / "andere.txt").write_text("bleibt")
+got, why = RM.spool_dir(1000, [d])
+assert got == d and why is None, why
+assert not list(d.glob("rclone-spool*")) and (d / "andere.txt").exists()
+PY
+
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

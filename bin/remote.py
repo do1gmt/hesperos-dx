@@ -204,6 +204,15 @@ SPOOL_RESERVE = 200 * 1024 * 1024
 USB_MP = Path("/mnt/hesperosdx-usb")
 
 
+def _clear_spool(d):
+    """Reste eines abgebrochenen Laufs löschen – rclone legt Dateien UND Ordner „rclone-spool…“ an (1.8.122)."""
+    for old in d.glob("rclone-spool*"):
+        if old.is_dir() and not old.is_symlink():
+            shutil.rmtree(old, ignore_errors=True)
+        else:
+            old.unlink(missing_ok=True)
+
+
 def spool_dir(need, candidates=None):
     """Ort für den Zwischenspeicher: der Sicherungs-Stick, wenn eingehängt und mit genug Platz, sonst die Speicherkarte
     (Größe der Sicherung + 200 MB Reserve). Jeder Ort wird für sich geprüft – ein voller oder hängender Stick verdirbt
@@ -219,8 +228,7 @@ def spool_dir(need, candidates=None):
     for label, c in candidates:
         try:
             c.mkdir(parents=True, exist_ok=True)
-            for old in c.glob("rclone-spool*"):
-                old.unlink(missing_ok=True)
+            _clear_spool(c)
             free = shutil.disk_usage(c).free
         except OSError as e:
             seen.append(f"{label}: nicht beschreibbar ({e.strerror or e})")
@@ -322,8 +330,7 @@ def upload(write, name, t, timeout=6 * 3600, need=0, progress=None):
     err = "\n".join(errlines)
     if env:                                              # Zwischenspeicher: Reste und den leeren Ordner wegräumen
         sd = Path(env["TMPDIR"])
-        for old in sd.glob("rclone-spool*"):
-            old.unlink(missing_ok=True)
+        _clear_spool(sd)
         try:
             sd.rmdir()
         except OSError:
