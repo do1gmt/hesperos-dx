@@ -1665,7 +1665,8 @@
     'satellite_invalid': 'Satellit ohne Bahnrechnung (verglüht?) – übersprungen', 'tle_fetch_now': 'Bahndaten von Hand geholt',
     // 1.8.73: WLAN (vorher ohne Beschreibung)
     'wifi.wifi_lost': 'WLAN weg (Router antwortet nicht)', 'wifi.wifi_restored': 'WLAN wieder da', 'wifi.wifi_heal': 'WLAN: Reparaturschritt',
-    'wifi.wifi_blip': 'WLAN: kurzer Aussetzer (keine Meldung)', 'wifi.wifi_blips_summary': 'WLAN: kurze Aussetzer des Tages',
+    'wifi.wifi_blip': 'WLAN: kurzer Aussetzer (keine Meldung)', 'wifi.wifi_ping_quiet': 'WLAN: Router antwortet nicht auf Ping, aber auf Verbindungen – kein Ausfall', 'wifi.wifi_blips_summary': 'WLAN: kurze Aussetzer des Tages',
+    'webapp.mem_jump': 'Webserver: Speicher kurz stark gestiegen (zur Fehlersuche)',
     'wifi.wifi_back_to_main': 'WLAN: zurück zum Haupt-WLAN',
     // 1.8.53
     'own_frequencies_set': 'Eigene Frequenzen geändert',
@@ -4890,7 +4891,8 @@
     let hw = (lastStatus && lastStatus.hardware) || null;
     if (!hw) { try { hw = (await api('/api/status')).hardware || null; } catch (e) { /* kommt mit der nächsten Anzeige */ } }
     const at = [];
-    at.push(`<div class="stat ${s.activity === 'idle' ? '' : 'act-on'}"><b>${ACT_TEXT[s.activity] || s.activity}</b><span>gerade</span></div>`);
+    if (!(onlyPlugged && s.activity === 'idle'))     // Übersicht: „Leerlauf“ sagt nichts – nur zeigen, wenn etwas läuft (1.8.110)
+      at.push(`<div class="stat ${s.activity === 'idle' ? '' : 'act-on'}"><b>${ACT_TEXT[s.activity] || s.activity}</b><span>gerade</span></div>`);
     if (hw) {
       // angesteckt = grün, nicht angesteckt = grau – ein Zustand, kein Fehler (1.8.66: nie mehr rot/gelb)
       if (hw.rtlsdr.present || !onlyPlugged)

@@ -220,15 +220,61 @@ def link(iface):
     return {"connected": True, "ssid": ssid.group(1).strip() if ssid else None, "dbm": int(sig.group(1)) if sig else None}
 
 
+def _iface_ip(name):
+    rc, out = _run(["ip", "-4", "-o", "addr", "show", "dev", name], timeout=5)
+    m = re.search(r"inet (\d+\.\d+\.\d+\.\d+)", out)
+    return m.group(1) if m else None
+
+
+_quiet_t = 0.0
+GW_TCP_PORTS = (53, 80, 443)        # Router: Namensdienst, Weboberfläche
+
+
+def tcp_alive(host, src=None, ports=GW_TCP_PORTS, timeout=2.0):
+    """Antwortet das Gerät überhaupt? Auch eine Abweisung (Port zu) ist eine Antwort – nur Schweigen zählt
+    als „weg“. Viele Router bremsen Pings (ICMP), beantworten TCP aber immer."""
+    import errno
+    import socket
+    for port in ports:
+        s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        s.settimeout(timeout)
+        try:
+            if src:
+                s.bind((src, 0))
+            s.connect((host, port))
+            return True
+        except ConnectionRefusedError:
+            return True
+        except OSError as e:
+            if e.errno == errno.ECONNREFUSED:
+                return True
+        finally:
+            s.close()
+    return False
+
+
 def gateway_ok(iface):
     rc, out = _run(["ip", "-4", "route", "show", "default", "dev", iface], timeout=5)
     m = re.search(r"default via (\S+)", out)
     if not m:
         return False, None
-    rc, _ = _run(["ping", "-c", "1", "-W", "2", "-I", iface, m.group(1)], timeout=6)
+    gw = m.group(1)
+    rc, _ = _run(["ping", "-c", "1", "-W", "2", "-I", iface, gw], timeout=6)
     if rc != 0:                                     # ein verlorenes Paket ist noch kein Ausfall
-        rc, _ = _run(["ping", "-c", "2", "-W", "2", "-I", iface, m.group(1)], timeout=8)
-    return rc == 0, m.group(1)
+        rc, _ = _run(["ping", "-c", "2", "-W", "2", "-I", iface, gw], timeout=8)
+    if rc != 0:
+        # Gegenprobe ohne Ping (1.8.110): Router, die Pings bremsen, lösten sonst „WLAN verloren“ aus,
+        # obwohl die Verbindung stand (Diagnose: 58× „verloren“ bei −50 dBm, jedes Mal nach 1 min „von selbst“ zurück)
+        try:
+            if tcp_alive(gw, _iface_ip(iface)):
+                global _quiet_t
+                if time.time() - _quiet_t > 3600:          # höchstens einmal je Stunde ins Protokoll
+                    _quiet_t = time.time()
+                    _applog("INFO", "wifi_ping_quiet")
+                return True, gw
+        except Exception:
+            pass
+    return rc == 0, gw
 
 
 def networks():

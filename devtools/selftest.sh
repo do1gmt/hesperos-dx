@@ -6497,5 +6497,76 @@ assert y["why"] == "sat" and y["sat"] == "ISS" and abs(y["until"] - (now + 630))
 __import__("shutil").rmtree(base, ignore_errors=True)
 PY
 
+echo "== 161 WLAN-Gegenprobe: Router ohne Ping-Antwort, aber mit TCP-Antwort ist kein Ausfall"
+(cd bin && SRC="$SRC" timeout 60 python3 - <<'PY') && ok "Abweisung (Port zu) und offener Port zählen als erreichbar, Schweigen nicht; gateway_ok meldet bei stummem Ping + TCP-Antwort „gut“, ohne IP im Protokoll und höchstens einmal je Stunde" || bad "WLAN-Gegenprobe"
+import socket, netheal as N
+srv = socket.socket(); srv.bind(("127.0.0.1", 0)); srv.listen(1); open_port = srv.getsockname()[1]
+tmp = socket.socket(); tmp.bind(("127.0.0.1", 0)); closed_port = tmp.getsockname()[1]; tmp.close()
+assert N.tcp_alive("127.0.0.1", "127.0.0.1", ports=(open_port,))
+assert N.tcp_alive("127.0.0.1", ports=(closed_port,))                         # RST = Router lebt
+import unittest.mock as M
+class _Silent(socket.socket):
+    def connect(self, a): raise socket.timeout("timed out")
+with M.patch("socket.socket", _Silent):
+    assert not N.tcp_alive("127.0.0.1", ports=(open_port, closed_port), timeout=0.5)   # Schweigen = weg
+logs = []
+N._applog = lambda lvl, ev, **d: logs.append((ev, d))
+def fake_run(cmd, timeout=20, input=None):
+    if cmd[:2] == ["ip", "-4"] and "route" in cmd:
+        return 0, "default via 127.0.0.1 dev wlan0 proto dhcp\n"
+    if cmd[:2] == ["ip", "-4"]:
+        return 0, "3: wlan0    inet 127.0.0.1/8 scope host\n"
+    if cmd[0] == "ping":
+        return 1, ""
+    return 1, ""
+N._run = fake_run
+N.GW_TCP_PORTS = (closed_port,)
+N.tcp_alive.__defaults__ = (None, (closed_port,), 2.0)
+assert N.gateway_ok("wlan0") == (True, "127.0.0.1")
+assert N.gateway_ok("wlan0")[0] and logs == [("wifi_ping_quiet", {})], logs       # einmal, ohne Adresse
+N.tcp_alive.__defaults__ = (None, (9,), 0.3)
+N._run = lambda cmd, timeout=20, input=None: fake_run(cmd) if cmd[0] != "ip" or "route" in cmd else (0, "inet 127.0.0.1/8")
+with M.patch.object(N, "tcp_alive", lambda *a, **k: False):
+    assert N.gateway_ok("wlan0") == (False, "127.0.0.1")
+import os; R = os.environ.get("SRC", "..")
+js = open(R + "/web/app.js", encoding="utf-8").read(); i18 = open(R + "/web/i18n.js", encoding="utf-8").read()
+assert "'wifi.wifi_ping_quiet'" in js and "Wi-Fi: router ignores ping" in i18
+srv.close()
+PY
+
+echo "== 162 Webserver-Speicher: Dateien stückweise senden, Speicherspitzen mit Ursache protokollieren"
+(cd bin && SRC="$SRC" timeout 120 python3 - <<'PY') && ok "Download 3 MB kommt vollständig mit richtiger Länge; Sprung > 80 MB → ein Eintrag mem_jump mit laufender Anfrage und Programmstelle, ohne Adressen; danach 10 min Ruhe" || bad "Webserver-Speicher"
+import os, threading, time, tempfile, urllib.request
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+import webapp as W
+src = Path(W.__file__).read_text(encoding="utf-8")
+seg = src[src.index("    def send_file(self"):src.index("    def read_body(self")]
+assert "read_bytes()" not in seg and "256 * 1024" in seg                       # nie mehr ganz einlesen
+f = Path(tempfile.mkdtemp(prefix="hsp162_")) / "a.wav"; f.write_bytes(os.urandom(3 << 20))
+class H(W.Handler):
+    def do_GET(self):
+        if self.path == "/slow":
+            time.sleep(1.5); return self.send_json({"ok": True})
+        self.send_file(f, cache=False)
+srv = ThreadingHTTPServer(("127.0.0.1", 0), H); threading.Thread(target=srv.serve_forever, daemon=True).start()
+r = urllib.request.urlopen(f"http://127.0.0.1:{srv.server_address[1]}/x", timeout=20)
+body = r.read(); assert body == f.read_bytes() and int(r.headers["Content-Length"]) == len(body)
+logs = []
+W.APPLOG.log = lambda lvl, comp, ev, **d: logs.append((ev, d))
+threading.Thread(target=lambda: urllib.request.urlopen(f"http://127.0.0.1:{srv.server_address[1]}/slow", timeout=20).read(), daemon=True).start()
+time.sleep(0.5)
+seq = iter([150, 152, 151, 260, 262, 155, 300])
+W.mem_watch_loop(every=0.01, rounds=7, read=lambda: next(seq))
+assert len(logs) == 1 and logs[0][0] == "mem_jump", logs                       # 300 kam in der Ruhezeit
+d = logs[0][1]
+assert d["rss_mb"] == 260 and d["from_mb"] == 150 and "GET /slow" in d["requests"] and "webapp.py:" in d["where"], d
+assert "127.0.0.1" not in str(d)
+time.sleep(1.5); assert not W._INFLIGHT, W._INFLIGHT                          # Anfrage fertig: vergessen
+js = open(os.environ.get("SRC", "..") + "/web/app.js", encoding="utf-8").read()
+assert "'webapp.mem_jump'" in js and "if (!(onlyPlugged && s.activity === 'idle'))" in js
+srv.shutdown()
+PY
+
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

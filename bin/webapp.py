@@ -2567,6 +2567,54 @@ def trim_loop():
             pass
 
 
+_INFLIGHT = {}                                       # Thread → (Methode, Pfad) der laufenden Anfrage
+
+
+def _mem_culprits():
+    """Wer läuft gerade? Laufende Anfragen (nur Pfad) und je Thread die innerste Stelle in unserem Code."""
+    here = str(Path(__file__).resolve().parent)
+    names = {t.ident: t.name for t in threading.enumerate()}
+    reqs = sorted({f"{m} {pth}" for m, pth in list(_INFLIGHT.values())})
+    where = []
+    me = threading.get_ident()
+    for tid, fr in sys._current_frames().items():
+        if tid == me:
+            continue
+        spot = None
+        while fr is not None:
+            fn = fr.f_code.co_filename
+            if fn.startswith(here):
+                spot = f"{os.path.basename(fn)}:{fr.f_lineno} {fr.f_code.co_name}"
+                break                                    # innerster Rahmen in bin/
+            fr = fr.f_back
+        if spot and not spot.endswith((" sleep", " mem_watch_loop", " serve_forever")):
+            where.append(f"{names.get(tid, '?')}: {spot}")
+    return reqs, sorted(where)[:12]
+
+
+def mem_watch_loop(every=2.0, jump_mb=80, quiet_s=600, rounds=None, read=None):
+    """Speicherspitzen des Webservers aufklären (1.8.110): alle 2 s den Speicher lesen (eine kleine Datei, kostet
+    nichts). Liegt er 80 MB über dem Tiefstwert der letzten 30 s, einmal ins Protokoll, welche Anfrage und welche
+    Stelle im Programm gerade lief – höchstens alle 10 min ein Eintrag."""
+    page = os.sysconf("SC_PAGE_SIZE")
+    read = read or (lambda: int(open("/proc/self/statm").read().split()[1]) * page / 1048576)
+    hist, last, n = [], 0.0, 0
+    while rounds is None or n < rounds:
+        n += 1
+        try:
+            mb = read()
+            hist = hist[-14:] + [mb]
+            low = min(hist)
+            if mb - low >= jump_mb and time.time() - last > quiet_s:
+                last = time.time()
+                reqs, where = _mem_culprits()
+                APPLOG.log("INFO", "webapp", "mem_jump", rss_mb=round(mb), from_mb=round(low),
+                           requests=", ".join(reqs) or "keine", where=" | ".join(where) or "?")
+        except Exception:
+            pass
+        time.sleep(every)
+
+
 def stall_loop(port, first_wait=60, limit=15, every=10, rounds=None):
     """Aussetzer des Dashboards festhalten: alle 10 s eine Anfrage an sich selbst. Davor wird faulthandler scharf
     gemacht – er läuft ohne Python-Sperre (GIL) in eigenem C-Faden: antwortet der Server 15 s lang nicht (egal ob
@@ -3205,6 +3253,18 @@ def _live_state_write():
 class Handler(BaseHTTPRequestHandler):
     server_version = "PMSDR/2"
 
+    def parse_request(self):                         # laufende Anfrage für mem_watch_loop merken (nur Pfad)
+        ok = super().parse_request()
+        if ok:
+            _INFLIGHT[threading.get_ident()] = (self.command, urlparse(self.path).path)
+        return ok
+
+    def handle_one_request(self):
+        try:
+            super().handle_one_request()
+        finally:
+            _INFLIGHT.pop(threading.get_ident(), None)
+
     def log_message(self, fmt, *args):  # ruhig bleiben
         if any(x in (args[0] if args else "") for x in ("/api/status", "/api/system/live")):
             return
@@ -3272,15 +3332,29 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json({"ok": False, "error": "Datei nicht gefunden"}, 404)
             return
         ctype = mimetypes.guess_type(str(path))[0] or "application/octet-stream"
-        data = path.read_bytes()
+        # stückweise senden statt ganz einlesen (1.8.110): große Aufnahmen und Sicherungen lagen sonst
+        # vollständig im Speicher des Webservers – Spitzen von einigen 100 MB, der Pi lagerte aus
+        try:
+            fh = path.open("rb")
+            size = os.fstat(fh.fileno()).st_size
+        except OSError:
+            self.send_json({"ok": False, "error": "Datei nicht lesbar"}, 404)
+            return
         self.send_response(200)
         self.send_header("Content-Type", ctype)
-        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Content-Length", str(size))
         self.send_header("Cache-Control", "max-age=86400" if cache else "no-store")
         if download_name:
             self.send_header("Content-Disposition", f'attachment; filename="{download_name}"')
         self.end_headers()
-        self.wfile.write(data)
+        with fh:
+            left = size                                  # nie mehr als angekündigt (Datei wächst evtl. noch)
+            while left > 0:
+                chunk = fh.read(min(256 * 1024, left))
+                if not chunk:
+                    break
+                self.wfile.write(chunk)
+                left -= len(chunk)
 
     def read_body(self):
         length = int(self.headers.get("Content-Length") or 0)
@@ -4863,6 +4937,7 @@ def main():
     threading.Thread(target=watchdog_loop, args=(port,), daemon=True).start()
     threading.Thread(target=stall_loop, args=(port,), daemon=True).start()
     threading.Thread(target=trim_loop, daemon=True).start()
+    threading.Thread(target=mem_watch_loop, daemon=True, name="memwatch").start()
     threading.Thread(target=db_keeper_loop, daemon=True).start()
     try:                                                     # Rufzeichen-Alarm auch für Live (sofort)
         import live_decode as _LDC

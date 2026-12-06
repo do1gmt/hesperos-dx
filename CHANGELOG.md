@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.8.110 – 2026-12-06
+
+- Wi-Fi: a check no longer counts as "no answer" just because the router ignores pings. When the pings get no reply,
+  Hesperos DX also tries a connection to the router (DNS, web interface); any reply, even a refusal, means the Wi-Fi
+  works. A diagnostic package showed 58 "Wi-Fi lost" at −50 dBm, each one "back by itself" a minute later. New log
+  event `wifi_ping_quiet` (at most once an hour, without addresses). Self-test 161.
+- Web server memory: files (recordings, backups, images) are sent in pieces of 256 KB instead of being read whole
+  into memory first. New log event `mem_jump`: when the web server's memory rises by more than 80 MB within 30 s,
+  it notes once which request and which place in the program were running (at most every 10 min, read every 2 s
+  from a small system file). Self-test 162.
+- Overview: the "Idle" tile is left out – it only shows while a scan, Live or a pass is running. The Pi page keeps it.
+
 ## 1.8.109 – 2026-12-06
 
 - Fix (found in a diagnostic package): during a *continuous watch* (Live without browser) a satellite pass that was

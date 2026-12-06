@@ -347,7 +347,9 @@ steps – reconnect after 2 min, Wi-Fi off/on after 5 min, restart the network s
 driver after 14 min, then again every 30 min – and reports how long the Wi-Fi was gone and what brought it back.
 It only counts as an outage when the router misses two checks in a row; a single missed check followed by an answer
 is a **short dropout**: counted, logged (`wifi_blip`), shown as "short dropouts today" in the card, never sent as a
-message – after midnight the number of the previous day appears once as a silent notice.
+message – after midnight the number of the previous day appears once as a silent notice. A check first pings the router; many
+routers throttle pings, so when the pings get no answer it also tries a connection (DNS, web interface) – a reply,
+even a refusal, means the router is there and the Wi-Fi works (`wifi_ping_quiet`, logged at most once an hour).
 *System → Wi-Fi* lists the known networks and takes **fallback Wi-Fis** (e.g. a phone hotspot): if the main Wi-Fi
 is gone the Pi uses a fallback and switches back when the main Wi-Fi is in range again (passwords are kept by the
 system's network service, readable only by root). *Search networks in range* lists the networks the Pi can see –
