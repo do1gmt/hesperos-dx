@@ -112,6 +112,9 @@ def ensure_tables(db):
         id INTEGER PRIMARY KEY AUTOINCREMENT, time TEXT, sender_ts INTEGER, kind TEXT, channel INTEGER,
         channel_name TEXT, sender TEXT, text TEXT, snr REAL, hops INTEGER, UNIQUE(kind, channel, sender_ts, text))""")
     db.execute("CREATE INDEX IF NOT EXISTS mesh_msg_time ON mesh_msg(time)")
+    # gelöschte Beiträge (1.8.130): nur ein Fingerabdruck, damit der Room-Server sie nach einer neuen Anmeldung nicht
+    # wieder einträgt – kein Text
+    db.execute("CREATE TABLE IF NOT EXISTS mesh_gone (h TEXT PRIMARY KEY, time TEXT)")
     if not _MIGRATED:                                    # 1.8.60: eigene Nachrichten (Richtung, Bestätigung)
         cols = {r[1] for r in db.execute("PRAGMA table_info(mesh_msg)")}
         for c, t in (("outgoing", "INTEGER DEFAULT 0"), ("ack", "TEXT"), ("delivered", "TEXT"),
@@ -649,10 +652,17 @@ class Session:
 _BOARD = {}                                          # letzter Beitrag am schwarzen Brett (für /api/status, 1.8.54)
 
 
+def _gone_hash(kind, channel, sender_ts, text):
+    return hashlib.sha256(f"{kind}|{channel}|{sender_ts}|{text}".encode("utf-8")).hexdigest()[:32]
+
+
 def store_msg(m, outgoing=False, ack=None):
     db = _db()
     try:
         ensure_tables(db)
+        if m["kind"] == "room" and db.execute("SELECT 1 FROM mesh_gone WHERE h = ?",
+                                              (_gone_hash("room", m["channel"], m["sender_ts"], m["text"]),)).fetchone():
+            return False                                     # gelöscht – auch wenn der Server ihn noch einmal schickt
         cur = db.execute("""INSERT OR IGNORE INTO mesh_msg (time, sender_ts, kind, channel, channel_name, sender, text, snr, hops, outgoing, ack, private)
                             VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
                          (_iso(), m["sender_ts"], m["kind"], m["channel"], m.get("channel_name", ""), m["sender"],
@@ -661,6 +671,34 @@ def store_msg(m, outgoing=False, ack=None):
         if cur.rowcount > 0 and m["kind"] == "room":
             _BOARD.update(id=cur.lastrowid, board=m.get("channel_name", ""), sender=m["sender"], text=m["text"][:200])
         return cur.rowcount > 0
+    finally:
+        db.close()
+
+
+def delete_board(ids=None, board=None):
+    """Beiträge am schwarzen Brett aus der Liste des Pi löschen (1.8.130): die gewählten (ids) oder alle eines Bretts
+    (board = Name des Room-Servers). Auf dem Room-Server und bei den Mitgliedern bleiben sie – das kann MeshCore
+    nicht löschen. Rückgabe: Zahl der gelöschten Beiträge."""
+    db = _db()
+    try:
+        ensure_tables(db)
+        if ids:
+            ids = [int(i) for i in ids][:5000]
+            rows = db.execute(f"SELECT id, channel, sender_ts, text FROM mesh_msg WHERE kind = 'room' AND id IN "
+                              f"({','.join('?' * len(ids))})", ids).fetchall()
+        elif board is not None:
+            rows = db.execute("SELECT id, channel, sender_ts, text FROM mesh_msg WHERE kind = 'room' AND channel_name = ?",
+                              (str(board),)).fetchall()
+        else:
+            return 0
+        now = _iso()
+        db.executemany("INSERT OR IGNORE INTO mesh_gone (h, time) VALUES (?, ?)",
+                       [(_gone_hash("room", c, ts, t), now) for _, c, ts, t in rows])
+        db.executemany("DELETE FROM mesh_msg WHERE id = ?", [(r[0],) for r in rows])
+        db.commit()
+        if rows and _BOARD.get("id") in {r[0] for r in rows}:
+            _BOARD.clear()
+        return len(rows)
     finally:
         db.close()
 

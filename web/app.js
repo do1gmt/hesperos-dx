@@ -1691,7 +1691,7 @@
     'webapp.sat_prio_reset': 'Satelliten-Priorität auf Grundeinstellung, Statistik gelöscht',
     'mesh.wp_map_failed': 'MeshCore-Karte an die Webseite: Fehler', 'mesh.wp_map_sent': 'MeshCore-Karte an die Webseite geschickt',
     'mesh.wp_mesh_failed': 'MeshCore an die Webseite: Fehler', 'mesh.wp_mesh_sent': 'MeshCore an die Webseite geschickt', 'webapp.wp_mesh_set': 'MeshCore an die Webseite eingestellt', 'webapp.wp_mesh_test_ok': 'MeshCore an die Webseite: Verbindung geprüft',
-    'webapp.overview_slow': 'Übersicht langsam berechnet (Teile mit Zeit)', 'webapp.overview_failed': 'Übersicht: Fehler beim Berechnen', 'webapp.overview_stuck': 'Übersicht: Berechnung hing, neu gestartet', 'mesh_radio_changed': 'Mesh: Funkprofil gewechselt (Node startet neu)', 'mesh_radio_ok': 'Mesh: nach dem Funkwechsel wird das Mesh gehört', 'mesh_radio_deaf': 'Mesh: nach dem Funkwechsel 10 min nichts gehört',
+    'webapp.overview_slow': 'Übersicht langsam berechnet (Teile mit Zeit)', 'webapp.overview_failed': 'Übersicht: Fehler beim Berechnen', 'webapp.overview_stuck': 'Übersicht: Berechnung hing, neu gestartet', 'mesh_radio_changed': 'Mesh: Funkprofil gewechselt (Node startet neu)', 'mesh_board_deleted': 'Mesh: Beiträge am schwarzen Brett gelöscht (nur auf dem Pi)', 'mesh_radio_ok': 'Mesh: nach dem Funkwechsel wird das Mesh gehört', 'mesh_radio_deaf': 'Mesh: nach dem Funkwechsel 10 min nichts gehört',
     'webapp.backup_deleted': 'Sicherung gelöscht',
     'wifi.wifi_back_to_main': 'WLAN: zurück zum Haupt-WLAN',
     // 1.8.53
@@ -3504,7 +3504,9 @@
             <div class="sv-acl"></div>
           </div>
           ${room ? `<div data-svpane="board"><p class="hint sv-login"></p>
-          <div class="table-wrap"><table class="table mesh-board"><thead><tr><th>${EN ? 'Time' : 'Zeit'} (<span class="tzl">UTC</span>)</th><th>${EN ? 'Author' : 'Von'}</th><th>${EN ? 'Post' : 'Beitrag'}</th></tr></thead><tbody class="sv-board"></tbody></table></div>
+          <div class="table-wrap"><table class="table mesh-board"><thead><tr><th class="sv-selcol"><input type="checkbox" class="sv-selall" title="${EN ? 'select all' : 'alle auswählen'}" aria-label="${EN ? 'select all' : 'alle auswählen'}"></th><th>${EN ? 'Time' : 'Zeit'} (<span class="tzl">UTC</span>)</th><th>${EN ? 'Author' : 'Von'}</th><th>${EN ? 'Post' : 'Beitrag'}</th></tr></thead><tbody class="sv-board"></tbody></table></div>
+          <div class="actions sv-delrow"><button type="button" class="btn btn-danger" data-sv="del-sel" disabled>${EN ? 'Delete selected' : 'Ausgewählte löschen'}</button><button type="button" class="btn btn-danger" data-sv="del-all">${EN ? 'Delete all' : 'Alle löschen'}</button>
+            <span class="hint">${EN ? 'Deletes only from the Pi’s list – on the room server and with the members the posts stay (MeshCore cannot delete them there).' : 'Löscht nur aus der Liste des Pi – auf dem Room-Server und bei den Mitgliedern bleiben die Beiträge (dort kann MeshCore nicht löschen).'}</span></div>
           <label class="check"><input type="checkbox" class="sv-notify"> ${EN ? 'Report new posts by mail / push / Telegram' : 'Neue Beiträge per Mail / Push / Telegram melden'}</label>
           <div class="mesh-set-row"><label class="field"><span>${EN ? 'Post as the server' : 'Beitrag als Server schreiben'}</span><input type="text" class="sv-post" maxlength="140" autocomplete="off"></label>
             <button type="button" class="btn" data-sv="post">${EN ? 'Post' : 'Posten'}</button></div></div>` : ''}
@@ -3525,6 +3527,16 @@
         el.querySelector('.sv-prof').addEventListener('change', e => meshServerAction(el, 'profile', e.target.value));
         el.addEventListener('change', e => { const sel = e.target.closest('[data-svset]'); if (sel) meshServerAction(el, 'set', { key: sel.dataset.svset, value: sel.value }); });
         el.querySelector('.sv-notify') && el.querySelector('.sv-notify').addEventListener('change', e => boardNotify(e.target.checked, el.querySelector('.sv-note')));
+        if (room) {                                        // Auswahl zum Löschen (1.8.130), übersteht das Neuzeichnen
+          el._sel = new Set();
+          const upd = () => { const b = el.querySelector('[data-sv="del-sel"]'); b.disabled = !el._sel.size;
+            b.textContent = (EN ? 'Delete selected' : 'Ausgewählte löschen') + (el._sel.size ? ` (${el._sel.size})` : ''); };
+          el._selUpd = upd;
+          el.querySelector('.sv-board').addEventListener('change', e => { const c = e.target.closest('[data-pid]'); if (!c) return;
+            if (c.checked) el._sel.add(Number(c.dataset.pid)); else el._sel.delete(Number(c.dataset.pid)); upd(); });
+          el.querySelector('.sv-selall').addEventListener('change', e => { el.querySelectorAll('.sv-board [data-pid]').forEach(c => {
+            c.checked = e.target.checked; if (c.checked) el._sel.add(Number(c.dataset.pid)); else el._sel.delete(Number(c.dataset.pid)); }); upd(); });
+        }
       }
       const t = x.stats || {}, c = x.clock || {};
       const radioS = x.freq_mhz ? `${x.freq_mhz.toFixed(3)} MHz · SF${x.sf} · ${x.bw_khz} kHz · CR ${x.cr}${x.tx_power != null ? ` · ${x.tx_power} dBm` : ''}` : '';
@@ -3556,8 +3568,12 @@
         : r.failed ? (EN ? 'Login failed – guest password?' : 'Anmeldung abgelehnt – Gast-Passwort?') : (EN ? 'Not logged in yet.' : 'Noch nicht angemeldet.');
       const posts = board.filter(m => m.channel_name === x.name || !servers.some(y => y.name === m.channel_name));
       const hl = boardHl && Date.now() < boardHl.until ? boardHl.seen : Infinity;
-      el.querySelector('.sv-board').innerHTML = posts.map(m => `<tr${m.id > hl ? ' class="row-new"' : ''}><td class="mono-num">${fmtTime(m.time)}</td><td><b class="no-i18n">${esc(m.sender || '?')}</b></td><td class="wrap no-i18n">${esc(m.text)}</td></tr>`).join('')
-        || `<tr><td colspan="3" class="muted">${EN ? 'No posts yet.' : 'Noch keine Beiträge.'}</td></tr>`;
+      el._sel.forEach(id => { if (!posts.some(m => m.id === id)) el._sel.delete(id); });
+      el._selUpd();
+      el.querySelector('.sv-delrow').hidden = !posts.length;
+      el.querySelector('.sv-selall').checked = posts.length > 0 && posts.every(m => el._sel.has(m.id));
+      el.querySelector('.sv-board').innerHTML = posts.map(m => `<tr${m.id > hl ? ' class="row-new"' : ''}><td class="sv-selcol"><input type="checkbox" data-pid="${m.id}"${el._sel.has(m.id) ? ' checked' : ''} aria-label="${EN ? 'select' : 'auswählen'}"></td><td class="mono-num">${fmtTime(m.time)}</td><td><b class="no-i18n">${esc(m.sender || '?')}</b></td><td class="wrap no-i18n">${esc(m.text)}</td></tr>`).join('')
+        || `<tr><td colspan="4" class="muted">${EN ? 'No posts yet.' : 'Noch keine Beiträge.'}</td></tr>`;
     }
   }
   // Schwarzes Brett (1.8.54): neuer Beitrag → Einblendung, Karte und Reiter hervorgehoben, auch zugeklappt oder auf
@@ -3675,6 +3691,17 @@
       'pos-set': { cmd: 'position', where: 'map', lat: (el._pick || {}).lat, lon: (el._pick || {}).lng, precision: (el.querySelector('.sv-prec') || {}).value },
       post: { cmd: 'post', text: ((el.querySelector('.sv-post') || {}).value || '').trim() } }[what]) };
     if (what === 'pos-map') { svMapOpen(el); return; }
+    if (what === 'del-sel' || what === 'del-all') {        // schwarzes Brett: aus der Liste des Pi löschen (1.8.130)
+      const nm = ((lastMeshServers || []).find(s => (s.key || s.port) === el.dataset.key) || {}).name || '';
+      const cnt = what === 'del-sel' ? el._sel.size : el.querySelectorAll('.sv-board [data-pid]').length;
+      if (!confirm(EN ? `Delete ${what === 'del-all' ? 'all ' : ''}${cnt} posts from the Pi's list? On the room server and with the members they stay.`
+        : `${what === 'del-all' ? 'Alle ' : ''}${cnt} Beiträge aus der Liste des Pi löschen? Auf dem Room-Server und bei den Mitgliedern bleiben sie.`)) return;
+      try {
+        const r = await post('/api/mesh/board/delete', what === 'del-sel' ? { ids: [...el._sel] } : { board: nm });
+        el._sel.clear(); note(n, EN ? `✓ ${r.deleted} deleted` : `✓ ${r.deleted} gelöscht`);
+      } catch (e) { note(n, (EN ? 'Error: ' : 'Fehler: ') + I18N.t(e.message), true); }
+      loadMesh(); return;
+    }
     if (what === 'pos-cancel') { el.querySelector('.sv-mapbox').hidden = true; return; }
     if (what === 'profile') {
       const lbl = el.querySelector('.sv-prof').selectedOptions[0].textContent;

@@ -908,7 +908,7 @@ body.dragging-card, body.dragging-card * { user-select: none; -webkit-user-selec
 .mesh-server { border: 1px solid var(--line, #334155); border-radius: 8px; padding: .5rem .7rem; margin: .4rem 0 .6rem; }
 .mesh-server .hint { margin: .15rem 0 0; }
 .mesh-board td { white-space: nowrap; } .mesh-board td.wrap { white-space: normal; min-width: 14em; overflow-wrap: anywhere; }
-@media (max-width: 599px) { .mesh-board { font-size: .8rem; } .mesh-board td:first-child { white-space: normal; } .mesh-board td.wrap { min-width: 9em; } }
+@media (max-width: 599px) { .mesh-board { font-size: .8rem; } .mesh-board td:nth-child(2) { white-space: normal; } .mesh-board td.wrap { min-width: 9em; } }
 
 /* Schwarzes Brett: neuer Beitrag (1.8.54) – Karte und Reiter hervorgehoben, neue Zeilen kurz markiert */
 .panel.board-new { border-color: var(--accent) !important; box-shadow: 0 0 0 2px var(--accent); animation: boardPulse 2s ease-in-out 3; }
@@ -1215,13 +1215,11 @@ table.pr-heat td.now, table.pr-heat th.now { outline: 2px solid var(--accent); o
 }
 
 /* ⚙ Einstellungen als eigener Reiter (1.8.126) */
-.mesh-tabs .chip-set { margin-left: auto; }
 #panel-mesh.mesh-set-mode #meshCompose { display: none; }
 .mesh-settings > .mesh-sec, .mesh-settings > section { border-top: 1px solid var(--line, #334155); padding-top: .6rem; margin-top: .8rem; }
 .mesh-settings > .mesh-sec:first-child { border-top: 0; margin-top: .2rem; }
 .mesh-settings h3.sub { margin: .2rem 0 .5rem; font-size: 1.05rem; }
 .mesh-server .sv-tabs { margin-top: .6rem; }
-@media (max-width: 600px) { .mesh-tabs .chip-set { margin-left: 0; } }
 
 /* Übersicht: Stand, wenn älter als 1 min (1.8.127) */
 .ov-head { display: flex; align-items: baseline; gap: .8rem; }
@@ -1250,3 +1248,16 @@ table.pr-heat td.now, table.pr-heat th.now { outline: 2px solid var(--accent); o
 .sv-beh, .sv-adv { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: .4rem .8rem; }
 .sv-advbox { margin: .5rem 0; } .sv-advbox > summary { cursor: pointer; color: var(--muted); }
 .mesh-settings h4.sub { margin: .9rem 0 .3rem; }
+
+/* Geräte-Reiter (Companion, Room-Server) als richtige Reiterleiste statt Pillen (1.8.130): Linie unten, aktiver Reiter
+   unterstrichen, Einstellungen direkt daneben; auf dem Handy seitlich schiebbar statt umgebrochen */
+.mesh-tabs { display: flex; flex-wrap: nowrap; gap: 0; border-bottom: 1px solid var(--line); margin: .7rem 0 .6rem; overflow-x: auto; scrollbar-width: none; }
+.mesh-tabs::-webkit-scrollbar { display: none; }
+.mesh-tabs .chip { flex: 0 0 auto; background: none; border: 0; border-bottom: 3px solid transparent; border-radius: 0; color: var(--muted);
+  font-weight: 600; padding: .45rem .9rem; min-height: 40px; margin-bottom: -1px; }
+.mesh-tabs .chip:hover { color: var(--text); background: color-mix(in srgb, var(--panel-2) 60%, transparent); }
+.mesh-tabs .chip.on { background: none; color: var(--text); border-bottom-color: var(--accent); }
+.mesh-tabs .chip .n { background: var(--panel-2); color: var(--muted); border-radius: 999px; padding: 0 .45rem; font-size: .72rem; opacity: 1; }
+.mesh-tabs .chip.on .n { background: var(--accent); color: var(--accent-ink); }
+.mesh-tabs .chip-set { color: var(--muted); }
+.sv-selcol { width: 2rem; text-align: center; } .sv-delrow { align-items: center; margin-top: .5rem; } .sv-delrow .hint { flex: 1 1 18rem; }

@@ -7372,5 +7372,38 @@ assert "sv-adv-hint" in srv and "svMapOpen(el)" in js and "data-sv=\"pos-set\"" 
 PY
 pkill -f "mesh_fake.py $MF" 2>/dev/null; rm -rf "$MF"
 
+echo "== 181 Schwarzes Brett: Beiträge auswählen und löschen, kommen nicht wieder; Geräte-Reiter als Reiterleiste (1.8.130)"
+(cd bin && SRC="$SRC" timeout 60 python3 - <<'PY') && ok "gewählte oder alle Beiträge eines Bretts gelöscht, nur Fingerabdruck bleibt (kein Text), erneut gesendet wird nicht wieder eingetragen; andere Bretter/Kanäle unberührt; Webserver prüft die Auswahl; Häkchen, Alle/Ausgewählte, Hinweis; Reiter mit Linie statt Pillen" || bad "Brett löschen / Reiter"
+import os, tempfile, sqlite3
+from pathlib import Path
+import mesh as M
+M.DB = Path(tempfile.mkdtemp()) / "scanner.db"
+def post(ts, text, board="Brett A", kind="room", ch=0):
+    return M.store_msg({"sender_ts": ts, "kind": kind, "channel": ch, "channel_name": board, "sender": "DO1GMT", "text": text, "snr": 5, "hops": 1})
+for i in range(4):
+    assert post(1000 + i, f"testeintrag {i}")
+assert post(2000, "anderes Brett", board="Brett B") and post(3000, "Kanal", kind="chan", ch=1, board="#franken")
+db = sqlite3.connect(M.DB); ids = [r[0] for r in db.execute("SELECT id FROM mesh_msg WHERE kind='room' AND channel_name='Brett A' ORDER BY id")]; db.close()
+assert M.delete_board(ids=ids[:2]) == 2
+assert not post(1000, "testeintrag 0")                                                  # Server schickt ihn noch einmal: bleibt weg
+assert post(1001, "testeintrag 1 geändert")                                             # anderer Inhalt = neuer Beitrag
+assert M.delete_board(board="Brett A") == 3
+db = sqlite3.connect(M.DB)
+assert db.execute("SELECT COUNT(*) FROM mesh_msg WHERE channel_name='Brett A'").fetchone()[0] == 0
+assert db.execute("SELECT COUNT(*) FROM mesh_msg").fetchone()[0] == 2                    # Brett B und Kanal bleiben
+gone = db.execute("SELECT h FROM mesh_gone").fetchall(); db.close()
+assert len(gone) == 5 and all(len(h[0]) == 32 for h in gone)
+assert b"testeintrag" not in b"".join(h[0].encode() for h in gone)
+assert M.delete_board() == 0
+wa = open("webapp.py", encoding="utf-8").read()
+seg = wa[wa.index('if path == "/api/mesh/board/delete":'):wa.index('if path == "/api/mesh/server":')]
+assert "all(isinstance(i, int) for i in ids)" in seg and '"Nichts ausgewählt"' in seg and "mesh_board_deleted" in seg
+src = os.environ["SRC"]
+js = open(src + "/web/app.js", encoding="utf-8").read(); css = open(src + "/web/style.css", encoding="utf-8").read()
+assert 'data-sv="del-sel"' in js and 'data-sv="del-all"' in js and "class=\"sv-selall\"" in js and "post('/api/mesh/board/delete'" in js
+assert "confirm(" in js[js.index("what === 'del-sel' || what === 'del-all'"):js.index("what === 'del-sel' || what === 'del-all'") + 600]
+assert ".mesh-tabs .chip.on { background: none; color: var(--text); border-bottom-color: var(--accent); }" in css and ".mesh-tabs .chip-set { margin-left: auto; }" not in css
+PY
+
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

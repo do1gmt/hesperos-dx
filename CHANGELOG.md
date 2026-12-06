@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.8.130 – 2026-12-06
+
+- Notice board: tick posts and delete them, or delete all at once (with confirmation). They are removed from the Pi's
+  list only – on the room server and with the members they stay, MeshCore offers no way to delete there. A
+  fingerprint of each deleted post (no text) keeps it from being added again when the server resends it.
+- Device tabs (companion and room server) look like a proper tab bar: a line underneath, the active tab underlined,
+  *⚙ Settings* right next to the others, scrollable sideways on a phone instead of wrapping.
+- Self-test 181.
+
 ## 1.8.129 – 2026-12-06
 
 - Fix: the MeshCore tile vanished from the overview in 1.8.128. The 24-hour limit it needs was moved into the part

@@ -4496,6 +4496,15 @@ class Handler(BaseHTTPRequestHandler):
                 APPLOG.log("INFO", "webapp", "own_frequencies_set", count=len(res),
                            items=", ".join(f"{x['name']} {x['freq_hz'] / 1e6:.4f}" for x in res)[:300])
                 return self.send_json({"ok": True, "settings": load_settings()})
+            if path == "/api/mesh/board/delete":                # Beiträge am schwarzen Brett aus der Liste löschen (1.8.130)
+                ids, board = data.get("ids"), data.get("board")
+                if ids is not None and (not isinstance(ids, list) or not all(isinstance(i, int) for i in ids)):
+                    return self.send_json({"ok": False, "error": "Auswahl ungültig"}, 400)
+                if not ids and not (isinstance(board, str) and board):
+                    return self.send_json({"ok": False, "error": "Nichts ausgewählt"}, 400)
+                n = MESH.delete_board(ids=ids or None, board=None if ids else board)
+                APPLOG.log("INFO", "mesh", "mesh_board_deleted", count=n, what="Auswahl" if ids else "alle")
+                return self.send_json({"ok": True, "deleted": n})
             if path == "/api/mesh/server":                      # Repeater/Room-Server am USB verwalten
                 key, cmd = str(data.get("key", "")), str(data.get("cmd", ""))
                 kw = {}
