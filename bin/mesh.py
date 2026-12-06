@@ -946,6 +946,37 @@ def nodes(limit=1000, offset=0, total=None):
             for k, n, t, la, lo, adv, fs, ls in rows]
 
 
+def map_nodes(days=30, limit=2000):
+    """Für die Karte auf der eigenen Webseite (1.8.117): gehörte Nodes mit angekündigter Position, zuletzt gehört in
+    den letzten `days` Tagen – voller Schlüssel (wie die MeshCore-Karte), Art, Position, zuletzt gehört (Sekunden),
+    Hops und SNR der letzten Ankündigung. Dazu der eigene Node, wenn er eine Position ankündigt."""
+    since = _iso(time.time() - days * 86400)
+    db = _db()
+    try:
+        ensure_tables(db)
+        rows = db.execute("""SELECT n.key, n.name, n.type, n.lat, n.lon, n.last_seen,
+                                    (SELECT a.hops FROM mesh_advert a WHERE a.key = n.key ORDER BY a.id DESC LIMIT 1),
+                                    (SELECT a.snr FROM mesh_advert a WHERE a.key = n.key ORDER BY a.id DESC LIMIT 1)
+                             FROM mesh_node n
+                             WHERE n.lat IS NOT NULL AND n.lon IS NOT NULL AND NOT (n.lat = 0 AND n.lon = 0) AND n.last_seen >= ?
+                             ORDER BY n.last_seen DESC LIMIT ?""", (since, int(limit))).fetchall()
+    finally:
+        db.close()
+    out = []
+    for k, n, t, la, lo, ls, hops, snr in rows:
+        try:
+            seen = int(datetime.fromisoformat(ls).timestamp())
+        except (TypeError, ValueError):
+            seen = None
+        out.append({k2: v for k2, v in (("id", k), ("name", n or ""), ("type", t), ("lat", la), ("lon", lo),
+                                        ("last_seen", seen), ("hops", hops), ("snr", snr)) if v is not None})
+    me = STATUS.get("self") or {}
+    if me.get("key") and me.get("lat") and me.get("lon") and not any(x["id"] == me["key"] for x in out):
+        out.insert(0, {"id": me["key"], "name": me.get("name") or "", "type": 1, "lat": me["lat"], "lon": me["lon"],
+                       "last_seen": int(time.time()), "hops": 0})
+    return out
+
+
 # ---------- Hintergrund ----------
 
 # ---------- Repeater, Room-Server, Sensor am USB (Text-Konsole, 1.8.49) ----------

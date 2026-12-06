@@ -12,6 +12,8 @@ Was hinausgeht (Einstellung wp_mesh.what, feste Auswahl):
   public   empfangene Nachrichten in öffentlichen Kanälen (Public und #Kanäle – deren Schlüssel steht im Namen)
   adverts  empfangene Adverts: Name/Art (nodeinfo) und Position (position)
   servers  Werte von Companion, Room-Server und Repeater (telemetry, höchstens alle 15 min je Gerät)
+  map      (1.8.117) an das Plugin „DO1GMT Mesh Map“ ab 6.0.0: alle 15 min die gehörten Nodes mit angekündigter
+           Position (voller Schlüssel, Art, Hops, SNR, zuletzt gehört – letzte 30 Tage) für die Karte
 Nie: Direktnachrichten, private Kanäle, Beiträge am schwarzen Brett eines Room-Servers.
 
 Zugang: Adresse, Benutzer und Anwendungspasswort aus dem Webseiten-Upload (Einstellungen → SSTV-Export) – das
@@ -28,8 +30,12 @@ import urllib.error
 import urllib.request
 from collections import deque
 
-WHAT = ("own", "public", "adverts", "servers")
+WHAT = ("own", "public", "adverts", "servers", "map")
+LORA = ("own", "public", "adverts", "servers")        # gehen an den LoRa Monitor
 ROUTE = "/wp-json/do1gmt-lora/v1"
+MAP_ROUTE = "/wp-json/do1gmt-mesh/v1"
+MAP_EVERY_S = 900
+MAP_DAYS = 30
 UA = "HesperosDX-wpmesh"
 BATCH = 200
 KEEP_S = 3600
@@ -44,16 +50,20 @@ _SEQ = [0]
 _LOCK = threading.Lock()
 _STATS_T = {}
 STATE = {"last_ok": None, "last_try": None, "error": None, "sent_total": 0, "dropped": 0}
+MAP_STATE = {"last_ok": None, "last_try": 0.0, "error": None, "nodes": 0}
 
 
 def cfg(settings):
     c = (settings or {}).get("wp_mesh") if isinstance((settings or {}).get("wp_mesh"), dict) else {}
     what = [x for x in (c.get("what") if isinstance(c.get("what"), list) else list(WHAT)) if x in WHAT]
+    if isinstance(c.get("what"), list) and "map" not in c["what"] and not c.get("map_offered"):
+        what.append("map")                                 # 1.8.117: Karte für bestehende Einstellungen dazu
     return {"enabled": bool(c.get("enabled")), "what": what}
 
 
 def validate(data, old=None):
     c = cfg({"wp_mesh": old or {}})
+    c["map_offered"] = True                               # ab jetzt gilt die Auswahl, wie sie ist (auch ohne „map“)
     if "enabled" in data:
         c["enabled"] = bool(data["enabled"])
     if "what" in data:
@@ -157,11 +167,11 @@ def pending():
         return len(_Q)
 
 
-def _request(site_, path, body=None, timeout=30):
+def _request(site_, path, body=None, timeout=30, route=ROUTE):
     url, user, pw = site_
     tok = base64.b64encode(f"{user}:{pw}".encode()).decode()
     data = json.dumps(body).encode() if body is not None else None
-    req = urllib.request.Request(url + ROUTE + path, data=data, method="POST" if data is not None else "GET",
+    req = urllib.request.Request(url + route + path, data=data, method="POST" if data is not None else "GET",
                                  headers={"Authorization": "Basic " + tok, "User-Agent": UA,
                                           **({"Content-Type": "application/json"} if data is not None else {})})
     try:
@@ -171,7 +181,9 @@ def _request(site_, path, body=None, timeout=30):
         hint = {401: "Benutzer oder Anwendungspasswort falsch",
                 403: "dieser WordPress-Benutzer darf nicht liefern – Plugin „DO1GMT LoRa Monitor“ ab 0.10.1 "
                      "einspielen (nimmt die Rolle „SSTV-Melder“) oder einem Benutzer mit „Beiträge veröffentlichen“",
-                404: "Plugin „DO1GMT LoRa Monitor“ ab 0.10.0 nicht gefunden – hochgeladen und aktiviert?"}.get(e.code)
+                409: "die Quelle „Hesperos DX“ ist im Plugin ausgeschaltet",
+                404: ("Plugin „DO1GMT Mesh Map“ ab 6.0.0" if route == MAP_ROUTE else "Plugin „DO1GMT LoRa Monitor“ ab 0.10.0")
+                     + " nicht gefunden – hochgeladen und aktiviert?"}.get(e.code)
         raise RuntimeError(f"HTTP {e.code}: {hint or e.reason}")
     except urllib.error.URLError as e:
         raise ConnectionError(f"Webseite nicht erreichbar ({e.reason})")
@@ -179,12 +191,37 @@ def _request(site_, path, body=None, timeout=30):
         raise ConnectionError("Webseite antwortet nicht (Zeitüberschreitung)")
 
 
-def ping(settings):
+def ping(settings, route=ROUTE):
     s = site(settings)
     if not s:
         raise ValueError("Erst unter Einstellungen → Dienste & Teilen → SSTV-Export Adresse, Benutzer und "
                          "Anwendungspasswort eintragen")
-    return _request(s, "/ping", timeout=20)
+    return _request(s, "/ping", timeout=20, route=route)
+
+
+def flush_map(settings, nodes_fn, station="Hesperos DX", now=None, log=None, force=False):
+    """Alle 15 min die Node-Liste an die Mesh Map. nodes_fn(days) liefert die Nodes (bin/mesh.py map_nodes).
+    Rückgabe: Zahl geschickt (0 = nicht dran, aus oder Fehler)."""
+    now = now or time.time()
+    c = cfg(settings)
+    s = site(settings)
+    if not (c["enabled"] and "map" in c["what"] and s):
+        return 0
+    if not force and now - (MAP_STATE["last_try"] or 0) < MAP_EVERY_S:
+        return 0
+    MAP_STATE["last_try"] = now
+    nodes = nodes_fn(MAP_DAYS) or []
+    try:
+        _request(s, "/nodes", {"source": station[:60], "nodes": nodes[:2000]}, route=MAP_ROUTE)
+    except (ConnectionError, RuntimeError) as e:
+        if MAP_STATE["error"] != str(e) and log:
+            log("WARN", "mesh", "wp_map_failed", error=str(e)[:200])
+        MAP_STATE["error"] = str(e)
+        return 0
+    MAP_STATE.update(last_ok=now, error=None, nodes=len(nodes))
+    if log:
+        log("DEBUG", "mesh", "wp_map_sent", nodes=len(nodes))
+    return len(nodes)
 
 
 def flush(settings, station="Hesperos DX", now=None, log=None):
@@ -220,4 +257,4 @@ def flush(settings, station="Hesperos DX", now=None, log=None):
 
 
 def status():
-    return dict(STATE, pending=pending())
+    return dict(STATE, pending=pending(), map=dict(MAP_STATE))

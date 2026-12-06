@@ -1630,6 +1630,7 @@ def wp_mesh_tick():
         st = read_json(SETTINGS, {})
         if WPM.cfg(st)["enabled"] and WPM.pending():
             WPM.flush(st, station=STN.name(st), log=APPLOG.log)
+        WPM.flush_map(st, MESH.map_nodes, station=STN.name(st), log=APPLOG.log)     # Karte, alle 15 min (1.8.117)
     except Exception as e:
         err = f"{type(e).__name__}: {e}"[:200]
         if WPM.STATE.get("error") != err:
@@ -4167,12 +4168,24 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/mesh/wp":                          # MeshCore an die Webseite einstellen / prüfen (1.8.115)
                 import wpmesh as WPM
                 if data.get("test"):
-                    try:
-                        r = WPM.ping(read_json(SETTINGS, {}))
-                    except (ValueError, ConnectionError, RuntimeError) as e:
-                        return self.send_json({"ok": False, "error": str(e)}, 400)
-                    APPLOG.log("INFO", "webapp", "wp_mesh_test_ok", version=r.get("version"))
-                    return self.send_json({"ok": True, "version": r.get("version")})
+                    # beide Plugins prüfen, soweit gewählt: LoRa Monitor (Pakete) und Mesh Map (Karte)
+                    st_ = read_json(SETTINGS, {})
+                    w = WPM.cfg(st_)["what"]
+                    res = {}
+                    for name, route, need in (("lora", WPM.ROUTE, any(x in WPM.LORA for x in w)), ("map", WPM.MAP_ROUTE, "map" in w)):
+                        if not need:
+                            continue
+                        try:
+                            res[name] = {"ok": True, "version": WPM.ping(st_, route=route).get("version")}
+                        except (ValueError, ConnectionError, RuntimeError) as e:
+                            res[name] = {"ok": False, "error": str(e)}
+                    if not res:
+                        return self.send_json({"ok": False, "error": "Nichts ausgewählt"}, 400)
+                    if all(r_["ok"] for r_ in res.values()):
+                        APPLOG.log("INFO", "webapp", "wp_mesh_test_ok", **{k: v["version"] for k, v in res.items()})
+                        if "map" in res:
+                            WPM.flush_map(st_, MESH.map_nodes, station=__import__("station").name(st_), log=APPLOG.log, force=True)
+                    return self.send_json({"ok": True, "results": res})    # je Plugin: ok/Version oder Fehler
 
                 def _set(st):
                     st["wp_mesh"] = WPM.validate(data, st.get("wp_mesh"))

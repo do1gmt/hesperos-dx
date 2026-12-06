@@ -1668,6 +1668,7 @@
     'wifi.wifi_blip': 'WLAN: kurzer Aussetzer (keine Meldung)', 'wifi.wifi_ping_quiet': 'WLAN: Router antwortet nicht auf Ping, aber auf Verbindungen – kein Ausfall', 'wifi.wifi_blips_summary': 'WLAN: kurze Aussetzer des Tages',
     'webapp.mem_jump': 'Webserver: Speicher kurz stark gestiegen (zur Fehlersuche)',
     'webapp.sat_prio_reset': 'Satelliten-Priorität auf Grundeinstellung, Statistik gelöscht',
+    'mesh.wp_map_failed': 'MeshCore-Karte an die Webseite: Fehler', 'mesh.wp_map_sent': 'MeshCore-Karte an die Webseite geschickt',
     'mesh.wp_mesh_failed': 'MeshCore an die Webseite: Fehler', 'mesh.wp_mesh_sent': 'MeshCore an die Webseite geschickt', 'webapp.wp_mesh_set': 'MeshCore an die Webseite eingestellt', 'webapp.wp_mesh_test_ok': 'MeshCore an die Webseite: Verbindung geprüft',
     'wifi.wifi_back_to_main': 'WLAN: zurück zum Haupt-WLAN',
     // 1.8.53
@@ -3642,7 +3643,10 @@
       ? `<span class="warn-text">${EN ? 'Website access missing – enter address, user and application password under Settings → Services & sharing → SSTV export.' : 'Zugang zur Webseite fehlt – unter Einstellungen → Dienste & Teilen → SSTV-Export Adresse, Benutzer und Anwendungspasswort eintragen.'}</span>`
       : !c.enabled ? '' : (s.error ? `<span class="warn-text">${EN ? 'Last attempt failed' : 'Letzter Versuch fehlgeschlagen'}: ${esc(s.error)}</span> · ` : '')
         + (EN ? `last delivery ${tt(s.last_ok)} · ${s.sent_total || 0} sent since start · ${s.pending || 0} waiting` : `zuletzt geliefert ${tt(s.last_ok)} · ${s.sent_total || 0} seit dem Start geschickt · ${s.pending || 0} warten`)
-        + (s.dropped ? (EN ? ` · ${s.dropped} dropped (older than 1 h)` : ` · ${s.dropped} verworfen (älter als 1 h)`) : '');
+        + (s.dropped ? (EN ? ` · ${s.dropped} dropped (older than 1 h)` : ` · ${s.dropped} verworfen (älter als 1 h)`) : '')
+        + ((c.what || []).includes('map') ? '<br>' + (s.map && s.map.error ? `<span class="warn-text">${EN ? 'Map' : 'Karte'}: ${esc(s.map.error)}</span>`
+          : (EN ? `Map: last sent ${tt(s.map && s.map.last_ok)} · ${(s.map && s.map.nodes) || 0} nodes with position (every 15 min)`
+                : `Karte: zuletzt ${tt(s.map && s.map.last_ok)} · ${(s.map && s.map.nodes) || 0} Nodes mit Position (alle 15 min)`)) : '');
   }
   async function wpMeshLoad() { try { wpMeshRender(await api('/api/mesh/wp')); } catch (e) { /* nächstes Mal */ } }
   async function wpMeshSave() {
@@ -3654,8 +3658,13 @@
   $('wpMeshBox').addEventListener('toggle', () => { if ($('wpMeshBox').open) wpMeshLoad(); });
   $('wpMeshTest').addEventListener('click', async () => {
     note($('wpMeshNote'), EN ? 'checking …' : 'prüfe …');
-    try { const d = await post('/api/mesh/wp', { test: true }); note($('wpMeshNote'), (EN ? '✓ plugin reached, version ' : '✓ Plugin erreicht, Version ') + (d.version || '?')); }
-    catch (e) { note($('wpMeshNote'), 'Fehler: ' + e.message, true); }
+    try {
+      const d = await post('/api/mesh/wp', { test: true }), r = d.results || {};
+      const NAME = { lora: 'LoRa Monitor', map: 'Mesh Map' };
+      const parts = Object.entries(r).map(([k, v]) => v.ok ? `✓ ${NAME[k]} ${v.version || ''}`.trim() : `✗ ${NAME[k]}: ${v.error}`);
+      note($('wpMeshNote'), parts.join(' · '), Object.values(r).some(v => !v.ok));
+      wpMeshLoad();
+    } catch (e) { note($('wpMeshNote'), 'Fehler: ' + e.message, true); }
   });
   let meshLoadedAt = 0;
   async function loadMesh() {

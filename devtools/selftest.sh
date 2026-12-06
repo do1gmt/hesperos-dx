@@ -6837,5 +6837,76 @@ WPM.flush = orig
 srv.shutdown()
 PY
 
+echo "== 169 MeshCore-Karte an die Webseite (Mesh Map 6): Nodes mit Position, alle 15 min, beide Plugins prüfen"
+(cd bin && SRC="$SRC" timeout 120 python3 - <<'PY') && ok "nur Nodes mit Position aus den letzten 30 Tagen, voller Schlüssel, Hops/SNR der letzten Ankündigung, eigener Node mit Position; höchstens alle 15 min (Prüfen schickt sofort); „Karte“ für bestehende Einstellungen dazu, abwählbar; 404/409 verständlich" || bad "MeshCore-Karte an die Webseite"
+import json, os, sqlite3, tempfile, threading, time
+from datetime import datetime, timezone, timedelta
+from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
+import mesh as M, wpmesh as W
+M.DB = os.path.join(tempfile.mkdtemp(prefix="hsp169_"), "mesh.db")
+db = sqlite3.connect(M.DB); M.ensure_tables(db)
+iso = lambda d: (datetime.now(timezone.utc) - timedelta(days=d)).isoformat(timespec="seconds")
+K = lambda c: c * 64
+for k, n, t, la, lo, d in ((K("a"), "Rpt Test", 2, 50.7, 7.3, 1), (K("b"), "ohne Position", 1, None, None, 1),
+                           (K("c"), "Null-Insel", 1, 0.0, 0.0, 1), (K("d"), "alt", 2, 50.8, 7.2, 40), (K("e"), "Room", 3, 50.9, 7.1, 0)):
+    db.execute("INSERT INTO mesh_node VALUES (?,?,?,?,?,?,?,?)", (k, n, t, la, lo, 0, iso(d), iso(d)))
+db.execute("INSERT INTO mesh_advert (time, key, adv_ts, name, type, lat, lon, snr, rssi, hops, path) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+           (iso(1), K("a"), 1, "Rpt", 2, 50.7, 7.3, 4.25, -100, 2, "ab cd"))
+db.commit(); db.close()
+M.STATUS["self"] = {"key": K("f"), "name": "Test-Home", "lat": 51.0, "lon": 7.0}
+nodes = M.map_nodes(30)
+ids = [x["id"] for x in nodes]
+assert ids[0] == K("f") and set(ids) == {K("f"), K("a"), K("e")}, ids
+a = [x for x in nodes if x["id"] == K("a")][0]
+assert a["hops"] == 2 and a["snr"] == 4.25 and a["type"] == 2 and a["lat"] == 50.7 and isinstance(a["last_seen"], int)
+assert "hops" not in [x for x in nodes if x["id"] == K("e")][0]
+# Auswahl: bestehende Einstellung bekommt „map“ dazu, nach dem Speichern gilt sie so, wie sie ist
+assert "map" in W.cfg({"wp_mesh": {"enabled": True, "what": ["own", "public", "adverts", "servers"]}})["what"]
+v = W.validate({"what": ["own"]}, {"enabled": True, "what": ["own"]})
+assert v["what"] == ["own"] and v["map_offered"] and "map" not in W.cfg({"wp_mesh": v})["what"]
+got, mode = [], {"code": 200}
+class H(BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+    def do_GET(self):
+        if mode["code"] != 200:
+            self.send_response(mode["code"]); self.end_headers(); return
+        b = json.dumps({"ok": True, "version": "6.0.0" if "do1gmt-mesh" in self.path else "0.10.1"}).encode()
+        self.send_response(200); self.end_headers(); self.wfile.write(b)
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        if mode["code"] != 200:
+            self.send_response(mode["code"]); self.end_headers(); return
+        got.append((self.path, body)); self.send_response(200); self.end_headers(); self.wfile.write(b'{"ok": true}')
+srv = ThreadingHTTPServer(("127.0.0.1", 0), H); threading.Thread(target=srv.serve_forever, daemon=True).start()
+st = {"publish": {"url": f"http://127.0.0.1:{srv.server_address[1]}", "user": "u", "app_password": "pw"},
+      "wp_mesh": {"enabled": True, "what": ["map"], "map_offered": True}}
+now = time.time()
+W.MAP_STATE.update(last_try=0.0, last_ok=None, error=None, nodes=0)
+assert W.flush_map(st, M.map_nodes, station="DO1GMT-Pi", now=now) == 3
+assert got[0][0] == "/wp-json/do1gmt-mesh/v1/nodes" and got[0][1]["source"] == "DO1GMT-Pi" and len(got[0][1]["nodes"]) == 3
+assert W.flush_map(st, M.map_nodes, now=now + 60) == 0 and len(got) == 1                  # 15 min Ruhe
+assert W.flush_map(st, M.map_nodes, now=now + 60, force=True) == 3                        # „Verbindung prüfen“
+assert W.flush_map(st, M.map_nodes, now=now + 961) == 3 and len(got) == 3
+assert W.flush_map(dict(st, wp_mesh={"enabled": True, "what": ["own"], "map_offered": True}), M.map_nodes, now=now + 9999) == 0
+mode["code"] = 404
+assert W.flush_map(st, M.map_nodes, now=now + 2000) == 0 and "Mesh Map" in W.status()["map"]["error"]
+try:
+    W.ping(st, route=W.MAP_ROUTE); raise SystemExit("404 nicht gemeldet")
+except RuntimeError as e:
+    assert "Mesh Map" in str(e) and "6.0.0" in str(e)
+mode["code"] = 409
+try:
+    W.ping(st, route=W.MAP_ROUTE); raise SystemExit("409 nicht gemeldet")
+except RuntimeError as e:
+    assert "ausgeschaltet" in str(e)
+mode["code"] = 200
+assert W.ping(st, route=W.MAP_ROUTE)["version"] == "6.0.0" and W.ping(st)["version"] == "0.10.1"
+srv.shutdown()
+wa = open("webapp.py", encoding="utf-8").read()
+assert "WPM.flush_map(st, MESH.map_nodes" in wa and '("map", WPM.MAP_ROUTE, "map" in w)' in wa
+js = open(os.environ["SRC"] + "/web/app.js", encoding="utf-8").read()
+assert "NAME = { lora: 'LoRa Monitor', map: 'Mesh Map' }" in js
+PY
+
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

@@ -812,13 +812,17 @@ MQTT server needed. You choose what goes out, as a fixed set of choices:
 - received messages in public channels (Public and the #channels);
 - heard adverts (name, type, position);
 - device values of companion, room server and repeater (every 15 min).
+- **map** (since 1.8.117): every 15 min the heard nodes that announce a position (full public key, type, hops,
+  SNR, last heard – last 30 days, plus the own node if it announces a position) to the WordPress plugin
+  "DO1GMT Mesh Map" (6.0.0 or later, `POST /wp-json/do1gmt-mesh/v1/nodes`). A node that is also on the MeshCore
+  world map becomes one point there.
 
 Direct messages, private channels and notice board posts are never sent. The packets use the JSON format of the
 Meshtastic MQTT bridge (`from`, `to`, `type`, `payload`, `rxRssi`, `rxSnr`), and the topic ends in `!<ID>` of the
 device on the Pi. In the plugin, enter these IDs as node IDs (match mode "gateway"). Access is the same as for the
 SSTV export (address, user, application password). Packets are collected in RAM and sent once a minute in batches
-of up to 200. Without internet they wait up to 1 h; nothing is written to the SD card. *Check connection* tests the
-plugin.
+of up to 200. Without internet they wait up to 1 h; nothing is written to the SD card. *Check connection* tests both
+plugins (as far as chosen) and sends the map right away.
 
 ## Data sources
 

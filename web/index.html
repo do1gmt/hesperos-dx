@@ -387,12 +387,13 @@
       <p class="hint">„help“, „hilfe“, „info“ oder „?“ (mit oder ohne !) schickt eine kurze Info in einer Nachricht: dein Locator laut Einstellungen → Station, die Sendedaten und die Befehle. Antworten kommen in der Sprache des Dashboards, Zeiten in UTC (z). Rücksicht aufs Netz: je Absender und Befehl höchstens eine Antwort pro Minute, insgesamt höchstens 10 in 10 Minuten. Eigene Nachrichten und Beiträge am schwarzen Brett werden nie beantwortet.</p>
     </details>
     <details class="mesh-setup" id="wpMeshBox"><summary>An die Webseite senden <small class="muted" id="wpMeshSum"></small></summary>
-      <label class="check check-long"><input type="checkbox" id="wpMeshOn"> <span>Was die MeshCore-Geräte am Pi senden und empfangen, an das WordPress-Plugin „DO1GMT LoRa Monitor“ schicken</span></label>
+      <label class="check check-long"><input type="checkbox" id="wpMeshOn"> <span>Was die MeshCore-Geräte am Pi senden und empfangen, an die WordPress-Plugins „DO1GMT LoRa Monitor“ und „DO1GMT Mesh Map“ schicken</span></label>
       <div class="check-list" id="wpMeshWhat">
         <label class="check check-long"><input type="checkbox" data-wpm="own"> <span><b>Eigene Sendungen</b> – deine Nachrichten in öffentlichen Kanälen (auch die Antworten des Bots) und deine Adverts</span></label>
         <label class="check check-long"><input type="checkbox" data-wpm="public"> <span><b>Öffentliche Kanäle</b> – empfangene Nachrichten in Public und den #Kanälen</span></label>
         <label class="check check-long"><input type="checkbox" data-wpm="adverts"> <span><b>Adverts</b> – gehörte Nodes mit Name, Art und Position</span></label>
         <label class="check check-long"><input type="checkbox" data-wpm="servers"> <span><b>Gerätewerte</b> – Akku, Laufzeit, Rauschen, Pakete von Companion, Room-Server und Repeater (alle 15 min)</span></label>
+        <label class="check check-long"><input type="checkbox" data-wpm="map"> <span><b>Karte</b> – gehörte Nodes mit Position an das Plugin „DO1GMT Mesh Map“ (ab 6.0.0), alle 15 min</span></label>
       </div>
       <div class="actions"><button type="button" class="btn" id="wpMeshTest">Verbindung prüfen</button></div>
       <div class="save-note" id="wpMeshNote" aria-live="polite"></div>

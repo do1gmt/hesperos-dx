@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.8.117 – 2026-12-06
+
+- MeshCore → website, new choice *Map*: every 15 min Hesperos DX sends the heard nodes that announce a position to
+  the WordPress plugin "DO1GMT Mesh Map" 6.0.0 (`/wp-json/do1gmt-mesh/v1/nodes`). Each node goes with its full
+  public key, type, hops and SNR of the last advert and the time last heard (last 30 days). The own node is
+  included if it announces a position. Existing settings get *Map* added and it can be unticked.
+  - New `mesh.map_nodes()`.
+  - New log events `wp_map_sent` and `wp_map_failed`.
+  - The status in the card has a line for the map.
+- *Check connection* checks both plugins (LoRa Monitor and Mesh Map, as far as chosen), shows the result for each
+  and sends the map right away. 404 and 409 say which plugin is missing or which source is switched off.
+- Self-test 169.
+
 ## 1.8.116 – 2026-12-06
 
 - Fix *Send to the website* (1.8.115): the once-a-minute run used the station name without loading its module. It
