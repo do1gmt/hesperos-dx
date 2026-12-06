@@ -7252,7 +7252,7 @@ assert "#panel-mesh.mesh-set-mode #meshCompose { display: none; }" in css
 assert "addEventListener('toggle'" not in js[js.index("function wpMeshRender"):js.index("function wpMeshRender") + 6000]
 srv = js[js.index("function renderMeshServers"):js.index("async function meshServerAction")]
 assert 'data-svtab="board"' in srv and 'data-svtab="set"' in srv and "'f.mesh.srvtab.' + el.dataset.key" in srv
-assert "<details" not in srv
+assert srv.count("<details") == 1 and '<details class="sv-advbox">' in srv            # nur „Erweitert“ (1.8.129)
 PY
 
 echo "== 179 Übersicht hängt nicht mehr fest; „Jetzt“ nur letzte 3 h; Handy-Kopfzeile nie breiter als der Bildschirm (1.8.127)"
@@ -7299,8 +7299,11 @@ assert [h["id"] for h in W._ov_cache["data"]["hits"]] == [1]
 heavy = []
 op = W.prop_now; W.prop_now = lambda: heavy.append(1) or {"muf": 7}
 W._ov_cache["slow"] = None; W.OV_SLOW_S = 120
+om = W.MESH.status; W.MESH.status = lambda: {"state": "error"}                       # MeshCore auch im schnellen Durchlauf
 W._overview_build(); W._overview_build(); W._overview_build()
 assert len(heavy) == 1 and W._ov_cache["data"]["prop"] == {"muf": 7}
+assert W._ov_cache["data"]["mesh"] and W._ov_cache["data"]["mesh"]["state"] == "error"   # 1.8.128: fehlte hier
+W.MESH.status = om
 W._ov_cache["slow_t"] -= W.OV_SLOW_S + 1
 W._overview_build(); assert len(heavy) == 2
 W.prop_now = op
@@ -7310,6 +7313,64 @@ assert ".brand-ver { min-width: 0; overflow: hidden; text-overflow: ellipsis;" i
 assert ".ov-heard { grid-template-columns: 1fr; gap: 1rem; }" in css
 assert "$('ovAge').hidden = !(d.age > 60);" in js and "In den letzten 3 h keine Treffer." in js
 PY
+
+echo "== 180 Room-Server-Einstellungen: Verhalten/Erweitert aus fester Auswahl, Funkprofil nur mit Passwort und Kontrolle, Position von der Karte (1.8.129)"
+MF=$(mktemp -d); (python3 "$SRC/devtools/mesh_fake.py" "$MF" room > "$MF/o" 2>&1 &); sleep 1
+(cd bin && SRC="$SRC" HSP_MESH_DEV_GLOB="$MF/by-id/*" HSP_MESH_SYS_TTY="$MF/sys" timeout 120 python3 - <<'PY') && ok "Werte gelesen und vereinheitlicht (0.50 → 0.5), nur Auswahlwerte setzbar, Profil erkannt; Funkwechsel schreibt set radio, startet neu, prüft 10 min den Empfang (hört/taub); Webserver: Funkprofil nur mit Dashboard-Passwort, Karte rundet auf 1/10 km; Dashboard mit Abschnitten, Hinweis zum Advert" || bad "Room-Server-Einstellungen"
+import os, time, threading
+import mesh as M
+logs = []
+stop = [False]
+threading.Thread(target=M.run, args=(lambda: "auto", lambda *a, **k: logs.append((a[2], k)), None, lambda: stop[0], 2), daemon=True).start()
+for _ in range(60):
+    time.sleep(0.5)
+    sv_ = next(iter(M.SERVERS.values()), {})
+    if sv_.get("cfg") and sv_.get("key") and sv_.get("port") in M._SCMDS and sv_.get("stats"):
+        break
+sv = next(iter(M.SERVERS.values())); key = sv["key"]
+cfg = sv["cfg"]
+assert cfg["txdelay"] == "0.5" and cfg["rxdelay"] == "0" and cfg["flood.advert.interval"] == "47" and cfg["repeat"] == "off", cfg
+assert sv["profile"] == "eu_narrow" and M.radio_profile(869.525, 250, 11, 5) == "eu_old" and M.radio_profile(869.618, 62.5, 8, 5) is None
+r = M.server_command(key, "set", setting="flood.advert.interval", value="24")
+assert r["ok"] and M.SERVERS[sv["port"]]["cfg"]["flood.advert.interval"] == "24", r
+assert not M.server_command(key, "set", setting="flood.advert.interval", value="5")["ok"]          # nicht in der Auswahl
+assert not M.server_command(key, "set", setting="password", value="x")["ok"]                     # kein freier Schlüssel
+assert M.server_command(key, "clear_stats")["ok"]
+assert M.server_command(key, "radio_profile", profile="eu_narrow")["reply"] == "schon eingestellt"
+r = M.server_command(key, "radio_profile", profile="eu_old")
+assert r["ok"] and M._RADIO_CHECK[sv["port"]]["state"] == "pending"
+assert any(e == "mesh_radio_changed" for e, _ in logs)
+# Kontrolle: Zähler steigt → hört; bleibt 10 min stehen → taub
+cs = M.CliSession.__new__(M.CliSession); cs.port = sv["port"]; cs.log = lambda *a, **k: logs.append((a[2], k))
+port = sv["port"]
+M._RADIO_CHECK[port] = {"profile": "eu_old", "t": time.time() - 20, "state": "pending"}
+cs._radio_check({"recv": 5, "uptime_secs": 15}); cs._radio_check({"recv": 9, "uptime_secs": 75})
+assert M._RADIO_CHECK[port]["state"] == "ok" and M.SERVERS[port]["radio_check"]["state"] == "ok"
+M._RADIO_CHECK[port] = {"profile": "eu_old", "t": time.time() - 20, "state": "pending"}
+cs._radio_check({"recv": 99999, "uptime_secs": 99999})                                       # noch vor dem Neustart: kein Ausgangswert
+assert "base" not in M._RADIO_CHECK[port]
+cs._radio_check({"recv": 3, "uptime_secs": 10}); M._RADIO_CHECK[port]["tb"] -= M.RADIO_CHECK_S + 1
+cs._radio_check({"recv": 3, "uptime_secs": 700})
+assert M._RADIO_CHECK[port]["state"] == "deaf" and any(e == "mesh_radio_deaf" for e, _ in logs)
+stop[0] = True
+wa = open("webapp.py", encoding="utf-8").read()
+seg = wa[wa.index('if path == "/api/mesh/server":'):wa.index('if path == "/api/mesh/port":')]
+assert 'elif cmd == "radio_profile":' in seg and "if not AUTH.enabled():" in seg.split('elif cmd == "radio_profile":')[1][:200]
+assert '{"exact": 5, "1km": 2, "10km": 1}' in seg and "-90 <= la <= 90" in seg
+src = os.environ["SRC"]
+js = open(src + "/web/app.js", encoding="utf-8").read()
+srv = js[js.index("function renderMeshServers"):js.index("async function meshServerAction")]
+for k in M.SRV_SETTINGS:
+    assert f"['{k}', " in js, k
+    blk = js[js.index(f"['{k}', "):].split("\n", 1)[0]
+    import re as _re
+    vals = [_re.sub(r"[^0-9a-z.]", "", v) for v in _re.findall(r"(?:\{ |, )([0-9a-z.]+):", blk)]
+    assert [M._norm(v) for v in vals] == list(M.SRV_SETTINGS[k]), (k, vals)                 # Auswahl im Dashboard = erlaubte Werte
+for h in ("Allgemein", "Funk", "Verhalten", "Erweitert", "Zugang", "Wartung"):
+    assert f"'{h}'" in srv, h
+assert "sv-adv-hint" in srv and "svMapOpen(el)" in js and "data-sv=\"pos-set\"" in srv and 'class="sv-prof"' in srv
+PY
+pkill -f "mesh_fake.py $MF" 2>/dev/null; rm -rf "$MF"
 
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

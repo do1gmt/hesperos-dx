@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.8.129 – 2026-12-06
+
+- Fix: the MeshCore tile vanished from the overview in 1.8.128. The 24-hour limit it needs was moved into the part
+  that is only recomputed every 2 minutes, so every quick refresh failed for MeshCore.
+- MeshCore settings, step 2 for room servers and repeaters on USB: the settings tab now has the sections *General,
+  Radio, Behaviour (with Advanced), Access, Maintenance*.
+  - Position chosen on a map, sent exact or rounded to about 1 or 10 km.
+  - Radio values are only shown; the radio can be switched between two fixed profiles (EU/UK narrow, EU old), only
+    with a dashboard password and a confirmation. After the restart Hesperos checks for 10 minutes whether the node
+    hears anything and says so clearly if not.
+  - Advert intervals (neighbours, whole mesh) and advanced routing values from fixed choices, written at once and read
+    back. Settings unknown to the firmware stay hidden.
+  - Reset statistics; a note under *Send advert* that it goes across the whole mesh and when the node announces
+    itself anyway.
+- Test node (`devtools/mesh_fake.py`, room mode) answers the new settings.
+- Self-test 180 (178 and 179 adjusted).
+
 ## 1.8.128 – 2026-12-06
 
 - Overview much lighter on the Pi. The heavy parts took 5–7 s on a Raspberry Pi with 1 GB, mostly heard stations of the last 24 h and

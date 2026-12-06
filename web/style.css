@@ -1244,3 +1244,9 @@ table.pr-heat td.now, table.pr-heat th.now { outline: 2px solid var(--accent); o
   .ov-heard .ov-line { flex-wrap: nowrap; }
   .ov-heard .ov-line > :first-child, .ov-heard #ovMeshList .ov-line > :first-child { flex: 0 1 auto; }
 }
+
+/* Room-Server/Repeater-Einstellungen (1.8.129) */
+.sv-map { height: 280px; border-radius: 8px; margin: .4rem 0; }
+.sv-beh, .sv-adv { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: .4rem .8rem; }
+.sv-advbox { margin: .5rem 0; } .sv-advbox > summary { cursor: pointer; color: var(--muted); }
+.mesh-settings h4.sub { margin: .9rem 0 .3rem; }

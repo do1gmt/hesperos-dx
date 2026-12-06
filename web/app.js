@@ -1691,7 +1691,7 @@
     'webapp.sat_prio_reset': 'Satelliten-Priorität auf Grundeinstellung, Statistik gelöscht',
     'mesh.wp_map_failed': 'MeshCore-Karte an die Webseite: Fehler', 'mesh.wp_map_sent': 'MeshCore-Karte an die Webseite geschickt',
     'mesh.wp_mesh_failed': 'MeshCore an die Webseite: Fehler', 'mesh.wp_mesh_sent': 'MeshCore an die Webseite geschickt', 'webapp.wp_mesh_set': 'MeshCore an die Webseite eingestellt', 'webapp.wp_mesh_test_ok': 'MeshCore an die Webseite: Verbindung geprüft',
-    'webapp.overview_slow': 'Übersicht langsam berechnet (Teile mit Zeit)', 'webapp.overview_failed': 'Übersicht: Fehler beim Berechnen', 'webapp.overview_stuck': 'Übersicht: Berechnung hing, neu gestartet',
+    'webapp.overview_slow': 'Übersicht langsam berechnet (Teile mit Zeit)', 'webapp.overview_failed': 'Übersicht: Fehler beim Berechnen', 'webapp.overview_stuck': 'Übersicht: Berechnung hing, neu gestartet', 'mesh_radio_changed': 'Mesh: Funkprofil gewechselt (Node startet neu)', 'mesh_radio_ok': 'Mesh: nach dem Funkwechsel wird das Mesh gehört', 'mesh_radio_deaf': 'Mesh: nach dem Funkwechsel 10 min nichts gehört',
     'webapp.backup_deleted': 'Sicherung gelöscht',
     'wifi.wifi_back_to_main': 'WLAN: zurück zum Haupt-WLAN',
     // 1.8.53
@@ -3463,7 +3463,9 @@
   let meshPortTouched = 0;
   // Repeater/Room-Server am USB: je Gerät ein Kasten, einmal aufgebaut (Eingaben bleiben beim Aktualisieren stehen)
   const upT = v => v >= 86400 ? `${Math.floor(v / 86400)} d` : v >= 3600 ? `${Math.floor(v / 3600)} h` : `${Math.floor(v / 60)} min`;
+  let lastMeshServers = [];
   function renderMeshServers(servers, st, board) {
+    lastMeshServers = servers;
     const box = $('meshServers');
     box.querySelectorAll('.mesh-server').forEach(el => { if (!servers.some(x => x.key === el.dataset.key)) el.remove(); });
     for (const x of servers) {
@@ -3476,12 +3478,29 @@
           ${room ? `<div class="chips mesh-tabs sv-tabs" role="tablist"><button type="button" class="chip" role="tab" data-svtab="board">${EN ? 'Notice board' : 'Schwarzes Brett'}</button><button type="button" class="chip chip-set" role="tab" data-svtab="set">⚙ ${EN ? 'Settings' : 'Einstellungen'}</button></div>`
             : `<h4 class="sub">⚙ ${EN ? 'Settings' : 'Einstellungen'}</h4>`}
           <div class="mesh-setup mesh-settings" data-svpane="set">
+            <h4 class="sub">${EN ? 'General' : 'Allgemein'}</h4>
             <div class="mesh-set-row"><label class="field"><span>Name</span><input type="text" class="sv-name" maxlength="31" autocomplete="off"></label><button type="button" class="btn" data-sv="name">${EN ? 'Save name' : 'Name speichern'}</button></div>
-            <div class="mesh-set-row"><span class="hint sv-pos"></span><button type="button" class="btn" data-sv="pos-loc">${EN ? 'Position from the locator (approximate)' : 'Position aus dem Locator (ungefähr)'}</button><button type="button" class="btn" data-sv="pos-none">${EN ? 'No position' : 'Keine Position'}</button></div>
+            <div class="mesh-set-row"><span class="hint sv-pos"></span><button type="button" class="btn" data-sv="pos-map">${EN ? 'Choose on the map' : 'Auf der Karte wählen'}</button><button type="button" class="btn" data-sv="pos-loc">${EN ? 'From the locator (approximate)' : 'Aus dem Locator (ungefähr)'}</button><button type="button" class="btn" data-sv="pos-none">${EN ? 'No position' : 'Keine Position'}</button></div>
+            <div class="sv-mapbox" hidden><div class="sv-map"></div>
+              <div class="mesh-set-row"><label class="field"><span>${EN ? 'Sent in the advert' : 'Im Advert gesendet'}</span><select class="sv-prec"><option value="exact">${EN ? 'exact' : 'genau'}</option><option value="1km" selected>${EN ? 'rounded to about 1 km' : 'auf etwa 1 km gerundet'}</option><option value="10km">${EN ? 'rounded to about 10 km' : 'auf etwa 10 km gerundet'}</option></select></label>
+              <button type="button" class="btn btn-primary" data-sv="pos-set" disabled>${EN ? 'Take position' : 'Position übernehmen'}</button><button type="button" class="btn" data-sv="pos-cancel">${EN ? 'Cancel' : 'Abbrechen'}</button></div>
+              <p class="hint">${EN ? 'Click where the node stands. The position goes out in every advert and is public – round it if the exact place is nobody’s business.' : 'Dorthin klicken, wo der Node steht. Die Position geht mit jedem Advert hinaus und ist öffentlich – runden, wenn der genaue Ort niemanden etwas angeht.'}</p></div>
             <div class="mesh-set-row"><label class="field"><span>${EN ? 'Owner info' : 'Angaben zum Betreiber'}</span><textarea class="sv-owner" rows="2" maxlength="119"></textarea></label><button type="button" class="btn" data-sv="owner">${EN ? 'Save' : 'Speichern'}</button></div>
-            ${room ? `<div class="mesh-set-row"><label class="field"><span>${EN ? 'Guest password (to read and write)' : 'Gast-Passwort (lesen und schreiben)'}</span><input type="password" class="sv-pw" maxlength="15" autocomplete="new-password"></label><button type="button" class="btn" data-sv="pw">${EN ? 'Set' : 'Setzen'}</button></div>
+            <h4 class="sub">${EN ? 'Radio' : 'Funk'}</h4>
+            <p class="hint sv-radio"></p>
+            <div class="mesh-set-row"><label class="field"><span>${EN ? 'Radio profile (all nodes of a mesh need the same)' : 'Funkprofil (alle Nodes eines Netzes brauchen dasselbe)'}</span><select class="sv-prof">
+              <option value="eu_narrow">EU/UK ${EN ? 'narrow' : 'schmal'} · 869,618 MHz · 62,5 kHz · SF8 · CR8</option>
+              <option value="eu_old">EU ${EN ? 'old' : 'alt'} · 869,525 MHz · 250 kHz · SF11 · CR5</option>
+              <option value="" disabled>${EN ? 'set differently (display only)' : 'anders eingestellt (nur Anzeige)'}</option></select></label></div>
+            <p class="hint sv-radio-check"></p>
+            <h4 class="sub">${EN ? 'Behaviour' : 'Verhalten'}</h4>
+            <div class="sv-beh"></div>
+            <details class="sv-advbox"><summary>${EN ? 'Advanced' : 'Erweitert'}</summary><div class="sv-adv"></div></details>
+            ${room ? `<h4 class="sub">${EN ? 'Access' : 'Zugang'}</h4><div class="mesh-set-row"><label class="field"><span>${EN ? 'Guest password (to read and write)' : 'Gast-Passwort (lesen und schreiben)'}</span><input type="password" class="sv-pw" maxlength="15" autocomplete="new-password"></label><button type="button" class="btn" data-sv="pw">${EN ? 'Set' : 'Setzen'}</button></div>
             <label class="check"><input type="checkbox" class="sv-ro"> ${EN ? 'others without password may read (read-only guests)' : 'ohne Passwort nur lesen erlaubt (Gäste)'}</label>` : ''}
-            <div class="actions"><button type="button" class="btn btn-primary" data-sv="advert">${EN ? 'Send advert' : 'Advert versenden'}</button><button type="button" class="btn" data-sv="acl">${EN ? 'Access list' : 'Zugriffsliste'}</button><button type="button" class="btn btn-danger" data-sv="reboot">${EN ? 'Restart' : 'Neu starten'}</button></div>
+            <h4 class="sub">${EN ? 'Maintenance' : 'Wartung'}</h4>
+            <div class="actions"><button type="button" class="btn btn-primary" data-sv="advert">${EN ? 'Send advert' : 'Advert versenden'}</button><button type="button" class="btn" data-sv="acl">${EN ? 'Access list' : 'Zugriffsliste'}</button><button type="button" class="btn" data-sv="clear_stats">${EN ? 'Reset statistics' : 'Statistik zurücksetzen'}</button><button type="button" class="btn btn-danger" data-sv="reboot">${EN ? 'Restart' : 'Neu starten'}</button></div>
+            <p class="hint sv-adv-hint"></p>
             <div class="sv-acl"></div>
           </div>
           ${room ? `<div data-svpane="board"><p class="hint sv-login"></p>
@@ -3503,6 +3522,8 @@
         }
         el.querySelectorAll('[data-sv]').forEach(b => b.addEventListener('click', () => meshServerAction(el, b.dataset.sv)));
         el.querySelector('.sv-ro') && el.querySelector('.sv-ro').addEventListener('change', e => meshServerAction(el, 'ro', e.target.checked));
+        el.querySelector('.sv-prof').addEventListener('change', e => meshServerAction(el, 'profile', e.target.value));
+        el.addEventListener('change', e => { const sel = e.target.closest('[data-svset]'); if (sel) meshServerAction(el, 'set', { key: sel.dataset.svset, value: sel.value }); });
         el.querySelector('.sv-notify') && el.querySelector('.sv-notify').addEventListener('change', e => boardNotify(e.target.checked, el.querySelector('.sv-note')));
       }
       const t = x.stats || {}, c = x.clock || {};
@@ -3520,6 +3541,7 @@
       const nm = el.querySelector('.sv-name'); if (document.activeElement !== nm) nm.value = x.name || '';
       const ow = el.querySelector('.sv-owner'); if (document.activeElement !== ow) ow.value = x.owner_info || '';
       el.querySelector('.sv-pos').textContent = x.lat != null ? `Position: ${x.lat.toFixed(3).replace('.', DS)}, ${x.lon.toFixed(3).replace('.', DS)}` : (EN ? 'Position: none' : 'Position: keine');
+      svRenderSettings(el, x);
       if (!room) continue;
       el.querySelector('.sv-pw').placeholder = x.guest_password_set ? (EN ? 'set – empty = no password' : 'gesetzt – leer = kein Passwort') : (EN ? 'none set' : 'keins gesetzt');
       el.querySelector('.sv-ro').checked = !!x.read_only;
@@ -3580,13 +3602,85 @@
     } catch (e) { note(n, (EN ? 'Error: ' : 'Fehler: ') + I18N.t(e.message), true); }
   }
 
+  // Einstellungen von Repeater/Room-Server (1.8.129): feste Auswahl, sofort gespeichert; was die Firmware nicht kennt, fehlt
+  const SV_SET = [
+    ['advert.interval', 'beh', ['Advert an die Nachbarn', 'Advert to neighbours'], { 0: ['aus', 'off'], 60: ['jede Stunde', 'every hour'], 120: ['alle 2 h', 'every 2 h'], 180: ['alle 3 h', 'every 3 h'], 240: ['alle 4 h', 'every 4 h'] }],
+    ['flood.advert.interval', 'beh', ['Advert übers ganze Mesh', 'Advert across the mesh'], { 0: ['aus', 'off'], 3: ['alle 3 h', 'every 3 h'], 6: ['alle 6 h', 'every 6 h'], 12: ['alle 12 h', 'every 12 h'], 24: ['einmal am Tag', 'once a day'], 47: ['alle 47 h (Vorgabe)', 'every 47 h (default)'], 72: ['alle 3 Tage', 'every 3 days'], 168: ['einmal pro Woche', 'once a week'] }],
+    ['flood.max', 'adv', ['Weitergeben höchstens bis Hop', 'Pass on up to hop'], { 8: ['8'], 16: ['16'], 32: ['32'], 64: ['64 (Vorgabe)', '64 (default)'] }],
+    ['path.hash.mode', 'adv', ['Kennung im Advert', 'ID size in adverts'], { 0: ['1 Byte (Vorgabe)', '1 byte (default)'], 1: ['2 Byte', '2 bytes'], 2: ['3 Byte', '3 bytes'] }],
+    ['loop.detect', 'adv', ['Schleifen erkennen', 'Detect loops'], { off: ['aus (Vorgabe)', 'off (default)'], minimal: ['wenig', 'minimal'], moderate: ['mittel', 'moderate'], strict: ['streng', 'strict'] }],
+    ['txdelay', 'adv', ['Verzögerung beim Weitersenden', 'Delay when relaying'], { 0: ['keine', 'none'], 0.3: ['0,3'], 0.5: ['0,5 (Vorgabe)', '0.5 (default)'], 1: ['1'], 1.5: ['1,5'], 2: ['2'] }],
+    ['direct.txdelay', 'adv', ['Verzögerung bei Direktnachrichten', 'Delay for direct traffic'], { 0: ['keine', 'none'], 0.2: ['0,2'], 0.3: ['0,3'], 0.5: ['0,5'], 1: ['1'], 2: ['2'] }],
+    ['rxdelay', 'adv', ['Empfangsverzögerung (Versuch)', 'Receive delay (experimental)'], { 0: ['aus (Vorgabe)', 'off (default)'], 3: ['3'], 5: ['5'], 10: ['10'], 20: ['20'] }],
+    ['agc.reset.interval', 'adv', ['Verstärkungsregelung zurücksetzen', 'Reset gain control'], { 0: ['aus (Vorgabe)', 'off (default)'], 120: ['alle 2 min', 'every 2 min'], 300: ['alle 5 min', 'every 5 min'], 500: ['alle 8 min', 'every 8 min'], 1000: ['alle 17 min', 'every 17 min'] }],
+  ];
+  function svRenderSettings(el, x) {
+    const cfg = x.cfg || {}, L = a => (EN && a[1]) || a[0];
+    for (const grp of ['beh', 'adv']) {
+      const box = el.querySelector('.sv-' + grp), rows = SV_SET.filter(r => r[1] === grp && cfg[r[0]] != null);
+      if (box.dataset.keys !== rows.map(r => r[0]).join(',')) {
+        box.dataset.keys = rows.map(r => r[0]).join(',');
+        box.innerHTML = rows.map(([k, , lbl, opts]) => `<label class="field sv-set"><span>${esc(L(lbl))}</span><select data-svset="${k}">`
+          + Object.entries(opts).map(([v, t]) => `<option value="${v}">${esc(L(t))}</option>`).join('') + '</select></label>').join('');
+      }
+      box.querySelectorAll('select[data-svset]').forEach(sel => {
+        if (document.activeElement === sel) return;
+        const v = cfg[sel.dataset.svset];
+        if (![...sel.options].some(o => o.value === v)) sel.insertAdjacentHTML('beforeend', `<option value="${esc(v)}" disabled>${esc(v)} (${EN ? 'set on the node' : 'am Node eingestellt'})</option>`);
+        sel.value = v;
+      });
+      if (grp === 'adv') el.querySelector('.sv-advbox').hidden = !rows.length;
+    }
+    // Funk: nur anzeigen; wechseln nur zwischen den beiden Profilen
+    const rep = cfg.repeat == null ? '' : (cfg.repeat === 'on' ? (EN ? 'relays packets of other nodes (repeater function): on' : 'leitet Pakete anderer Nodes weiter (Repeater-Funktion): an')
+      : (EN ? 'relays packets of other nodes: off' : 'leitet Pakete anderer Nodes weiter: aus'));
+    const duty = cfg.dutycycle != null ? (EN ? `airtime share ${cfg.dutycycle} %` : `Sendeanteil ${cfg.dutycycle} %`) : cfg.af != null ? `airtime factor ${cfg.af}` : '';
+    el.querySelector('.sv-radio').textContent = [x.freq_mhz ? `${String(x.freq_mhz).replace('.', DS)} MHz · ${String(x.bw_khz).replace('.', DS)} kHz · SF${x.sf} · CR${x.cr}` : '',
+      x.tx_power != null ? `${x.tx_power} dBm` : '', duty, rep].filter(Boolean).join(' · ');
+    const ps = el.querySelector('.sv-prof');
+    if (document.activeElement !== ps) ps.value = x.profile || '';
+    const rc = x.radio_check, rcEl = el.querySelector('.sv-radio-check');
+    rcEl.className = 'hint sv-radio-check' + (rc && rc.state === 'deaf' ? ' warn-text' : '');
+    rcEl.textContent = !rc ? '' : rc.state === 'pending' ? (EN ? 'After the radio change: waiting for the first packets (up to 10 min) …' : 'Nach dem Funkwechsel: warte auf die ersten Pakete (bis zu 10 min) …')
+      : rc.state === 'ok' ? (EN ? '✓ After the radio change the node hears the mesh.' : '✓ Nach dem Funkwechsel hört der Node das Mesh.')
+      : (EN ? '⚠ After the radio change the node heard nothing for 10 minutes – the other nodes probably use the other profile. Switch back?' : '⚠ Nach dem Funkwechsel hat der Node 10 Minuten lang nichts gehört – die anderen Nodes haben wohl das andere Profil. Zurückstellen?');
+    const fi = cfg['flood.advert.interval'];
+    el.querySelector('.sv-adv-hint').textContent = EN
+      ? `“Send advert” goes across the whole mesh and costs airtime on every repeater – only needed after a change (name, position)${fi && fi !== '0' ? `; otherwise the node announces itself every ${fi} h by itself` : ''}.`
+      : `„Advert versenden“ geht übers ganze Mesh und kostet bei jedem Repeater Sendezeit – nur nach einer Änderung nötig (Name, Position)${fi && fi !== '0' ? `, sonst meldet sich der Node alle ${fi} h von selbst` : ''}.`;
+  }
+  // Position auf der Karte wählen (1.8.129): Klick setzt die Markierung, Genauigkeit wählbar
+  async function svMapOpen(el) {
+    const box = el.querySelector('.sv-mapbox'), n = el.querySelector('.sv-note');
+    box.hidden = false;
+    try { await loadLeaflet(); } catch (e) { box.hidden = true; note(n, EN ? 'The map needs internet (map tiles) – not reachable.' : 'Die Karte braucht Internet (Kartenkacheln) – nicht erreichbar.', true); return; }
+    if (!el._map) {
+      const st = (lastMeshServers || []).find(s => (s.key || s.port) === el.dataset.key) || {};
+      const c = st.lat != null ? [st.lat, st.lon] : [51, 10];
+      el._map = L.map(el.querySelector('.sv-map')).setView(c, st.lat != null ? 12 : 6);
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18, attribution: '© OpenStreetMap' }).addTo(el._map);
+      if (st.lat != null) el._mark = L.marker(c).addTo(el._map);
+      el._map.on('click', e => { el._pick = e.latlng; if (el._mark) el._mark.setLatLng(e.latlng); else el._mark = L.marker(e.latlng).addTo(el._map);
+        el.querySelector('[data-sv="pos-set"]').disabled = false; });
+    }
+    setTimeout(() => el._map.invalidateSize(), 50);
+  }
   async function meshServerAction(el, what, val) {
     const key = el.dataset.key, n = el.querySelector('.sv-note');
     const body = { key, ...({ name: { cmd: 'name', name: el.querySelector('.sv-name').value.trim() }, 'pos-loc': { cmd: 'position', where: 'locator' },
       'pos-none': { cmd: 'position', where: 'none' }, owner: { cmd: 'owner_info', text: el.querySelector('.sv-owner').value },
       pw: { cmd: 'guest_password', password: (el.querySelector('.sv-pw') || {}).value || '' }, ro: { cmd: 'read_only', on: !!val },
-      advert: { cmd: 'advert' }, acl: { cmd: 'acl' }, reboot: { cmd: 'reboot' },
+      advert: { cmd: 'advert' }, acl: { cmd: 'acl' }, reboot: { cmd: 'reboot' }, clear_stats: { cmd: 'clear_stats' },
+      set: { cmd: 'set', key_name: (val || {}).key, value: (val || {}).value }, profile: { cmd: 'radio_profile', profile: val },
+      'pos-set': { cmd: 'position', where: 'map', lat: (el._pick || {}).lat, lon: (el._pick || {}).lng, precision: (el.querySelector('.sv-prec') || {}).value },
       post: { cmd: 'post', text: ((el.querySelector('.sv-post') || {}).value || '').trim() } }[what]) };
+    if (what === 'pos-map') { svMapOpen(el); return; }
+    if (what === 'pos-cancel') { el.querySelector('.sv-mapbox').hidden = true; return; }
+    if (what === 'profile') {
+      const lbl = el.querySelector('.sv-prof').selectedOptions[0].textContent;
+      if (!confirm(EN ? `Switch the radio to ${lbl}? The node restarts. If the other nodes of your mesh use a different profile, it hears nobody afterwards – Hesperos checks this for 10 minutes.`
+        : `Funk auf ${lbl} umstellen? Der Node startet neu. Haben die anderen Nodes deines Netzes ein anderes Profil, hört er danach niemanden mehr – Hesperos prüft das 10 Minuten lang.`)) { loadMesh(); return; }
+    }
     if (what === 'reboot' && !confirm(EN ? 'Restart the server now? It is back in a few seconds.' : 'Server jetzt neu starten? Er ist in ein paar Sekunden wieder da.')) return;
     if (what === 'pw' && !body.password && !confirm(EN ? 'Remove the guest password? Then everyone can log in and write.' : 'Gast-Passwort entfernen? Dann kann sich jeder anmelden und schreiben.')) return;
     note(n, EN ? 'sending to the server …' : 'an den Server …');
@@ -3598,7 +3692,9 @@
              || `<tr><td colspan="2" class="muted">${EN ? 'nobody' : 'niemand'}</td></tr>`) + '</tbody></table>';
         n.textContent = '';
       } else {
-        note(n, '✓ ' + (what === 'post' ? (EN ? 'posted – appears with the members in a few seconds' : 'gepostet – erscheint bei den Mitgliedern in ein paar Sekunden') : what === 'reboot' ? (EN ? 'restarting' : 'startet neu') : (EN ? 'done' : 'erledigt')));
+        note(n, '✓ ' + (what === 'post' ? (EN ? 'posted – appears with the members in a few seconds' : 'gepostet – erscheint bei den Mitgliedern in ein paar Sekunden') : what === 'reboot' ? (EN ? 'restarting' : 'startet neu')
+          : what === 'profile' ? (EN ? 'saved – the node restarts, checking reception for 10 minutes' : 'gespeichert – der Node startet neu, Empfang wird 10 Minuten lang geprüft') : (EN ? 'done' : 'erledigt')));
+        if (what === 'pos-set') el.querySelector('.sv-mapbox').hidden = true;
         if (what === 'post') el.querySelector('.sv-post').value = '';
         if (what === 'pw') el.querySelector('.sv-pw').value = '';
       }

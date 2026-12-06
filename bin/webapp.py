@@ -1707,6 +1707,7 @@ def mesh_overview(limit=100, before=None, nlimit=25, noffset=0, offset=0, chan="
     („dm“ = Direktnachrichten, sonst Kanalname, leer = alle außer dem schwarzen Brett)."""
     nt = []
     out = {"status": MESH.status(), "port_setting": mesh_port(), "nodes": MESH.nodes(nlimit, noffset, nt),
+           "radio_profiles": MESH.RADIO_PROFILES,
            "protected": AUTH.enabled(),                                   # private Kanäle möglich (1.8.124)
            "board": MESH.messages(50, kind="room")["messages"]}          # schwarzes Brett (Room-Server)
     adv = MESH.adverts(alimit, aoffset)                                    # empfangene Ankündigungen (1.8.58)
@@ -3070,6 +3071,9 @@ def _overview_build():
         # Schwere Teile (Stationen 24 h, Logbuch, Überflüge, Ausbreitung) nur alle 2 min (1.8.128): auf dem Pi
         # brauchten sie 5–7 s – alle 15 s neu gerechnet war das rund ein halber Prozessorkern, die Dauerwache stockte.
         slow_due = not _ov_cache.get("slow") or time.time() - _ov_cache.get("slow_t", 0) >= OV_SLOW_S
+        # 24-h-Grenze vor den schweren Teilen: MeshCore braucht sie jedes Mal (1.8.128 lag sie im schweren Block –
+        # bei jedem schnellen Durchlauf NameError, die MeshCore-Kachel verschwand, 1.8.129)
+        since = (datetime.now(timezone.utc) - timedelta(hours=24)).isoformat(timespec="seconds")
         if slow_due:
             try:                                                     # nächste 3 Überflüge aller Amateurfunk-Satelliten (1.8.95)
                 sp = sat_passes(others=True)
@@ -4503,6 +4507,15 @@ class Handler(BaseHTTPRequestHandler):
                         except Exception:
                             return self.send_json({"ok": False, "error": "Erst den eigenen Locator eintragen (Einstellungen → Station)"}, 400)
                         kw = {"lat": round(la, 5), "lon": round(lo, 5)}
+                    elif data.get("where") == "map":                 # Klick auf die Karte, Genauigkeit wählbar (1.8.129)
+                        try:
+                            la, lo = float(data.get("lat")), float(data.get("lon"))
+                        except (TypeError, ValueError):
+                            return self.send_json({"ok": False, "error": "Position fehlt"}, 400)
+                        nd = {"exact": 5, "1km": 2, "10km": 1}.get(str(data.get("precision") or ""))
+                        if nd is None or not (-90 <= la <= 90 and -180 <= lo <= 180):
+                            return self.send_json({"ok": False, "error": "Position oder Genauigkeit ungültig"}, 400)
+                        kw = {"lat": round(la, nd), "lon": round(lo, nd)}
                     else:
                         kw = {"lat": None, "lon": None}
                 elif cmd in ("name", "owner_info", "post"):
@@ -4511,12 +4524,20 @@ class Handler(BaseHTTPRequestHandler):
                     kw = {"password": str(data.get("password", ""))}
                 elif cmd == "read_only":
                     kw = {"on": bool(data.get("on"))}
-                elif cmd not in ("advert", "acl", "reboot"):
+                elif cmd == "set":                               # Verhalten/Erweitert (1.8.129)
+                    kw = {"setting": str(data.get("key_name", "")), "value": str(data.get("value", ""))}
+                elif cmd == "radio_profile":                     # Funk: nur mit Dashboard-Passwort (kritisch)
+                    if not AUTH.enabled():
+                        return self.send_json({"ok": False, "error": "Funkprofil nur mit Passwort fürs Dashboard (System → Zugang)"}, 403)
+                    kw = {"profile": str(data.get("profile", ""))}
+                elif cmd not in ("advert", "acl", "reboot", "clear_stats"):
                     return self.send_json({"ok": False, "error": "unbekannter Befehl"}, 400)
-                res = MESH.server_command(key, cmd, **kw)
+                res = MESH.server_command(key, cmd, timeout=40 if cmd == "set" else 15, **kw)
                 if cmd != "acl":                                 # Passwörter nie ins Protokoll
                     APPLOG.log("INFO" if res.get("ok") else "WARN", "mesh", "mesh_server_set" if res.get("ok") else "mesh_server_set_failed",
-                               what=cmd, **({"error": res.get("error")} if not res.get("ok") else {}))
+                               what=cmd, **({"setting": kw["setting"], "value": kw["value"]} if cmd == "set" else {}),
+                               **({"profile": kw["profile"]} if cmd == "radio_profile" else {}),
+                               **({"error": res.get("error")} if not res.get("ok") else {}))
                 return self.send_json(dict(res, status=MESH.status()), 200 if res.get("ok") else 400)
             if path == "/api/mesh/port":
                 port = str(data.get("port", "auto")).strip() or "auto"

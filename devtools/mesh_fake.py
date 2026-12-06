@@ -27,7 +27,11 @@ def contact(key, typ, name, adv, lat, lon):
 def room(m):
     """Room-Server: Text-Konsole wie die MeshCore-Firmware (Zeichen zurück, Antwort mit „  -> “)."""
     clock = int(time.time()) - 3 * 3600                      # Uhr nach Neustart ohne Akku-Uhr: 3 h nach
-    cfg = {"guest": "geheim", "ro": "off", "owner": "Tom, DO1GMT", "name": "DO1GMT Room", "lat": "49.123", "lon": "10.456"}
+    cfg = {"guest": "geheim", "ro": "off", "owner": "Tom, DO1GMT", "name": "DO1GMT Room", "lat": "49.123", "lon": "10.456",
+           # Einstellungen wie Firmware 1.17 (1.8.129); rxdelay „0.0“ und txdelay „0.50“ wie die echte Ausgabe
+           "advert.interval": "0", "flood.advert.interval": "47", "flood.max": "64", "path.hash.mode": "0",
+           "loop.detect": "off", "txdelay": "0.50", "direct.txdelay": "0.20", "rxdelay": "0.0", "agc.reset.interval": "0",
+           "repeat": "off", "dutycycle": "50", "radio": "869.618,62.5,8,8"}
     t0, buf = time.time(), b""
     while True:
         r, _, _ = select.select([m], [], [], 0.5)
@@ -49,7 +53,7 @@ def room(m):
             now = clock + int(time.time() - t0)
             g = time.gmtime(now)
             rep = {"ver": "v1.18.0 (Build: 23-Oct-2026)", "board": "Heltec V4", "get role": "> room_server",
-                   "get name": "> DO1GMT Room", "get radio": "> 869.618,62.5,8,5", "get tx": "> 22", "get lat": "> 49.123",
+                   "get name": "> DO1GMT Room", "get tx": "> 22", "get lat": "> 49.123",
                    "get lon": "> 10.456", "clock": f"{g.tm_hour:02d}:{g.tm_min:02d} - {g.tm_mday}/{g.tm_mon}/{g.tm_year} UTC",
                    "stats-core": '{"battery_mv":4980,"uptime_secs":5400,"errors":0,"queue_len":0}',
                    "stats-radio": '{"noise_floor":-110,"last_rssi":-70,"last_snr":9.25,"tx_air_secs":33,"rx_air_secs":812}',
@@ -76,6 +80,10 @@ def room(m):
                 continue
             elif cmd in ("get name", "get lat", "get lon"):
                 rep = "> " + cfg[cmd[4:]]
+            elif cmd.startswith("get ") and cmd[4:] in cfg:
+                rep = "> " + cfg[cmd[4:]]
+            elif cmd == "clear stats":
+                rep = "OK - stats reset"
             if cmd.startswith("time "):
                 v = int(cmd[5:])
                 if v > now:

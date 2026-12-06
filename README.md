@@ -779,6 +779,20 @@ the node are shown in the card's status line. Messages are kept for 90 days. The
 serial port, a notice says which command fixes it (`sudo usermod -aG dialout <user>`, then restart). *Node on USB*
 in the card switches detection off or picks a port.
 
+**Room server / repeater settings** (since 1.8.129, tab *⚙ Settings* of the card), in sections:
+- *General*: name, owner info and position. Position can be clicked on a map, sent exact or rounded to about 1 km or
+  10 km; it can also come from the locator or be left out. The map needs internet for the OpenStreetMap tiles.
+- *Radio*: frequency, bandwidth, SF, CR, TX power, airtime share and repeater function are only shown. The radio can
+  be switched between two fixed profiles (EU/UK narrow 869.618 MHz · 62.5 kHz · SF8 · CR8, EU old 869.525 MHz ·
+  250 kHz · SF11 · CR5). This needs a dashboard password and a confirmation; the node restarts, and Hesperos then
+  checks for 10 minutes whether it hears packets (`mesh_radio_ok` / `mesh_radio_deaf`).
+- *Behaviour*: advert to neighbours and advert across the mesh, from fixed choices. *Advanced*: max flood hops, ID
+  size in adverts, loop detection, relay/direct/receive delays, AGC reset. Settings the firmware does not know are
+  not shown. Every change is written at once (`set …`) and read back.
+- *Access* (room server): guest password and read-only guests, as before. The admin password is not handled.
+- *Maintenance*: send advert (with a note that it goes across the whole mesh), access list, reset statistics, restart.
+  No factory reset.
+
 **Private channels** (since 1.8.124): under *⚙ Settings → Add channel*, choose *create private channel*
 or *join private channel*. *Create* writes a random 128-bit key into the node. *Join* takes the key as
 32 hex characters or as the MeshCore app's link `meshcore://channel/add?name=…&secret=…`. Private channels carry a 🔒.

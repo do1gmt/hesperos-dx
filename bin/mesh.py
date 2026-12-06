@@ -1080,6 +1080,46 @@ _SCMDS = {}                                      # Anschluss → Auftragsschlang
 ROLES = {"room_server": "Room-Server", "repeater": "Repeater", "sensor": "Sensor"}
 
 
+# Einstellungen von Repeater/Room-Server (1.8.129): nur diese Werte, nur aus dieser Auswahl (DAU). Was die Firmware
+# nicht kennt (ältere Version), liefert bei „get“ nichts und wird im Dashboard nicht gezeigt.
+SRV_SETTINGS = {
+    "advert.interval": ("0", "60", "120", "180", "240"),              # Advert an die Nachbarn, Minuten (0 = aus)
+    "flood.advert.interval": ("0", "3", "6", "12", "24", "47", "72", "168"),   # Advert übers Mesh, Stunden
+    "flood.max": ("8", "16", "32", "64"),                             # Erweitert
+    "path.hash.mode": ("0", "1", "2"),
+    "loop.detect": ("off", "minimal", "moderate", "strict"),
+    "txdelay": ("0", "0.3", "0.5", "1", "1.5", "2"),
+    "direct.txdelay": ("0", "0.2", "0.3", "0.5", "1", "2"),
+    "rxdelay": ("0", "3", "5", "10", "20"),
+    "agc.reset.interval": ("0", "120", "300", "500", "1000"),
+}
+SRV_SHOW = ("repeat", "dutycycle", "af")                                # nur anzeigen
+# Funkprofile (feste Auswahl; Frequenz MHz, Bandbreite kHz, SF, CR) – alle im Netz brauchen dasselbe
+RADIO_PROFILES = {"eu_narrow": ("869.618", "62.5", "8", "8"), "eu_old": ("869.525", "250", "11", "5")}
+RADIO_CHECK_S = 600                                                     # so lange nach dem Wechsel hören wollen
+_RADIO_CHECK = {}                                                       # Anschluss → Kontrolle nach Funkwechsel
+
+
+def _norm(v):
+    """Zahlen einheitlich („0.50“ → „0.5“, „47.0“ → „47“), Text klein."""
+    v = str(v or "").strip()
+    try:
+        return f"{float(v):g}"
+    except ValueError:
+        return v.lower()
+
+
+def radio_profile(freq, bw, sf, cr):
+    """Welches feste Profil passt zu diesen Funkwerten? None = anders eingestellt."""
+    for k, (f, b, s_, c) in RADIO_PROFILES.items():
+        try:
+            if abs(float(freq) - float(f)) < 0.0005 and abs(float(bw) - float(b)) < 0.05 and int(sf) == int(s_) and int(cr) == int(c):
+                return k
+        except (TypeError, ValueError):
+            return None
+    return None
+
+
 class CliSession:
     def __init__(self, link, log, port):
         self.l, self.log, self.port = link, log, port
@@ -1133,7 +1173,9 @@ class CliSession:
             st.update(lat=la if (la or lo) else None, lon=lo if (la or lo) else None)
         except ValueError:
             pass
+        st["profile"] = radio_profile(st.get("freq_mhz"), st.get("bw_khz"), st.get("sf"), st.get("cr"))
         SERVERS[self.port] = st
+        self.read_settings()
         self.read_admin()
         self.clock()
         self.stats()
@@ -1157,6 +1199,17 @@ class CliSession:
             st.update(lat=la if (la or lo) else None, lon=lo if (la or lo) else None)
         except ValueError:
             pass
+
+    def read_settings(self, keys=None):
+        """Werte aus SRV_SETTINGS/SRV_SHOW lesen; unbekannte (ältere Firmware) bleiben weg."""
+        st = SERVERS[self.port]
+        cfg = st.setdefault("cfg", {})
+        for k in keys or (tuple(SRV_SETTINGS) + SRV_SHOW):
+            v = self.get(k)
+            if v is None or v.lower().startswith(("unknown", "err", "?")):
+                cfg.pop(k, None)
+            else:
+                cfg[k] = _norm(v)
 
     def raw_lines(self, text, wait=1.5):
         """Befehl, dessen Ausgabe als eigene Zeilen kommt (get acl) – alles einsammeln, was in wait s eintrifft."""
@@ -1214,11 +1267,40 @@ class CliSession:
                 return {"ok": False, "error": "Diese Firmware kann noch keine Beiträge vom Server (room.post) – MeshCore aktualisieren"}
         elif name == "acl":
             return {"ok": True, "acl": self.acl()}
+        elif name == "set":                                  # Verhalten/Erweitert (1.8.129): nur aus der Auswahl
+            k, v = str(kw.get("setting", "")), _norm(kw.get("value"))
+            if k not in SRV_SETTINGS or v not in SRV_SETTINGS[k]:
+                return {"ok": False, "error": "Wert nicht erlaubt"}
+            if k not in SERVERS[self.port].get("cfg", {}):
+                return {"ok": False, "error": "Diese Firmware kennt die Einstellung nicht"}
+            r = self.cmd(f"set {k} {v}")
+            self.read_settings((k,))
+            if ok(r) and SERVERS[self.port]["cfg"].get(k) not in (v, None):
+                return {"ok": False, "error": f"Node hat {SERVERS[self.port]['cfg'][k]} übernommen statt {v}"}
+        elif name == "radio_profile":                        # Funkprofil wechseln: speichern, neu starten, danach prüfen
+            pid = str(kw.get("profile", ""))
+            if pid not in RADIO_PROFILES:
+                return {"ok": False, "error": "unbekanntes Profil"}
+            if SERVERS[self.port].get("profile") == pid:
+                return {"ok": True, "reply": "schon eingestellt"}
+            r = self.cmd("set radio " + ",".join(RADIO_PROFILES[pid]))
+            if not ok(r):
+                return {"ok": False, "error": (r or "keine Antwort")[:160]}
+            _RADIO_CHECK[self.port] = {"profile": pid, "t": time.time(), "state": "pending"}
+            self.log("INFO", "mesh", "mesh_radio_changed", profile=pid, device=SERVERS[self.port].get("name"))
+            os.write(self.l.fd, b"reboot\r")                 # Funkwerte gelten erst nach dem Neustart
+            return {"ok": True}
+        elif name == "clear_stats":
+            r = self.cmd("clear stats")
+            if r is not None and not r.startswith(("ERR", "Err", "Unknown")):
+                r = "OK"
         elif name == "reboot":
             os.write(self.l.fd, b"reboot\r")                 # antwortet nicht; die Verbindung kommt danach neu
             return {"ok": True}
         else:
             return {"ok": False, "error": "unbekannter Auftrag"}
+        if name == "clear_stats":
+            self.stats()
         if name in ("name", "position", "owner_info", "guest_password", "read_only"):
             self.read_admin()
             for k, rr in ROOMS.items():                       # neues Passwort/Name: Companion meldet sich neu an
@@ -1262,8 +1344,30 @@ class CliSession:
         if st:
             st["time"] = _iso()
             SERVERS[self.port]["stats"] = st
+            self._radio_check(st)
             sv = SERVERS[self.port]
             _emit("server_stats", dict(st, key=sv.get("key", ""), name=sv.get("name", ""), role=sv.get("role", "")))
+
+    def _radio_check(self, st):
+        """Nach einem Funkwechsel: hört der Server in den ersten 10 min etwas? Sonst deutlich melden."""
+        rc = _RADIO_CHECK.get(self.port)
+        sv = SERVERS[self.port]
+        if not rc or "recv" not in st:
+            sv["radio_check"] = rc and {k: rc[k] for k in ("profile", "state")}
+            return
+        if rc["state"] == "pending":
+            if "base" not in rc:
+                # Ausgangswert erst nach dem Neustart (Laufzeit kürzer als seit dem Wechsel) – die Zähler beginnen bei 0
+                if st.get("uptime_secs") is None or st["uptime_secs"] <= time.time() - rc["t"] + 30:
+                    rc.update(base=st["recv"], tb=time.time())
+            elif st["recv"] > rc["base"]:
+                rc["state"] = "ok"
+                self.log("INFO", "mesh", "mesh_radio_ok", profile=rc["profile"], device=sv.get("name"))
+            elif time.time() - rc["tb"] >= RADIO_CHECK_S:
+                rc["state"] = "deaf"
+                self.log("WARN", "mesh", "mesh_radio_deaf", profile=rc["profile"], device=sv.get("name"),
+                         minutes=RADIO_CHECK_S // 60)
+        sv["radio_check"] = {k: rc[k] for k in ("profile", "state")}
 
     def loop(self, stop):
         t_stats, t_clock = time.time(), time.time()
