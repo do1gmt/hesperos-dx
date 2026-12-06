@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.8.127 – 2026-12-06
+
+- Fix overview frozen on an old state (stations and MeshCore "1 h ago", passes still "in the sky" long after they
+  ended). If one background calculation hung, no new one started. Now a calculation running longer than 90 s
+  counts as hung: it is logged with the part it hung in (`overview_stuck`, at most hourly) and replaced. An error
+  in MUF/foF2 no longer stops the whole overview. If the shown state is older than a minute, the overview says
+  "as of … min ago".
+- *Now* on the overview lists only hits from the last 3 hours (during a continuous watch it showed 13 h old ones).
+- Phone: the header could get wider than the screen (version, notice counter, status text), so the browser shrank
+  the whole page and the bottom bar lost its last button. Version and status text are now cut short instead, and
+  the bottom bar always fits. On the overview, heard stations and MeshCore nodes stand one below the other, one
+  line per entry.
+- Self-test 179 (172 adjusted).
+
 ## 1.8.126 – 2026-12-06
 
 - MeshCore: all settings now live in their own tab instead of between the messages. This is step 1 of the settings

@@ -5345,7 +5345,7 @@ try:
     assert d["heard"]["calls"] >= 1 and "T140XX" in [c["call"] for c in d["heard"]["last"]]
     assert d["mesh"] is None                                                   # ohne Node keine Kachel
     assert d["notices"]["active"] >= 0
-    assert W.overview() is d                                                   # zwischengespeichert
+    assert W.overview()["t"] == d["t"]                                         # zwischengespeichert
 finally:
     db = W.db_connect(); db.execute("DELETE FROM heard WHERE call = 'T140XX'"); db.execute("DELETE FROM peak WHERE id IN (?,?)", (pid, pint))
     db.execute("DELETE FROM scan WHERE id = ?", (sid,)); db.commit(); db.close()
@@ -6999,13 +6999,13 @@ def prop():
 W.prop_now = prop
 W._ov_cache.update(t=0.0, data=None, asked=0.0, busy=False)
 d1 = W.overview(); assert d1 and len(builds) == 1
-d2 = W.overview(); assert d2 is d1 and len(builds) == 1                            # frisch: kein Rechnen
+d2 = W.overview(); assert d2["t"] == d1["t"] and len(builds) == 1                  # frisch: kein Rechnen
 W._ov_cache["t"] -= 20; slow["s"] = 0.5
 t0 = time.time(); d3 = W.overview(); dt = time.time() - t0
-assert d3 is d1 and dt < 0.2, dt                                                    # veraltet: trotzdem sofort
+assert d3["t"] == d1["t"] and d3["age"] >= 20 and dt < 0.2, dt                    # veraltet: trotzdem sofort, mit Alter
 W.overview(); W.overview()                                                          # nicht noch einmal anstoßen
 time.sleep(1.0)
-assert len(builds) == 2 and W._ov_cache["data"] is not d1 and not W._ov_cache["busy"], builds
+assert len(builds) == 2 and W._ov_cache["data"]["t"] != d1["t"] and not W._ov_cache["busy"], builds
 # langsam: Teile im Protokoll, einmal je 10 min
 slow["s"] = 3.2; W._ov_cache["slow_logged"] = 0
 with W._ov_lock:
@@ -7252,6 +7252,52 @@ assert "addEventListener('toggle'" not in js[js.index("function wpMeshRender"):j
 srv = js[js.index("function renderMeshServers"):js.index("async function meshServerAction")]
 assert 'data-svtab="board"' in srv and 'data-svtab="set"' in srv and "'f.mesh.srvtab.' + el.dataset.key" in srv
 assert "<details" not in srv
+PY
+
+echo "== 179 Übersicht hängt nicht mehr fest; „Jetzt“ nur letzte 3 h; Handy-Kopfzeile nie breiter als der Bildschirm (1.8.127)"
+(cd bin && SRC="$SRC" timeout 120 python3 - <<'PY') && ok "hängender Lauf nach 90 s gemeldet (mit Teil) und ersetzt, Alter im Ergebnis; Fehler bei MUF/foF2 bricht die Übersicht nicht ab; nur Treffer der letzten 3 h; Kopfzeile/Leiste schrumpfen statt überzulaufen, Stationen/MeshCore untereinander" || bad "Übersicht hängt / Handy-Kopfzeile"
+import os, time, threading
+import webapp as W
+logs = []
+W.APPLOG.log = lambda *a, **k: logs.append((a, k))
+gate = threading.Event()
+orig_prop = W.prop_now
+calls = []
+def prop():
+    calls.append(1)
+    if len(calls) == 2:
+        gate.wait(30)                                     # zweiter Lauf hängt
+    if len(calls) == 3:
+        raise RuntimeError("afu.tools weg")               # dritter Lauf: Fehler darf nicht stören
+    return None
+W.prop_now = prop
+W._ov_cache.update(t=0.0, data=None, asked=0.0, busy=None, stuck_logged=0)
+d1 = W.overview(); assert len(calls) == 1
+W._ov_cache["t"] -= 30
+W.overview(); time.sleep(0.5)
+assert len(calls) == 2 and W._ov_cache["busy"]                                     # hängt
+W.overview(); time.sleep(0.2); assert len(calls) == 2                              # noch keine 90 s: warten
+W._ov_cache["busy"] -= 100                                                          # 100 s später
+d = W.overview(); time.sleep(0.8)
+assert len(calls) == 3 and W._ov_cache["data"]["t"] > d1["t"] and W._ov_cache["data"]["prop"] is None
+ev = [k for a, k in logs if a[2] == "overview_stuck"]
+assert len(ev) == 1 and ev[0]["part"] == "nach heard" or ev[0]["part"].startswith("nach "), ev
+assert not W._ov_cache["busy"]
+gate.set(); time.sleep(0.3)
+assert not W._ov_cache["busy"]                                                      # der alte Lauf räumt nichts Fremdes weg
+W.prop_now = orig_prop
+# „Jetzt“: nur letzte 3 h
+from datetime import datetime, timezone, timedelta
+now = datetime.now(timezone.utc)
+fake = [{"id": 1, "time": (now - timedelta(minutes=10)).isoformat(timespec="seconds")}, {"id": 2, "time": (now - timedelta(hours=13)).isoformat(timespec="seconds")}]
+W.list_hits = lambda p, with_total=False: fake
+W._overview_build()
+assert [h["id"] for h in W._ov_cache["data"]["hits"]] == [1]
+src = os.environ["SRC"]
+css = open(src + "/web/style.css", encoding="utf-8").read(); js = open(src + "/web/app.js", encoding="utf-8").read()
+assert ".brand-ver { min-width: 0; overflow: hidden; text-overflow: ellipsis;" in css and ".tabs-main button { min-width: 0; }" in css
+assert ".ov-heard { grid-template-columns: 1fr; gap: 1rem; }" in css
+assert "$('ovAge').hidden = !(d.age > 60);" in js and "In den letzten 3 h keine Treffer." in js
 PY
 
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt

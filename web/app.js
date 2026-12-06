@@ -1691,7 +1691,7 @@
     'webapp.sat_prio_reset': 'Satelliten-Priorität auf Grundeinstellung, Statistik gelöscht',
     'mesh.wp_map_failed': 'MeshCore-Karte an die Webseite: Fehler', 'mesh.wp_map_sent': 'MeshCore-Karte an die Webseite geschickt',
     'mesh.wp_mesh_failed': 'MeshCore an die Webseite: Fehler', 'mesh.wp_mesh_sent': 'MeshCore an die Webseite geschickt', 'webapp.wp_mesh_set': 'MeshCore an die Webseite eingestellt', 'webapp.wp_mesh_test_ok': 'MeshCore an die Webseite: Verbindung geprüft',
-    'webapp.overview_slow': 'Übersicht langsam berechnet (Teile mit Zeit)', 'webapp.overview_failed': 'Übersicht: Fehler beim Berechnen',
+    'webapp.overview_slow': 'Übersicht langsam berechnet (Teile mit Zeit)', 'webapp.overview_failed': 'Übersicht: Fehler beim Berechnen', 'webapp.overview_stuck': 'Übersicht: Berechnung hing, neu gestartet',
     'webapp.backup_deleted': 'Sicherung gelöscht',
     'wifi.wifi_back_to_main': 'WLAN: zurück zum Haupt-WLAN',
     // 1.8.53
@@ -1983,7 +1983,10 @@
     const hs = d.hits || [];
     $('ovHitList').innerHTML = hs.length ? hs.map(h => `<button type="button" class="ov-row" data-hit="${h.id}">`
       + `<span class="mono">${(h.rf_hz / 1e6).toFixed(3).replace('.', DS)} MHz</span><span>${esc(h.band || '')}${h.mode && h.mode !== 'unknown' ? ' · ' + esc(I18N.t((modes && modes[h.mode]) || h.mode)) : ''}${h.protected ? ' ★' : ''}</span>`
-      + `<span class="muted">${esc(fmtRel(h.time))}</span></button>`).join('') : '<div class="hint">Noch keine Treffer.</div>';
+      + `<span class="muted">${esc(fmtRel(h.time))}</span></button>`).join('') : `<div class="hint">${EN ? 'No hits in the last 3 h.' : 'In den letzten 3 h keine Treffer.'}</div>`;
+    // Stand der Übersicht (1.8.127): älter als 1 min = der Pi rechnet gerade nicht nach – sichtbar machen
+    $('ovAge').hidden = !(d.age > 60);
+    $('ovAge').textContent = d.age > 60 ? (EN ? `as of ${Math.round(d.age / 60)} min ago` : `Stand vor ${Math.round(d.age / 60)} min`) : '';
     // gehörte Stationen: links Rufzeichen mit Band, rechts MeshCore-Nodes
     const he = d.heard;
     $('ovCalls').textContent = he ? he.calls : '–';

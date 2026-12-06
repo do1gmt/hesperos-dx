@@ -1222,3 +1222,25 @@ table.pr-heat td.now, table.pr-heat th.now { outline: 2px solid var(--accent); o
 .mesh-settings h3.sub { margin: .2rem 0 .5rem; font-size: 1.05rem; }
 .mesh-server .sv-tabs { margin-top: .6rem; }
 @media (max-width: 600px) { .mesh-tabs .chip-set { margin-left: 0; } }
+
+/* Übersicht: Stand, wenn älter als 1 min (1.8.127) */
+.ov-head { display: flex; align-items: baseline; gap: .8rem; }
+.ov-age { color: var(--amber); font-size: .8rem; }
+/* Handy (1.8.127): Kopfzeile und untere Leiste dürfen nie breiter als der Bildschirm werden – sonst verkleinert der
+   Browser die ganze Seite. Version kürzt sich, Statustext auch; Hinweiszähler bleibt einzeilig. */
+@media (max-width: 640px) {
+  .topbar-inner { gap: .4rem; padding: .5rem .6rem; }
+  .brand { min-width: 0; flex: 0 1 auto; overflow: hidden; }
+  .brand-ver { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .notice-pill, .update-pill { flex: 0 0 auto; white-space: nowrap; }
+  .status-pill { flex: 0 1 auto; min-width: 2rem; max-width: 40%; }
+  #statusPillText { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .tabs-main button { min-width: 0; }
+}
+/* Übersicht auf dem Handy: Stationen und MeshCore untereinander, je Eintrag eine Zeile (1.8.127) */
+@media (max-width: 599px) {
+  .ov-heard { grid-template-columns: 1fr; gap: 1rem; }
+  #ovMesh::before { left: 0; right: 0; top: -.5rem; bottom: auto; border-left: 0; border-top: 2px solid var(--line); }
+  .ov-heard .ov-line { flex-wrap: nowrap; }
+  .ov-heard .ov-line > :first-child, .ov-heard #ovMeshList .ov-line > :first-child { flex: 0 1 auto; }
+}

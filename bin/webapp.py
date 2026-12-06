@@ -2994,26 +2994,37 @@ def overview():
     if _ov_cache["data"] is not None:
         if now - _ov_cache["t"] >= 15:
             _overview_refresh_bg()
-        return _ov_cache["data"]
+        return dict(_ov_cache["data"], age=round(now - _ov_cache["t"]))   # Alter: das Dashboard zeigt „Stand vor …“
     with _ov_lock:                                               # allererster Aufruf: einmal rechnen
         if _ov_cache["data"] is None:
             _overview_build()
         return _ov_cache["data"]
 
 
+OV_STUCK_S = 90
+
+
 def _overview_refresh_bg():
-    if _ov_cache.get("busy"):
-        return
-    _ov_cache["busy"] = True
+    """Im Hintergrund neu rechnen. Hängt ein Lauf (z. B. eine Abfrage ohne Antwort), blieb bis 1.8.126 „busy“
+    stehen und die Übersicht zeigte stundenlang den alten Stand. Jetzt: nach 90 s gilt der Lauf als hängend,
+    wird mit dem hängenden Teil gemeldet (höchstens stündlich) und ein neuer gestartet (1.8.127)."""
+    b = _ov_cache.get("busy")
+    if b:
+        if time.time() - b < OV_STUCK_S:
+            return
+        if time.time() - _ov_cache.get("stuck_logged", 0) > 3600:
+            _ov_cache["stuck_logged"] = time.time()
+            APPLOG.log("WARN", "webapp", "overview_stuck", part=_ov_cache.get("part") or "?", seconds=round(time.time() - b))
+    gen = _ov_cache["busy"] = time.time()
 
     def run():
         try:
-            with _ov_lock:
-                _overview_build()
+            _overview_build()
         except Exception as e:
             APPLOG.log("WARN", "webapp", "overview_failed", error=f"{type(e).__name__}: {e}"[:200])
         finally:
-            _ov_cache["busy"] = False
+            if _ov_cache.get("busy") == gen:                     # ein neuerer Lauf gehört nicht mir
+                _ov_cache["busy"] = None
     threading.Thread(target=run, daemon=True, name="overview").start()
 
 
@@ -3023,11 +3034,13 @@ def overview_warm_loop():
     while True:
         try:
             if _ov_cache["data"] is None or (time.time() - _ov_cache.get("asked", 0) < 120 and time.time() - _ov_cache["t"] >= 14):
-                with _ov_lock:
-                    _overview_build()
+                _overview_refresh_bg()
         except Exception as e:
             APPLOG.log("WARN", "webapp", "overview_failed", error=f"{type(e).__name__}: {e}"[:200])
         time.sleep(15)
+
+
+OV_HITS_H = 3
 
 
 def _overview_build():
@@ -3036,15 +3049,20 @@ def _overview_build():
     t0 = time.time()
     tm = {}
 
+    _ov_cache["part"] = "hits"
+
     def mark(name, _last=[t0]):
         n = time.time()
         tm[name] = round(n - _last[0], 2)
         _last[0] = n
+        _ov_cache["part"] = "nach " + name                     # falls der nächste Teil hängt: wo
     if True:
         out = {"t": time.time()}
         try:                                                     # wie die Liste unter Gehört → Treffer
+            # „Jetzt“ zeigt nur Treffer der letzten 3 h (1.8.127) – bei Dauerwache standen sonst 13 h alte da
+            recent = (datetime.now(timezone.utc) - timedelta(hours=OV_HITS_H)).isoformat(timespec="seconds")
             out["hits"] = [{k: h.get(k) for k in ("id", "time", "band", "rf_hz", "mode", "snr_db", "protected", "watch", "sstv_call")}
-                           for h in list_hits({"limit": 5})]
+                           for h in list_hits({"limit": 5}) if str(h.get("time") or "") >= recent]
         except Exception:
             out["hits"] = []
         mark("hits")
@@ -3101,7 +3119,10 @@ def _overview_build():
         except Exception:
             out["mesh"] = None
         mark("mesh")
-        out["prop"] = prop_now()                                 # MUF, foF2, gehörte Spanne (1.8.113)
+        try:
+            out["prop"] = prop_now()                             # MUF, foF2, gehörte Spanne (1.8.113)
+        except Exception:
+            out["prop"] = None
         mark("prop")
         try:
             import notices as NT
