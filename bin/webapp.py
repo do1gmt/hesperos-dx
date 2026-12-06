@@ -2931,7 +2931,13 @@ def next_passes(n=3, sp=None):
         if dup:                                          # derselbe Überflug (gewählt und als übriger)
             dup["planned"] = dup["planned"] or bool(x.get("planned"))
             continue
-        nx.append({k2: x.get(k2) for k2 in ("name", "aos", "los", "max_el", "norad", "planned")})
+        q = {k2: x.get(k2) for k2 in ("name", "aos", "los", "max_el", "norad", "planned", "aos_az", "los_az", "min_km")}
+        try:                                             # Frequenzen wie in der Überflugliste (1.8.131)
+            import satellites as SAT
+            q["mhz"] = [round(SAT.BY_ID[c]["center_hz"] / 1e6, 3) for c in (x.get("channels") or []) if c in SAT.BY_ID]
+        except Exception:
+            q["mhz"] = []
+        nx.append(q)
         if len(nx) == n:
             break
     return nx
@@ -3078,7 +3084,7 @@ def _overview_build():
             try:                                                     # nächste 3 Überflüge aller Amateurfunk-Satelliten (1.8.95)
                 sp = sat_passes(others=True)
                 nx = next_passes(3, sp)
-                out["sat"] = {"preview": bool(sp.get("preview")), "next": nx, "pending": bool(sp.get("others_pending")) and len(nx) < 3}
+                out["sat"] = {"preview": bool(sp.get("preview")), "next": nx, "pending": bool(sp.get("others_pending"))}
             except Exception:
                 out["sat"] = None
             mark("sat")
@@ -3135,7 +3141,9 @@ def _overview_build():
                 out["prop"] = prop_now()                         # MUF, foF2, gehörte Spanne (1.8.113)
             except Exception:
                 out["prop"] = None
-            _ov_cache.update(slow={k: out.get(k) for k in ("sat", "heard", "logbook", "prop")}, slow_t=time.time())
+            # Überflüge noch in Rechnung: beim nächsten Durchlauf (15 s) nochmal, nicht 2 min den halben Stand zeigen
+            _ov_cache.update(slow={k: out.get(k) for k in ("sat", "heard", "logbook", "prop")},
+                             slow_t=time.time() - (OV_SLOW_S if (out.get("sat") or {}).get("pending") else 0))
         else:
             out["prop"] = _ov_cache["slow"].get("prop")
         mark("prop")
@@ -3208,7 +3216,11 @@ def _other_passes(skip, st):
                 _sat_other["running"] = False
         threading.Thread(target=run, daemon=True).start()
     now = time.time()
-    data = _sat_other["data"] if _sat_other["key"] == key else []
+    # 1.8.131: auch nach einer Änderung (Horizont, Auswahl) die bisherige Rechnung zeigen, bis die neue fertig ist –
+    # vorher war die Liste solange leer und die Übersicht zeigte mal alle, mal nur die gewählten Satelliten
+    data = _sat_other["data"] or []
+    if _sat_other["key"] and _sat_other["key"][0] != key[0]:
+        data = [p for p in data if p.get("norad") not in skip]       # inzwischen gewählte nicht doppelt
     return [p for p in data if now - 12 * 3600 < p["los"] and p["aos"] < now + 24 * 3600], not fresh
 
 

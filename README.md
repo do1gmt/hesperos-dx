@@ -779,7 +779,8 @@ the node are shown in the card's status line. Messages are kept for 90 days. The
 serial port, a notice says which command fixes it (`sudo usermod -aG dialout <user>`, then restart). *Node on USB*
 in the card switches detection off or picks a port.
 
-**Notice board clean-up** (since 1.8.130): tick posts and *Delete selected*, or *Delete all*. This removes them
+**Notice board clean-up** (since 1.8.130): press *🧹 Tidy up* above the list, then click posts (the whole row
+selects, marked red) and *Delete selected*, or *Delete all*; *✓ Done* ends it. This removes them
 from the Pi's list only; the room server and the members keep them, MeshCore cannot delete there. A fingerprint of
 each deleted post (no text) stops it from coming back when the server sends it again after a new login.
 

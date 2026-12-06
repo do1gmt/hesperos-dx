@@ -1261,3 +1261,25 @@ table.pr-heat td.now, table.pr-heat th.now { outline: 2px solid var(--accent); o
 .mesh-tabs .chip.on .n { background: var(--accent); color: var(--accent-ink); }
 .mesh-tabs .chip-set { color: var(--muted); }
 .sv-selcol { width: 2rem; text-align: center; } .sv-delrow { align-items: center; margin-top: .5rem; } .sv-delrow .hint { flex: 1 1 18rem; }
+
+/* Nächste Überflüge wie die Überflugliste (1.8.131): vier Spalten, auf dem Handy zwei */
+#ovPassList { display: grid; grid-template-columns: minmax(0, 1fr) max-content max-content max-content; column-gap: 1rem; row-gap: .15rem; align-content: stretch; }
+#ovPassList .ov-pass { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; gap: .2rem 1rem; align-items: start; padding: .5rem .6rem; }
+#ovPassList > .ov-sub { grid-column: 1 / -1; }
+.ov-pass > div { display: flex; flex-direction: column; min-width: 0; }
+.ov-pass > div > b, .ov-pass > div > span { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ov-pass > div > small { font-size: .75rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ov-pass > div > small.teal { color: var(--teal); }
+.ov-pass .ovp-rec { text-align: right; font-size: .8rem; }
+.ov-pass.ov-pass-sel .ovp-sat b { color: var(--teal); }
+.ov-pass.ov-pass-now { outline: 1px solid var(--teal); outline-offset: -1px; }
+@media (max-width: 599px) { #ovPassList { grid-template-columns: minmax(0, 1fr) max-content; } .ov-pass .ovp-rec { text-align: left; } }
+
+/* Aufräumen am schwarzen Brett (1.8.131): Häkchen und Löschknöpfe nur im Modus „Aufräumen“, gewählte Zeile markiert */
+.sv-boardhead { display: flex; align-items: center; gap: .8rem; justify-content: space-between; }
+.sv-boardhead .sv-login { margin: 0; }
+.mesh-server:not(.sv-editing) .sv-selcol, .mesh-server:not(.sv-editing) .sv-delrow { display: none; }
+.mesh-server.sv-editing .sv-edit { border-color: var(--accent); color: var(--accent); }
+.mesh-server.sv-editing .sv-board tr { cursor: pointer; }
+.mesh-board tr.row-sel td { background: color-mix(in srgb, var(--red) 18%, transparent); }
+.mesh-board tr.row-sel td:first-child { box-shadow: inset 3px 0 0 var(--red); }

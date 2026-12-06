@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.8.131 – 2026-12-06
+
+- Overview *Next passes* now looks like the pass list under *Reception → Satellites*: satellite with frequency, time
+  window with "in …" / "in the sky now", elevation with direction and distance, and whether it is recorded.
+- Fix the tile showing sometimes all satellites and sometimes only the selected ones, sometimes with other times.
+  After a change (horizon, minimum elevation, selection, priorities) the other satellites are recalculated in the
+  background. Until 1.8.130 their list was empty meanwhile, and the overview kept that half state for 2 minutes. Now
+  the previous calculation stays visible until the new one is ready (without satellites selected meanwhile), and
+  the overview asks again after 15 s while it runs.
+- Notice board: the tick boxes and delete buttons only appear after *🧹 Tidy up* (button above the list, *✓ Done*
+  ends it and clears the selection). In this mode a click anywhere on a row selects it, and selected rows are
+  highlighted in red.
+- Self-test 182.
+
 ## 1.8.130 – 2026-12-06
 
 - Notice board: tick posts and delete them, or delete all at once (with confirmation). They are removed from the Pi's

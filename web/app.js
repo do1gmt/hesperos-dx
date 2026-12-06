@@ -1965,10 +1965,18 @@
     // nächste Überflüge (1.8.95): die nächsten 3 aller Amateurfunk-Satelliten – gewählte (werden aufgenommen) farbig
     const now = Date.now() / 1000, sat = d.sat, ps = (sat && sat.next) || [];
     const hm = t => tfmt(new Date(t * 1000).toISOString(), { date: false });
-    $('ovPassList').innerHTML = ps.length ? ps.map(n => `<div class="ov-pass"><b class="${n.planned ? 'teal' : ''} no-i18n">${esc(n.name.split(' (')[0])}</b>`
-      + `<span class="ov-when">${n.aos <= now ? (n.planned && !sat.preview ? 'läuft' : 'am Himmel') : esc(ovRel(n.aos))}</span>`
-      + `<span class="ov-det">${EN ? 'max.' : 'höchstens'} ${Math.round(n.max_el)}° · ${esc(tfmt(new Date(n.aos * 1000).toISOString(), { date: 'auto', label: false }))}–${esc(hm(n.los))} · ${Math.round((n.los - n.aos) / 60)} min</span></div>`).join('')
-      + (ps.some(n => !n.planned) ? `<span class="ov-sub">${EN ? 'coloured: recorded · grey: not selected' : 'farbig: wird aufgenommen · grau: nicht gewählt'}</span>` : '')
+    // wie die Überflugliste unter Empfang → Satelliten (1.8.131): Name und Frequenz · Zeit und „in …“ · Höhe, Richtung,
+    // Entfernung · Aufnahme
+    const DSn = v => Number(v).toFixed(3).replace('.', DS);
+    $('ovPassList').innerHTML = ps.length ? ps.map(n => {
+      const live = n.aos <= now, rec = n.planned && !sat.preview;
+      const when = live ? (rec ? (EN ? 'recording now' : 'wird gerade aufgenommen') : (EN ? 'in the sky now' : 'gerade am Himmel')) : ovRel(n.aos);
+      return `<div class="ov-pass${live ? ' ov-pass-now' : ''}${n.planned ? ' ov-pass-sel' : ''}">`
+        + `<div class="ovp-sat"><b class="no-i18n">${esc(n.name)}</b><small class="no-i18n">${(n.mhz || []).map(DSn).join(' + ')}${(n.mhz || []).length ? ' MHz' : ''}</small></div>`
+        + `<div class="ovp-time"><span>${esc(tfmt(new Date(n.aos * 1000).toISOString(), { date: 'auto', label: false }))}–${esc(hm(n.los))}</span><small class="${live ? 'teal' : ''}">${esc(when)}</small></div>`
+        + `<div class="ovp-el"><span>${Math.round(n.max_el)}°</span><small>${n.aos_az != null ? `${n.aos_az}°→${n.los_az}°` : ''}${n.min_km ? ` · ↓ ${Number(n.min_km).toLocaleString(I18N.locale)} km` : ''}</small></div>`
+        + `<div class="ovp-rec"><span class="${rec ? 'ok' : 'muted'}">${rec ? (EN ? 'recorded' : 'wird aufgenommen') : n.planned ? (EN ? 'preview only' : 'nur Vorschau') : (EN ? 'not selected' : 'nicht ausgewählt')}</span></div></div>`;
+    }).join('') + (sat.pending ? `<span class="ov-sub">${EN ? 'updating the other satellites …' : 'die übrigen Satelliten werden neu berechnet …'}</span>` : '')
       : `<span class="ov-sub">${!sat ? 'Satelliten nicht verfügbar' : sat.pending ? 'wird berechnet …' : 'kein Überflug geplant'}</span>`;
     $('ovPassNote').hidden = !(sat && sat.preview && ps.some(n => n.planned));
     // Ausbreitung (1.8.113): MUF und foF2 von afu.tools, dazu gemessen – auf welchen Kurzwellenbändern in 1 h etwas dekodiert wurde
@@ -3503,7 +3511,7 @@
             <p class="hint sv-adv-hint"></p>
             <div class="sv-acl"></div>
           </div>
-          ${room ? `<div data-svpane="board"><p class="hint sv-login"></p>
+          ${room ? `<div data-svpane="board"><div class="sv-boardhead"><p class="hint sv-login"></p><button type="button" class="btn btn-small sv-edit" aria-pressed="false">🧹 ${EN ? 'Tidy up' : 'Aufräumen'}</button></div>
           <div class="table-wrap"><table class="table mesh-board"><thead><tr><th class="sv-selcol"><input type="checkbox" class="sv-selall" title="${EN ? 'select all' : 'alle auswählen'}" aria-label="${EN ? 'select all' : 'alle auswählen'}"></th><th>${EN ? 'Time' : 'Zeit'} (<span class="tzl">UTC</span>)</th><th>${EN ? 'Author' : 'Von'}</th><th>${EN ? 'Post' : 'Beitrag'}</th></tr></thead><tbody class="sv-board"></tbody></table></div>
           <div class="actions sv-delrow"><button type="button" class="btn btn-danger" data-sv="del-sel" disabled>${EN ? 'Delete selected' : 'Ausgewählte löschen'}</button><button type="button" class="btn btn-danger" data-sv="del-all">${EN ? 'Delete all' : 'Alle löschen'}</button>
             <span class="hint">${EN ? 'Deletes only from the Pi’s list – on the room server and with the members the posts stay (MeshCore cannot delete them there).' : 'Löscht nur aus der Liste des Pi – auf dem Room-Server und bei den Mitgliedern bleiben die Beiträge (dort kann MeshCore nicht löschen).'}</span></div>
@@ -3533,9 +3541,23 @@
             b.textContent = (EN ? 'Delete selected' : 'Ausgewählte löschen') + (el._sel.size ? ` (${el._sel.size})` : ''); };
           el._selUpd = upd;
           el.querySelector('.sv-board').addEventListener('change', e => { const c = e.target.closest('[data-pid]'); if (!c) return;
-            if (c.checked) el._sel.add(Number(c.dataset.pid)); else el._sel.delete(Number(c.dataset.pid)); upd(); });
+            if (c.checked) el._sel.add(Number(c.dataset.pid)); else el._sel.delete(Number(c.dataset.pid));
+            c.closest('tr').classList.toggle('row-sel', c.checked); upd(); });
+          // Aufräumen (1.8.131): Häkchen und Löschknöpfe erst nach „Aufräumen“; im Modus wählt ein Klick die ganze Zeile
+          el.querySelector('.sv-board').addEventListener('click', e => {
+            if (!el.classList.contains('sv-editing') || e.target.closest('input, a, button')) return;
+            const c = e.target.closest('tr') && e.target.closest('tr').querySelector('[data-pid]'); if (!c) return;
+            c.checked = !c.checked; c.dispatchEvent(new Event('change', { bubbles: true })); });
+          el.querySelector('.sv-edit').addEventListener('click', () => {
+            const on = !el.classList.contains('sv-editing');
+            el.classList.toggle('sv-editing', on);
+            const b = el.querySelector('.sv-edit'); b.setAttribute('aria-pressed', on ? 'true' : 'false');
+            b.textContent = on ? (EN ? '✓ Done' : '✓ Fertig') : `🧹 ${EN ? 'Tidy up' : 'Aufräumen'}`;
+            if (!on) { el._sel.clear(); el.querySelectorAll('.sv-board [data-pid]').forEach(c => { c.checked = false; c.closest('tr').classList.remove('row-sel'); });
+              el.querySelector('.sv-selall').checked = false; upd(); } });
           el.querySelector('.sv-selall').addEventListener('change', e => { el.querySelectorAll('.sv-board [data-pid]').forEach(c => {
-            c.checked = e.target.checked; if (c.checked) el._sel.add(Number(c.dataset.pid)); else el._sel.delete(Number(c.dataset.pid)); }); upd(); });
+            c.checked = e.target.checked; c.closest('tr').classList.toggle('row-sel', c.checked);
+            if (c.checked) el._sel.add(Number(c.dataset.pid)); else el._sel.delete(Number(c.dataset.pid)); }); upd(); });
         }
       }
       const t = x.stats || {}, c = x.clock || {};
@@ -3572,7 +3594,9 @@
       el._selUpd();
       el.querySelector('.sv-delrow').hidden = !posts.length;
       el.querySelector('.sv-selall').checked = posts.length > 0 && posts.every(m => el._sel.has(m.id));
-      el.querySelector('.sv-board').innerHTML = posts.map(m => `<tr${m.id > hl ? ' class="row-new"' : ''}><td class="sv-selcol"><input type="checkbox" data-pid="${m.id}"${el._sel.has(m.id) ? ' checked' : ''} aria-label="${EN ? 'select' : 'auswählen'}"></td><td class="mono-num">${fmtTime(m.time)}</td><td><b class="no-i18n">${esc(m.sender || '?')}</b></td><td class="wrap no-i18n">${esc(m.text)}</td></tr>`).join('')
+      el.querySelector('.sv-edit').hidden = !posts.length;
+      if (!posts.length) el.classList.remove('sv-editing');
+      el.querySelector('.sv-board').innerHTML = posts.map(m => `<tr class="${m.id > hl ? 'row-new' : ''}${el._sel.has(m.id) ? ' row-sel' : ''}"><td class="sv-selcol"><input type="checkbox" data-pid="${m.id}"${el._sel.has(m.id) ? ' checked' : ''} aria-label="${EN ? 'select' : 'auswählen'}"></td><td class="mono-num">${fmtTime(m.time)}</td><td><b class="no-i18n">${esc(m.sender || '?')}</b></td><td class="wrap no-i18n">${esc(m.text)}</td></tr>`).join('')
         || `<tr><td colspan="4" class="muted">${EN ? 'No posts yet.' : 'Noch keine Beiträge.'}</td></tr>`;
     }
   }

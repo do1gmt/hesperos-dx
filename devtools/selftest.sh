@@ -7405,5 +7405,36 @@ assert "confirm(" in js[js.index("what === 'del-sel' || what === 'del-all'"):js.
 assert ".mesh-tabs .chip.on { background: none; color: var(--text); border-bottom-color: var(--accent); }" in css and ".mesh-tabs .chip-set { margin-left: auto; }" not in css
 PY
 
+echo "== 182 Nächste Überflüge wie unter Empfang → Satelliten, auch während neu gerechnet wird; Brett aufräumen erst auf Knopfdruck (1.8.131)"
+(cd bin && SRC="$SRC" timeout 60 python3 - <<'PY') && ok "Übersicht bekommt Frequenz, Richtung und Entfernung; nach einer Änderung bleibt die bisherige Rechnung der übrigen Satelliten sichtbar (ohne inzwischen gewählte), statt kurz nur die gewählten zu zeigen; solange gerechnet wird, fragt die Übersicht nach 15 s neu; Kachel mit vier Spalten wie die Liste" || bad "Überflüge Übersicht"
+import os, time
+import webapp as W
+import satellites as SAT
+n = time.time()
+cid = next(iter(SAT.BY_ID))
+sp = {"passes": [{"name": "A", "aos": n + 600, "los": n + 900, "max_el": 40, "norad": 1, "status": "planned", "channels": [cid], "aos_az": 10, "los_az": 200, "min_km": 900}],
+      "others": [{"name": "B", "aos": n - 60, "los": n + 300, "max_el": 50, "norad": 2, "channels": [], "aos_az": 300, "los_az": 120, "min_km": 1400}]}
+nx = W.next_passes(3, sp)
+assert [x["name"] for x in nx] == ["B", "A"] and nx[1]["mhz"] == [round(SAT.BY_ID[cid]["center_hz"] / 1e6, 3)] and nx[0]["aos_az"] == 300 and nx[0]["min_km"] == 1400
+# übrige Satelliten: bisherige Rechnung bleibt, bis die neue fertig ist
+W._sat_other.update(key=((5, 7), "JN59", "{}"), t=time.time(), running=True,
+                    data=[{"norad": 5, "aos": n + 100, "los": n + 400}, {"norad": 9, "aos": n + 200, "los": n + 500}])
+st = {"my_locator": "JN59"}
+orig = SAT.sat_limits; SAT.sat_limits = lambda s: {"h": 10}                              # Horizont geändert → neuer Schlüssel
+data, pending = W._other_passes({5}, st)
+assert pending and [p["norad"] for p in data] == [9], data                                 # 5 inzwischen gewählt: nicht doppelt
+SAT.sat_limits = orig
+wa = open("webapp.py", encoding="utf-8").read()
+assert '"pending": bool(sp.get("others_pending"))}' in wa and "slow_t=time.time() - (OV_SLOW_S if (out.get(\"sat\") or {}).get(\"pending\") else 0)" in wa
+src = os.environ["SRC"]
+js = open(src + "/web/app.js", encoding="utf-8").read(); css = open(src + "/web/style.css", encoding="utf-8").read()
+for c in ("ovp-sat", "ovp-time", "ovp-el", "ovp-rec"):
+    assert c in js, c
+assert "grid-template-columns: subgrid" in css
+# schwarzes Brett: Häkchen und Löschen erst nach „Aufräumen“, gewählte Zeile markiert, Klick auf die Zeile wählt
+assert ".mesh-server:not(.sv-editing) .sv-selcol, .mesh-server:not(.sv-editing) .sv-delrow { display: none; }" in css
+assert ".mesh-board tr.row-sel td {" in css and "classList.toggle('row-sel', c.checked)" in js and "el.classList.toggle('sv-editing', on)" in js
+PY
+
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi
