@@ -1213,3 +1213,12 @@ table.pr-heat td.now, table.pr-heat th.now { outline: 2px solid var(--accent); o
 @media (prefers-reduced-motion: reduce) {
   .btn.busy::after, button.busy::after, .save-note.busy::before, .ov-loading .ov-tile:not(#ovTPi) h3::after { animation-duration: 6s; }
 }
+
+/* ⚙ Einstellungen als eigener Reiter (1.8.126) */
+.mesh-tabs .chip-set { margin-left: auto; }
+#panel-mesh.mesh-set-mode #meshCompose { display: none; }
+.mesh-settings > .mesh-sec, .mesh-settings > section { border-top: 1px solid var(--line, #334155); padding-top: .6rem; margin-top: .8rem; }
+.mesh-settings > .mesh-sec:first-child { border-top: 0; margin-top: .2rem; }
+.mesh-settings h3.sub { margin: .2rem 0 .5rem; font-size: 1.05rem; }
+.mesh-server .sv-tabs { margin-top: .6rem; }
+@media (max-width: 600px) { .mesh-tabs .chip-set { margin-left: 0; } }

@@ -771,15 +771,15 @@ in that channel with `@[name]`. *Send advert* sends the node's advert to its dir
 front). Every send is logged. Messages that cannot be decoded (another key, binary data) are shown as
 *(not readable)* instead of garbled characters.
 
-Apart from that nothing is sent into the mesh; the node decodes, the Pi just reads a few bytes. *Node configuration* (the button right below the
-status line of the card) changes the node's name, its position (approximately from your locator – the centre of the 6-character square –
+Apart from that nothing is sent into the mesh; the node decodes, the Pi just reads a few bytes. *⚙ Settings* (its own tab next to *Messages · Heard nodes · Adverts*,
+since 1.8.126 – connection, node, channels, answer bot and website, kept apart from the content) changes the node's name, its position (approximately from your locator – the centre of the 6-character square –
 or none) and the public #channels it listens to; the Pi keeps the node's clock right (when connecting and daily,
 if it is more than 10 s off). The radio settings stay as they are. Battery, uptime, noise floor and airtime of
 the node are shown in the card's status line. Messages are kept for 90 days. The card stays hidden on a Pi without a node. If the Pi may not open the
 serial port, a notice says which command fixes it (`sudo usermod -aG dialout <user>`, then restart). *Node on USB*
 in the card switches detection off or picks a port.
 
-**Private channels** (since 1.8.124): under *Node configuration → Add channel*, choose *create private channel*
+**Private channels** (since 1.8.124): under *⚙ Settings → Add channel*, choose *create private channel*
 or *join private channel*. *Create* writes a random 128-bit key into the node. *Join* takes the key as
 32 hex characters or as the MeshCore app's link `meshcore://channel/add?name=…&secret=…`. Private channels carry a 🔒.
 Whether a channel is private is decided by its key: if the key is neither the one of *Public* nor derived from

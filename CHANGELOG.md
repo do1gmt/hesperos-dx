@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.8.126 – 2026-12-06
+
+- MeshCore: all settings now live in their own tab instead of between the messages. This is step 1 of the settings
+  rework; no new functions yet.
+  - The companion card gets a tab *⚙ Settings* next to *Messages · Heard nodes · Adverts*. It holds connection
+    (node on USB), node (name, position, channels), answer bot and *Send to the website*. These are sections now,
+    not fold-outs. While the tab is open, the write box is hidden.
+  - A room server card gets the tabs *Notice board | ⚙ Settings*. A repeater shows its settings directly.
+  - The chosen tab is remembered in the view profile (per device for room servers).
+- Self-test 178.
+
 ## 1.8.125 – 2026-12-06
 
 - Fix Nextcloud backup failing at the very end with "\".part\" is a forbidden file type … 400 Bad Request". The upload

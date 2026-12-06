@@ -4196,7 +4196,7 @@ assert M.command("name", name="x")["error"] in ("Kein Node verbunden", "Node ant
 assert hashlib.sha256(b"#bayern").digest()[:16] and "hashlib.sha256(n.encode(\"utf-8\")).digest()[:16]" in (Path(sys.argv[1]) / "bin" / "mesh.py").read_text()
 src = Path(sys.argv[1]); wa = (src / "bin" / "webapp.py").read_text(); html = (src / "web" / "index.html").read_text(); js = (src / "web" / "app.js").read_text()
 assert 'if path == "/api/mesh/cmd":' in wa and 'where == "locator"' in wa and "[:6]" in wa
-assert '<summary>Konfiguration Node</summary>' in html and html.index('id="meshSetup"') < html.index('id="meshMsgs"') and html.index('id="meshState"') < html.index('id="meshSetup"')
+assert '<h3 class="sub">Node</h3>' in html and html.index('id="meshMsgs"') < html.index('id="meshSetup"') and html.index('id="meshState"') < html.index('id="meshSetup"')   # 1.8.126: im Reiter ⚙
 assert 'id="meshSetup"' in html and 'id="meshChanAdd"' in html and "post('/api/mesh/cmd', body)" in js and "'mesh_clock_set': 'Mesh: Uhr des Nodes gestellt'" in js
 PY
 pkill -f "mesh_fake.py $MF" 2>/dev/null; rm -rf "$MF"
@@ -4276,8 +4276,8 @@ assert not M.server_command(k, "post", text="")["ok"] and M.server_command("0000
 stop[0] = True
 src = Path(sys.argv[1]); wa = (src / "bin" / "webapp.py").read_text(); js = (src / "web" / "app.js").read_text()
 assert 'if path == "/api/mesh/server":' in wa and "Passwörter nie ins Protokoll" in wa and '"board": MESH.messages(50, kind="room")' in wa
-assert "'Konfiguration Room-Server' : 'Konfiguration Repeater'" in js and "'Advert versenden'" in js and "Verwalten" not in js and "Ankündigung senden" not in js
-t = js[js.index("function renderMeshServers"):]; assert t.index('<details class="mesh-setup">') < t.index("sv-board") < t.index('class="save-note sv-note"')
+assert 'data-svtab="set"' in js and "'Advert versenden'" in js and "Verwalten" not in js and "Ankündigung senden" not in js
+t = js[js.index("function renderMeshServers"):]; assert t.index('data-svpane="set"') < t.index("sv-board") < t.index('class="save-note sv-note"')   # 1.8.126: Reiter
 assert "function renderMeshServers(" in js and "post('/api/mesh/server', body)" in js
 assert "mesh_room" in ST.EVENTS
 PY
@@ -4967,7 +4967,7 @@ from pathlib import Path
 src = Path(sys.argv[1])
 html, js, prefs, head = ((src / f).read_text() for f in ("web/index.html", "web/app.js", "web/prefs.js", "devtools/publish_head.sh"))
 mesh = html[html.index('id="panel-mesh"'):html.index('id="panel-meshsrv"')]
-assert mesh.count("data-meshtab=") == 3 and mesh.count("data-meshpane=") == 3
+assert mesh.count("data-meshtab=") == 4 and mesh.count("data-meshpane=") == 4      # 1.8.126: + ⚙ Einstellungen
 assert '<h3 class="sub">Gehörte Nodes</h3>' not in mesh and '<h3 class="sub">Empfangene Adverts</h3>' not in mesh
 for pane, ids in (("msgs", ("meshChan", "meshMsgs", "meshMsgsPer")), ("nodes", ("meshNodes", "meshNodesPer")), ("adv", ("meshAdverts", "meshAdvPer"))):
     p = mesh[mesh.index(f'data-meshpane="{pane}"'):]
@@ -7231,6 +7231,27 @@ html = Path(srcd, "web/index.html").read_text(encoding="utf-8"); js = Path(srcd,
 vals = re.findall(r'<option value="(\d+)">', html[html.index('id="wpMeshEvery"'):html.index("</select>", html.index('id="wpMeshEvery"'))]) if (re := __import__("re")) else []
 assert [int(v) for v in vals] == list(W.STATS_CHOICES)
 assert "stats_every: Number($('wpMeshEvery').value)" in js and "$('wpMeshEvery').disabled = !(c.what || []).includes('servers')" in js
+PY
+
+echo "== 178 MeshCore: Einstellungen als eigener Reiter (Companion und Room-Server, 1.8.126)"
+(cd bin && SRC="$SRC" timeout 60 python3 - <<'PY') && ok "Companion: Reiter „⚙ Einstellungen“ mit Anschluss, Node/Kanälen, Antwortbot und Webseite – Schreiben/Inhalt dort ausgeblendet, Wahl gemerkt; Room-Server: „Schwarzes Brett | ⚙ Einstellungen“ je Gerät gemerkt" || bad "Einstellungen-Reiter"
+import os, re
+from pathlib import Path
+src = os.environ["SRC"]
+html = Path(src, "web/index.html").read_text(encoding="utf-8"); js = Path(src, "web/app.js").read_text(encoding="utf-8")
+css = Path(src, "web/style.css").read_text(encoding="utf-8")
+panel = html[html.index('id="panel-mesh"'):html.index('id="panel-meshsrv"')]
+pane = panel[panel.index('data-meshpane="set"'):]
+for i in ("meshPort", "meshSetup", "meshChannels", "meshBotBox", "wpMeshBox", "wpMeshEvery", "meshKeyAsk"):
+    assert f'id="{i}"' in pane, i
+assert "<details" not in panel and "<summary" not in panel                   # nichts mehr aufzuklappen zwischen den Nachrichten
+assert panel.index('data-meshtab="set"') < panel.index('data-meshpane="msgs"')
+assert "['msgs', 'nodes', 'adv', 'set'].includes(tab)" in js and "classList.toggle('mesh-set-mode', tab === 'set')" in js
+assert "#panel-mesh.mesh-set-mode #meshCompose { display: none; }" in css
+assert "addEventListener('toggle'" not in js[js.index("function wpMeshRender"):js.index("function wpMeshRender") + 6000]
+srv = js[js.index("function renderMeshServers"):js.index("async function meshServerAction")]
+assert 'data-svtab="board"' in srv and 'data-svtab="set"' in srv and "'f.mesh.srvtab.' + el.dataset.key" in srv
+assert "<details" not in srv
 PY
 
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt

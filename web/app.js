@@ -3435,8 +3435,11 @@
   $('meshNodesNext').addEventListener('click', () => { meshNodesPage.offset += meshNodesPage.per; loadMesh(); });
   // empfangene Adverts seitenweise (1.8.58), „pro Seite“ im Ansicht-Profil (meshadv.per)
   // Nachrichten, gehörte Nodes und Adverts in einem Block mit Umschalter (1.8.74) – Wahl im Ansicht-Profil (mesh.tab)
+  // ⚙ Einstellungen als eigener Reiter (1.8.126): Node, Kanäle, Bot, Webseite, Anschluss – getrennt vom Inhalt
   function meshTab(tab) {
-    if (!['msgs', 'nodes', 'adv'].includes(tab)) tab = 'msgs';
+    if (!['msgs', 'nodes', 'adv', 'set'].includes(tab)) tab = 'msgs';
+    $('panel-mesh').classList.toggle('mesh-set-mode', tab === 'set');
+    if (tab === 'set') setTimeout(() => wpMeshLoad(), 0);
     document.querySelectorAll('#meshTabs [data-meshtab]').forEach(b => { const on = b.dataset.meshtab === tab; b.classList.toggle('on', on); b.setAttribute('aria-selected', on ? 'true' : 'false'); });
     document.querySelectorAll('#panel-mesh [data-meshpane]').forEach(p => { p.hidden = p.dataset.meshpane !== tab; });
     return tab;
@@ -3465,8 +3468,11 @@
       const room = x.role_id === 'room_server';
       if (!el) {
         el = document.createElement('div'); el.className = 'mesh-server'; el.dataset.key = x.key || x.port;
+        // Room-Server: Reiter „Schwarzes Brett | ⚙ Einstellungen“ (1.8.126, je Gerät gemerkt); Repeater: nur Einstellungen
         el.innerHTML = `<b class="sv-title"></b><div class="hint sv-info"></div><div class="hint sv-stats"></div>
-          <details class="mesh-setup"><summary>${EN ? (room ? 'Room server configuration' : 'Repeater configuration') : (room ? 'Konfiguration Room-Server' : 'Konfiguration Repeater')}</summary>
+          ${room ? `<div class="chips mesh-tabs sv-tabs" role="tablist"><button type="button" class="chip" role="tab" data-svtab="board">${EN ? 'Notice board' : 'Schwarzes Brett'}</button><button type="button" class="chip chip-set" role="tab" data-svtab="set">⚙ ${EN ? 'Settings' : 'Einstellungen'}</button></div>`
+            : `<h4 class="sub">⚙ ${EN ? 'Settings' : 'Einstellungen'}</h4>`}
+          <div class="mesh-setup mesh-settings" data-svpane="set">
             <div class="mesh-set-row"><label class="field"><span>Name</span><input type="text" class="sv-name" maxlength="31" autocomplete="off"></label><button type="button" class="btn" data-sv="name">${EN ? 'Save name' : 'Name speichern'}</button></div>
             <div class="mesh-set-row"><span class="hint sv-pos"></span><button type="button" class="btn" data-sv="pos-loc">${EN ? 'Position from the locator (approximate)' : 'Position aus dem Locator (ungefähr)'}</button><button type="button" class="btn" data-sv="pos-none">${EN ? 'No position' : 'Keine Position'}</button></div>
             <div class="mesh-set-row"><label class="field"><span>${EN ? 'Owner info' : 'Angaben zum Betreiber'}</span><textarea class="sv-owner" rows="2" maxlength="119"></textarea></label><button type="button" class="btn" data-sv="owner">${EN ? 'Save' : 'Speichern'}</button></div>
@@ -3474,14 +3480,24 @@
             <label class="check"><input type="checkbox" class="sv-ro"> ${EN ? 'others without password may read (read-only guests)' : 'ohne Passwort nur lesen erlaubt (Gäste)'}</label>` : ''}
             <div class="actions"><button type="button" class="btn btn-primary" data-sv="advert">${EN ? 'Send advert' : 'Advert versenden'}</button><button type="button" class="btn" data-sv="acl">${EN ? 'Access list' : 'Zugriffsliste'}</button><button type="button" class="btn btn-danger" data-sv="reboot">${EN ? 'Restart' : 'Neu starten'}</button></div>
             <div class="sv-acl"></div>
-          </details>
-          ${room ? `<h4 class="sub">${EN ? 'Notice board' : 'Schwarzes Brett'}</h4><p class="hint sv-login"></p>
+          </div>
+          ${room ? `<div data-svpane="board"><p class="hint sv-login"></p>
           <div class="table-wrap"><table class="table mesh-board"><thead><tr><th>${EN ? 'Time' : 'Zeit'} (<span class="tzl">UTC</span>)</th><th>${EN ? 'Author' : 'Von'}</th><th>${EN ? 'Post' : 'Beitrag'}</th></tr></thead><tbody class="sv-board"></tbody></table></div>
           <label class="check"><input type="checkbox" class="sv-notify"> ${EN ? 'Report new posts by mail / push / Telegram' : 'Neue Beiträge per Mail / Push / Telegram melden'}</label>
           <div class="mesh-set-row"><label class="field"><span>${EN ? 'Post as the server' : 'Beitrag als Server schreiben'}</span><input type="text" class="sv-post" maxlength="140" autocomplete="off"></label>
-            <button type="button" class="btn" data-sv="post">${EN ? 'Post' : 'Posten'}</button></div>` : ''}
+            <button type="button" class="btn" data-sv="post">${EN ? 'Post' : 'Posten'}</button></div></div>` : ''}
           <div class="save-note sv-note" aria-live="polite"></div>`;
         box.appendChild(el);
+        if (room) {
+          const tkey = 'f.mesh.srvtab.' + el.dataset.key;
+          const svTab = t => { t = t === 'set' ? 'set' : 'board';
+            el.querySelectorAll('[data-svtab]').forEach(b => { const on = b.dataset.svtab === t; b.classList.toggle('on', on); b.setAttribute('aria-selected', on ? 'true' : 'false'); });
+            el.querySelectorAll('[data-svpane]').forEach(p => { p.hidden = p.dataset.svpane !== t; }); return t; };
+          let t0 = null; try { t0 = localStorage.getItem(tkey); } catch (e) { /* ohne Speicher */ }
+          svTab(t0);
+          el.querySelector('.sv-tabs').addEventListener('click', e => { const b = e.target.closest('[data-svtab]'); if (!b) return;
+            const t = svTab(b.dataset.svtab); try { localStorage.setItem(tkey, t); } catch (x) { /* egal */ } });
+        }
         el.querySelectorAll('[data-sv]').forEach(b => b.addEventListener('click', () => meshServerAction(el, b.dataset.sv)));
         el.querySelector('.sv-ro') && el.querySelector('.sv-ro').addEventListener('change', e => meshServerAction(el, 'ro', e.target.checked));
         el.querySelector('.sv-notify') && el.querySelector('.sv-notify').addEventListener('change', e => boardNotify(e.target.checked, el.querySelector('.sv-note')));
@@ -3680,7 +3696,6 @@
     catch (e) { note($('wpMeshNote'), 'Fehler: ' + e.message, true); }
   }
   $('wpMeshBox').addEventListener('change', wpMeshSave);
-  $('wpMeshBox').addEventListener('toggle', () => { if ($('wpMeshBox').open) wpMeshLoad(); });
   $('wpMeshTest').addEventListener('click', async () => {
     note($('wpMeshNote'), EN ? 'checking …' : 'prüfe …');
     try {
@@ -3711,7 +3726,7 @@
     // auch ohne Companion (sonst blieb die Karte leer, 1.8.54)
     renderMeshServers(servers, st, d.board || []);
     if (!any) return;
-    if ($('wpMeshBox').open) wpMeshLoad();
+    if ($('panel-mesh').classList.contains('mesh-set-mode')) wpMeshLoad();
     const rx = st.last_rx;
     const radio = me.freq_mhz ? `${me.freq_mhz.toFixed(3)} MHz · SF${me.sf} · ${me.bw_khz} kHz` : '';
     const pk = `${st.packets_hour} ${EN ? (st.packets_hour === 1 ? 'packet' : 'packets') : (st.packets_hour === 1 ? 'Paket' : 'Pakete')} ${EN ? 'in the last hour' : 'in der letzten Stunde'}`
