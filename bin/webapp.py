@@ -1599,7 +1599,7 @@ def mesh_bot(data):
             import afutools as AFT
             ms = MESH.status()
             MB.handle(data, st, ms.get("channels") or {},
-                      {"status": _bot_status, "passes": lambda n: next_passes(n), "wx": AFT.wx, "dx": _bot_dx,
+                      {"status": _bot_status, "passes": lambda n: next_passes(n), "wx": AFT.wx, "dx": _bot_dx, "span": lambda: heard_span(1.0),
                        "via": MESH.via_names, "grid": _bot_grid(st), "dist": lambda k: _bot_dist(k, st),
                        "node": lambda: ms.get("self") or {}},
                       lambda kw: MESH.command("send", timeout=20, **kw), log=APPLOG.log,
@@ -2891,6 +2891,53 @@ def next_passes(n=3, sp=None):
     return nx
 
 
+# Kurzwelle und 6 m: Band → MHz (für die gehörte Spanne, 1.8.113)
+HF_BAND_MHZ = {"160m": 1.8, "80m": 3.5, "60m": 5.3, "40m": 7.0, "30m": 10.1, "20m": 14.0, "17m": 18.07, "15m": 21.0,
+               "12m": 24.9, "11m": 27.0, "10m": 28.0, "6m": 50.0}
+
+
+def heard_span(hours=1.0, db=None):
+    """Niedrigstes und höchstes Kurzwellenband, auf dem in den letzten `hours` Stationen dekodiert wurden – gemessen,
+    keine berechnete LUF/MUF. Hängt davon ab, welche Bänder gerade abgehört wurden. None, wenn nichts."""
+    since = (datetime.now(timezone.utc) - timedelta(hours=hours)).isoformat(timespec="seconds")
+    own = db is None
+    db = db or db_connect()
+    try:
+        ST.ensure_tables(db)
+        rows = db.execute("SELECT band, COUNT(DISTINCT call) n FROM heard WHERE time >= ? GROUP BY band", (since,)).fetchall()
+    finally:
+        if own:
+            db.close()
+    bands = sorted(((HF_BAND_MHZ[r[0]], r[0], r[1]) for r in rows if r[0] in HF_BAND_MHZ))
+    if not bands:
+        return None
+    return {"low": bands[0][1], "high": bands[-1][1], "bands": [b[1] for b in bands], "calls": sum(b[2] for b in bands),
+            "hours": hours}
+
+
+def prop_now():
+    """Ausbreitung kurz (1.8.113): MUF und foF2 von afu.tools (falls eingeschaltet) und die gehörte Bandspanne."""
+    out = {}
+    try:
+        import afutools as AFT
+        w = AFT.wx()
+        h = (w.get("head") or {}) if w.get("on") else {}
+        if h.get("muf_dl") is not None:
+            out["muf"] = h["muf_dl"]
+            out["muf_measured"] = bool(h.get("muf_gemessen"))
+        if h.get("fof2_dl") is not None:
+            out["fof2"] = h["fof2_dl"]
+    except Exception:
+        pass
+    try:
+        hs = heard_span(1.0)
+        if hs:
+            out["heard"] = hs
+    except Exception:
+        pass
+    return out or None
+
+
 def overview():
     """Startreiter „Übersicht“ (1.8.82, umgebaut 1.8.95): Jetzt mit neuesten Treffern, die nächsten 3 Überflüge,
     Hinweise, gehörte Stationen und MeshCore-Nodes, Neues fürs Logbuch; der Pi kommt aus /api/system/live. Nur bereits vorhandene, leichte Abfragen;
@@ -2953,6 +3000,7 @@ def overview():
                            } if ms.get("state") in ("connected", "error") else None   # nur mit Node
         except Exception:
             out["mesh"] = None
+        out["prop"] = prop_now()                                 # MUF, foF2, gehörte Spanne (1.8.113)
         try:
             import notices as NT
             nl = NT.listing()

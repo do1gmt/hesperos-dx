@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.8.113 – 2026-12-06
+
+- Overview → *Now*: a propagation line shows MUF and foF2 (critical frequency straight up, the limit for NVIS) from
+  afu.tools when radio weather is on. Next to it, *heard (1 h)* gives the lowest and highest shortwave band on which
+  stations were decoded in the last hour. That span is measured and depends on which bands were scanned. It is not a
+  calculated LUF, and the tooltip says so.
+- Answer bot `!wx`: adds foF2 and "heard 80m–15m" after the MUF.
+- MeshCore: the node ID (start of the public key) is shown in the companion's status line and in each room
+  server/repeater box.
+- Self-test 165.
+
 ## 1.8.112 – 2026-12-06
 
 - Satellite priority: new button *Default settings*. It sets every priority back to default, removes "always first",

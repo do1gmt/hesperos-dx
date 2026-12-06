@@ -129,7 +129,7 @@ shortwave.
   („checking …“) stay with a spinner until the result replaces them. *Back up now* runs in the background and shows
   the elapsed time.
 - Tabs by task, each with sections as buttons below it – mobile first, no page reloads:
-  *Overview* (start tab: the Pi with the *Now* and *Hesperos DX* blocks from *System → State* at the top; *Now* – what is running, the next scan and the latest hits; the next 3 passes of all
+  *Overview* (start tab: the Pi with the *Now* and *Hesperos DX* blocks from *System → State* at the top; *Now* – what is running, the next scan, a propagation line (MUF and foF2 from afu.tools if radio weather is on, and *heard (1 h)*: the lowest and highest shortwave band with decoded stations in the last hour – measured, not a calculated LUF) and the latest hits; the next 3 passes of all
   amateur satellites, the selected ones (recorded) in colour; open notices; stations heard – callsigns with their
   bands on the left, MeshCore nodes on the right; new for the logbook – every tile leads to its tab), *Reception* (Scan · Live · Satellites · Events), *Heard* (Hits · Stations · MeshCore · Broadcast & interference),
   *System* (State · Devices & network · Maintenance · Log) and *Settings*. The last section of every tab is kept in
@@ -794,7 +794,7 @@ and restarts the server.
 locator from *Settings → Station* (6 characters) and the distance if the sender's node announces a position, flood
 or direct route, time in transit and time received – e.g. `pong DL1ABC · SNR +6,5 dB · RSSI -98 dBm · 2 Sprünge über
 Rpt Hesselberg>KATIT R3 · Flood · 3 s unterwegs · empfangen 21:40z`), `!status` (what Hesperos is doing, how many hops the request took, next scan and pass), `!sat` /
-`!pass` (next 3 passes), `!wetter` / `!wx` (radio weather from afu.tools, if switched on), `!dx` (DX stations heard
+`!pass` (next 3 passes), `!wetter` / `!wx` (radio weather from afu.tools, if switched on: SFI, Kp, A, MUF, foF2, the band span heard in the last hour, good bands), `!dx` (DX stations heard
 in the last 24 h, `*` = new for the logbook) and `help` / `hilfe` / `info` / `?` (with or without `!`): one short
 message with the locator, the radio data (frequency in MHz, SF, bandwidth, CR, TX power), the commands and what
 `!ping` returns – without the node name, which the app already shows as the sender (e.g. `JN59hh · 869,618 SF8

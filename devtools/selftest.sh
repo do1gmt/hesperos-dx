@@ -6648,5 +6648,39 @@ assert 'st["sat_prio"] = {}' in seg and 'st["sat_beam_prefer"] = True' in seg an
 assert "sat_horizon" not in seg and "sat_min_el" not in seg and "sat_selected" not in seg
 PY
 
+echo "== 165 Ausbreitung auf der Übersicht und bei !wx (MUF, foF2, gehörte Spanne), ID von Node und Room-Server"
+(cd bin && SRC="$SRC" timeout 120 python3 - <<'PY') && ok "gehörte Spanne nur Kurzwelle/6 m der letzten Stunde, nach Frequenz geordnet; !wx mit foF2 und „gehört 80m–15m“; Übersicht zeigt MUF/foF2/Spanne mit Erklärung (keine berechnete LUF); ID im Status von Node und Room-Server" || bad "Ausbreitung / Node-ID"
+import os, sqlite3
+from datetime import datetime, timezone, timedelta
+import webapp as W, meshbot as MB
+def mkdb():
+    d = sqlite3.connect(":memory:")
+    d.execute("CREATE TABLE scan (id INTEGER PRIMARY KEY, time TEXT, band TEXT)")
+    d.execute("CREATE TABLE peak (id INTEGER PRIMARY KEY, scan_id INTEGER, mode TEXT, audio TEXT)")
+    W.ST.ensure_tables(d)
+    return d
+db = mkdb()
+now = datetime.now(timezone.utc)
+iso = lambda m: (now - timedelta(minutes=m)).isoformat(timespec="seconds")
+for i, (m, call, band) in enumerate([(10, "DL1A", "40m"), (20, "EA8B", "15m"), (30, "G4C", "80m"), (40, "OH1D", "20m"),
+                                      (50, "DB0X", "2m"), (90, "K1E", "10m")]):
+    db.execute("INSERT INTO heard (peak_id, time, call, band) VALUES (?,?,?,?)", (i, iso(m), call, band))
+hs = W.heard_span(1.0, db=db)
+assert hs["low"] == "80m" and hs["high"] == "15m" and hs["bands"] == ["80m", "40m", "20m", "15m"] and hs["calls"] == 4, hs
+assert W.heard_span(1.0, db=mkdb()) is None
+c = MB.cfg({"mesh_bot": {"enabled": True, "commands": ["wx"]}})
+P = {"wx": lambda: {"on": True, "head": {"sfi": 152, "kp": 2, "muf_dl": 14.2, "fof2_dl": 5.1}, "bands": []},
+     "span": lambda: {"low": "80m", "high": "15m"}}
+a = MB.answer("wx", {}, c, P)
+assert a == "SFI 152 · Kp 2 · MUF 14,2 MHz · foF2 5,1 MHz · gehört 80m–15m", a
+assert MB.answer("wx", {}, c, dict(P, span=lambda: {"low": "20m", "high": "20m"}), en=True).endswith("foF2 5.1 MHz · heard 20m")
+assert MB.answer("wx", {}, c, dict(P, span=lambda: None)).endswith("foF2 5,1 MHz")
+js = open(os.environ["SRC"] + "/web/app.js", encoding="utf-8").read()
+assert "$('ovProp').innerHTML" in js and "Keine berechnete LUF" in js and "Not a calculated LUF" in js
+assert "me.key ? 'ID ' + String(me.key).slice(0, 12)" in js and "x.key ? 'ID ' + x.key" in js
+assert 'id="ovProp"' in open(os.environ["SRC"] + "/web/index.html", encoding="utf-8").read()
+assert '"span": lambda: heard_span(1.0)' in open("webapp.py", encoding="utf-8").read()
+PY
+
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

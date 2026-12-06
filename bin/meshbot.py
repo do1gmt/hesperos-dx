@@ -291,6 +291,14 @@ def answer(cmd, msg, c, p, en=False):
                 out.append(f"{lab} {num(h[k])}")
         if h.get("muf_dl") is not None:
             out.append(f"MUF {num(h['muf_dl'])} MHz")
+        if h.get("fof2_dl") is not None:                 # Grenzfrequenz senkrecht (NVIS), 1.8.113
+            out.append(f"foF2 {num(h['fof2_dl'])} MHz")
+        try:                                             # gemessen: auf welchen Bändern Hesperos in 1 h etwas hörte
+            sp = (p.get("span") or (lambda: None))()
+        except Exception:
+            sp = None
+        if sp:
+            out.append(T("gehört ", "heard ") + (sp["low"] if sp["low"] == sp["high"] else f"{sp['low']}–{sp['high']}"))
         good = [b["band"] for b in w.get("bands") or [] if b.get("jetzt") == "gut"]
         if good:
             out.append(T("gut: ", "good: ") + ",".join(good))

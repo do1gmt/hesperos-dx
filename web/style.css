@@ -1182,3 +1182,8 @@ table.pr-heat td.now, table.pr-heat th.now { outline: 2px solid var(--accent); o
    als Schatten über der Zelle, damit Kanalfarben erhalten bleiben (hell und dunkel, alle Themen) */
 .mesh-table tbody tr:nth-child(even) > td, .mesh-nodes tbody tr:nth-child(even) > td, .mesh-adverts tbody tr:nth-child(even) > td {
   box-shadow: inset 0 0 0 100vmax color-mix(in srgb, var(--text) 7%, transparent); }
+
+/* 1.8.113: Ausbreitung in „Jetzt“ – eine ruhige Zeile über den Treffern */
+.ov-prop { margin: .35rem 0 .45rem; font-size: .92rem; }
+.ov-prop > span[title] { cursor: help; white-space: nowrap; }
+.ov-prop b { color: var(--muted); font-weight: 600; margin-right: .2em; }

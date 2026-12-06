@@ -1946,6 +1946,14 @@
       + (ps.some(n => !n.planned) ? `<span class="ov-sub">${EN ? 'coloured: recorded · grey: not selected' : 'farbig: wird aufgenommen · grau: nicht gewählt'}</span>` : '')
       : `<span class="ov-sub">${!sat ? 'Satelliten nicht verfügbar' : sat.pending ? 'wird berechnet …' : 'kein Überflug geplant'}</span>`;
     $('ovPassNote').hidden = !(sat && sat.preview && ps.some(n => n.planned));
+    // Ausbreitung (1.8.113): MUF und foF2 von afu.tools, dazu gemessen – auf welchen Kurzwellenbändern in 1 h etwas dekodiert wurde
+    const pr = d.prop, num = v => Number(v).toLocaleString(I18N.locale, { maximumFractionDigits: 1 });
+    const pp = [];
+    if (pr && pr.muf != null) pp.push(`<span title="${EN ? 'Maximum usable frequency for paths from Germany (afu.tools' + (pr.muf_measured ? ', measured)' : ', model)') : 'Höchste brauchbare Frequenz für Verbindungen aus DL (afu.tools' + (pr.muf_measured ? ', gemessen)' : ', Modell)')}"><b>MUF</b> ${num(pr.muf)} MHz</span>`);
+    if (pr && pr.fof2 != null) pp.push(`<span title="${EN ? 'Critical frequency straight up – below it NVIS works (afu.tools)' : 'Grenzfrequenz senkrecht nach oben – darunter geht NVIS (afu.tools)'}"><b>foF2</b> ${num(pr.fof2)} MHz</span>`);
+    if (pr && pr.heard) pp.push(`<span title="${EN ? `Shortwave bands with decoded stations in the last hour (${pr.heard.bands.join(', ')}; ${pr.heard.calls} callsigns) – measured, depends on which bands were scanned. Not a calculated LUF.` : `Kurzwellenbänder mit dekodierten Stationen in der letzten Stunde (${pr.heard.bands.join(', ')}; ${pr.heard.calls} Rufzeichen) – gemessen, hängt davon ab, welche Bänder abgehört wurden. Keine berechnete LUF.`}"><b>${EN ? 'heard (1 h)' : 'gehört (1 h)'}</b> ${esc(pr.heard.low === pr.heard.high ? pr.heard.low : pr.heard.low + '–' + pr.heard.high)}</span>`);
+    $('ovProp').innerHTML = pp.join('<span class="muted"> · </span>');
+    $('ovProp').hidden = !pp.length;
     // neueste Treffer (im Feld „Jetzt“)
     const hs = d.hits || [];
     $('ovHitList').innerHTML = hs.length ? hs.map(h => `<button type="button" class="ov-row" data-hit="${h.id}">`
@@ -3463,7 +3471,7 @@
         t.tx_air_secs != null ? (EN ? `airtime TX ${t.tx_air_secs} s / RX ${t.rx_air_secs} s` : `Sendezeit ${t.tx_air_secs} s / Empfang ${t.rx_air_secs} s`) : '',
         t.recv != null ? (EN ? `packets received ${t.recv}, sent ${t.sent}${t.recv_errors ? `, errors ${t.recv_errors}` : ''}` : `Pakete empfangen ${t.recv}, gesendet ${t.sent}${t.recv_errors ? `, Fehler ${t.recv_errors}` : ''}`) : ''].filter(Boolean).join(' · ');
       el.querySelector('.sv-title').innerHTML = `${esc(meshRole(x.role))} ${EN ? 'on USB' : 'am USB'}: <span class="no-i18n">${esc(x.name || '?')}</span>`;
-      el.querySelector('.sv-info').textContent = [x.version, x.board, radioS].filter(Boolean).join(' · ');
+      el.querySelector('.sv-info').textContent = [x.key ? 'ID ' + x.key : '', x.version, x.board, radioS].filter(Boolean).join(' · ');   // ID: Anfang des öffentlichen Schlüssels (1.8.113)
       el.querySelector('.sv-stats').textContent = [st2, clk].filter(Boolean).join(' · ');
       const nm = el.querySelector('.sv-name'); if (document.activeElement !== nm) nm.value = x.name || '';
       const ow = el.querySelector('.sv-owner'); if (document.activeElement !== ow) ow.value = x.owner_info || '';
@@ -3644,7 +3652,7 @@
     const pk = `${st.packets_hour} ${EN ? (st.packets_hour === 1 ? 'packet' : 'packets') : (st.packets_hour === 1 ? 'Paket' : 'Pakete')} ${EN ? 'in the last hour' : 'in der letzten Stunde'}`
       + (rx ? ` (${EN ? 'last' : 'letztes'} ${fmtRel(rx.time)}: SNR ${rx.snr} dB, RSSI ${rx.rssi} dBm)` : '');
     const S = {
-      connected: (EN ? 'Connected: ' : 'Verbunden: ') + [me.name, [dev.model, dev.version].filter(Boolean).join(' '), radio].filter(Boolean).join(' · ') + ' · ' + pk,
+      connected: (EN ? 'Connected: ' : 'Verbunden: ') + [me.name, me.key ? 'ID ' + String(me.key).slice(0, 12) : '', [dev.model, dev.version].filter(Boolean).join(' '), radio].filter(Boolean).join(' · ') + ' · ' + pk,
       connecting: EN ? 'Connecting …' : 'Verbinde …',
       searching: servers.length ? (EN ? 'No companion node on USB – messages and heard nodes come only through a node with "Companion Radio (USB)" firmware.' : 'Kein Companion-Node am USB – Nachrichten und gehörte Nodes kommen nur über einen Node mit der Firmware „Companion Radio (USB)“.')
         : st.error ? (EN ? `Connection lost (${st.error}) – searching again …` : `Verbindung weg (${st.error}) – suche erneut …`)
