@@ -792,7 +792,7 @@ and restarts the server.
 **Answer bot** (since 1.8.100): *Answer bot* in the MeshCore card lets the node answer short commands – `!ping`
 / `!test` (a signal report: SNR and RSSI as the Pi heard it, hops with the names of the repeaters in between, the Pi's
 locator from *Settings → Station* (6 characters) and the distance if the sender's node announces a position, flood
-or direct route, time in transit and time received – e.g. `pong DL1ABC · SNR +6,5 dB · RSSI -98 dBm · 2 Sprünge über
+or direct route, time in transit (only if plausible: at most 5 s per hop and 5 s direct – more means one of the clocks is wrong, so it is left out) and time received – e.g. `pong DL1ABC · SNR +6,5 dB · RSSI -98 dBm · 2 Sprünge über
 Rpt Hesselberg>KATIT R3 · Flood · 3 s unterwegs · empfangen 21:40z`), `!status` (what Hesperos is doing, how many hops the request took, next scan and pass), `!sat` /
 `!pass` (next 3 passes), `!wetter` / `!wx` (radio weather from afu.tools, if switched on: SFI, Kp, A, MUF, foF2, the band span heard in the last hour, good bands), `!dx` (DX stations heard
 in the last 24 h, `*` = new for the logbook) and `help` / `hilfe` / `info` / `?` (with or without `!`): one short
@@ -801,7 +801,7 @@ message with the locator, the radio data (frequency in MHz, SF, bandwidth, CR, T
 BW62,5 CR8 10dBm · !ping !status !sat !wetter !dx · !ping = SNR/RSSI/Weg/km`). Each command can be switched off. It answers
 direct messages only, or in addition in channels you tick (up to 8; the answer always goes into the channel where
 it was asked). Public is never offered and never answered – everyone reads there. Answers are in
-the dashboard language with times in UTC; at most one answer per sender and command per minute and 10 in 10
+the language chosen under *Language of the answers* (like the dashboard, German or English) with times in UTC; at most one answer per sender and command per minute and 10 in 10
 minutes overall; own messages and notice board posts are never answered. It runs on the companion node that is
 already plugged in.
 

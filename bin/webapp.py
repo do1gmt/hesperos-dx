@@ -4129,7 +4129,7 @@ class Handler(BaseHTTPRequestHandler):
                 c = MB.validate(data, st.get("mesh_bot"))
                 st["mesh_bot"] = c
                 write_json(SETTINGS, st)
-                APPLOG.log("INFO", "webapp", "mesh_bot_set", enabled=c["enabled"], where=c["where"],
+                APPLOG.log("INFO", "webapp", "mesh_bot_set", enabled=c["enabled"], where=c["where"], lang=c["lang"],
                            channels=", ".join(c["channels"]) or None, commands=",".join(c["commands"]) or None)
                 return self.send_json({"ok": True, "mesh_bot": c})
             if path == "/api/mesh/cmd":

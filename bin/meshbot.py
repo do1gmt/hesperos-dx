@@ -36,6 +36,8 @@ _sent = []                                   # Zeiten der letzten Antworten (Gre
 
 
 MAX_CHANNELS = 8
+TRANSIT_MAX_S = 5                 # plausible Laufzeit je Abschnitt (direkt bzw. je Repeater)
+LANGS = ("auto", "de", "en")      # Sprache der Antworten: wie das Dashboard, Deutsch, Englisch (1.8.114)
 
 
 def is_public(name):
@@ -58,7 +60,12 @@ def cfg(settings):
     # bis 1.8.111 ein Kanal („channel“), seither mehrere („channels“)
     chans = _chan_list(c.get("channels") if isinstance(c.get("channels"), list) else [c.get("channel")])
     return {"enabled": bool(c.get("enabled")), "where": c.get("where") if c.get("where") in WHERE else "dm",
-            "channels": chans, "commands": cmds}
+            "channels": chans, "commands": cmds, "lang": c.get("lang") if c.get("lang") in LANGS else "auto"}
+
+
+def is_en(c, settings):
+    """Antworten auf Englisch? Eigene Einstellung des Bots, sonst die Sprache des Dashboards."""
+    return c.get("lang") == "en" or (c.get("lang") in (None, "auto") and (settings or {}).get("ui_lang") == "en")
 
 
 def validate(data, old=None):
@@ -81,6 +88,10 @@ def validate(data, old=None):
             if is_public(ch):
                 raise ValueError("Im Kanal Public antwortet der Bot nicht")
         c["channels"] = _chan_list(raw)
+    if "lang" in data:
+        if data["lang"] not in LANGS:
+            raise ValueError("Sprache: wie Dashboard, Deutsch oder Englisch")
+        c["lang"] = data["lang"]
     if "commands" in data:
         if not isinstance(data["commands"], list) or any(x not in COMMANDS for x in data["commands"]):
             raise ValueError("Unbekannter Befehl")
@@ -205,7 +216,10 @@ def ping_text(msg, p, en=False, now=None, grid="", km=None):
     if rx.get("route") == "flood" and hops:
         parts.append("Flood")
     ts = msg.get("sender_ts")
-    if ts and 0 <= now - ts <= 600:
+    # Laufzeit = Uhr des Pi minus Zeitstempel des Absenders – stimmt nur, wenn beide Uhren gehen. Höchstens 5 s je
+    # Abschnitt (direkt 5 s, jeder Repeater 5 s mehr) ist plausibel, mehr heißt: eine Uhr geht falsch – dann weglassen
+    # statt Unsinn zu senden (1.8.114: „47 s unterwegs“ bei direkter Verbindung)
+    if ts is not None and 0 <= now - ts <= TRANSIT_MAX_S * (1 + (hops or 0)):
         parts.append(T(f"{round(now - ts)} s unterwegs", f"{round(now - ts)} s in transit"))
     parts.append(T("empfangen ", "received ") + _hm(now))
     return " · ".join(parts)
@@ -324,7 +338,7 @@ def handle(msg, settings, channels, providers, send, log=None, limit_dm=150, lim
         if log:
             log("INFO", "mesh", "mesh_bot_skipped", cmd=cmd, sender=msg.get("sender"), why="Ruhezeit")
         return None
-    en = (settings or {}).get("ui_lang") == "en"
+    en = is_en(c, settings)
     try:
         text = answer(cmd, msg, c, providers, en=en)
     except Exception as e:

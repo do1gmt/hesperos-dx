@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.8.114 – 2026-12-06
+
+- Answer bot: new setting *Language of the answers* (like the dashboard / German / English). Before, it always
+  used the dashboard language.
+- Answer bot `!ping`: the time in transit is the Pi's clock minus the sender's timestamp, so a clock that is off
+  produced nonsense such as "47 s in transit" on a direct link. It is now shown only when plausible (at most 5 s
+  direct, plus 5 s per hop) and is left out otherwise.
+- Self-test 166.
+
 ## 1.8.113 – 2026-12-06
 
 - Overview → *Now*: a propagation line shows MUF and foF2 (critical frequency straight up, the limit for NVIS) from

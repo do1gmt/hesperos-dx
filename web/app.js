@@ -3599,7 +3599,7 @@
   function renderMeshBot(st) {
     const c = (settings && settings.mesh_bot) || { enabled: false, where: 'dm', channels: [], commands: [] };
     if (document.activeElement && document.activeElement.closest && document.activeElement.closest('#meshBotBox')) return;
-    $('meshBotOn').checked = !!c.enabled; $('meshBotWhere').value = c.where || 'dm';
+    $('meshBotOn').checked = !!c.enabled; $('meshBotWhere').value = c.where || 'dm'; $('meshBotLang').value = c.lang || 'auto';
     // Kanäle des Nodes zum Ankreuzen (1.8.112: mehrere), Public nie
     const isPub = n => String(n || '').replace(/^#/, '').trim().toLowerCase() === 'public';
     const chans = Object.values((st && st.channels) || {}).filter(n => n && !isPub(n));
@@ -3618,7 +3618,7 @@
   }
   async function meshBotSave() {
     $('meshBotChanWrap').hidden = $('meshBotWhere').value !== 'dm_channel';
-    const body = { enabled: $('meshBotOn').checked, where: $('meshBotWhere').value,
+    const body = { enabled: $('meshBotOn').checked, where: $('meshBotWhere').value, lang: $('meshBotLang').value,
                    channels: $('meshBotWhere').value === 'dm_channel' ? [...document.querySelectorAll('[data-mbch]:checked')].map(x => x.dataset.mbch) : [],
                    commands: [...document.querySelectorAll('[data-mbc]:checked')].map(x => x.dataset.mbc) };
     if (body.where === 'dm_channel' && !body.channels.length) { note($('meshBotNote'), EN ? 'Error: tick at least one channel' : 'Fehler: mindestens einen Kanal ankreuzen', true); return; }

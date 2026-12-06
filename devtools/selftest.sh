@@ -6682,5 +6682,33 @@ assert 'id="ovProp"' in open(os.environ["SRC"] + "/web/index.html", encoding="ut
 assert '"span": lambda: heard_span(1.0)' in open("webapp.py", encoding="utf-8").read()
 PY
 
+echo "== 166 Antwortbot: eigene Sprache, Laufzeit nur wenn plausibel"
+(cd bin && SRC="$SRC" timeout 60 python3 - <<'PY') && ok "Sprache wie Dashboard/Deutsch/Englisch, falsche Werte abgewiesen; Laufzeit höchstens 5 s je Abschnitt, sonst weggelassen (Uhr geht falsch)" || bad "Antwortbot Sprache/Laufzeit"
+import os, time
+import meshbot as MB
+assert MB.cfg({})["lang"] == "auto" and MB.cfg({"mesh_bot": {"lang": "xx"}})["lang"] == "auto"
+assert MB.validate({"lang": "de"})["lang"] == "de"
+try:
+    MB.validate({"lang": "fr"}); raise SystemExit("fr angenommen")
+except ValueError:
+    pass
+assert MB.is_en({"lang": "auto"}, {"ui_lang": "en"}) and not MB.is_en({"lang": "de"}, {"ui_lang": "en"})
+assert MB.is_en({"lang": "en"}, {"ui_lang": "de"}) and not MB.is_en({"lang": "auto"}, {})
+now = time.time()
+pt = lambda age, hops: MB.ping_text({"sender": "DL1ABC", "sender_ts": now - age, "rx": {"snr": 5, "rssi": -80, "hops": hops, "path": []}}, {}, now=now)
+assert "47 s unterwegs" not in pt(47, 0) and "unterwegs" not in pt(47, 0)             # direkt, 47 s: Uhr falsch
+assert "3 s unterwegs" in pt(3, 0) and "12 s unterwegs" in pt(12, 2) and "unterwegs" not in pt(16, 2)
+assert "0 s unterwegs" in pt(0, 0)
+# Webserver/Oberfläche
+sent = []
+MB._seen.clear(); MB._sent.clear()
+c = {"enabled": True, "where": "dm", "commands": ["ping"], "lang": "de"}
+MB.handle({"kind": "dm", "sender_key": "ab12", "sender": "DL1ABC", "text": "!ping"}, {"mesh_bot": c, "ui_lang": "en"}, {}, {},
+          lambda kw: (sent.append(kw), {"ok": True})[1])
+assert sent and "empfangen" in sent[0]["text"], sent                                 # Deutsch trotz englischem Dashboard
+js = open(os.environ["SRC"] + "/web/app.js", encoding="utf-8").read()
+assert "lang: $('meshBotLang').value" in js and 'id="meshBotLang"' in open(os.environ["SRC"] + "/web/index.html", encoding="utf-8").read()
+PY
+
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi
