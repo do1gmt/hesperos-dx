@@ -1621,16 +1621,26 @@ def wp_mesh_event(kind, data):
         APPLOG.log("WARN", "mesh", "wp_mesh_failed", error=f"{type(e).__name__}: {e}"[:200])
 
 
-def wp_mesh_loop():
+def wp_mesh_tick():
+    """Ein Durchlauf: Gesammeltes an die Webseite schicken. Fehler stehen im Kasten (WPM.STATE) und – nur bei einem
+    neuen Fehler – einmal im Protokoll (1.8.116: vorher brach jeder Lauf ab, ohne dass es im Kasten stand)."""
     import wpmesh as WPM
+    try:
+        import station as STN
+        st = read_json(SETTINGS, {})
+        if WPM.cfg(st)["enabled"] and WPM.pending():
+            WPM.flush(st, station=STN.name(st), log=APPLOG.log)
+    except Exception as e:
+        err = f"{type(e).__name__}: {e}"[:200]
+        if WPM.STATE.get("error") != err:
+            APPLOG.log("WARN", "mesh", "wp_mesh_failed", error=err)
+        WPM.STATE["error"] = err
+
+
+def wp_mesh_loop():
     while True:
         time.sleep(60)
-        try:
-            st = read_json(SETTINGS, {})
-            if WPM.cfg(st)["enabled"] and WPM.pending():
-                WPM.flush(st, station=STN.name(st), log=APPLOG.log)
-        except Exception as e:
-            APPLOG.log("WARN", "mesh", "wp_mesh_failed", error=f"{type(e).__name__}: {e}"[:200])
+        wp_mesh_tick()
 
 
 def mesh_alert(kind, data):

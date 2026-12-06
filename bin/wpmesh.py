@@ -169,7 +169,8 @@ def _request(site_, path, body=None, timeout=30):
             return json.loads(r.read().decode("utf-8") or "{}")
     except urllib.error.HTTPError as e:
         hint = {401: "Benutzer oder Anwendungspasswort falsch",
-                403: "dieser WordPress-Benutzer darf keine Beiträge veröffentlichen",
+                403: "dieser WordPress-Benutzer darf nicht liefern – Plugin „DO1GMT LoRa Monitor“ ab 0.10.1 "
+                     "einspielen (nimmt die Rolle „SSTV-Melder“) oder einem Benutzer mit „Beiträge veröffentlichen“",
                 404: "Plugin „DO1GMT LoRa Monitor“ ab 0.10.0 nicht gefunden – hochgeladen und aktiviert?"}.get(e.code)
         raise RuntimeError(f"HTTP {e.code}: {hint or e.reason}")
     except urllib.error.URLError as e:

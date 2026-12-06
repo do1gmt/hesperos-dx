@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.8.116 – 2026-12-06
+
+- Fix *Send to the website* (1.8.115): the once-a-minute run used the station name without loading its module. It
+  failed every minute before sending, so packets only piled up ("0 sent · 26 waiting"), and the error went only to
+  the log, not into the card. Sending works now. An error in this run now shows in the card and is logged once
+  instead of every minute.
+- *Send to the website*: the hint for HTTP 403 now says what to do (LoRa Monitor 0.10.1 or later accepts the role
+  "SSTV-Melder").
+- Self-test 168 runs the real minute loop of the web server.
+
 ## 1.8.115 – 2026-12-06
 
 - MeshCore → website: new *Send to the website* in the MeshCore card. Hesperos DX sends what its MeshCore devices

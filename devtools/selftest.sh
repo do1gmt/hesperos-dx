@@ -6802,5 +6802,40 @@ js = open(os.environ["SRC"] + "/web/app.js", encoding="utf-8").read()
 assert "wpMeshSave" in js and "'mesh.wp_mesh_failed'" in js
 PY
 
+echo "== 168 MeshCore an die Webseite: der Minutenlauf im Webserver schickt wirklich (1.8.116)"
+(cd bin && SRC="$SRC" timeout 120 python3 - <<'PY') && ok "wp_mesh_tick schickt Gesammeltes über den echten Webserver-Weg (Stationsname, Zugang aus den Einstellungen); ein Fehler steht im Kasten und nur einmal im Protokoll" || bad "MeshCore an die Webseite: Minutenlauf"
+import json, threading, time
+from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
+import webapp as W, wpmesh as WPM
+got = []
+class H(BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"]))); got.append(body)
+        b = b'{"ok": true, "saved": 1}'; self.send_response(200); self.end_headers(); self.wfile.write(b)
+srv = ThreadingHTTPServer(("127.0.0.1", 0), H); threading.Thread(target=srv.serve_forever, daemon=True).start()
+st = W.read_json(W.SETTINGS, {})
+st.update(publish={"url": f"http://127.0.0.1:{srv.server_address[1]}", "user": "u", "app_password": "pw"},
+          wp_mesh={"enabled": True, "what": ["public"]}, my_call="DL0TST")
+W.write_json(W.SETTINGS, st)
+logs = []
+W.APPLOG.log = lambda *a, **k: logs.append((a, k))
+WPM._Q.clear(); WPM.STATE.update(error=None, sent_total=0)
+WPM.on_event("msg", {"kind": "chan", "channel": 1, "channel_name": "#hesperosdx", "sender": "A", "text": "x"}, st, {"key": "64b572467f1e"})
+assert WPM.pending() == 1
+W.wp_mesh_tick()
+assert got and got[0]["packets"][0]["payload"]["payload"]["text"] == "A: x" and got[0]["source"], got
+assert WPM.pending() == 0 and WPM.status()["sent_total"] == 1 and WPM.status()["error"] is None
+assert not [l for l in logs if l[0][2] == "wp_mesh_failed"], logs
+# Fehler im Lauf selbst: im Kasten, einmal im Protokoll
+orig = WPM.flush
+WPM.flush = lambda *a, **k: 1 / 0
+WPM.on_event("msg", {"kind": "chan", "channel": 1, "channel_name": "#hesperosdx", "sender": "A", "text": "y"}, st, {"key": "64b572467f1e"})
+W.wp_mesh_tick(); W.wp_mesh_tick()
+assert "ZeroDivisionError" in WPM.status()["error"] and len([l for l in logs if l[0][2] == "wp_mesh_failed"]) == 1
+WPM.flush = orig
+srv.shutdown()
+PY
+
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi
