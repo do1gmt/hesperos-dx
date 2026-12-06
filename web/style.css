@@ -717,7 +717,7 @@ input[type=time] { color-scheme: dark; min-width: 7.5rem; }
 .ant-quick { max-width: 22rem; margin-top: .4rem; }
 .map-mode { display: inline-flex; margin-right: .6rem; } .map-tip { font-size: .82rem; line-height: 1.35; }
 #liveHistory { max-height: 420px; overflow-y: auto; } .live-hist-row .badge { font-size: .72rem; }
-.st-detail-bg { position: fixed; inset: 0; z-index: 60; background: rgba(0,0,0,.6); display: flex; align-items: flex-start; justify-content: center; padding: calc(env(safe-area-inset-top, 0px) + 3vh) 1rem 1rem; overflow-y: auto; }
+.st-detail-bg { position: fixed; inset: 0; z-index: 950; background: rgba(0,0,0,.6); display: flex; align-items: flex-start; justify-content: center; padding: calc(env(safe-area-inset-top, 0px) + 3vh) 1rem 1rem; overflow-y: auto; }
 .st-detail-bg[hidden] { display: none; }
 .st-detail-box { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; width: min(1100px, 100%); padding: 1rem 1.2rem; }
 .st-detail-head { display: flex; align-items: center; gap: .6rem; } .st-detail-head h2 { margin: 0; flex: 1; font-size: 1.4rem; }
@@ -1283,3 +1283,7 @@ table.pr-heat td.now, table.pr-heat th.now { outline: 2px solid var(--accent); o
 .mesh-server.sv-editing .sv-board tr { cursor: pointer; }
 .mesh-board tr.row-sel td { background: color-mix(in srgb, var(--red) 18%, transparent); }
 .mesh-board tr.row-sel td:first-child { box-shadow: inset 3px 0 0 var(--red); }
+
+/* Karten (Leaflet) bilden eine eigene Ebene (1.8.132): ihre internen Ebenen (bis z-index 1000) lagen sonst über
+   Fenstern wie der Rufzeichen-Ansicht unter Stationen → Karte */
+.leaflet-container { isolation: isolate; z-index: 0; }

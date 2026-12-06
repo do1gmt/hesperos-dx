@@ -3642,6 +3642,34 @@
     } catch (e) { note(n, (EN ? 'Error: ' : 'Fehler: ') + I18N.t(e.message), true); }
   }
 
+  const TEL = { 0: ['niemandem', 'nobody'], 1: ['nur freigegebenen Kontakten', 'permitted contacts only'], 2: ['allen', 'everyone'] };
+  const ME_SET = [
+    ['manual_add', 'beh', ['Neue Kontakte', 'New contacts'], { 0: ['automatisch übernehmen', 'add automatically'], 1: ['nur von Hand', 'manually only'] }],
+    ['adv_loc', 'beh', ['Position im Advert', 'Position in the advert'], { 0: ['nicht senden', 'do not send'], 1: ['mitsenden', 'send'] }],
+    ['telem_base', 'beh', ['Gerätewerte auf Anfrage (Akku …)', 'Device values on request (battery …)'], TEL],
+    ['telem_loc', 'beh', ['Position auf Anfrage', 'Position on request'], TEL],
+    ['telem_env', 'beh', ['Umweltsensoren auf Anfrage', 'Environment sensors on request'], TEL],
+    ['multi_acks', 'adv', ['Empfangsbestätigung doppelt senden', 'Send acknowledgements twice'], { 0: ['aus (Vorgabe)', 'off (default)'], 1: ['an', 'on'] }],
+  ];
+  function meshRenderSettings(st) {
+    const me = st.self || {}, L = a => (EN && a[1]) || a[0];
+    for (const [grp, box] of [['beh', $('meshBeh')], ['adv', $('meshAdv')]]) {
+      const rows = ME_SET.filter(r => r[1] === grp && me[r[0]] != null);
+      if (box.dataset.keys !== rows.map(r => r[0]).join(',')) {
+        box.dataset.keys = rows.map(r => r[0]).join(',');
+        box.innerHTML = rows.map(([k, , lbl, opts]) => `<label class="field sv-set"><span>${esc(L(lbl))}</span><select data-meset="${k}">`
+          + Object.entries(opts).map(([v, t]) => `<option value="${v}">${esc(L(t))}</option>`).join('') + '</select></label>').join('');
+      }
+      box.querySelectorAll('select[data-meset]').forEach(sel => { if (document.activeElement !== sel) sel.value = String(me[sel.dataset.meset]); });
+      if (grp === 'adv') $('meshAdvBox').hidden = !rows.length;
+    }
+    if (document.activeElement !== $('meshProf')) $('meshProf').value = me.profile || '';
+    const rc = st.radio_check, rcEl = $('meshRadioCheck');
+    rcEl.className = 'hint' + (rc && rc.state === 'deaf' ? ' warn-text' : '');
+    rcEl.textContent = !rc ? '' : rc.state === 'pending' ? (EN ? 'After the radio change: waiting for the first packets (up to 10 min) …' : 'Nach dem Funkwechsel: warte auf die ersten Pakete (bis zu 10 min) …')
+      : rc.state === 'ok' ? (EN ? '✓ After the radio change the node hears the mesh.' : '✓ Nach dem Funkwechsel hört der Node das Mesh.')
+      : (EN ? '⚠ After the radio change the node heard nothing for 10 minutes – the other nodes probably use the other profile. Switch back?' : '⚠ Nach dem Funkwechsel hat der Node 10 Minuten lang nichts gehört – die anderen Nodes haben wohl das andere Profil. Zurückstellen?');
+  }
   // Einstellungen von Repeater/Room-Server (1.8.129): feste Auswahl, sofort gespeichert; was die Firmware nicht kennt, fehlt
   const SV_SET = [
     ['advert.interval', 'beh', ['Advert an die Nachbarn', 'Advert to neighbours'], { 0: ['aus', 'off'], 60: ['jede Stunde', 'every hour'], 120: ['alle 2 h', 'every 2 h'], 180: ['alle 3 h', 'every 3 h'], 240: ['alle 4 h', 'every 4 h'] }],
@@ -3690,20 +3718,23 @@
       : `„Advert versenden“ geht übers ganze Mesh und kostet bei jedem Repeater Sendezeit – nur nach einer Änderung nötig (Name, Position)${fi && fi !== '0' ? `, sonst meldet sich der Node alle ${fi} h von selbst` : ''}.`;
   }
   // Position auf der Karte wählen (1.8.129): Klick setzt die Markierung, Genauigkeit wählbar
-  async function svMapOpen(el) {
-    const box = el.querySelector('.sv-mapbox'), n = el.querySelector('.sv-note');
+  // Karte zum Wählen der Position (Room-Server 1.8.129, Companion 1.8.132): Klick setzt die Markierung
+  async function mapPick(holder, box, mapEl, lat, lon, setBtn, n) {
     box.hidden = false;
     try { await loadLeaflet(); } catch (e) { box.hidden = true; note(n, EN ? 'The map needs internet (map tiles) – not reachable.' : 'Die Karte braucht Internet (Kartenkacheln) – nicht erreichbar.', true); return; }
-    if (!el._map) {
-      const st = (lastMeshServers || []).find(s => (s.key || s.port) === el.dataset.key) || {};
-      const c = st.lat != null ? [st.lat, st.lon] : [51, 10];
-      el._map = L.map(el.querySelector('.sv-map')).setView(c, st.lat != null ? 12 : 6);
-      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18, attribution: '© OpenStreetMap' }).addTo(el._map);
-      if (st.lat != null) el._mark = L.marker(c).addTo(el._map);
-      el._map.on('click', e => { el._pick = e.latlng; if (el._mark) el._mark.setLatLng(e.latlng); else el._mark = L.marker(e.latlng).addTo(el._map);
-        el.querySelector('[data-sv="pos-set"]').disabled = false; });
+    if (!holder._map) {
+      const has = lat != null && (lat || lon), c = has ? [lat, lon] : [51, 10];
+      holder._map = L.map(mapEl).setView(c, has ? 12 : 6);
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18, attribution: '© OpenStreetMap' }).addTo(holder._map);
+      if (has) holder._mark = L.marker(c).addTo(holder._map);
+      holder._map.on('click', e => { holder._pick = e.latlng; if (holder._mark) holder._mark.setLatLng(e.latlng); else holder._mark = L.marker(e.latlng).addTo(holder._map);
+        setBtn.disabled = false; });
     }
-    setTimeout(() => el._map.invalidateSize(), 50);
+    setTimeout(() => holder._map.invalidateSize(), 50);
+  }
+  function svMapOpen(el) {
+    const st = (lastMeshServers || []).find(s => (s.key || s.port) === el.dataset.key) || {};
+    mapPick(el, el.querySelector('.sv-mapbox'), el.querySelector('.sv-map'), st.lat, st.lon, el.querySelector('[data-sv="pos-set"]'), el.querySelector('.sv-note'));
   }
   async function meshServerAction(el, what, val) {
     const key = el.dataset.key, n = el.querySelector('.sv-note');
@@ -3915,6 +3946,7 @@
       if (document.activeElement !== $('meshName')) $('meshName').value = me.name || '';
       $('meshPosText').textContent = me.lat || me.lon ? (EN ? `Position: ${me.lat.toFixed(3)}, ${me.lon.toFixed(3)}` : `Position: ${me.lat.toFixed(3).replace('.', DS)}, ${me.lon.toFixed(3).replace('.', DS)}`)
         : (EN ? 'Position: none' : 'Position: keine');
+      meshRenderSettings(st);
       renderMeshBot(st);
       const priv = st.private || [];
       $('meshChannels').innerHTML = Object.entries(st.channels || {}).map(([i, n]) => `<span class="mesh-chan${priv.includes(i) ? ' mesh-chan-priv' : ''}"><b class="no-i18n">${priv.includes(i) ? '🔒 ' : ''}${esc(n)}</b>`
@@ -4061,6 +4093,26 @@
   $('meshNameSave').addEventListener('click', () => meshCmd({ cmd: 'name', name: $('meshName').value.trim() }, EN ? '✓ name saved in the node' : '✓ Name im Node gespeichert'));
   $('meshPosLoc').addEventListener('click', () => meshCmd({ cmd: 'position', where: 'locator' }, EN ? '✓ position set (approximate)' : '✓ Position gesetzt (ungefähr)'));
   $('meshPosNone').addEventListener('click', () => meshCmd({ cmd: 'position', where: 'none' }, EN ? '✓ position removed' : '✓ Position entfernt'));
+  // Companion-Einstellungen (1.8.132): Karte, Funkprofil, Verhalten, Neustart
+  const meshHold = {};
+  $('meshPosMap').addEventListener('click', () => { const me = ((meshLast || {}).status || {}).self || {};
+    mapPick(meshHold, $('meshMapBox'), $('meshMap'), me.lat, me.lon, $('meshPosSet'), $('meshSetNote')); });
+  $('meshPosCancel').addEventListener('click', () => { $('meshMapBox').hidden = true; });
+  $('meshPosSet').addEventListener('click', async () => {
+    if (!meshHold._pick) return;
+    await meshCmd({ cmd: 'position', where: 'map', lat: meshHold._pick.lat, lon: meshHold._pick.lng, precision: $('meshPrec').value }, EN ? '✓ position set' : '✓ Position gesetzt');
+    $('meshMapBox').hidden = true;
+  });
+  $('meshProf').addEventListener('change', async e => {
+    const lbl = e.target.selectedOptions[0].textContent;
+    if (!confirm(EN ? `Switch the radio to ${lbl}? The node restarts. If the other nodes of your mesh use a different profile, it hears nobody afterwards – Hesperos checks this for 10 minutes.`
+      : `Funk auf ${lbl} umstellen? Der Node startet neu. Haben die anderen Nodes deines Netzes ein anderes Profil, hört er danach niemanden mehr – Hesperos prüft das 10 Minuten lang.`)) { loadMesh(); return; }
+    await meshCmd({ cmd: 'radio_profile', profile: e.target.value }, EN ? '✓ saved – the node restarts, checking reception for 10 minutes' : '✓ gespeichert – der Node startet neu, Empfang wird 10 Minuten lang geprüft');
+  });
+  $('meshReboot').addEventListener('click', () => { if (confirm(EN ? 'Restart the node now? It is back in a few seconds.' : 'Node jetzt neu starten? Er ist in ein paar Sekunden wieder da.'))
+    meshCmd({ cmd: 'reboot' }, EN ? '✓ restarting' : '✓ startet neu'); });
+  $('meshSetup').addEventListener('change', e => { const sel = e.target.closest('[data-meset]'); if (sel)
+    meshCmd({ cmd: 'other', setting: sel.dataset.meset, value: Number(sel.value) }, EN ? '✓ saved in the node' : '✓ im Node gespeichert'); });
   // Kanäle: öffentlich (#), privat anlegen oder beitreten (1.8.124). Schlüssel nie im Browser-Speicher, Feld wird geleert.
   function meshPrivState(prot, hidden) {
     const sel = $('meshChanMode');

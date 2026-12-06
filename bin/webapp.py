@@ -4378,8 +4378,27 @@ class Handler(BaseHTTPRequestHandler):
                         res = MESH.command("position", lat=round(la, 5), lon=round(lo, 5))
                     elif where == "none":
                         res = MESH.command("position", lat=None, lon=None)
+                    elif where == "map":                         # Klick auf die Karte, Genauigkeit wählbar (1.8.132)
+                        try:
+                            la, lo = float(data.get("lat")), float(data.get("lon"))
+                        except (TypeError, ValueError):
+                            return self.send_json({"ok": False, "error": "Position fehlt"}, 400)
+                        nd = {"exact": 5, "1km": 2, "10km": 1}.get(str(data.get("precision") or ""))
+                        if nd is None or not (-90 <= la <= 90 and -180 <= lo <= 180):
+                            return self.send_json({"ok": False, "error": "Position oder Genauigkeit ungültig"}, 400)
+                        res = MESH.command("position", lat=round(la, nd), lon=round(lo, nd))
                     else:
                         return self.send_json({"ok": False, "error": "unbekannte Position"}, 400)
+                elif cmd == "other":                             # Verhalten des Companion (1.8.132)
+                    res = MESH.command("other", setting=str(data.get("setting", "")), value=data.get("value"))
+                    data = {"setting": data.get("setting"), "value": data.get("value")}
+                elif cmd == "radio_profile":                     # Funk: nur mit Dashboard-Passwort (kritisch)
+                    if not AUTH.enabled():
+                        return self.send_json({"ok": False, "error": "Funkprofil nur mit Passwort fürs Dashboard (System → Zugang)"}, 403)
+                    res = MESH.command("radio_profile", profile=str(data.get("profile", "")))
+                    data = {"profile": data.get("profile")}
+                elif cmd == "reboot":
+                    res = MESH.command("reboot")
                 elif cmd == "channel_add":
                     mode = str(data.get("mode") or "public")
                     if mode not in ("public", "new", "join"):
@@ -4416,7 +4435,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send_json({"ok": False, "error": "unbekannter Befehl"}, 400)
                 if not (res.get("ok") and cmd in ("send", "advert")):   # Gesendetes protokolliert mesh.py selbst (mesh_sent …)
                     APPLOG.log("INFO" if res.get("ok") else "WARN", "mesh", "mesh_set" if res.get("ok") else "mesh_set_failed",
-                               what=cmd, **{k: v for k, v in data.items() if k in ("name", "where", "index")},
+                               what=cmd, **{k: v for k, v in data.items() if k in ("name", "where", "index", "setting", "value", "profile")},
                                **({"error": res.get("error")} if not res.get("ok") else {}))
                 return self.send_json(dict(res, status=MESH.status()), 200 if res.get("ok") else 400)
             if path == "/api/wavelog":                         # Einstellungen → Logbuch (Wavelog), 1.8.86

@@ -242,9 +242,18 @@ def _str(b):
 
 
 def parse_self(f):
+    # Byte 44–47 (1.8.132): Mehrfach-Bestätigung, Position im Advert, Telemetrie (Grundwerte Bit 0–1, Position 2–3,
+    # Umwelt 4–5; 0 = niemand, 1 = freigegebene Kontakte, 2 = alle), Kontakte nur von Hand
     return {"type": f[1], "tx_power": f[2], "max_tx_power": f[3], "key": f[4:36].hex(), "lat": _i32(f[36:40]) / 1e6, "lon": _i32(f[40:44]) / 1e6,
+            "multi_acks": f[44], "adv_loc": f[45], "telem_base": f[46] & 3, "telem_loc": (f[46] >> 2) & 3,
+            "telem_env": (f[46] >> 4) & 3, "manual_add": f[47],
             "freq_mhz": _u32(f[48:52]) / 1000, "bw_khz": _u32(f[52:56]) / 1000, "sf": f[56], "cr": f[57],
             "name": f[58:].decode("utf-8", "replace").strip("\0 ")}
+
+
+# Companion-Einstellungen (1.8.132) – nur diese Werte, über CMD_SET_OTHER_PARAMS (0x26, alle vier auf einmal)
+SELF_OTHER = {"manual_add": (0, 1), "adv_loc": (0, 1), "telem_base": (0, 1, 2), "telem_loc": (0, 1, 2),
+              "telem_env": (0, 1, 2), "multi_acks": (0, 1)}
 
 
 def parse_device(f):
@@ -383,6 +392,8 @@ class Session:
                 st.update(recv=_u32(f[2:6]), sent=_u32(f[6:10]))
         st["time"] = _iso()
         STATUS["stats"] = st
+        STATUS["radio_check"] = radio_check("companion", st.get("recv"), st.get("uptime_s"), self.log,
+                                            (STATUS.get("self") or {}).get("name"))
         _emit("self_stats", dict(st, key=(STATUS.get("self") or {}).get("key", "")[:12],
                                  name=(STATUS.get("self") or {}).get("name", "")))
 
@@ -481,6 +492,42 @@ class Session:
             return {"ok": ok(r)}
         if name == "send":                                   # Nachricht ins Mesh (1.8.60)
             return self.send_text(kw)
+        if name == "other":                                  # Verhalten (1.8.132): eine Einstellung, die übrigen wie sie sind
+            k = str(kw.get("setting", ""))
+            try:
+                v = int(kw.get("value"))
+            except (TypeError, ValueError):
+                v = -1
+            me = dict(STATUS.get("self") or {})
+            if k not in SELF_OTHER or v not in SELF_OTHER[k] or "manual_add" not in me:
+                return {"ok": False, "error": "Wert nicht erlaubt"}
+            me[k] = v
+            tel = (me["telem_base"] & 3) | ((me["telem_loc"] & 3) << 2) | ((me["telem_env"] & 3) << 4)
+            r = self.request(b"\x26" + bytes([me["manual_add"], tel, me["adv_loc"], me["multi_acks"]]), (0, 1))
+            self.refresh_self()
+            if ok(r) and (STATUS.get("self") or {}).get(k) not in (v, None):
+                return {"ok": False, "error": f"Node hat {STATUS['self'][k]} übernommen statt {v}"}
+            return {"ok": ok(r)} if ok(r) else {"ok": False, "error": "Node hat die Einstellung abgelehnt"}
+        if name == "radio_profile":                          # Funkprofil (1.8.132): speichern, neu starten, prüfen
+            pid = str(kw.get("profile", ""))
+            if pid not in RADIO_PROFILES:
+                return {"ok": False, "error": "unbekanntes Profil"}
+            me = STATUS.get("self") or {}
+            if radio_profile(me.get("freq_mhz"), me.get("bw_khz"), me.get("sf"), me.get("cr")) == pid:
+                return {"ok": True, "reply": "schon eingestellt"}
+            f_, b_, sf_, cr_ = RADIO_PROFILES[pid]
+            r = self.request(b"\x0b" + int(round(float(f_) * 1000)).to_bytes(4, "little")
+                             + int(round(float(b_) * 1000)).to_bytes(4, "little") + bytes([int(sf_), int(cr_)]), (0, 1))
+            if not ok(r):
+                return {"ok": False, "error": "Node hat die Funkwerte abgelehnt"}
+            _RADIO_CHECK["companion"] = {"profile": pid, "t": time.time(), "state": "pending"}
+            STATUS["radio_check"] = {"profile": pid, "state": "pending"}
+            self.log("INFO", "mesh", "mesh_radio_changed", profile=pid, device=me.get("name"))
+            self.l.send(b"\x13reboot")              # Funkwerte gelten erst nach dem Neustart
+            return {"ok": True}
+        if name == "reboot":
+            self.l.send(b"\x13reboot")
+            return {"ok": True}
         if name == "advert":                                 # Advert versenden: 0 = nur direkte Nachbarn, 1 = übers Mesh
             flood = bool(kw.get("flood"))
             r = self.request(b"\x07" + bytes([1 if flood else 0]), (0, 1))
@@ -1008,6 +1055,9 @@ def status():
     with _LOCK:
         s = {k: (dict(v) if isinstance(v, dict) else v) for k, v in STATUS.items()}
     recent = [p for x, p in list(_RX) if t - x < 3600]
+    me = s.get("self") or {}
+    if me:
+        me["profile"] = radio_profile(me.get("freq_mhz"), me.get("bw_khz"), me.get("sf"), me.get("cr"))
     s["packets_hour"] = len(recent)
     s["packet_types"] = {PAYLOAD_TYPES[p] if p < len(PAYLOAD_TYPES) else str(p): recent.count(p) for p in set(recent)}
     priv = set(s.get("private") or [])
@@ -1136,6 +1186,26 @@ SRV_SHOW = ("repeat", "dutycycle", "af")                                # nur an
 RADIO_PROFILES = {"eu_narrow": ("869.618", "62.5", "8", "8"), "eu_old": ("869.525", "250", "11", "5")}
 RADIO_CHECK_S = 600                                                     # so lange nach dem Wechsel hören wollen
 _RADIO_CHECK = {}                                                       # Anschluss → Kontrolle nach Funkwechsel
+
+
+def radio_check(port, recv, uptime, log, name=""):
+    """Nach einem Funkwechsel (Room-Server/Repeater 1.8.129, Companion 1.8.132): hört der Node in den ersten 10 min
+    etwas? Sonst deutlich melden. Rückgabe {profile, state} oder None."""
+    rc = _RADIO_CHECK.get(port)
+    if not rc:
+        return None
+    if recv is not None and rc["state"] == "pending":
+        if "base" not in rc:
+            # Ausgangswert erst nach dem Neustart (Laufzeit kürzer als seit dem Wechsel) – die Zähler beginnen bei 0
+            if uptime is None or uptime <= time.time() - rc["t"] + 30:
+                rc.update(base=recv, tb=time.time())
+        elif recv > rc["base"]:
+            rc["state"] = "ok"
+            log("INFO", "mesh", "mesh_radio_ok", profile=rc["profile"], device=name)
+        elif time.time() - rc["tb"] >= RADIO_CHECK_S:
+            rc["state"] = "deaf"
+            log("WARN", "mesh", "mesh_radio_deaf", profile=rc["profile"], device=name, minutes=RADIO_CHECK_S // 60)
+    return {k: rc[k] for k in ("profile", "state")}
 
 
 def _norm(v):
@@ -1387,25 +1457,8 @@ class CliSession:
             _emit("server_stats", dict(st, key=sv.get("key", ""), name=sv.get("name", ""), role=sv.get("role", "")))
 
     def _radio_check(self, st):
-        """Nach einem Funkwechsel: hört der Server in den ersten 10 min etwas? Sonst deutlich melden."""
-        rc = _RADIO_CHECK.get(self.port)
-        sv = SERVERS[self.port]
-        if not rc or "recv" not in st:
-            sv["radio_check"] = rc and {k: rc[k] for k in ("profile", "state")}
-            return
-        if rc["state"] == "pending":
-            if "base" not in rc:
-                # Ausgangswert erst nach dem Neustart (Laufzeit kürzer als seit dem Wechsel) – die Zähler beginnen bei 0
-                if st.get("uptime_secs") is None or st["uptime_secs"] <= time.time() - rc["t"] + 30:
-                    rc.update(base=st["recv"], tb=time.time())
-            elif st["recv"] > rc["base"]:
-                rc["state"] = "ok"
-                self.log("INFO", "mesh", "mesh_radio_ok", profile=rc["profile"], device=sv.get("name"))
-            elif time.time() - rc["tb"] >= RADIO_CHECK_S:
-                rc["state"] = "deaf"
-                self.log("WARN", "mesh", "mesh_radio_deaf", profile=rc["profile"], device=sv.get("name"),
-                         minutes=RADIO_CHECK_S // 60)
-        sv["radio_check"] = {k: rc[k] for k in ("profile", "state")}
+        SERVERS[self.port]["radio_check"] = radio_check(self.port, st.get("recv"), st.get("uptime_secs"), self.log,
+                                                        SERVERS[self.port].get("name"))
 
     def loop(self, stop):
         t_stats, t_clock = time.time(), time.time()

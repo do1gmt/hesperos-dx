@@ -153,9 +153,19 @@ def main(d, mode="companion"):
             c = p[0]
             if c == 1:
                 os.write(m, frame(bytes([5, 1, 22, 22]) + b"\x11" * 32 + int(me["lat"] * 1e6).to_bytes(4, "little", signed=True)
-                                  + int(me["lon"] * 1e6).to_bytes(4, "little", signed=True) + bytes([0, 0, 0, 0])
-                                  + (869525).to_bytes(4, "little") + (250000).to_bytes(4, "little") + bytes([11, 5])
+                                  + int(me["lon"] * 1e6).to_bytes(4, "little", signed=True)
+                                  + bytes([me.get("ma", 0), me.get("al", 1), me.get("tel", 0), me.get("man", 0)])   # 1.8.132
+                                  + int(me.get("f", 869525)).to_bytes(4, "little") + int(me.get("bw", 250000)).to_bytes(4, "little")
+                                  + bytes([me.get("sf", 11), me.get("cr", 5)])
                                   + me["name"].encode()))
+            elif c == 0x26:                                  # Verhalten (1.8.132)
+                me.update(man=p[1], tel=p[2], al=p[3], ma=p[4] if len(p) > 4 else me.get("ma", 0))
+                os.write(m, frame(bytes([0])))
+            elif c == 0x0B:                                  # Funkwerte (gelten nach dem Neustart)
+                me.update(f=int.from_bytes(p[1:5], "little"), bw=int.from_bytes(p[5:9], "little"), sf=p[9], cr=p[10])
+                os.write(m, frame(bytes([0])))
+            elif c == 0x13:                                  # Neustart: hier nur vermerkt
+                me["rebooted"] = me.get("rebooted", 0) + 1
             elif c == 0x16:
                 os.write(m, frame(bytes([13, 9, 50, 4]) + bytes(4) + b"23 Oct 2026".ljust(12, b"\0")
                                   + b"Heltec V4".ljust(40, b"\0") + b"v1.9.1".ljust(20, b"\0") + bytes([0])))

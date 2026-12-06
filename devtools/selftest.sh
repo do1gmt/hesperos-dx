@@ -7245,7 +7245,7 @@ panel = html[html.index('id="panel-mesh"'):html.index('id="panel-meshsrv"')]
 pane = panel[panel.index('data-meshpane="set"'):]
 for i in ("meshPort", "meshSetup", "meshChannels", "meshBotBox", "wpMeshBox", "wpMeshEvery", "meshKeyAsk"):
     assert f'id="{i}"' in pane, i
-assert "<details" not in panel and "<summary" not in panel                   # nichts mehr aufzuklappen zwischen den Nachrichten
+assert panel.count("<details") == 1 and '<details class="sv-advbox" id="meshAdvBox">' in pane   # nur „Erweitert“ im Reiter (1.8.132)
 assert panel.index('data-meshtab="set"') < panel.index('data-meshpane="msgs"')
 assert "['msgs', 'nodes', 'adv', 'set'].includes(tab)" in js and "classList.toggle('mesh-set-mode', tab === 'set')" in js
 assert "#panel-mesh.mesh-set-mode #meshCompose { display: none; }" in css
@@ -7435,6 +7435,61 @@ assert "grid-template-columns: subgrid" in css
 assert ".mesh-server:not(.sv-editing) .sv-selcol, .mesh-server:not(.sv-editing) .sv-delrow { display: none; }" in css
 assert ".mesh-board tr.row-sel td {" in css and "classList.toggle('row-sel', c.checked)" in js and "el.classList.toggle('sv-editing', on)" in js
 PY
+
+echo "== 183 Companion-Einstellungen: Verhalten aus fester Auswahl, Funkprofil mit Kontrolle, Neustart, Position von der Karte (1.8.132)"
+MF=$(mktemp -d); (python3 "$SRC/devtools/mesh_fake.py" "$MF" > "$MF/o" 2>&1 &); sleep 1
+(cd bin && SRC="$SRC" HSP_MESH_DEV_GLOB="$MF/by-id/*" HSP_MESH_SYS_TTY="$MF/sys" timeout 120 python3 - <<'PY') && ok "Selbstauskunft mit Kontakten/Position im Advert/Telemetrie/Mehrfachbestätigung gelesen, eine Einstellung geändert ohne die anderen zu verstellen, nur Auswahlwerte; Funkprofil EU alt erkannt, Wechsel schreibt die Funkwerte (kHz × 1000) und startet neu, Kontrolle wie beim Room-Server; Webserver: Profil nur mit Passwort, Karte gerundet; Dashboard mit Abschnitten" || bad "Companion-Einstellungen"
+import os, time, threading, tempfile
+from pathlib import Path
+import mesh as M
+M.DB = Path(tempfile.mkdtemp()) / "scanner.db"
+logs, stop = [], [False]
+threading.Thread(target=M.run, args=(lambda: "auto", lambda *a, **k: logs.append((a[2], k)), None, lambda: stop[0], 2), daemon=True).start()
+for _ in range(60):
+    time.sleep(0.5)
+    if M.status()["state"] == "connected":
+        break
+me = M.status()["self"]
+assert me["manual_add"] == 0 and me["adv_loc"] == 1 and me["telem_base"] == 0 and me["multi_acks"] == 0, me
+assert me["profile"] == "eu_old"
+r = M.command("other", setting="telem_base", value=2); assert r["ok"], r
+r = M.command("other", setting="manual_add", value=1); assert r["ok"], r
+me = M.status()["self"]
+assert me["telem_base"] == 2 and me["manual_add"] == 1 and me["adv_loc"] == 1                     # die anderen bleiben
+assert not M.command("other", setting="telem_base", value=3)["ok"] and not M.command("other", setting="name", value=1)["ok"]
+r = M.command("radio_profile", profile="eu_narrow"); assert r["ok"], r
+assert M._RADIO_CHECK["companion"]["state"] == "pending" and any(e == "mesh_radio_changed" for e, _ in logs)
+M.STATUS["self"] = {}; time.sleep(0.2)
+for _ in range(20):                                                                               # Selbstauskunft neu holen
+    M.command("name", name="Hesperos Test"); me = M.status()["self"]
+    if me.get("sf") == 8:
+        break
+    time.sleep(0.3)
+assert me["freq_mhz"] == 869.618 and me["bw_khz"] == 62.5 and me["sf"] == 8 and me["cr"] == 8 and me["profile"] == "eu_narrow", me
+assert M.command("reboot")["ok"]
+stop[0] = True
+# Kontrolle nach dem Neustart (gemeinsam mit dem Room-Server)
+M._RADIO_CHECK["companion"] = {"profile": "eu_narrow", "t": time.time() - 20, "state": "pending"}
+lg = []
+M.radio_check("companion", 4, 12, lambda *a, **k: lg.append(a[2])); M.radio_check("companion", 9, 70, lambda *a, **k: lg.append(a[2]))
+assert M._RADIO_CHECK["companion"]["state"] == "ok" and lg == ["mesh_radio_ok"]
+wa = open("webapp.py", encoding="utf-8").read()
+seg = wa[wa.index('if path == "/api/mesh/cmd":'):wa.index('if path == "/api/wavelog":')]
+assert 'elif cmd == "radio_profile":' in seg and "if not AUTH.enabled():" in seg.split('elif cmd == "radio_profile":')[1][:120]
+assert 'elif where == "map":' in seg and '{"exact": 5, "1km": 2, "10km": 1}' in seg and 'elif cmd == "other":' in seg
+src = os.environ["SRC"]
+js = open(src + "/web/app.js", encoding="utf-8").read(); html = open(src + "/web/index.html", encoding="utf-8").read()
+setup = html[html.index('id="meshSetup"'):html.index('id="meshBotBox"')]
+for h in ("Allgemein", "Funk", "Verhalten", "Erweitert", "Kanäle", "Wartung"):
+    assert f">{h}<" in setup, h
+for i in ("meshPosMap", "meshMapBox", "meshPrec", "meshProf", "meshRadioCheck", "meshBeh", "meshAdv", "meshReboot"):
+    assert f'id="{i}"' in setup, i
+for k in M.SELF_OTHER:
+    assert f"['{k}', " in js, k
+css = open(src + "/web/style.css", encoding="utf-8").read()
+assert ".leaflet-container { isolation: isolate; z-index: 0; }" in css and ".st-detail-bg { position: fixed; inset: 0; z-index: 950;" in css   # Karte nie über der Rufzeichen-Ansicht
+PY
+pkill -f "mesh_fake.py $MF" 2>/dev/null; rm -rf "$MF"
 
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

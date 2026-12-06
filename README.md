@@ -779,6 +779,16 @@ the node are shown in the card's status line. Messages are kept for 90 days. The
 serial port, a notice says which command fixes it (`sudo usermod -aG dialout <user>`, then restart). *Node on USB*
 in the card switches detection off or picks a port.
 
+**Companion settings** (since 1.8.132, tab *⚙ Settings* of the MeshCore card), in sections:
+- *General*: name and position (locator, none, or clicked on a map – exact or rounded to about 1 or 10 km).
+- *Radio*: values only shown; switch between the two profiles (EU/UK narrow, EU old) with a dashboard password and
+  a confirmation. The node restarts (`CMD_REBOOT`), and Hesperos checks for 10 minutes whether its packet counter
+  rises.
+- *Behaviour*: new contacts (automatically or by hand only), position in the advert, and who may ask for device
+  values, position and environment sensors (nobody / permitted contacts / everyone). *Advanced*: send
+  acknowledgements twice. All via `CMD_SET_OTHER_PARAMS`, one setting changed, the others kept.
+- *Channels* as before, *Maintenance*: restart.
+
 **Notice board clean-up** (since 1.8.130): press *🧹 Tidy up* above the list, then click posts (the whole row
 selects, marked red) and *Delete selected*, or *Delete all*; *✓ Done* ends it. This removes them
 from the Pi's list only; the room server and the members keep them, MeshCore cannot delete there. A fingerprint of

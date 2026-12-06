@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.8.132 – 2026-12-06
+
+- MeshCore settings, step 2 for the companion: the *⚙ Settings* tab of the MeshCore card now has the sections
+  *General, Radio, Behaviour (with Advanced), Channels, Maintenance*, like the room server.
+  - Position from a map click, exact or rounded to about 1 or 10 km.
+  - Radio values only shown. The radio can be switched between the two fixed profiles, only with a dashboard
+    password and a confirmation. The node restarts, and Hesperos checks for 10 minutes that it hears packets.
+  - Behaviour from fixed choices: new contacts automatically or by hand only, position in the advert, who may ask
+    for device values, position and environment sensors. Advanced: send acknowledgements twice. One setting is
+    changed at a time, the others are kept, and the node's answer is checked.
+  - Restart under *Maintenance*.
+  - The command formats follow the official MeshCore Python library (meshcore_py).
+- The reception check after a radio change is shared by companion and room server.
+- Fix: the map under *Stations → Map* covered the callsign detail window. Maps now form their own layer, so their
+  internal layers stay below windows and menus.
+- Test node (`devtools/mesh_fake.py`) answers the new companion commands.
+- Self-test 183 (178 adjusted).
+
 ## 1.8.131 – 2026-12-06
 
 - Overview *Next passes* now looks like the pass list under *Reception → Satellites*: satellite with frequency, time

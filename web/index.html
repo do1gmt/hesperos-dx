@@ -401,7 +401,7 @@
         <div class="save-note" id="meshNote" aria-live="polite"></div>
       </section>
       <section class="mesh-setup mesh-sec" id="meshSetup"><h3 class="sub">Node</h3>
-        <p class="hint" id="meshRadio">–</p>
+        <h4 class="sub">Allgemein</h4>
         <div class="mesh-set-row">
           <label class="field"><span>Name des Nodes</span><input id="meshName" type="text" maxlength="31" autocomplete="off"></label>
           <button type="button" class="btn" id="meshNameSave">Name speichern</button>
@@ -410,7 +410,22 @@
           <span class="hint" id="meshPosText">–</span>
           <button type="button" class="btn" id="meshPosLoc" title="Mitte des 6-stelligen Locator-Felds aus Einstellungen → Station – etwa 5 × 2,5 km genau, nicht dein Haus">Position aus dem Locator (ungefähr)</button>
           <button type="button" class="btn" id="meshPosNone">Keine Position</button>
+          <button type="button" class="btn" id="meshPosMap">Auf der Karte wählen</button>
         </div>
+        <div class="sv-mapbox" id="meshMapBox" hidden><div class="sv-map" id="meshMap"></div>
+          <div class="mesh-set-row"><label class="field"><span>Im Advert gesendet</span><select id="meshPrec"><option value="exact">genau</option><option value="1km" selected>auf etwa 1 km gerundet</option><option value="10km">auf etwa 10 km gerundet</option></select></label>
+          <button type="button" class="btn btn-primary" id="meshPosSet" disabled>Position übernehmen</button><button type="button" class="btn" id="meshPosCancel">Abbrechen</button></div>
+          <p class="hint">Dorthin klicken, wo der Node steht. Die Position geht mit jedem Advert hinaus und ist öffentlich – runden, wenn der genaue Ort niemanden etwas angeht.</p></div>
+        <h4 class="sub">Funk</h4>
+        <p class="hint" id="meshRadio">–</p>
+        <div class="mesh-set-row"><label class="field"><span>Funkprofil (alle Nodes eines Netzes brauchen dasselbe)</span><select id="meshProf">
+          <option value="eu_narrow">EU/UK schmal · 869,618 MHz · 62,5 kHz · SF8 · CR8</option>
+          <option value="eu_old">EU alt · 869,525 MHz · 250 kHz · SF11 · CR5</option>
+          <option value="" disabled>anders eingestellt (nur Anzeige)</option></select></label></div>
+        <p class="hint" id="meshRadioCheck"></p>
+        <h4 class="sub">Verhalten</h4>
+        <div class="sv-beh" id="meshBeh"></div>
+        <details class="sv-advbox" id="meshAdvBox"><summary>Erweitert</summary><div class="sv-adv" id="meshAdv"></div></details>
         <h4 class="sub">Kanäle</h4>
         <div id="meshChannels"></div>
         <div class="mesh-set-row">
@@ -431,8 +446,11 @@
           <p><span class="muted">Link (MeshCore-App)</span> <code class="mono" id="meshKeyLink"></code></p>
           <div class="actions"><button type="button" class="btn" id="meshKeyCopy">Link kopieren</button><button type="button" class="btn" id="meshKeyHide">Ausblenden</button></div>
         </div>
+        <h4 class="sub">Wartung</h4>
+        <div class="actions"><button type="button" class="btn btn-danger" id="meshReboot">Neu starten</button></div>
+        <p class="hint">„Advert versenden“ steht unter „Nachrichten“ beim Schreiben.</p>
         <div class="save-note" id="meshSetNote" aria-live="polite"></div>
-        <p class="hint">Wirkt sofort im Node (wie in der MeshCore-App). Die Uhr des Nodes stellt der Pi selbst – beim Verbinden und täglich, wenn sie mehr als 10 s danebenliegt. Position: Andere sehen deinen Node damit auf ihrer Karte; „ungefähr“ nimmt die Mitte deines Locator-Felds. Öffentliche #Kanäle haben ihren Schlüssel im Namen – wer den Namen kennt, liest mit. Private Kanäle (🔒) haben einen zufälligen Schlüssel, der nur im Node liegt; ihre Nachrichten verlassen den Pi nie – nicht an die Webseite, nicht in Benachrichtigungen, nicht in Sicherungen, ohne Namen und Text im Protokoll. Die Funkdaten (Frequenz, SF, Bandbreite) bleiben, wie sie im Node eingestellt sind.</p>
+        <p class="hint">Wirkt sofort im Node (wie in der MeshCore-App). Die Uhr des Nodes stellt der Pi selbst – beim Verbinden und täglich, wenn sie mehr als 10 s danebenliegt. Position: Andere sehen deinen Node damit auf ihrer Karte; „ungefähr“ nimmt die Mitte deines Locator-Felds. Öffentliche #Kanäle haben ihren Schlüssel im Namen – wer den Namen kennt, liest mit. Private Kanäle (🔒) haben einen zufälligen Schlüssel, der nur im Node liegt; ihre Nachrichten verlassen den Pi nie – nicht an die Webseite, nicht in Benachrichtigungen, nicht in Sicherungen, ohne Namen und Text im Protokoll. Funk: Frequenz, SF und Bandbreite werden nur angezeigt; das Profil wechseln geht nur mit Passwort fürs Dashboard, danach prüft Hesperos 10 Minuten, ob der Node noch etwas hört.</p>
       </section>
       <section class="mesh-setup mesh-sec" id="meshBotBox"><h3 class="sub">Antwortbot <small class="muted" id="meshBotSum"></small></h3>
         <label class="check check-long"><input type="checkbox" id="meshBotOn"> <span>Antwortbot an – beantwortet Befehle über diesen Node</span></label>
