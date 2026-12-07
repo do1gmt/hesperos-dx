@@ -36,6 +36,27 @@ def path(name):
     return directory() / name
 
 
+# Laufzeit-Datei im RAM (1.8.135): Fortschritt von Scan und Überflug (auf einem Test-Pi während eines Überflugs gut
+# 280-mal pro Stunde neu geschrieben). Nach einem Neustart bedeutet sie nichts mehr.
+STATUS = "runtime_status.json"
+OLD_ON_CARD = (STATUS,)
+
+
+def status_file():
+    return path(STATUS)
+
+
+def drop_old():
+    """Alte Kopien auf der Speicherkarte (bis 1.8.134) entfernen – sonst zeigte die Diagnose veraltete Werte."""
+    if directory() == BASE / "data":
+        return
+    for n in OLD_ON_CARD:
+        try:
+            (BASE / "data" / n).unlink()
+        except OSError:
+            pass
+
+
 def ensure():
     """Ordner sicherstellen (war er weg, wird er neu angelegt und das einmal protokolliert)."""
     d = directory()

@@ -1297,6 +1297,9 @@ g = {"json": json, "datetime": datetime, "timezone": timezone, "BASE": Path(temp
      "cycle_running": lambda: True, "scan_running": lambda: False, "log": lambda m: None,
      "applog": lambda *a, **k: logs.append((a, k))}
 (g["BASE"] / "data").mkdir()
+import types
+g["_RD"] = types.SimpleNamespace(status_file=lambda: g["BASE"] / "data" / "runtime_status.json",
+                                 ensure=lambda: g["BASE"] / "data", STATUS="runtime_status.json")
 (g["BASE"] / "data" / "runtime_status.json").write_text(json.dumps({"state": "queued", "message": "Scan wurde angefordert"}))
 LI.LOCKS["cycle"] = lock
 exec(code, g)
@@ -3667,11 +3670,12 @@ import ast, fcntl, json, os, subprocess, sys, threading, time, urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 BASE = Path("..").resolve()
-ST = BASE / "data" / "runtime_status.json"
+import rundir as RD
+ST = RD.ensure() / RD.STATUS                                  # Fortschritt im RAM-Ordner (1.8.135)
 src = Path("scheduler.py").read_text()
 logs, runs = [], []
 state = {"pass": True, "live": False}
-g = {"BASE": BASE, "time": time, "json": json, "datetime": datetime, "timezone": timezone,
+g = {"BASE": BASE, "time": time, "json": json, "datetime": datetime, "timezone": timezone, "_RD": RD,
      "applog": lambda lv, comp, ev, **d: logs.append(ev), "sat_pass_active": lambda: state["pass"],
      "pass_within": lambda sec: {"name": "SakhaCube"} if state["pass"] else None, "live_active_now": lambda: state["live"],
      "schedule_now": lambda: None, "run_scan": lambda sid=None: runs.append(sid)}
@@ -7551,6 +7555,40 @@ NH._back_to_main(w, {"ssid": "Handy"}, 5000)
 assert len(calls) == 2 and "main_ssid" not in w and w["main_try"] == 5000
 NH._back_to_main(w, {"ssid": "Handy"}, 5060)
 assert len(calls) == 2
+PY
+
+echo "== 186 Fortschritt von Scan und Überflug im RAM, Scandauer-Schätzung nur bei Änderung auf die Karte (1.8.135)"
+(cd bin && SRC="$SRC" timeout 60 python3 - <<'PY') && ok "alle Schreiber nutzen den RAM-Ordner (auch nach dem Leeren), alte Kopie auf der Karte wird entfernt, Schätzung nur bei neuer Dauer geschrieben" || bad "Laufzeit-Dateien im RAM"
+import json, os, shutil, subprocess, time
+from pathlib import Path
+import rundir as RD
+BASE = Path("..").resolve()
+assert RD.directory() != BASE / "data" and str(RD.status_file()).startswith("/dev/shm/")
+for f in ("webapp.py", "scheduler.py", "sat_pass.py", "run_cycle.sh"):
+    assert '"data" / "runtime_status.json"' not in open(f, encoding="utf-8").read(), f
+# run_cycle.sh: Pfad wie im Skript ermittelt, auch wenn der Ordner gerade weg ist
+shutil.rmtree(RD.directory())
+out = subprocess.run(["bash", "-c", "cd ../bin && python3 -c 'import rundir; print(rundir.ensure() / rundir.STATUS)'"],
+                     capture_output=True, text=True).stdout.strip()
+assert out == str(RD.status_file()) and RD.directory().is_dir(), out
+# sat_pass schreibt auch nach dem Leeren
+import sat_pass as SP
+shutil.rmtree(RD.directory())
+SP.status("running", "Test", 10)
+assert json.loads(RD.status_file().read_text())["phase"] == "satellite"
+# alte Kopie auf der Karte
+old = BASE / "data" / "runtime_status.json"; old.write_text("{}")
+RD.drop_old(); assert not old.exists()
+import webapp as W
+W.ensure_schema()
+shutil.rmtree(RD.directory())
+W.write_json(W.STATUSFILE, {"state": "idle"}); assert W.read_json(W.STATUSFILE, {})["state"] == "idle"
+ep = BASE / "data" / "scan_estimate.json"; ep.unlink(missing_ok=True)
+W.scan_estimate(); assert ep.exists()
+t1 = os.stat(ep).st_mtime_ns; time.sleep(0.02); W.scan_estimate()
+assert os.stat(ep).st_mtime_ns == t1, "Schätzung ohne Änderung neu geschrieben"
+d = json.loads(ep.read_text()); d["t"] -= 90000; ep.write_text(json.dumps(d)); W.scan_estimate()
+assert json.loads(ep.read_text())["t"] > time.time() - 60
 PY
 
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt

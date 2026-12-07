@@ -268,6 +268,9 @@ def write(fileobj, stream=True):
         for name in ("notices.json", "health_state.json", "live_state.json", "sticks.json", "pskreporter_state.json",
                      "runtime_status.json", "sat_stats.json", "update_check.json"):
             p = BASE / "data" / name
+            if name == "runtime_status.json":              # liegt ab 1.8.135 im RAM-Ordner
+                import rundir
+                p = rundir.status_file()
             if p.exists():
                 add(f"data/{name}", p.read_bytes())
         src = BASE / "data" / "sysmon.db"

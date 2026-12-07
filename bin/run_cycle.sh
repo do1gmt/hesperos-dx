@@ -5,7 +5,9 @@ set -u
 BASE="$(cd "$(dirname "$0")/.." && pwd)"
 LOG="$BASE/log"
 DB="$BASE/data/scanner.db"
-STATUSFILE="$BASE/data/runtime_status.json"
+# Fortschritt im RAM-Ordner (bin/rundir.py, ab 1.8.135) – geht das nicht, wie früher in data/
+STATUSFILE="$(cd "$BASE/bin" && python3 -c 'import rundir; print(rundir.ensure() / rundir.STATUS)' 2>/dev/null)"
+[ -n "$STATUSFILE" ] || STATUSFILE="$BASE/data/runtime_status.json"
 
 mkdir -p "$LOG"
 
@@ -13,7 +15,7 @@ mkdir -p "$LOG"
 # der Scanner läuft – die Auswertung danach braucht den Stick nicht, ein Überflug kann dann schon aufnehmen
 # Angeforderter Scan, der nicht starten kann: Grund in die Scan-Anzeige statt „angefordert“ stehen zu lassen
 not_started() {
-    python3 - "$BASE/data/runtime_status.json" "$1" <<'PY' 2>/dev/null || true
+    python3 - "$STATUSFILE" "$1" <<'PY' 2>/dev/null || true
 import json, sys
 from datetime import datetime, timezone
 p, msg = sys.argv[1], sys.argv[2]
@@ -76,6 +78,7 @@ write_status() {
     MESSAGE="${MESSAGE//\"/\'}"
     local UPDATED
     UPDATED="$(date -u --iso-8601=seconds)"
+    mkdir -p -m 700 "$(dirname "$STATUSFILE")" 2>/dev/null   # RAM-Ordner zwischendurch geleert: neu anlegen
 
     cat > "$STATUSFILE" <<JSON
 {

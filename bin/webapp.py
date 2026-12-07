@@ -50,7 +50,8 @@ RECORDINGS = BASE / "recordings"
 SETTINGS = BASE / "config" / "web_settings.json"
 SCANNER_CONFIG = BASE / "config" / "scanner.json"
 TRIGGER = BASE / "data" / "scan_now.trigger"
-STATUSFILE = BASE / "data" / "runtime_status.json"
+import rundir as RD                              # Laufzeit-Dateien im RAM
+STATUSFILE = RD.status_file()
 LOCKFILE = BASE / "data" / "scan.lock"
 DB = BASE / "data" / "scanner.db"
 
@@ -97,6 +98,8 @@ def write_json(path, data):
     if path == SETTINGS:                                 # gleichzeitige Änderungen überschreiben sich nicht (1.8.98)
         SIO.write(path, data)
         return
+    if not path.parent.is_dir():                         # RAM-Ordner geleert (RemoveIPC): neu anlegen
+        RD.ensure() if path.parent == RD.directory() else path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(path.suffix + ".tmp")
     tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
     tmp.replace(path)
@@ -1229,7 +1232,10 @@ def scan_estimate(settings=None):
         parts.append({"band": p["name"], "tunes": len(p["centers_hz"]), "seconds": round(sec),
                       "measured": p["name"] in m["per_band"]})
     try:                                         # für den Scheduler: Überflüge so planen, dass kein Scan abbricht
-        write_json(BASE / "data" / "scan_estimate.json", {"t": time.time(), "seconds": round(total)})
+        _ep = BASE / "data" / "scan_estimate.json"   # nur bei neuer Dauer oder einmal am Tag auf die Karte (gilt 7 Tage)
+        _old = read_json(_ep, {})
+        if _old.get("seconds") != round(total) or time.time() - float(_old.get("t") or 0) > 86400:
+            write_json(_ep, {"t": time.time(), "seconds": round(total)})
     except Exception:
         pass
     return {"seconds": round(total), "parts": parts, "overhead": round(m["overhead"]), "based_on_runs": m["runs"]}
@@ -4735,11 +4741,11 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/scan-stop":
                 # angeforderter Scan, der noch wartet (z. B. auf einen Überflug): nur die Anforderung verwerfen –
                 # nie den Überflug abbrechen (1.8.34)
-                st0 = read_json(BASE / "data" / "runtime_status.json", {})
+                st0 = read_json(STATUSFILE, {})
                 if st0.get("state") == "queued" and not scan_running():
                     TRIGGER.unlink(missing_ok=True)
                     (BASE / "data" / "scan_cancel.trigger").write_text(str(time.time()))
-                    write_json(BASE / "data" / "runtime_status.json",
+                    write_json(STATUSFILE,
                                {"state": "cancelled", "phase": "cancelled", "progress": 0, "message": "Angeforderter Scan verworfen",
                                 "run_id": None, "started_at": None, "updated_at": now_iso()})
                     APPLOG.log("INFO", "webapp", "scan_request_cancelled", ip=self.client_ip())
@@ -4754,7 +4760,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send_json({"ok": True, "what": "satellite"})
                 except (OSError, ValueError):
                     rec.unlink(missing_ok=True)
-                st = read_json(BASE / "data" / "runtime_status.json", {})
+                st = read_json(STATUSFILE, {})
                 if st.get("phase") == "satellite" and st.get("state") == "running":
                     return self.send_json({"ok": False, "error": "Der Überflug wird gerade ausgewertet – der Empfänger ist schon frei."}, 409)
                 pidf = BASE / "data" / "scan.pid"
@@ -5305,6 +5311,7 @@ def main():
         import shutil
         shutil.copy(BASE / "config" / "scanner.default.json", _cfg)
     ensure_schema()
+    RD.drop_old()                                                # Laufzeit-Dateien liegen ab 1.8.135 im RAM
 
     def housekeeping_loop():
         time.sleep(60)

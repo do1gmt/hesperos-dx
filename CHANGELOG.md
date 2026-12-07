@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.8.135 – 2026-12-07
+
+Fewer SD card writes, step 2:
+- The progress of scans and satellite passes (`runtime_status.json`) now lives in the RAM folder (`/dev/shm`, see
+  `bin/rundir.py`) instead of `data/`. On a test Pi it was rewritten about 280 times an hour during a pass. Every
+  writer (scan run, pass, scheduler, web server) recreates the folder if logind emptied it. The old copy on the card
+  is removed when the web server starts; the diagnostics package takes the file from the RAM folder.
+- The scan-duration estimate (`data/scan_estimate.json`, used by the scheduler so that no pass has to break off a
+  scan) stays on the card – it should survive a restart – but is only written when the duration changes, or once a
+  day to keep it valid.
+- Not moved, on purpose: the lock files (`scan.lock`, `cycle.lock`, …) are only opened for locking and not written,
+  and the health state is already saved at most every 10 minutes unless something changes.
+- Self-test 186.
+
 ## 1.8.134 – 2026-12-07
 
 Fewer SD card writes, step 1:

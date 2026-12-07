@@ -45,8 +45,8 @@ BASE = Path(__file__).resolve().parent.parent
 DB = BASE / "data" / "scanner.db"
 RECDIR = BASE / "recordings"
 REPORTS = BASE / "reports"
-STATUS = BASE / "data" / "runtime_status.json"
 import rundir as _RD                                       # noqa: E402
+STATUS = _RD.status_file()                     # Fortschritt im RAM (1.8.135)
 METER = _RD.path("meter.json")                # Pegel für die Anzeige im Scan-Kasten (jede Sekunde, im RAM)
 
 
@@ -117,6 +117,7 @@ def status(state, msg, progress, only_if_mine=False):
                 return
         except Exception:
             pass
+    _RD.ensure()
     tmp = STATUS.with_suffix(f".tmp{os.getpid()}")
     tmp.write_text(json.dumps({"state": state, "phase": "satellite", "progress": int(progress),
                                "message": msg, "run_id": None, "started_at": START_ISO,

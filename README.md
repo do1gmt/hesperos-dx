@@ -426,6 +426,10 @@ unchanged notices are not rewritten. Since 1.8.28 files are written only when th
 cache `data/sdr_tools.json`, mDNS and health state, scan progress), the WSJT-X output state lives in RAM, the
 stall watch writes only on a real stall, and the web server keeps one idle connection to `data/scanner.db` open,
 so SQLite no longer creates and deletes `scanner.db-wal`/`-shm` with every short query.
+Since 1.8.134/1.8.135 the web server logs only failed requests (status 400 and up) to the journal, the view
+profile and the scan-duration estimate are written only when they change, the Wi-Fi self-repair no longer lists
+the saved connections every minute through `sudo`, and the progress of scans and passes (`runtime_status.json`)
+lives in the RAM folder (`/dev/shm`) – it means nothing after a restart.
 If a requested scan cannot start because the receiver or a run is still busy, the scan box says so with the
 process holding the lock (`scan_start_rejected` in the log; `python3 bin/lockinfo.py` shows it any time); a
 request that has not started after 3 minutes is reset, so the dashboard never stays at "Scan requested 0 %".

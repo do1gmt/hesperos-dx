@@ -197,7 +197,7 @@ def scan_watchdog():
     if age < SCAN_HANG_S:
         return
     try:
-        st = json.loads((BASE / "data" / "runtime_status.json").read_text(encoding="utf-8"))
+        st = json.loads((_RD.status_file()).read_text(encoding="utf-8"))
         where = st.get("message") or st.get("phase")
     except Exception:
         where = None
@@ -235,7 +235,7 @@ def cycle_running():
 def _status_back(msg):
     """Angeforderten Scan, der nicht startet, nicht als „Scan angefordert 0 %“ stehen lassen."""
     try:
-        p = BASE / "data" / "runtime_status.json"
+        p = _RD.ensure() / _RD.STATUS
         st = json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
         if st.get("state") == "queued":
             p.write_text(json.dumps({"state": "error", "phase": "error", "progress": 0, "message": msg, "run_id": None,
@@ -268,7 +268,7 @@ def _status_waiting(msg):
         return
     _manual["shown"] = time.time()
     try:
-        p = BASE / "data" / "runtime_status.json"
+        p = _RD.ensure() / _RD.STATUS
         st = json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
         if st.get("state") in ("queued", None, "idle", "done", "error", "cancelled"):
             p.write_text(json.dumps({"state": "queued", "phase": "waiting", "progress": 0, "message": msg, "run_id": None,
@@ -755,7 +755,7 @@ def next_passes():
 def typical_scan_seconds():
     """Wie lange dauert der nächste Scan? Damit kein wichtiger Überflug einen Scan abbrechen muss, vorsichtig
     geschätzt: das Längste aus (a) dem längsten der letzten 5 Läufe (+15 %, das Weiter-Aufnehmen schwankt) und
-    (b) der Schätzung des Dashboards für die aktuelle Bandauswahl (data/scan_estimate.json, neu bei jeder Änderung).
+    (b) der Schätzung des Dashboards für die aktuelle Bandauswahl (data/scan_estimate.json, nur bei neuer Dauer oder einmal am Tag geschrieben).
     Früher: Median der letzten 5 – nach einem Wechsel auf lange Kurzwellen-Scans viel zu kurz."""
     best = 120.0
     try:
@@ -1018,7 +1018,7 @@ while True:
 
         # Angefordert, aber kein Lauf gestartet (z. B. run_cycle.sh gleich wieder beendet): nach 3 min zurücksetzen
         try:
-            _rs = json.loads((BASE / "data" / "runtime_status.json").read_text(encoding="utf-8"))
+            _rs = json.loads((_RD.status_file()).read_text(encoding="utf-8"))
             if _rs.get("state") == "queued" and not TRIGGER.exists() and not cycle_running():
                 _age = (datetime.now(timezone.utc) - datetime.fromisoformat(_rs.get("updated_at"))).total_seconds()
                 if _age > 180:
