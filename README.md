@@ -56,6 +56,8 @@ shortwave.
   live and for every scanned station (list of FM stations).
 - TMC traffic messages from RDS in plain text (road, direction, between which junctions, event,
   duration) using the German location table – live, on hit cards and as watchlist alerts ("A9").
+- Profiles in *Bands & modes* (since 1.8.145): save a selection of bands and modes under a name (e.g. "HF day",
+  "SSTV marathon") and set it again with one choice; the profile matching the current selection is shown.
 - Band schedules: other bands by time of day and weekday. A scan starts right at the beginning of the window
   (Live pauses for it and continues on the same frequency); the list shows "running now", the next start and
   the last run with its hits. A schedule whose bands the selected SDR stick cannot receive is framed in red and

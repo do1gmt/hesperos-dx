@@ -249,6 +249,14 @@
       <section class="panel" id="panel-bands" data-sub="scan">
         <h2>Bänder &amp; Betriebsarten</h2>
         <p class="hint">Antippen zum Ein-/Ausschalten. Änderungen werden sofort gespeichert und beim nächsten Scan verwendet.</p>
+        <div class="bp-row">
+          <label class="field" title="Eine gespeicherte Auswahl aus Bändern und Betriebsarten (z. B. „KW Tag“, „SSTV-Marathon“). Auswählen stellt sie sofort ein."><span>Profil</span><select id="bpSel"></select></label>
+          <button type="button" class="btn btn-small btn-danger" id="bpDel" hidden>Profil löschen</button>
+        </div>
+        <details class="bp-new" id="bpNew"><summary>Auswahl als Profil speichern</summary>
+          <div class="bp-row"><label class="field"><span>Name</span><input id="bpName" type="text" maxlength="30" placeholder="z. B. KW Tag" autocomplete="off"></label>
+          <button type="button" class="btn btn-small" id="bpSave">Profil anlegen</button></div>
+        </details>
         <div class="chips" id="bandChips"></div>
         <div class="segment-list" id="segmentList"></div>
         <details class="more-bands" id="moreBands" hidden>

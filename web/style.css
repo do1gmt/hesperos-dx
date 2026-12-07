@@ -1198,6 +1198,11 @@ table.pr-heat td.now, table.pr-heat th.now { outline: 2px solid var(--accent); o
 /* 1.8.120: Ladeanzeige als VFO-Knopf – gerändelter Rand, Knopffläche mit Glanz und Griffmulde; dreht hin und her
    wie beim Abstimmen. Gilt für die Sanduhr in Knöpfen, laufende Meldungen und die Kacheln der Übersicht. */
 @keyframes hsp-vfo { 0% { transform: rotate(-50deg); } 50% { transform: rotate(250deg); } 100% { transform: rotate(-50deg); } }
+/* 1.8.145: Profile in „Bänder & Betriebsarten“ */
+.bp-row { display: flex; flex-wrap: wrap; gap: .5rem; align-items: flex-end; margin: .3rem 0 .5rem; }
+.bp-row .field { flex: 0 1 18rem; min-width: 12rem; margin: 0; }
+.bp-new { margin: 0 0 .6rem; }
+
 /* 1.8.144: Uhrzeit als Stunde : Minute (zwei kleine Auswahllisten statt des breiten Browser-Zeitfelds) */
 .tp { display: inline-flex; align-items: center; gap: .25rem; }
 .tp .tp-sel { width: auto; min-width: 4.2em; flex: none; }

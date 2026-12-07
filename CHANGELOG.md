@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.8.145 – 2026-12-07
+
+Profiles in *Bands & modes*, step 1 of 2:
+- A selection of bands and modes can be saved under a name (*Save selection as a profile*, e.g. "HF day", "HF night",
+  "SSTV marathon") and set again with one choice from the list *Profile*. *Delete profile* removes it; the current
+  selection stays.
+- No second place for bands: a profile is not stored as "active". The profile that matches the current selection
+  exactly is shown; after a change by hand the list says *own selection*. Switching from an own selection to a
+  profile asks first, because the own selection is replaced.
+- Logged as `band_profile_saved`, `band_profile_applied`, `band_profile_deleted`.
+- Step 2 (next): schedules choose a profile instead of their own band chips; existing schedules are converted.
+- Self-test 197.
+
 ## 1.8.144 – 2026-12-07
 
 - Time entry: every time field (schedules, SSTV events, end of the Live continuous watch) is now two small lists,

@@ -7924,5 +7924,38 @@ JS
 fi
 grep -q 'new_heard(db, since, limit=10)' "$SRC/bin/webapp.py" && ok "Logbuch-Kachel holt 10 Einträge" || bad "Logbuch-Kachel 10"
 
+echo "== 197 Profile in „Bänder & Betriebsarten“ (1.8.145)"
+(cd bin && timeout 60 python3 - <<'PY') && ok "Auswahl als Profil speichern, einstellen, löschen; es gilt das Profil, das der Auswahl entspricht, nach Änderung „eigene Auswahl“; Name geprüft, leer abgewiesen; Protokoll" || bad "Profile"
+import json
+import webapp as W
+st = W.read_json(W.SETTINGS, {}); st.pop("band_profiles", None); W.write_json(W.SETTINGS, st)
+plan = [b["name"] for b in W.bandplan()]
+a, b = plan[0], plan[1]
+W.save_settings({"selected_bands": [a, b]})
+seg = next(s["id"] for s in W.bandplan()[1]["segments"])
+W.save_settings({"selected_segments": {b: [seg]}})
+s1 = W.band_profile_action("save", "KW Tag")
+assert s1["band_profiles"]["active"] == "KW Tag" and s1["band_profiles"]["profiles"][0]["segments"][b] == [seg]
+W.save_settings({"selected_bands": [a]})
+assert W.load_settings()["band_profiles"]["active"] == ""                 # von Hand geändert: eigene Auswahl
+W.band_profile_action("save", "Nur A")
+s2 = W.band_profile_action("apply", "KW Tag")
+assert sorted(s2["selected_bands"]) == sorted([a, b]) and s2["selected_segments"][b] == [seg] and s2["band_profiles"]["active"] == "KW Tag"
+s3 = W.band_profile_action("delete", "Nur A")
+assert [p["name"] for p in s3["band_profiles"]["profiles"]] == ["KW Tag"]
+for bad_name in ("", "x" * 31, "a<b"):
+    try:
+        W.band_profile_action("save", bad_name); raise SystemExit("Name nicht geprüft: " + bad_name)
+    except ValueError:
+        pass
+W.save_settings({"selected_bands": []})
+try:
+    W.band_profile_action("save", "leer"); raise SystemExit("leeres Profil gespeichert")
+except ValueError:
+    pass
+src = open("webapp.py", encoding="utf-8").read()
+assert 'if path == "/api/band-profiles":' in src
+PY
+
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

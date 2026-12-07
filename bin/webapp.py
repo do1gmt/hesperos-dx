@@ -378,6 +378,7 @@ def load_settings():
         "pi_time": time.strftime("%H:%M", time.localtime()), "pi_tz": time.strftime("%Z"),
         "time_mode": __import__("timefmt").mode(data), "pi_tzname": __import__("timefmt").tzname(),
         "schedule_active": _active_schedule_info(data),
+        "band_profiles": band_profile_state(data, selected, segments),
         "schedule_status": schedules_info(data),
         "scan_raster": {d: (str((data.get("scan_raster") or {}).get(d, "normal"))
                             if str((data.get("scan_raster") or {}).get(d, "normal")) in RASTERS else "normal")
@@ -415,6 +416,74 @@ def _sat_limits(data):
     import satellites as SAT
     h, m = SAT.sat_limits(data)
     return int(h), int(m)
+
+
+# ---------- Profile in „Bänder & Betriebsarten“ (1.8.145) ----------
+# Eine Auswahl aus Bändern und Betriebsarten unter einem Namen, z. B. „KW Tag“, „SSTV-Marathon“. Ein Profil wird
+# nicht als „aktiv“ gespeichert: es gilt das Profil, das genau der aktuellen Auswahl entspricht – ändert man von
+# Hand etwas, gilt „eigene Auswahl“. So gibt es keine zweite Stelle, an der Bänder stehen.
+BAND_PROFILE_MAX = 20
+
+
+def _profile_norm(bands, segments):
+    bands = sorted(str(b) for b in bands)
+    return bands, {b: sorted(str(x) for x in (segments or {}).get(b) or ["all"]) for b in bands}
+
+
+def band_profiles(data=None):
+    data = read_json(SETTINGS, {}) if data is None else data
+    out = []
+    for p in data.get("band_profiles") or []:
+        if isinstance(p, dict) and str(p.get("name") or "").strip():
+            out.append({"name": str(p["name"]).strip()[:30], "bands": [str(b) for b in p.get("bands") or []],
+                        "segments": p.get("segments") if isinstance(p.get("segments"), dict) else {}})
+    return out[:BAND_PROFILE_MAX]
+
+
+def band_profile_state(data, selected, segments):
+    """Namen der Profile und welches gerade gilt (= der aktuellen Auswahl entspricht)."""
+    cur = _profile_norm(selected, segments)
+    profs = band_profiles(data)
+    active = next((p["name"] for p in profs if _profile_norm(p["bands"], p["segments"]) == cur), "")
+    return {"profiles": profs, "active": active}
+
+
+def band_profile_action(action, name):
+    """Profil speichern (aus der aktuellen Auswahl), anwenden oder löschen. Rückgabe: neue Einstellungen."""
+    name = str(name or "").strip()
+    if not name or len(name) > 30 or any(c in name for c in "<>\"\n\r"):
+        raise ValueError("Name des Profils: 1–30 Zeichen")
+    st = read_json(SETTINGS, {})
+    profs = band_profiles(st)
+    cur = load_settings()
+    if action == "save":
+        if not cur["selected_bands"]:
+            raise ValueError("Erst Bänder auswählen – ein leeres Profil hätte nichts zu tun")
+        p = {"name": name, "bands": list(cur["selected_bands"]),
+             "segments": {b: cur["selected_segments"].get(b, ["all"]) for b in cur["selected_bands"]}}
+        profs = [x for x in profs if x["name"] != name]
+        if len(profs) >= BAND_PROFILE_MAX:
+            raise ValueError(f"Höchstens {BAND_PROFILE_MAX} Profile")
+        profs.append(p)
+        st["band_profiles"] = profs
+        write_json(SETTINGS, st)
+        APPLOG.log("INFO", "webapp", "band_profile_saved", name=name, bands=len(p["bands"]))
+    elif action == "apply":
+        p = next((x for x in profs if x["name"] == name), None)
+        if p is None:
+            raise ValueError("Profil nicht gefunden")
+        save_settings({"selected_bands": p["bands"], "selected_segments": {b: p["segments"].get(b, ["all"]) for b in p["bands"]}})
+        _ov_cache["slow"] = None
+        APPLOG.log("INFO", "webapp", "band_profile_applied", name=name, bands=len(p["bands"]))
+    elif action == "delete":
+        if not any(x["name"] == name for x in profs):
+            raise ValueError("Profil nicht gefunden")
+        st["band_profiles"] = [x for x in profs if x["name"] != name]
+        write_json(SETTINGS, st)
+        APPLOG.log("INFO", "webapp", "band_profile_deleted", name=name)
+    else:
+        raise ValueError("Aktion: save, apply oder delete")
+    return load_settings()
 
 
 def save_settings(data):
@@ -4627,6 +4696,8 @@ class Handler(BaseHTTPRequestHandler):
                 _MESH_PORT["t"] = 0
                 APPLOG.log("INFO", "webapp", "mesh_port_set", port=port)
                 return self.send_json({"ok": True, "port": port})
+            if path == "/api/band-profiles":                 # Profile in „Bänder & Betriebsarten“ (1.8.145)
+                return self.send_json({"ok": True, "settings": band_profile_action(str(data.get("action") or ""), data.get("name"))})
             if path == "/api/settings":
                 res = save_settings(data)
                 if any(k.startswith("sat_") or k == "selected_segments" for k in data):

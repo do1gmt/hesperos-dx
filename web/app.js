@@ -612,7 +612,51 @@
       card.appendChild(chips); (isMore(b) ? moreSeg : seg).appendChild(card);
     }
     if (!seg.childElementCount && !moreSeg.childElementCount) seg.innerHTML = '<p class="hint">Kein Band für dieses Gerät gewählt – der Scanner hätte nichts zu tun.</p>';
+    renderBandProfiles();
   }
+
+  // ---------- Profile in „Bänder & Betriebsarten“ (1.8.145) ----------
+  // Es gilt das Profil, das genau der aktuellen Auswahl entspricht; nach einer Änderung von Hand „eigene Auswahl“.
+  const bpNorm = (bands, segs) => JSON.stringify([...bands].sort().map(b => [b, [...((segs || {})[b] || ['all'])].sort()]));
+  function bpActive() {
+    const bp = settings.band_profiles || { profiles: [] };
+    const cur = bpNorm(settings.selected_bands || [], settings.selected_segments || {});
+    return (bp.profiles.find(p => bpNorm(p.bands, p.segments) === cur) || {}).name || '';
+  }
+  function renderBandProfiles() {
+    const bp = settings.band_profiles || { profiles: [] }, act = bpActive(), sel = $('bpSel');
+    sel.innerHTML = `<option value="">${EN ? '– own selection –' : '– eigene Auswahl –'}</option>`
+      + bp.profiles.map(p => `<option value="${esc(p.name)}">${esc(p.name)}</option>`).join('');
+    sel.value = act;
+    sel.dataset.cur = act;
+    $('bpDel').hidden = !act;
+  }
+  async function bpPost(action, name, okMsg) {
+    try {
+      const r = await post('/api/band-profiles', { action, name });
+      settings = Object.assign(settings, r.settings);
+      renderBands(); note($('bandSaveNote'), okMsg);
+      setTimeout(loadSatPasses, 1500); setTimeout(loadEibiScan, 1500);
+    } catch (e) { note($('bandSaveNote'), (EN ? 'Error: ' : 'Fehler: ') + e.message, true); renderBandProfiles(); }
+  }
+  $('bpSel').addEventListener('change', () => {
+    const name = $('bpSel').value;
+    if (!name) { renderBandProfiles(); return; }                      // „eigene Auswahl“ ergibt sich von selbst
+    if (!$('bpSel').dataset.cur && !confirm(EN ? `Switch to profile “${name}”? Your own selection is replaced (save it as a profile first if you want to keep it).`
+      : `Profil „${name}“ einstellen? Deine eigene Auswahl wird ersetzt (vorher als Profil speichern, wenn du sie behalten willst).`)) { renderBandProfiles(); return; }
+    bpPost('apply', name, EN ? `✓ Profile “${name}” set` : `✓ Profil „${name}“ eingestellt`);
+  });
+  $('bpDel').addEventListener('click', () => {
+    const name = $('bpSel').value; if (!name) return;
+    if (!confirm(EN ? `Delete profile “${name}”? The current selection stays.` : `Profil „${name}“ löschen? Die aktuelle Auswahl bleibt.`)) return;
+    bpPost('delete', name, EN ? '✓ Profile deleted' : '✓ Profil gelöscht');
+  });
+  $('bpSave').addEventListener('click', () => {
+    const name = $('bpName').value.trim(); if (!name) { note($('bandSaveNote'), EN ? 'Enter a name first' : 'Erst einen Namen eingeben', true); return; }
+    const bp = settings.band_profiles || { profiles: [] };
+    if (bp.profiles.some(p => p.name === name) && !confirm(EN ? `Overwrite profile “${name}” with the current selection?` : `Profil „${name}“ mit der aktuellen Auswahl überschreiben?`)) return;
+    bpPost('save', name, EN ? `✓ Saved as profile “${name}”` : `✓ Als Profil „${name}“ gespeichert`).then(() => { $('bpName').value = ''; $('bpNew').open = false; });
+  });
 
   // ---------- Status ----------
   function humanState(s) {
@@ -1780,7 +1824,7 @@
     scan_start: 'Scan wird gestartet', scan_postponed: 'Scan verschoben', scan_stopped: 'Scan beendet',
     trigger_ignored: 'Scan-Anforderung ignoriert', band_start: 'Band wird abgesucht', band_skipped: 'Band übersprungen',
     device_opened: 'Empfänger geöffnet', device_open_failed: 'Empfänger lässt sich nicht öffnen', hit: 'Treffer',
-    rtl_no_data: 'RTL-SDR liefert keine Daten', rtl_recovered: 'RTL-SDR läuft wieder', recording_finalize_failed: 'Treffer-Aufnahme nicht verkleinert (unverändert gespeichert)', rtl_usb_reset: 'RTL-SDR per USB neu angemeldet',
+    rtl_no_data: 'RTL-SDR liefert keine Daten', rtl_recovered: 'RTL-SDR läuft wieder', band_profile_saved: 'Profil (Bänder & Betriebsarten) gespeichert', band_profile_applied: 'Profil (Bänder & Betriebsarten) eingestellt', band_profile_deleted: 'Profil (Bänder & Betriebsarten) gelöscht', recording_finalize_failed: 'Treffer-Aufnahme nicht verkleinert (unverändert gespeichert)', rtl_usb_reset: 'RTL-SDR per USB neu angemeldet',
     scan_hung: 'Scan hängt', ft8_watch_failed: 'FT8/FT4-Wache fehlgeschlagen', sstv_watch_failed: 'SSTV-Wache fehlgeschlagen',
     satellite_start: 'Überflug: Aufnahme startet', satellite_skipped: 'Überflug übersprungen', satellite_retry: 'Überflug: Start wiederholt', satellite_problem: 'Satelliten: Problem', satellite_paused: 'Satelliten pausiert (PMSDR gewählt)', band_scanned: 'Band abgehört', 'live.start': 'Live-Empfang gestartet', 'live.stop': 'Live-Empfang beendet', 'live.tune': 'Live-Empfang abgestimmt', api_error: 'Fehler bei einer Anfrage', stopped_for_live: 'Für Live-Empfang abgebrochen', pass_cancelled: 'Überflug abgebrochen (Benutzer)', satellite_stop_requested: 'Abbruch der Satellitenaufnahme angefordert', pskreporter_sent: 'An PSK Reporter gemeldet', pskreporter_failed: 'PSK Reporter: Fehler', watch_hit: 'Beobachtung ausgelöst', watch_failed: 'Beobachtungsliste: Fehler', live_alert_failed: 'Rufzeichen-Alarm (Live): Fehler', antenna_changed: 'Antenne gewechselt', stick_single_used: 'Einziger Stick wird benutzt', sstv_alert: 'SSTV-Termin gemeldet', cleanup_done: 'Aufgeräumt', cleanup_failed: 'Aufräumen abgebrochen', sstv_alert_failed: 'SSTV-Meldung: Fehler', sstv_alert_setting: 'SSTV-Vorwarnung eingestellt', stick_merged: 'Doppelter Stick-Eintrag zusammengeführt', scan_waits_for_pass: 'Scan wartet auf den Überflug', scan_request_cancelled: 'Angeforderter Scan verworfen', scan_request_dropped: 'Wartender Scan verworfen', trigger_expired: 'Scan-Anforderung verfallen', scan_request_stale: 'Angeforderter Scan nicht gestartet', scan_start_rejected: 'Scan nicht gestartet (belegt)', stick_busy: 'Stick belegt – Scan nicht gestartet', already_running: 'Scanlauf läuft schon', antenna_profiles_saved: 'Antennen-Profile gespeichert', auto_cleanup: 'Automatisch aufgeräumt', sat_raw_deleted: 'Rohdaten eines Überflugs gelöscht', disk_full: 'Speicherkarte fast voll', disk_low: 'Speicherkarte wird voll', disk_ok: 'Speicherplatz wieder ok', pass_aborted: 'Überflug abgebrochen', scan_skipped_disk_full: 'Scan ausgelassen (Speicher voll)', housekeeping_failed: 'Haushalt fehlgeschlagen',
     satellite_failed: 'Satelliten: Fehler', satellite_warning: 'Satelliten: Hinweis', pass_start: 'Überflug: Aufnahme läuft',
