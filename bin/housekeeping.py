@@ -264,6 +264,17 @@ def run(settings, bulk_delete, log):
         LI.cleanup(now)
     except Exception:
         pass
+    # 2d. FT8/FT4-Rohdaten im RAM, die keine Auswertung mehr abgeholt hat (Scan abgebrochen): nach 2 h weg (1.8.139)
+    try:
+        import rundir
+        for p in (rundir.directory() / "hits").glob("*.wav"):
+            try:
+                if now - p.stat().st_mtime > 7200:
+                    p.unlink()
+            except OSError:
+                pass
+    except Exception:
+        pass
     for p in (BASE / "reports").glob("*_spectrum2*.png"):            # alte Spektrumbilder (vor 1.5.1)
         try:
             p.unlink()

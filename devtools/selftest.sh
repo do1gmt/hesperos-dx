@@ -7665,5 +7665,56 @@ st = i18n[i18n.index("function start()"):]
 assert st.index("querySelectorAll('[data-en]')") < st.index("translateNode(document.body)")
 PY
 
+echo "== 190 FT8/FT4-Treffer ohne I/Q-Aufnahme auf der Karte: Rohdaten im RAM bis zum Spektrumbild (1.8.139)"
+(cd bin && timeout 240 python3 - <<'PY') && ok "FT8-Wache schreibt die Rohdaten in den RAM-Ordner; Auswertung macht das Spektrumbild, kein USB/LSB-Audio, löscht die Rohdaten; WSPR behält Aufnahme und Audio; danach kein „FEHLT“; liegengebliebene Rohdaten nach 2 h weg" || bad "FT8 ohne Aufnahme"
+import json, os, sqlite3, subprocess, sys, time
+from pathlib import Path
+import numpy as np
+import rundir, ft8_watch as FW, devices as DV, webapp as W
+BASE = Path("..").resolve()
+W.ensure_schema()
+class Dev:
+    rate = 48000
+    def tune(self, f): self.f = f
+    def capture_slot(self, slot):
+        n = int(self.rate * slot); r = np.random.default_rng(2)
+        return (0.01 * r.standard_normal(n)).astype(np.float32), (0.01 * r.standard_normal(n)).astype(np.float32), time.time() // 15 * 15
+FW.decode = lambda audio, proto, dec: [{"snr": -5, "audio_hz": 1200, "text": "CQ DL1ABC JO62", "dt": 0.1, "freq": 1200}]
+hits = FW.watch_ft8(Dev(), {"name": "40m"}, {"mode": "ft8", "frequencies_hz": [7074000], "id": "ft8"},
+                    {"ft8_decoder": "/bin/true", "ft8_extra_cycles": 0}, log=lambda *a: None)
+assert len(hits) == 1
+ram = Path(hits[0]["recording_path"])
+assert ram.parent == rundir.directory() / "hits" and ram.exists() and str(ram).startswith("/dev/shm/")
+assert not list((BASE / "recordings").glob(ram.stem + "*"))
+assert (BASE / "reports" / f"{ram.stem}_decode.json").exists()
+# WSPR-Treffer mit Aufnahme auf der Karte zum Vergleich
+(BASE / "recordings").mkdir(exist_ok=True)
+wspr = BASE / "recordings" / "20261207_120000_40m_7040100Hz.wav"
+n = 48000 * 4; rr = np.random.default_rng(3)
+DV.wav_write_iq(wspr, 0.01 * rr.standard_normal(n), 0.01 * rr.standard_normal(n), 48000)
+db = sqlite3.connect(W.DB)
+sid = db.execute("INSERT INTO scan (time, band, center_hz, noise_db, rms_i, rms_q) VALUES ('2026-12-07T12:00:00+00:00', '40m', 7086000, -100, 0, 0)").lastrowid
+db.execute("INSERT INTO peak (scan_id, rf_hz, offset_hz, level_db, snr_db, recording_path, rec_center_hz, mode, sideband) VALUES (?,?,?,?,?,?,?,?,?)",
+           (sid, hits[0]["rf_hz"], 0, -5, -5, str(ram), hits[0]["rec_center_hz"], "ft8", "USB"))
+db.execute("INSERT INTO peak (scan_id, rf_hz, offset_hz, level_db, snr_db, recording_path, rec_center_hz, mode, sideband) VALUES (?,?,?,?,?,?,?,?,?)",
+           (sid, 7040100, 0, -10, 10, str(wspr), 7040100, "wspr", "USB"))
+db.commit(); db.close()
+r = subprocess.run([sys.executable, "analyze_recordings.py"], capture_output=True, text=True, timeout=180)
+assert r.returncode == 0, r.stdout[-800:] + r.stderr[-800:]
+rep = BASE / "reports"
+assert (rep / f"{ram.stem}_spectrum.png").exists() and not ram.exists(), r.stdout[-600:]
+assert not (rep / f"{ram.stem}_USB.wav").exists() and not (rep / f"{ram.stem}_LSB.wav").exists()
+assert wspr.exists() and (rep / f"{wspr.stem}_spectrum.png").exists() and (rep / f"{wspr.stem}_USB.wav").exists()
+r2 = subprocess.run([sys.executable, "analyze_recordings.py"], capture_output=True, text=True, timeout=180)
+assert "FEHLT" not in r2.stdout, r2.stdout[-400:]
+f = W.hit_files(str(ram)); assert "iq" not in f and "spectrum" in f and "decode" in f, f
+# Liegengebliebenes im RAM: Haushalt räumt nach 2 h
+import housekeeping as HK
+old = rundir.directory() / "hits" / "x_ft8.wav"; old.write_bytes(b"x"); os.utime(old, (time.time() - 8000, time.time() - 8000))
+new = rundir.directory() / "hits" / "y_ft8.wav"; new.write_bytes(b"x")
+HK.run({}, lambda d: (0, 0), lambda *a, **k: None)
+assert not old.exists() and new.exists()
+PY
+
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

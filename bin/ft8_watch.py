@@ -83,6 +83,17 @@ def decode(audio, protocol, decoder):
         tmp.unlink(missing_ok=True)
 
 
+RAM_MODES = ("ft8", "ft4")      # Treffer dieser Betriebsarten behalten keine I/Q-Aufnahme (nur Nachrichten + Spektrum)
+
+
+def hit_ram_dir():
+    """Ordner im RAM für Rohdaten, die nur bis zur Auswertung gebraucht werden."""
+    import rundir
+    d = rundir.ensure() / "hits"
+    d.mkdir(mode=0o700, exist_ok=True)
+    return d
+
+
 def watch_ft8(dev, band, seg, cfg, log=print):
     """Einen FT8/FT4-Takt auf der Dialfrequenz des Segments aufnehmen und dekodieren."""
     from devices import RECDIR, recording_name, wav_write_iq
@@ -114,10 +125,11 @@ def watch_ft8(dev, band, seg, cfg, log=print):
         if not msgs:
             log(f"   {protocol.upper()} {dial/1e6:.3f} MHz, Takt {stamp} UTC: keine Dekodierung")
             break
-        RECDIR.mkdir(parents=True, exist_ok=True)
         best = max(msgs, key=lambda m: m["snr"])
         rf = dial + best["audio_hz"]
-        path = RECDIR / recording_name(band["name"], rf)
+        # Rohdaten nur in den RAM-Ordner (1.8.139): bei FT8/FT4 zählen die Nachrichten und das Spektrumbild;
+        # die Auswertung macht daraus das Bild und löscht die Datei danach – nichts davon auf die Karte
+        path = hit_ram_dir() / recording_name(band["name"], rf)
         if path.exists():                                     # gleicher Name im selben Takt-Sekundenraster
             path = path.with_name(path.stem + f"_t{cycle + 1}" + path.suffix)
         wav_write_iq(path, i, q, dev.rate)

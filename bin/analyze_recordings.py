@@ -174,10 +174,24 @@ def _skip(src, pngfile, why):
 
 import iqload as IQ  # noqa: E402
 
+import rundir as _RD  # noqa: E402
+RAM_HITS = _RD.directory() / "hits"                # FT8/FT4: Rohdaten nur bis zur Auswertung im RAM (1.8.139)
+
+
+def _drop_ram(src):
+    """Rohdaten im RAM nach der Auswertung löschen (Spektrumbild und Nachrichten bleiben)."""
+    try:
+        if src.parent == RAM_HITS:
+            src.unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
 for peak_id, rf_hz, recpath, center_hz, band, mode, sideband in rows:
     src = Path(recpath)
     if not src.exists():
-        print("FEHLT:", src)
+        if not (OUT / f"{src.stem}_spectrum.png").exists():   # FT8/FT4 nach der Auswertung: gewollt weg
+            print("FEHLT:", src)
         continue
 
     stem = src.stem
@@ -191,6 +205,8 @@ for peak_id, rf_hz, recpath, center_hz, band, mode, sideband in rows:
     sideband = str(sideband).upper()
     if mode in ("voice", "sstv") and sideband in ("USB", "LSB"):
         wanted = [sideband]
+    elif mode in ("ft8", "ft4"):                     # Nachrichten stehen schon im Text – kein Audio (1.8.139)
+        wanted = []
     elif mode in ("fm", "sat", "data", "carrier", "noise", "am", "wfm", "relais", "dv", "aprs", "pocsag") or float(center_hz) >= 30e6:
         wanted = []
     else:
@@ -199,6 +215,7 @@ for peak_id, rf_hz, recpath, center_hz, band, mode, sideband in rows:
     need_usb = "USB" in wanted and not usbfile.exists()
     need_lsb = "LSB" in wanted and not lsbfile.exists()
     if not need_usb and not need_lsb and pngfile.exists():
+        _drop_ram(src)
         continue
 
     cc = corrected_center(center_hz)
@@ -222,11 +239,14 @@ for peak_id, rf_hz, recpath, center_hz, band, mode, sideband in rows:
     except MemoryError:
         print("ZU WENIG SPEICHER, übersprungen:", src.name)
         _skip(src, pngfile, "memory")
+        _drop_ram(src)
         continue
     except Exception as e:
         print("FEHLER bei", src.name, "–", type(e).__name__, e)
         _skip(src, pngfile, f"{type(e).__name__}: {e}")
+        _drop_ram(src)
         continue
+    _drop_ram(src)
 
     print(
         f"{band:4s}  "

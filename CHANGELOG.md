@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.8.139 – 2026-12-07
+
+Fewer SD card writes, scan recordings (step 1 of 2):
+- FT8/FT4 hits keep no I/Q recording any more. The cycle the FT8/FT4 watch decoded goes to the RAM folder
+  (`/dev/shm`, `hits/`) instead of `recordings/`; the evaluation makes the spectrum image from it and then deletes
+  it. No USB/LSB audio is made for FT8/FT4 either. The hit shows the messages and the spectrum image, without
+  listening (also not in practice mode). On the test Pi each cycle wrote about 3 MB to the card.
+- WSPR and all other modes keep their recording as before. Older FT8/FT4 hits keep theirs until the clean-up.
+- Raw data left in the RAM folder (scan cancelled before the evaluation) are deleted after 2 hours.
+- The evaluation no longer prints "FEHLT" for FT8/FT4 hits whose raw data are gone on purpose.
+- Self-test 190.
+
 ## 1.8.138 – 2026-12-07
 
 - English dashboard: the first tab of the MeshCore companion card is called *Messages* (was *News*). The RDS

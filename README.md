@@ -431,7 +431,9 @@ profile and the scan-duration estimate are written only when they change, the Wi
 the saved connections every minute through `sudo`, and the progress of scans and passes (`runtime_status.json`)
 lives in the RAM folder (`/dev/shm`) – it means nothing after a restart. Since 1.8.136 callsigns heard in Live
 are written to the station list once a minute in one go, and the frequent writers of `scanner.db` use
-`synchronous=NORMAL` (in WAL mode the card is only forced to write at a checkpoint).
+`synchronous=NORMAL` (in WAL mode the card is only forced to write at a checkpoint). Since 1.8.139 FT8/FT4 hits keep
+no I/Q recording: the raw data of the cycle stay in the RAM folder until the evaluation has made the spectrum image,
+then they are deleted – the hit shows the decoded messages and the spectrum image, without audio.
 If a requested scan cannot start because the receiver or a run is still busy, the scan box says so with the
 process holding the lock (`scan_start_rejected` in the log; `python3 bin/lockinfo.py` shows it any time); a
 request that has not started after 3 minutes is reset, so the dashboard never stays at "Scan requested 0 %".
