@@ -62,7 +62,7 @@
       <div class="ov-half" data-ov="stations:stationen" role="button" tabindex="0" title="Zu Gehört → Stationen">
         <h3>Gehörte Stationen</h3><b class="ov-big" id="ovCalls">–</b><span class="ov-sub">Rufzeichen in 24 h</span><div class="ov-list" id="ovCallList"></div>
       </div>
-      <div class="ov-half" id="ovMesh" data-ov="stations:mesh" role="button" tabindex="0" title="Zu Gehört → MeshCore" hidden>
+      <div class="ov-half" id="ovMesh" data-ov="mesh" role="button" tabindex="0" title="Zu Empfang → MeshCore" hidden>
         <h3>MeshCore-Nodes</h3><b class="ov-big" id="ovMeshMsgs">–</b><span class="ov-sub" id="ovMeshLbl"></span><div class="ov-list" id="ovMeshList"></div>
       </div>
     </div>
@@ -343,7 +343,91 @@
     <p class="hint src-note" id="stExtSrc" hidden></p>
     <p class="hint">ADIF ist das Austauschformat der Logbuchprogramme. Der Export ist ein SWL-Log (jede gehörte Aussendung ein Eintrag, SWL=Y) – mit deinem Rufzeichen und Locator aus den Einstellungen.</p>
   </section>
-  <section class="panel" id="panel-mesh" data-sub="mesh" hidden>
+  <section class="panel" id="panel-stations-2" data-sub="rundfunk">
+    <h2>Störlinien</h2>
+    <p class="hint">Frequenzen, auf denen immer wieder ein Träger ohne Inhalt auftaucht (mindestens 5 Läufe über 2 Stunden, nur Träger, keine Dekodierung) oder die der Satelliten-Wasserfall als örtliche Störung erkannt hat. Treffer dort werden in der Trefferliste ausgeblendet. Typische Quellen: Schaltnetzteile, Monitore, Router, LED-Treiber, Störlinien des Sticks selbst. Mit „keine Störung“ nimmst du eine Frequenz dauerhaft aus.</p>
+    <div class="table-wrap"><table class="table interf-table">
+      <thead><tr><th>Band</th><th>MHz</th><th>Erkannt durch</th><th>Seit</th><th>Zuletzt (<span class="tzl">UTC</span>)</th><th title="Anzahl">×</th><th></th></tr></thead>
+      <tbody id="interfTable"></tbody></table></div>
+    <p class="hint" id="interfHidden"></p>
+  </section>
+  <section class="panel" id="panel-stations-3" data-sub="rundfunk">
+    <h2>UKW-Sender (RDS)</h2>
+    <p class="hint">Aus den Scans des Bands „Rundfunk“: je Frequenz der Sender mit Kennung (PI), Namen, Programmart und dem zuletzt gesendeten Text. Neue Sender und Überreichweiten (Tropo, Sporadic-E) fallen hier auf.</p>
+    <div class="table-wrap"><table class="table fm-table">
+      <thead><tr><th>MHz</th><th>Sender</th><th>PI</th><th>Programmart</th><th>Jetzt / Radiotext</th><th>SNR</th><th>Zuletzt (<span class="tzl">UTC</span>)</th><th title="Anzahl Empfänge">×</th></tr></thead>
+      <tbody id="fmTable"></tbody></table></div>
+  </section>
+  <section class="panel" id="panel-logbook" data-sub="logbuch" hidden>
+    <h2>Logbuch <small class="muted" id="lbSum"></small></h2>
+    <p class="hint">Aus deinem Wavelog (Einstellungen → Dienste & Teilen). Bestätigt = LoTW oder Karte.</p>
+    <div class="stats stats-mini lb-stats">
+      <div class="stat"><b id="lbQsos">–</b><span>QSOs</span></div>
+      <div class="stat"><b id="lbEnt">–</b><span>Länder gearbeitet</span></div>
+      <div class="stat"><b id="lbEntC">–</b><span>Länder bestätigt</span></div>
+      <div class="stat"><b id="lbGrid">–</b><span>Felder gearbeitet</span></div>
+      <div class="stat"><b id="lbGridC">–</b><span>Felder bestätigt</span></div>
+      <div class="stat"><b id="lbCalls">–</b><span>Rufzeichen</span></div>
+    </div>
+    <div class="table-wrap"><table class="table lb-bands"><thead><tr><th>Band</th><th>QSOs</th><th>Länder</th><th>davon bestätigt</th><th>Felder</th></tr></thead><tbody id="lbBands"></tbody></table></div>
+    <div class="row filter-row">
+      <label class="field"><span>Band</span><select id="lbBand" data-keep="lb.band"><option value="">alle</option></select></label>
+    </div>
+    <details class="map-box" id="lbMapBox"><summary>Karte der Locator-Felder</summary>
+      <div id="lbMap" class="st-map"></div>
+      <p class="hint map-legend"><i style="background:#22c55e"></i>bestätigt <i style="background:#2dd4bf"></i>gearbeitet <i style="background:#f5b942"></i>gehört (letzte 30 Tage), noch nicht gearbeitet</p>
+    </details>
+    <h3 class="sub">Fehlende Angaben</h3>
+    <div class="chips" id="lbMissing" role="radiogroup" aria-label="Fehlende Angaben"></div>
+    <div id="lbMissBox" hidden>
+      <div class="table-wrap"><table class="table"><thead><tr><th>Rufzeichen</th><th>Zeit</th><th>Band</th><th>Betriebsart</th><th>Locator</th><th>Bestätigt</th></tr></thead><tbody id="lbItems"></tbody></table></div>
+      <div class="row pager-row">
+        <label class="field"><span>Pro Seite</span><select id="lbPer"><option>5</option><option>10</option><option selected>25</option><option>50</option><option>100</option></select></label>
+        <button type="button" class="btn btn-small" id="lbPrev" aria-label="vorige Seite">◀</button><span class="hint" id="lbPos"></span><button type="button" class="btn btn-small" id="lbNext" aria-label="nächste Seite">▶</button>
+      </div>
+      <p class="hint">Ergänzen oder bestätigen in Wavelog – beim nächsten Abruf (spätestens nachts) steht es hier.</p>
+    </div>
+  </section>
+  <section class="panel" id="panel-prop" data-sub="logbuch" hidden>
+    <h2>Ausbreitung <small class="muted" id="prSum"></small></h2>
+    <p class="hint">Wohin du auf einem Band zu welcher Stunde kommst: oben deine QSOs laut Logbuch (alle Jahre), unten die Rufzeichen, die Hesperos gehört hat. Stunden in <span class="tzl">UTC</span>; die Spalte „jetzt“ ist markiert.</p>
+    <div class="row filter-row">
+      <label class="field"><span>Band</span><select id="prBand"></select></label>
+      <label class="field"><span>Gehört im Zeitraum</span><select id="prDays" data-keep="prop.days"><option value="7">7 Tage</option><option value="30" selected>30 Tage</option><option value="90">90 Tage</option></select></label>
+    </div>
+    <p class="pr-now" id="prNow"></p>
+    <h3 class="sub">Deine QSOs (Logbuch)</h3>
+    <div class="table-wrap"><table class="heat pr-heat" id="prQso"></table></div>
+    <h3 class="sub">Gehört (Hesperos)</h3>
+    <div class="table-wrap"><table class="heat pr-heat" id="prHeard"></table></div>
+  </section>
+  <section class="panel" id="panel-awards" data-sub="logbuch" hidden>
+    <h2>Diplome &amp; Contests <small class="muted" id="awSum"></small></h2>
+    <p class="hint">Stand laut Logbuch – bestätigt = LoTW oder Karte. Am nächsten dran zuerst; „gerade gehört“ = in den letzten 24 h von Hesperos gehört und dir noch fehlend.</p>
+    <div id="awList" class="aw-list"></div>
+    <h3 class="sub">Contests auf deinen Bändern</h3>
+    <div id="awContests" class="cal-list"></div>
+  </section>
+  <section class="panel" id="panel-stations-4" data-sub="stationen">
+    <h2>Aktivität</h2>
+    <p class="hint">Wann auf welchem Band etwas zu hören war – Treffer je Abstimmung, damit die Zahl der Scans das Bild nicht verfälscht. Stunden in <span class="tzl">UTC</span>.</p>
+    <div class="row filter-row">
+      <label class="field"><span>Zeitraum</span><select id="actDays" data-keep="act.days"><option value="7">7 Tage</option><option value="30" selected>30 Tage</option><option value="90">90 Tage</option><option value="365">1 Jahr</option></select></label>
+    </div>
+    <div class="table-wrap"><table class="heat" id="actBands"></table></div>
+    <h3 class="sub">Wochentag und Stunde (alle Bänder)</h3>
+    <div class="table-wrap"><table class="heat" id="actWeek"></table></div>
+  </section>
+</section>
+
+<!-- MeshCore: eigene Ansicht unter Empfang (1.8.137, vorher Gehört → MeshCore) -->
+<section class="view" data-view="mesh" hidden>
+  <section class="panel" id="panel-meshsrv" hidden>
+    <h2 id="meshSrvTitle">MeshCore Room-Server</h2>
+    <div id="meshServers"></div>
+    <p class="hint">Ein Room-Server oder Repeater mit MeshCore-Firmware am USB des Pi (eigenes Gerät, neben dem Companion-Node). Hesperos DX zeigt Firmware, Funkdaten, Akku, Laufzeit, Rauschen, Sendezeit und Paketzähler, stellt die Uhr und verwaltet ihn über seine Konsole. Das schwarze Brett eines Room-Servers kommt nur über einen Companion-Node am Pi, den Hesperos DX dafür am Server anmeldet.</p>
+  </section>
+  <section class="panel" id="panel-mesh" hidden>
     <h2>MeshCore-Node (Companion)</h2>
     <p class="hint" id="meshState">–</p>
     <div class="mesh-compose" id="meshCompose" hidden>
@@ -488,87 +572,7 @@
         <p class="hint">Nie gesendet: Direktnachrichten, private Kanäle und Beiträge am schwarzen Brett. Zugang wie beim SSTV-Export (Einstellungen → Dienste &amp; Teilen): Adresse, Benutzer, Anwendungspasswort. Gesammelt wird im Arbeitsspeicher und einmal pro Minute geschickt; ohne Internet geht es bis zu 1 h später nach. Im Plugin die IDs deiner Geräte als Node-IDs eintragen (Match-Modus „gateway“) – die ID steht oben in der Statuszeile.</p>
       </section>
     </div>
-    <p class="hint">Ein MeshCore-Node mit der Firmware „Companion Radio (USB)“ (z. B. Heltec V3/V4, RAK) am USB des Pi: Hesperos DX liest mit, was er empfängt – Nachrichten in seinen Kanälen, Direktnachrichten an ihn und die Nodes in Reichweite. Ins Mesh gesendet wird nur, was du oben schreibst oder als Advert versendest; am Node geändert wird nur, was du unter „⚙ Einstellungen“ wählst, und die Uhr. Nachrichten bleiben 90 Tage, Positionen zeigt die Karte oben unter „Mesh“.</p>
-  </section>
-  <section class="panel" id="panel-meshsrv" data-sub="mesh" hidden>
-    <h2 id="meshSrvTitle">MeshCore Room-Server</h2>
-    <div id="meshServers"></div>
-    <p class="hint">Ein Room-Server oder Repeater mit MeshCore-Firmware am USB des Pi (eigenes Gerät, neben dem Companion-Node). Hesperos DX zeigt Firmware, Funkdaten, Akku, Laufzeit, Rauschen, Sendezeit und Paketzähler, stellt die Uhr und verwaltet ihn über seine Konsole. Das schwarze Brett eines Room-Servers kommt nur über einen Companion-Node am Pi, den Hesperos DX dafür am Server anmeldet.</p>
-  </section>
-  <section class="panel" id="panel-stations-2" data-sub="rundfunk">
-    <h2>Störlinien</h2>
-    <p class="hint">Frequenzen, auf denen immer wieder ein Träger ohne Inhalt auftaucht (mindestens 5 Läufe über 2 Stunden, nur Träger, keine Dekodierung) oder die der Satelliten-Wasserfall als örtliche Störung erkannt hat. Treffer dort werden in der Trefferliste ausgeblendet. Typische Quellen: Schaltnetzteile, Monitore, Router, LED-Treiber, Störlinien des Sticks selbst. Mit „keine Störung“ nimmst du eine Frequenz dauerhaft aus.</p>
-    <div class="table-wrap"><table class="table interf-table">
-      <thead><tr><th>Band</th><th>MHz</th><th>Erkannt durch</th><th>Seit</th><th>Zuletzt (<span class="tzl">UTC</span>)</th><th title="Anzahl">×</th><th></th></tr></thead>
-      <tbody id="interfTable"></tbody></table></div>
-    <p class="hint" id="interfHidden"></p>
-  </section>
-  <section class="panel" id="panel-stations-3" data-sub="rundfunk">
-    <h2>UKW-Sender (RDS)</h2>
-    <p class="hint">Aus den Scans des Bands „Rundfunk“: je Frequenz der Sender mit Kennung (PI), Namen, Programmart und dem zuletzt gesendeten Text. Neue Sender und Überreichweiten (Tropo, Sporadic-E) fallen hier auf.</p>
-    <div class="table-wrap"><table class="table fm-table">
-      <thead><tr><th>MHz</th><th>Sender</th><th>PI</th><th>Programmart</th><th>Jetzt / Radiotext</th><th>SNR</th><th>Zuletzt (<span class="tzl">UTC</span>)</th><th title="Anzahl Empfänge">×</th></tr></thead>
-      <tbody id="fmTable"></tbody></table></div>
-  </section>
-  <section class="panel" id="panel-logbook" data-sub="logbuch" hidden>
-    <h2>Logbuch <small class="muted" id="lbSum"></small></h2>
-    <p class="hint">Aus deinem Wavelog (Einstellungen → Dienste & Teilen). Bestätigt = LoTW oder Karte.</p>
-    <div class="stats stats-mini lb-stats">
-      <div class="stat"><b id="lbQsos">–</b><span>QSOs</span></div>
-      <div class="stat"><b id="lbEnt">–</b><span>Länder gearbeitet</span></div>
-      <div class="stat"><b id="lbEntC">–</b><span>Länder bestätigt</span></div>
-      <div class="stat"><b id="lbGrid">–</b><span>Felder gearbeitet</span></div>
-      <div class="stat"><b id="lbGridC">–</b><span>Felder bestätigt</span></div>
-      <div class="stat"><b id="lbCalls">–</b><span>Rufzeichen</span></div>
-    </div>
-    <div class="table-wrap"><table class="table lb-bands"><thead><tr><th>Band</th><th>QSOs</th><th>Länder</th><th>davon bestätigt</th><th>Felder</th></tr></thead><tbody id="lbBands"></tbody></table></div>
-    <div class="row filter-row">
-      <label class="field"><span>Band</span><select id="lbBand" data-keep="lb.band"><option value="">alle</option></select></label>
-    </div>
-    <details class="map-box" id="lbMapBox"><summary>Karte der Locator-Felder</summary>
-      <div id="lbMap" class="st-map"></div>
-      <p class="hint map-legend"><i style="background:#22c55e"></i>bestätigt <i style="background:#2dd4bf"></i>gearbeitet <i style="background:#f5b942"></i>gehört (letzte 30 Tage), noch nicht gearbeitet</p>
-    </details>
-    <h3 class="sub">Fehlende Angaben</h3>
-    <div class="chips" id="lbMissing" role="radiogroup" aria-label="Fehlende Angaben"></div>
-    <div id="lbMissBox" hidden>
-      <div class="table-wrap"><table class="table"><thead><tr><th>Rufzeichen</th><th>Zeit</th><th>Band</th><th>Betriebsart</th><th>Locator</th><th>Bestätigt</th></tr></thead><tbody id="lbItems"></tbody></table></div>
-      <div class="row pager-row">
-        <label class="field"><span>Pro Seite</span><select id="lbPer"><option>5</option><option>10</option><option selected>25</option><option>50</option><option>100</option></select></label>
-        <button type="button" class="btn btn-small" id="lbPrev" aria-label="vorige Seite">◀</button><span class="hint" id="lbPos"></span><button type="button" class="btn btn-small" id="lbNext" aria-label="nächste Seite">▶</button>
-      </div>
-      <p class="hint">Ergänzen oder bestätigen in Wavelog – beim nächsten Abruf (spätestens nachts) steht es hier.</p>
-    </div>
-  </section>
-  <section class="panel" id="panel-prop" data-sub="logbuch" hidden>
-    <h2>Ausbreitung <small class="muted" id="prSum"></small></h2>
-    <p class="hint">Wohin du auf einem Band zu welcher Stunde kommst: oben deine QSOs laut Logbuch (alle Jahre), unten die Rufzeichen, die Hesperos gehört hat. Stunden in <span class="tzl">UTC</span>; die Spalte „jetzt“ ist markiert.</p>
-    <div class="row filter-row">
-      <label class="field"><span>Band</span><select id="prBand"></select></label>
-      <label class="field"><span>Gehört im Zeitraum</span><select id="prDays" data-keep="prop.days"><option value="7">7 Tage</option><option value="30" selected>30 Tage</option><option value="90">90 Tage</option></select></label>
-    </div>
-    <p class="pr-now" id="prNow"></p>
-    <h3 class="sub">Deine QSOs (Logbuch)</h3>
-    <div class="table-wrap"><table class="heat pr-heat" id="prQso"></table></div>
-    <h3 class="sub">Gehört (Hesperos)</h3>
-    <div class="table-wrap"><table class="heat pr-heat" id="prHeard"></table></div>
-  </section>
-  <section class="panel" id="panel-awards" data-sub="logbuch" hidden>
-    <h2>Diplome &amp; Contests <small class="muted" id="awSum"></small></h2>
-    <p class="hint">Stand laut Logbuch – bestätigt = LoTW oder Karte. Am nächsten dran zuerst; „gerade gehört“ = in den letzten 24 h von Hesperos gehört und dir noch fehlend.</p>
-    <div id="awList" class="aw-list"></div>
-    <h3 class="sub">Contests auf deinen Bändern</h3>
-    <div id="awContests" class="cal-list"></div>
-  </section>
-  <section class="panel" id="panel-stations-4" data-sub="stationen">
-    <h2>Aktivität</h2>
-    <p class="hint">Wann auf welchem Band etwas zu hören war – Treffer je Abstimmung, damit die Zahl der Scans das Bild nicht verfälscht. Stunden in <span class="tzl">UTC</span>.</p>
-    <div class="row filter-row">
-      <label class="field"><span>Zeitraum</span><select id="actDays" data-keep="act.days"><option value="7">7 Tage</option><option value="30" selected>30 Tage</option><option value="90">90 Tage</option><option value="365">1 Jahr</option></select></label>
-    </div>
-    <div class="table-wrap"><table class="heat" id="actBands"></table></div>
-    <h3 class="sub">Wochentag und Stunde (alle Bänder)</h3>
-    <div class="table-wrap"><table class="heat" id="actWeek"></table></div>
+    <p class="hint">Ein MeshCore-Node mit der Firmware „Companion Radio (USB)“ (z. B. Heltec V3/V4, RAK) am USB des Pi: Hesperos DX liest mit, was er empfängt – Nachrichten in seinen Kanälen, Direktnachrichten an ihn und die Nodes in Reichweite. Ins Mesh gesendet wird nur, was du oben schreibst oder als Advert versendest; am Node geändert wird nur, was du unter „⚙ Einstellungen“ wählst, und die Uhr. Nachrichten bleiben 90 Tage, Positionen zeigt die Karte unter Gehört → Stationen („Mesh“).</p>
   </section>
 </section>
 

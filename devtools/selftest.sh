@@ -4103,7 +4103,7 @@ open(d + "/sys/ttyUSB7/device/idVendor", "w").write("0403\n"); os.symlink("/dev/
 M.DEV_GLOB, M.SYS_TTY = d + "/by-id/*", d + "/sys"
 assert M.candidates() == []
 src = Path(sys.argv[1]); html = (src / "web" / "index.html").read_text(); js = (src / "web" / "app.js").read_text(); i18 = (src / "web" / "i18n.js").read_text()
-assert 'id="panel-mesh" data-sub="mesh" hidden' in html and 'data-mm="mesh"' in html and "loadMesh();" in js and "'/api/mesh/port'" in js
+assert 'id="panel-mesh" hidden' in html and 'data-mm="mesh"' in html and "loadMesh();" in js and "'/api/mesh/port'" in js
 assert "'mesh_connected': 'Mesh: verbunden'" in js and "'Mesh: verbunden': 'Mesh: connected'" in i18 and "'Gehörte Nodes': 'Heard nodes'" in i18
 wa = (src / "bin" / "webapp.py").read_text()
 assert 'if path == "/api/mesh":' in wa and 'if path == "/api/mesh/port":' in wa and "MESH.start(mesh_port, APPLOG.log, mesh_notice)" in wa
@@ -4324,7 +4324,7 @@ M.store_nodes([{"key": f"{i:02x}" * 32, "name": f"N{i}", "type": 1, "lat": None,
 t = []
 assert len(M.nodes(25, 0, t)) == 25 and t == [30] and len(M.nodes(25, 25)) == 5
 src = Path(sys.argv[1]); html = (src / "web" / "index.html").read_text(); js = (src / "web" / "app.js").read_text()
-assert 'id="panel-meshsrv" data-sub="mesh" hidden' in html and '<h2>MeshCore-Node (Companion)</h2>' in html
+assert 'id="panel-meshsrv" hidden' in html and '<h2>MeshCore-Node (Companion)</h2>' in html
 assert html.index('id="meshServers"') > html.index('id="panel-meshsrv"')
 assert '<select id="meshNodesPer"><option>5</option><option>10</option><option selected>25</option>' in html and "'meshnodes.per'," in (src / "web" / "prefs.js").read_text()
 assert "&nlimit=${meshNodesPage.per}&noffset=${meshNodesPage.offset}" in js and "Knoten" not in html
@@ -4974,7 +4974,7 @@ import re, sys
 from pathlib import Path
 src = Path(sys.argv[1])
 html, js, prefs, head = ((src / f).read_text() for f in ("web/index.html", "web/app.js", "web/prefs.js", "devtools/publish_head.sh"))
-mesh = html[html.index('id="panel-mesh"'):html.index('id="panel-meshsrv"')]
+mesh = html[html.index('id="panel-mesh"'):html.index('<section class="view" data-view="live"')]   # letzte Karte der Ansicht MeshCore (1.8.137)
 assert mesh.count("data-meshtab=") == 4 and mesh.count("data-meshpane=") == 4      # 1.8.126: + ⚙ Einstellungen
 assert '<h3 class="sub">Gehörte Nodes</h3>' not in mesh and '<h3 class="sub">Empfangene Adverts</h3>' not in mesh
 for pane, ids in (("msgs", ("meshChan", "meshMsgs", "meshMsgsPer")), ("nodes", ("meshNodes", "meshNodesPer")), ("adv", ("meshAdverts", "meshAdvPer"))):
@@ -4996,7 +4996,7 @@ if command -v node >/dev/null && node -e "require('jsdom')" 2>/dev/null; then
     node - "$SRC/web/index.html" <<'JS' && ok "Umschalter zeigt genau eine Liste (jsdom)" || bad "MeshCore-Umschalter"
 const { JSDOM } = require('jsdom'); const fs = require('fs');
 const html = fs.readFileSync(process.argv[2], 'utf8');
-const m = html.slice(html.indexOf('<section class="panel" id="panel-mesh"'), html.indexOf('<section class="panel" id="panel-meshsrv"'));
+const m = html.slice(html.indexOf('<section class="panel" id="panel-mesh"'), html.indexOf('<section class="view" data-view="live"'));   // 1.8.137
 const d = new JSDOM('<body>' + m + '</body>');
 const doc = d.window.document;
 function meshTab(tab) {
@@ -5316,7 +5316,7 @@ assert 'id="subTabs"' in html
 def view(v):
     i = html.index(f'<section class="view" data-view="{v}"'); j = html.find('<section class="view"', i + 10)
     return html[i:j if j > 0 else len(html)]
-for v, subs in (("scan", {"scan", "sat", "termine"}), ("stations", {"stationen", "mesh", "rundfunk", "logbuch"}), ("system", {"zustand", "geraete", "wartung"})):
+for v, subs in (("scan", {"scan", "sat", "termine"}), ("stations", {"stationen", "rundfunk", "logbuch"}), ("system", {"zustand", "geraete", "wartung"})):
     body = view(v)
     ids = re.findall(r'<section class="panel[^"]*" id="(panel-[\w-]+)"([^>]*)>', body)
     missing = [i for i, rest in ids if "data-sub=" not in rest]
@@ -5325,7 +5325,7 @@ for v, subs in (("scan", {"scan", "sat", "termine"}), ("stations", {"stationen",
 for pid in ("panel-satprio", "panel-follow"):
     assert f'id="{pid}" data-sub="sat"' in view("scan") and f'id="{pid}"' not in view("settings"), pid
 assert "const NAV = {" in js and "function applySub(view, sub)" in js and "function renderSubTabs()" in js
-assert "const tsys = tabBtn('system');" in js and "const tb = tabBtn('logs');" in js and "const tb = tabBtn('stations');" in js
+assert "const tsys = tabBtn('system');" in js and "const tb = tabBtn('logs');" in js and "const tb = tabBtn('mesh');" in js
 assert "pv.hidden || el.classList.contains('sub-off')" in js and "'nav.sub'," in pj
 assert ".panel.sub-off { display: none !important; }" in (src / "web" / "style.css").read_text()
 PY
@@ -5362,7 +5362,7 @@ src = Path(sys.argv[1]); html = (src / "web" / "index.html").read_text(); js = (
 nav = html[html.index('<nav class="tabs-main"'):html.index('</nav>', html.index('<nav class="tabs-main"'))]
 assert re.findall(r'data-main="(\w+)"', nav)[0] == "uebersicht"
 ov = html[html.index('<section class="view" data-view="overview"'):html.index('<section class="view" data-view="hits"')]
-for target in ("scan:scan", "scan:sat", "hits", "stations:stationen", "stations:mesh", "system:zustand", "system:zustand:panel-notices"):  # noqa
+for target in ("scan:scan", "scan:sat", "hits", "stations:stationen", "mesh", "system:zustand", "system:zustand:panel-notices"):  # noqa
     assert f'data-ov="{target}"' in ov, target
 assert '<section class="view" data-view="scan" hidden>' in html
 assert "sessionStorage.getItem('view')" in js and "|| 'overview');" in js and "if (name === 'overview') setTimeout(loadOverview, 0); else clearTimeout(ovTimer);" in js
@@ -6105,7 +6105,7 @@ src = Path(sys.argv[1]); js = (src / "web" / "app.js").read_text(); css = (src /
 w = (src / "bin" / "webapp.py").read_text()
 assert '"/api/backup/now"' in w and "Eine Sicherung läuft gerade" in w and "dir=None if remote" in w
 assert "ovStamp" not in js and "ovStamp" not in (src / "web" / "index.html").read_text()                                       # 1.8.105: Uhr nur oben
-assert "if (VIEW_MAIN[name] === 'gehoert') setTimeout(() => { loadMesh(); }, 0);" in js and "attributeFilter: ['hidden']" in js   # 1.8.108
+assert "if (VIEW_MAIN[name] === 'empfang') setTimeout(() => { loadMesh(); }, 0);" in js and "attributeFilter: ['hidden']" in js   # 1.8.108
 assert "await sysActTiles(s, true)" in js and "if (hw.rtlsdr.present || !onlyPlugged)" in js     # 1.8.104: Übersicht ohne „nicht angesteckt“
 assert "lastBtn" in js and "aria-busy" in js and "el.classList.toggle('busy', busy)" in js and "bkNowShow" in js and "loadOvSys" in js
 assert ".btn.busy::after" in css and ".save-note.busy::before" in css
@@ -7249,7 +7249,7 @@ from pathlib import Path
 src = os.environ["SRC"]
 html = Path(src, "web/index.html").read_text(encoding="utf-8"); js = Path(src, "web/app.js").read_text(encoding="utf-8")
 css = Path(src, "web/style.css").read_text(encoding="utf-8")
-panel = html[html.index('id="panel-mesh"'):html.index('id="panel-meshsrv"')]
+panel = html[html.index('id="panel-mesh"'):html.index('<section class="view" data-view="live"')]   # letzte Karte der Ansicht MeshCore (1.8.137)
 pane = panel[panel.index('data-meshpane="set"'):]
 for i in ("meshPort", "meshSetup", "meshChannels", "meshBotBox", "wpMeshBox", "wpMeshEvery", "meshKeyAsk"):
     assert f'id="{i}"' in pane, i
@@ -7636,6 +7636,22 @@ for f, needle in (("webapp.py", 'db.execute("PRAGMA synchronous=NORMAL")'), ("me
     assert needle in open(f, encoding="utf-8").read(), f
 import webapp as W
 assert W.db_connect().execute("PRAGMA synchronous").fetchone()[0] == 1
+PY
+
+echo "== 188 MeshCore unter Empfang (1.8.137)"
+(cd bin && SRC="$SRC" timeout 30 python3 - <<'PY') && ok "eigene Ansicht „MeshCore“ unter Empfang mit beiden Karten, nicht mehr unter Gehört; Kachel, Brett-Hinweis und Live-Abfrage folgen" || bad "MeshCore unter Empfang"
+import os, re
+src = os.environ["SRC"]
+html = open(src + "/web/index.html", encoding="utf-8").read(); js = open(src + "/web/app.js", encoding="utf-8").read()
+v = html[html.index('<section class="view" data-view="mesh" hidden>'):]
+v = v[:v.index('\n</section>')]
+assert 'id="panel-mesh"' in v and 'id="panel-meshsrv"' in v
+st = html[html.index('<section class="view" data-view="stations" hidden>'):]
+st = st[:st.index('\n</section>')]
+assert 'panel-mesh' not in st
+assert "{ view: 'mesh', de: 'MeshCore', en: 'MeshCore' }" in js and "sub: 'mesh'" not in js
+assert "mesh: 'empfang'" in js and "tabBtn('mesh')" in js and 'data-view="mesh"]' in js
+assert 'data-ov="mesh"' in html and "Gehört → Stationen („Mesh“)" in html
 PY
 
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt

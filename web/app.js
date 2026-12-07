@@ -2068,17 +2068,18 @@
   document.addEventListener('layoutchange', () => { lazyRun(); try { applySub(curView, curSub); } catch (e) { /* noch beim Start */ } });
   const NAV = {
     empfang: [{ view: 'scan', sub: 'scan', de: 'Scan', en: 'Scan' }, { view: 'live', de: 'Live', en: 'Live' },
-              { view: 'scan', sub: 'sat', de: 'Satelliten', en: 'Satellites' }, { view: 'scan', sub: 'termine', de: 'Termine', en: 'Events' }],
+              { view: 'scan', sub: 'sat', de: 'Satelliten', en: 'Satellites' }, { view: 'scan', sub: 'termine', de: 'Termine', en: 'Events' },
+              { view: 'mesh', de: 'MeshCore', en: 'MeshCore' }],
     gehoert: [{ view: 'hits', de: 'Treffer', en: 'Hits' }, { view: 'stations', sub: 'stationen', de: 'Stationen', en: 'Stations' },
               { view: 'stations', sub: 'logbuch', de: 'Logbuch', en: 'Logbook' },
-              { view: 'stations', sub: 'mesh', de: 'MeshCore', en: 'MeshCore' }, { view: 'stations', sub: 'rundfunk', de: 'Rundfunk & Störungen', en: 'Broadcast & interference' }],
+              { view: 'stations', sub: 'rundfunk', de: 'Rundfunk & Störungen', en: 'Broadcast & interference' }],
     system: [{ view: 'system', sub: 'zustand', de: 'Zustand', en: 'State' }, { view: 'system', sub: 'geraete', de: 'Geräte & Netz', en: 'Devices & network' },
              { view: 'system', sub: 'wartung', de: 'Wartung', en: 'Maintenance' }, { view: 'logs', de: 'Protokoll', en: 'Log' }],
     settings: [{ view: 'settings', sub: 'station', de: 'Station', en: 'Station' }, { view: 'settings', sub: 'melden', de: 'Melden', en: 'Alerts' },
                { view: 'settings', sub: 'dienste', de: 'Dienste & Teilen', en: 'Services & sharing' }, { view: 'settings', sub: 'zugang', de: 'Zugang & Ansicht', en: 'Access & view' }],
     uebersicht: []
   };
-  const VIEW_MAIN = { overview: 'uebersicht', scan: 'empfang', live: 'empfang', hits: 'gehoert', stations: 'gehoert', system: 'system', logs: 'system', settings: 'settings' };
+  const VIEW_MAIN = { overview: 'uebersicht', scan: 'empfang', live: 'empfang', mesh: 'empfang', hits: 'gehoert', stations: 'gehoert', system: 'system', logs: 'system', settings: 'settings' };
   const tabBtn = view => document.querySelector(`.tabs-main [data-main="${VIEW_MAIN[view] || view}"]`);
   let curView = 'scan', curSub = null;
   const subMem = () => { try { return JSON.parse(localStorage.getItem('nav.sub') || '{}') || {}; } catch (e) { return {}; } };
@@ -2101,8 +2102,8 @@
     bar.hidden = !list.length;
     bar.innerHTML = list.map(s => {
       // ohne sichtbare Karte (z. B. MeshCore ohne Node) bleibt der Unterreiter weg
-      const ps = s.sub ? [...document.querySelectorAll(`section.view[data-view="${s.view}"] .panel[data-sub="${s.sub}"]`)] : [];
-      if (s.sub && ps.length && ps.every(p => p.hidden)) return '';
+      const ps = [...document.querySelectorAll(`section.view[data-view="${s.view}"] .panel${s.sub ? `[data-sub="${s.sub}"]` : ''}`)];
+      if (ps.length && ps.every(p => p.hidden)) return '';
       const on = s.view === curView && (s.sub || null) === (curSub || null);
       return `<button type="button" class="chip${on ? ' on' : ''}" data-sview="${s.view}" data-ssub="${s.sub || ''}" aria-pressed="${on}">${esc(EN ? s.en : s.de)}</button>`;
     }).join('');
@@ -2187,7 +2188,7 @@
     if (sub) { mem[name] = sub; localStorage.setItem('nav.sub', JSON.stringify(mem)); }
     lazyDone = new Set(); setTimeout(() => lazyRun(), 0);            // nur offene Karten (1.8.83)
     if (name === 'live') setTimeout(() => { eibiNow(true); }, 0);
-    if (VIEW_MAIN[name] === 'gehoert') setTimeout(() => { loadMesh(); }, 0);   // entscheidet, ob MeshCore erscheint – auch von „Treffer“ aus (1.8.108)
+    if (VIEW_MAIN[name] === 'empfang') setTimeout(() => { loadMesh(); }, 0);   // entscheidet, ob MeshCore erscheint (unter Empfang ab 1.8.137)
     document.querySelectorAll('.view').forEach(v => v.hidden = v.dataset.view !== name);
     applySub(name, sub);
     const main = VIEW_MAIN[name];
@@ -3620,7 +3621,7 @@
   // Schwarzes Brett (1.8.54): neuer Beitrag → Einblendung, Karte und Reiter hervorgehoben, auch zugeklappt oder auf
   // einem anderen Reiter. Gelesen ist er, sobald die Karte offen im Blick ist; der Stand gilt je Browser.
   let boardHl = null, boardLast = null;
-  const boardVisible = () => { const v = document.querySelector('.view[data-view="stations"]'), p = $('panel-meshsrv');
+  const boardVisible = () => { const v = document.querySelector('.view[data-view="mesh"]'), p = $('panel-meshsrv');
     return v && !v.hidden && !p.hidden && !p.classList.contains('folded') && document.visibilityState === 'visible'; };
   function meshBoardTick(b) {
     const id = Number(b.id || 0); if (!id) return;
@@ -3641,7 +3642,7 @@
     let bd = h.querySelector('.board-badge');
     if (show && !bd) { bd = document.createElement('span'); bd.className = 'board-badge no-i18n'; h.insertBefore(bd, h.querySelector('.card-status')); }
     if (bd) { if (show) bd.textContent = `● ${EN ? 'new' : 'neu'}: ${b.sender || '?'}`; else bd.remove(); }
-    const tb = tabBtn('stations');
+    const tb = tabBtn('mesh');                                // Reiter „Empfang“ (MeshCore ab 1.8.137 dort)
     if (tb) { let n = tb.querySelector('.n.board-n'); if (show && !n) tb.insertAdjacentHTML('beforeend', `<span class="n board-n" title="${EN ? 'new post on the notice board' : 'neuer Beitrag am schwarzen Brett'}">📌</span>`); else if (!show && n) n.remove(); }
     document.title = (show ? '📌 ' : '') + document.title.replace(/^📌 /, '');
   }
@@ -4188,7 +4189,7 @@
     try { await post('/api/mesh/port', { port: $('meshPort').value }); note($('meshNote'), EN ? '✓ saved – takes effect within 30 s' : '✓ gespeichert – wirkt innerhalb von 30 s'); }
     catch (e) { note($('meshNote'), (EN ? 'Error: ' : 'Fehler: ') + e.message, true); }
   });
-  setInterval(() => { const v = document.querySelector('.view[data-view="stations"]'); if (v && !v.hidden && (!$('panel-mesh').classList.contains('folded') || !$('panel-meshsrv').hidden && !$('panel-meshsrv').classList.contains('folded'))) loadMesh(); }, 15000);   // „live“: neue Beiträge am Brett in Sekunden   // geblättert: nicht zurückspringen
+  setInterval(() => { const v = document.querySelector('.view[data-view="mesh"]'); if (v && !v.hidden && (!$('panel-mesh').classList.contains('folded') || !$('panel-meshsrv').hidden && !$('panel-meshsrv').classList.contains('folded'))) loadMesh(); }, 15000);   // „live“: neue Beiträge am Brett in Sekunden   // geblättert: nicht zurückspringen
 
   // ---------- Aktivität ----------
   async function loadActivity() {

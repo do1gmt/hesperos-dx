@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.8.137 – 2026-12-07
+
+- MeshCore moved to *Reception*: the cards *MeshCore room server* and *MeshCore node (companion)* now have a view of
+  their own, *Reception → MeshCore* (before: *Heard → MeshCore*). The overview tile, the 📌 mark for a new
+  notice-board post (now on the *Reception* tab) and the live refresh follow. The map of the nodes stays under
+  *Heard → Stations* ("Mesh"). A saved card order of the old place does not carry over – the room server is on top.
+- Self-test 188.
+
 ## 1.8.136 – 2026-12-07
 
 Fewer SD card writes, step 3 (database):

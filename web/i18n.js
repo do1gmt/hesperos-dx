@@ -540,7 +540,7 @@
     "Satelliten nicht verfügbar": "Satellites not available", "nur Vorschau – Satelliten werden gerade nicht aufgenommen": "preview only – satellites are not being recorded right now",
     "Node steckt, aber keine Verbindung": "Node plugged in, but no connection", "am Himmel": "in the sky", "läuft": "running",
     "Zu Empfang → Scan": "To Reception → Scan", "Zu Gehört → Treffer": "To Heard → Hits", "Zu Empfang → Satelliten": "To Reception → Satellites",
-    "Zu System → Zustand": "To System → State", "Zu Gehört → Stationen": "To Heard → Stations", "Zu Gehört → MeshCore": "To Heard → MeshCore",
+    "Zu System → Zustand": "To System → State", "Zu Gehört → Stationen": "To Heard → Stations", "Zu Gehört → MeshCore": "To Heard → MeshCore", "Zu Empfang → MeshCore": "To Reception → MeshCore",
     // 1.8.81
     "Empfang": "Reception", "Gehört": "Heard", "Unterbereiche": "Sections",
     // 1.8.80
@@ -623,8 +623,8 @@
     // 1.8.45: Mesh (MeshCore)
     'Von': 'From', 'Weiterleitungen über Repeater': 'Forwarded via repeaters', 'Gehörte Nodes': 'Heard nodes', 'Letzte Ankündigung (': 'Last advert (',
     'Zuletzt gehört (': 'Last heard (', 'Node am USB': 'Node on USB', 'automatisch erkennen': 'detect automatically', 'MeshCore-Nodes mit Position:': 'MeshCore nodes with a position:',
-    'Ein MeshCore-Node mit der Firmware „Companion Radio (USB)“ (z. B. Heltec V3/V4, RAK) am USB des Pi: Hesperos DX liest mit, was er empfängt – Nachrichten in seinen Kanälen, Direktnachrichten an ihn und die Nodes in Reichweite. Ins Mesh gesendet wird nur, was du oben schreibst oder als Advert versendest; am Node geändert wird nur, was du unter „⚙ Einstellungen“ wählst, und die Uhr. Nachrichten bleiben 90 Tage, Positionen zeigt die Karte oben unter „Mesh“.':
-      'A MeshCore node with the "Companion Radio (USB)" firmware (e.g. Heltec V3/V4, RAK) on the Pi\'s USB: Hesperos DX reads what it receives – messages in its channels, direct messages to it and the nodes in range. Only what you write or send as an advert above goes into the mesh; on the node only what you choose under "⚙ Settings" is changed, and the clock. Messages are kept for 90 days; positions are on the map above under "Mesh".',
+    'Ein MeshCore-Node mit der Firmware „Companion Radio (USB)“ (z. B. Heltec V3/V4, RAK) am USB des Pi: Hesperos DX liest mit, was er empfängt – Nachrichten in seinen Kanälen, Direktnachrichten an ihn und die Nodes in Reichweite. Ins Mesh gesendet wird nur, was du oben schreibst oder als Advert versendest; am Node geändert wird nur, was du unter „⚙ Einstellungen“ wählst, und die Uhr. Nachrichten bleiben 90 Tage, Positionen zeigt die Karte unter Gehört → Stationen („Mesh“).':
+      'A MeshCore node with the "Companion Radio (USB)" firmware (e.g. Heltec V3/V4, RAK) on the Pi\'s USB: Hesperos DX reads what it receives – messages in its channels, direct messages to it and the nodes in range. Only what you write or send as an advert above goes into the mesh; on the node only what you choose under "⚙ Settings" is changed, and the clock. Messages are kept for 90 days; positions are on the map under Heard → Stations ("Mesh").',
     'Mesh: verbunden': 'Mesh: connected', 'Mesh: Verbindung weg': 'Mesh: connection lost', 'Mesh: kein Zugriff auf den Node': 'Mesh: no access to the node',
     'Mesh: Gerät antwortet nicht': 'Mesh: device does not answer', 'Mesh: beendet': 'Mesh: stopped', 'Mesh-Nachricht': 'Mesh message',
     'Mesh: Gerät ließ sich nicht öffnen': 'Mesh: device could not be opened', 'Mesh ließ sich nicht starten': 'Mesh could not be started', 'Mesh-Node eingestellt': 'Mesh node set',

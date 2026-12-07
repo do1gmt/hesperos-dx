@@ -144,7 +144,7 @@ shortwave.
 - Tabs by task, each with sections as buttons below it – mobile first, no page reloads:
   *Overview* (start tab: the Pi with the *Now* and *Hesperos DX* blocks from *System → State* at the top; *Now* – what is running, the next scan, a propagation line (MUF and foF2 from afu.tools if radio weather is on, and *heard (1 h)*: the lowest and highest shortwave band with decoded stations in the last hour – measured, not a calculated LUF) and the latest hits; the next 3 passes of all
   amateur satellites, the selected ones (recorded) in colour; open notices; stations heard – callsigns with their
-  bands on the left, MeshCore nodes on the right; new for the logbook – every tile leads to its tab), *Reception* (Scan · Live · Satellites · Events), *Heard* (Hits · Stations · MeshCore · Broadcast & interference),
+  bands on the left, MeshCore nodes on the right; new for the logbook – every tile leads to its tab), *Reception* (Scan · Live · Satellites · Events · MeshCore – MeshCore since 1.8.137, before under *Heard*), *Heard* (Hits · Stations · Broadcast & interference),
   *System* (State · Devices & network · Maintenance · Log) and *Settings*. The last section of every tab is kept in
   the view profile; a link to a card (e.g. from a notice) opens its tab and section.
   If a section has cards in one column only, that column takes the full width.
@@ -752,7 +752,8 @@ Plug a MeshCore node into the Pi's USB – for example a Heltec V3/V4 or a RAK b
 **"Companion Radio (USB)"** (from the MeshCore web flasher; the Bluetooth companion, repeater and room server
 firmwares do not talk over USB). Hesperos DX finds it by itself (only USB serial devices of the usual LoRa board
 makers are tried; GPS receivers and other serial devices are left alone) and shows the card *MeshCore node (companion)* under
-*Stations*. Messages, heard nodes and received adverts share one block with a switch (*Messages · Heard nodes ·
+*Reception → MeshCore* (since 1.8.137; before under *Heard*). The positions of the nodes are on the map under
+*Heard → Stations* ("Mesh"). Messages, heard nodes and received adverts share one block with a switch (*Messages · Heard nodes ·
 Adverts*, each with its count; the choice is kept in the view profile):
 
 - messages in the node's channels (e.g. *Public*) and direct messages to the node, with SNR and hops – page by
