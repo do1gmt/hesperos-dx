@@ -319,9 +319,9 @@ def _hm(t):
 
 
 def ping_text(msg, p, en=False, now=None, grid="", km=None):
-    """Signalbericht (1.8.103): SNR, RSSI, Sprünge mit den Repeatern dazwischen, Standort des Pi (Locator laut
-    Einstellungen) und – kennt der Pi die Position des Absenders – die Entfernung, Wegart, Laufzeit, Empfangszeit.
-    Das Wichtigste zuerst – fit() kürzt hinten."""
+    """Signalbericht (1.8.103, 1.8.153 gekürzt): SNR, RSSI, Entfernung zum Absender (oder „Position fehlt“), Zahl der
+    Sprünge (ohne die Repeater-Kette), Locator des Pi, Wegart, Laufzeit, Empfangszeit. Das Wichtigste zuerst –
+    fit() kürzt hinten."""
     T = (lambda de, e: e) if en else (lambda de, e: de)
     num = (lambda v: f"{v:+.1f}") if en else (lambda v: f"{v:+.1f}".replace(".", ","))
     now = now or time.time()
@@ -332,28 +332,22 @@ def ping_text(msg, p, en=False, now=None, grid="", km=None):
         parts.append(f"SNR {num(snr)} dB")
     if rx.get("rssi") is not None:
         parts.append(f"RSSI {rx['rssi']} dBm")
+    # Entfernung gleich nach dem Signal (1.8.153: das Wichtigste nach vorn) – oder der Hinweis, dass der Node des
+    # Absenders keine Position ankündigt
+    d = km if isinstance(km, dict) else ({"km": km} if km is not None else {})
+    if d.get("km") is not None:
+        parts.append(T(f"{d['km']} km entfernt", f"{d['km']} km away"))
+    elif d.get("missing"):
+        parts.append(T("km ? (deine Position fehlt)", "km ? (no position from you)"))
+    # Sprünge nur als Zahl (1.8.153): die Kette der Repeater wurde zu lang, das Gerät schnitt den Rest ab
     hops = rx.get("hops") if rx else msg.get("hops")
-    via = (p.get("via") or (lambda x: x))(rx.get("path")) if rx.get("path") else []
     if hops is not None:
-        if hops == 0:
-            hop = T("direkt (ohne Repeater)", "direct (no repeater)")
-        else:
-            hop = T(f"{hops} Sprünge", f"{hops} hops") if hops != 1 else T("1 Sprung", "1 hop")
-            if via:
-                hop += T(" über ", " via ") + ">".join(str(v) for v in via)
-        parts.append(hop)
+        parts.append(T("direkt (ohne Repeater)", "direct (no repeater)") if hops == 0
+                     else T(f"{hops} Sprünge", f"{hops} hops") if hops != 1 else T("1 Sprung", "1 hop"))
     elif msg.get("kind") == "dm" and rx.get("route") != "flood":
         parts.append(T("feste Route", "direct route"))
-    # Entfernung (1.8.151): km zum Absender – oder der Hinweis, dass sein Node keine Position ankündigt
-    d = km if isinstance(km, dict) else ({"km": km} if km is not None else {})
-    if grid or d:
-        parts.append(" · ".join(x for x in (
-            (T("Pi in ", "Pi at ") + grid) if grid else "",
-            f"{d['km']} km" if d.get("km") is not None else "",
-            T("km ? (deine Position fehlt)", "km ? (no position from you)")
-            if d.get("missing") else "") if x))
-    if rx.get("route") == "flood" and hops:
-        parts.append("Flood")
+    if grid:
+        parts.append(T("Pi in ", "Pi at ") + grid)
     ts = msg.get("sender_ts")
     # Laufzeit = Uhr des Pi minus Zeitstempel des Absenders – stimmt nur, wenn beide Uhren gehen. Höchstens 5 s je
     # Abschnitt (direkt 5 s, jeder Repeater 5 s mehr) ist plausibel, mehr heißt: eine Uhr geht falsch – dann weglassen
@@ -366,6 +360,8 @@ def ping_text(msg, p, en=False, now=None, grid="", km=None):
     except Exception:
         when = _hm(now)
     parts.append(T("empfangen ", "received ") + when)
+    if rx.get("route") == "flood" and hops:                # Wegart zuletzt – fällt bei Platzmangel als Erstes weg
+        parts.append("Flood")
     return " · ".join(parts)
 
 

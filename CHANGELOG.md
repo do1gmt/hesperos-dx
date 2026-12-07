@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.8.153 – 2026-12-07
+
+- Answer bot `!ping`: no repeater chain any more, only the number of hops – with 9 hops the chain filled the
+  message and the device cut off the rest. The distance to the sender now comes right after SNR and RSSI
+  ("37 km entfernt", or "km ? (deine Position fehlt)"), then hops, the Pi's locator, the time received; "Flood" comes
+  last, so it is the first to go when space is short.
+- Self-test 157 adjusted.
+
 ## 1.8.152 – 2026-12-07
 
 - Answer bot limits, as a protection for the mesh:

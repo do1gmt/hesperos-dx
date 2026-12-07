@@ -884,7 +884,8 @@ message with the locator, the radio data (frequency in MHz, SF, bandwidth, CR, T
 `!ping` returns – without the node name, which the app already shows as the sender (e.g. `JN59hh · 869,618 SF8
 BW62,5 CR8 10dBm · !ping !status !sat !wetter !dx · !ping = SNR/RSSI/Weg/km`). Each command can be switched off.
 *Understand commands without !* (since 1.8.150, off by default) also answers a message that is only the command word
-(`ping`, `status?`), never a sentence that merely starts with it. `!ping` measures the distance from the position set
+(`ping`, `status?`), never a sentence that merely starts with it. `!ping` (since 1.8.153 with the distance right after
+the signal and only the number of hops, no repeater chain) measures the distance from the position set
 on the companion node (else a room server, else the locator), says when the sender announces no position, and gives
 the time received in the Pi's local time. It answers
 direct messages only, or in addition in channels you tick (up to 8; the answer always goes into the channel where

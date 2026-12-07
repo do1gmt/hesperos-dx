@@ -6235,7 +6235,7 @@ if command -v git >/dev/null && bash -n "$SRC/get.sh" && bash -n "$SRC/install.s
 rm -rf "$G"
 
 echo "== 157 MeshCore-Antwortbot: !ping/!status/!sat/!wetter/!dx/!hilfe, nur Direktnachrichten oder dazu ein Kanal, Ruhezeiten, Länge"
-(cd bin && timeout 120 python3 - "$SRC" <<'PY') && ok "Befehle deutsch/englisch erkannt, nur am Anfang; !ping mit SNR, RSSI, Sprüngen über benannte Repeater, Laufzeit; aus = keine Antwort, abgeschaltete Befehle still; Direktnachricht an den Absender, Kanal nur der gewählte (mit/ohne #); 60 s je Absender und Befehl, 20 pro Stunde; Antworten passen in eine Nachricht (Kanal samt Name); Texte für alle Befehle; Webserver antwortet über den Node im eigenen Faden" || bad "MeshCore-Antwortbot"
+(cd bin && timeout 120 python3 - "$SRC" <<'PY') && ok "Befehle deutsch/englisch erkannt, nur am Anfang; !ping mit SNR, RSSI, Entfernung, Zahl der Sprünge (ohne Repeater-Kette, 1.8.153), Laufzeit; aus = keine Antwort, abgeschaltete Befehle still; Direktnachricht an den Absender, Kanal nur der gewählte (mit/ohne #); 60 s je Absender und Befehl, 20 pro Stunde; Antworten passen in eine Nachricht (Kanal samt Name); Texte für alle Befehle; Webserver antwortet über den Node im eigenen Faden" || bad "MeshCore-Antwortbot"
 import json, re, sys, threading, time
 from pathlib import Path
 import meshbot as MB
@@ -6279,7 +6279,7 @@ assert a("ping", en=True).startswith("pong DL1ABC · SNR +7.") and " · 2 hops �
 # 1.8.103: Signalbericht mit RSSI, Weg über benannte Repeater, Wegart, Laufzeit
 rich = dict(dm, sender_ts=now - 3, rx={"snr": 6.5, "rssi": -98, "route": "flood", "hops": 2, "path": ["a1", "b2"]})
 t = MB.ping_text(rich, {"via": lambda pth: ["Rpt Hesselberg", "B2"]}, now=now)
-assert t.startswith("pong DL1ABC · SNR +6,5 dB · RSSI -98 dBm · 2 Sprünge über Rpt Hesselberg>B2 · Flood · 3 s unterwegs · empfangen "), t
+assert t.startswith("pong DL1ABC · SNR +6,5 dB · RSSI -98 dBm · 2 Sprünge · 3 s unterwegs · empfangen ") and t.endswith(" · Flood") and "Hesselberg" not in t, t   # 1.8.153: ohne Repeater-Kette
 assert "direkt (ohne Repeater)" in MB.ping_text(dict(dm, rx={"snr": 1, "rssi": -70, "route": "flood", "hops": 0, "path": []}), {}, now=now)
 import mesh as ME
 pkt = bytes([0x01 | (2 << 2), 0x02, 0xA1, 0xB2]) + b"payload"                     # Flood, Text, Weg A1 > B2
@@ -6303,7 +6303,7 @@ assert h == "JO50ab · 869,618 SF8 BW62,5 CR8 22dBm · !ping !status !sat !wette
 assert len(h.encode()) <= 100 and "Hesperos" not in h
 parts = MB.split(h + " · " + "x" * 40, 100)
 assert len(parts) == 2 and all(len(x.encode()) <= 100 for x in parts), parts
-assert " · Pi in JO50ab · 23 km" in MB.answer("ping", dm, c, P2)
+assert " · 23 km entfernt · " in MB.answer("ping", dm, c, P2) and " · Pi in JO50ab" in MB.answer("ping", dm, c, P2)
 sent2 = []
 MB._seen.clear(); MB._sent.clear()
 MB.handle(dict(dm, text="help"), {"mesh_bot": c}, {}, P2, lambda kw: (sent2.append(kw), {"ok": True})[1], limit_dm=100)
@@ -8241,9 +8241,9 @@ d = W._bot_dist("ab", st, {"self": {"lat": 49.5, "lon": 10.6}})
 assert d["from"] == "node" and 70 <= d["km"] <= 75, d
 msg = {"sender": "DL1ABC", "kind": "dm", "sender_key": "ab", "rx": {"snr": 5, "rssi": -80, "hops": 0, "path": []}}
 t = MB.ping_text(msg, {"local": lambda x: "21:40 MEZ"}, grid="JN59hh", km={"missing": True})
-assert "Pi in JN59hh · km ? (deine Position fehlt)" in t and t.endswith("empfangen 21:40 MEZ"), t
+assert "RSSI -80 dBm · km ? (deine Position fehlt) · direkt" in t and "Pi in JN59hh" in t and t.endswith("empfangen 21:40 MEZ"), t
 t = MB.ping_text(msg, {}, en=True, grid="JN59hh", km={"km": 72, "from": "node"})
-assert "Pi at JN59hh · 72 km" in t and t.endswith("z"), t
+assert "RSSI -80 dBm · 72 km away · direct" in t and "Pi at JN59hh" in t and t.endswith("z"), t
 c = MB.cfg({"mesh_bot": {"enabled": True, "bare": True, "commands": ["ping"]}})
 assert MB.applies({"kind": "dm", "sender_key": "ab", "text": "Ping"}, c, {}) == ("ping", {"to": "ab"})
 PY
