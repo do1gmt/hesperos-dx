@@ -7704,7 +7704,7 @@ assert r.returncode == 0, r.stdout[-800:] + r.stderr[-800:]
 rep = BASE / "reports"
 assert (rep / f"{ram.stem}_spectrum.png").exists() and not ram.exists(), r.stdout[-600:]
 assert not (rep / f"{ram.stem}_USB.wav").exists() and not (rep / f"{ram.stem}_LSB.wav").exists()
-assert wspr.exists() and (rep / f"{wspr.stem}_spectrum.png").exists() and (rep / f"{wspr.stem}_USB.wav").exists()
+assert wspr.exists() and not (rep / f"{wspr.stem}_spectrum.png").exists() and not (rep / f"{wspr.stem}_USB.wav").exists()   # ab 1.8.142 erst bei Bedarf
 r2 = subprocess.run([sys.executable, "analyze_recordings.py"], capture_output=True, text=True, timeout=180)
 assert "FEHLT" not in r2.stdout, r2.stdout[-400:]
 f = W.hit_files(str(ram)); assert "iq" not in f and "spectrum" in f and "decode" in f, f
@@ -7789,6 +7789,43 @@ setTimeout(() => {
 }, 20);
 JS
 fi
+
+echo "== 193 Eine Quelle: Spektrum und Ton erst bei Bedarf aus der I/Q-Aufnahme, Dekodierung im Speicher (1.8.142)"
+(cd bin && timeout 240 python3 - <<'PY') && ok "Auswertung legt für Treffer mit Aufnahme nichts mehr ab; Dekodierung findet DTMF und Ton aus dem Speicher; Dashboard rechnet Spektrum und Ton aus der Aufnahme; Bild 900 × 450" || bad "eine Quelle"
+import json, sqlite3, subprocess, sys
+from pathlib import Path
+import numpy as np
+import devices as DV, webapp as W, iqload as IQ
+import decode_recordings as DR
+BASE = Path("..").resolve(); rep = BASE / "reports"
+W.ensure_schema()
+# DTMF-Ziffer „5“ (770 + 1336 Hz) als USB-Signal 1 kHz über dem Treffer in einer 12-kHz-I/Q-Aufnahme
+r = 12000; t = np.arange(r * 2) / r
+tone = np.zeros_like(t); tone[: r] = 1                                      # 1 s Ton, 1 s Pause
+z = 0.3 * tone * (np.exp(2j * np.pi * 770 * t) + np.exp(2j * np.pi * 1336 * t)) + 0.002 * np.random.default_rng(7).standard_normal(len(t))
+rec = BASE / "recordings" / "20261207_130000_2m_145500000Hz.wav"; rec.parent.mkdir(exist_ok=True)
+DV.wav_write_iq(rec, z.real, z.imag, r)
+db = sqlite3.connect(W.DB)
+sid = db.execute("INSERT INTO scan (time, band, center_hz, noise_db, rms_i, rms_q) VALUES ('2026-12-07T13:00:00+00:00', '2m', 145500000, -100, 0, 0)").lastrowid
+pid = db.execute("INSERT INTO peak (scan_id, rf_hz, offset_hz, level_db, snr_db, recording_path, rec_center_hz, mode, sideband) VALUES (?,?,?,?,?,?,?,?,?)",
+                 (sid, 145500000.0, 0, -10, 20, str(rec), 145500000.0, "unknown", None)).lastrowid
+db.commit(); db.close()
+a = subprocess.run([sys.executable, "analyze_recordings.py"], capture_output=True, text=True, timeout=180)
+assert a.returncode == 0 and not list(rep.glob(rec.stem + "_*.png")) and not list(rep.glob(rec.stem + "_*.wav")), a.stdout[-400:]
+d = subprocess.run([sys.executable, "decode_recordings.py"], capture_output=True, text=True, timeout=180)
+assert d.returncode == 0, d.stderr[-600:]
+js = json.loads((rep / f"{rec.stem}_decode.json").read_text())
+types = [x["type"] for x in js["decoders"]]
+assert "DTMF" in types and "5" in json.dumps(js), js
+assert not list(rep.glob(rec.stem + "_*.wav"))
+# Dashboard: Spektrum und Ton aus der Aufnahme
+png = W.spectrum_png(pid)
+assert Path(png).exists() if not isinstance(png, (bytes, bytearray)) else len(png) > 1000
+au = W.demod_on_demand(pid, "USB", 0, "ssb")
+assert au and len(au) > 1000
+src = open("analyze_recordings.py", encoding="utf-8").read()
+assert "if src.parent != RAM_HITS:" in src and "fig.savefig(outfile, dpi=90)" in src
+PY
 
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

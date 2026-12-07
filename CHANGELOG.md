@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.8.142 – 2026-12-07
+
+One source for every hit: the I/Q recording. Spectrum and audio are made from it when you look or listen.
+- The evaluation after a scan no longer stores USB/LSB audio files and spectrum images for hits that have an I/Q
+  recording. The dashboard already computed both from the recording (tuneable spectrum, listening with any
+  sideband and offset); the stored files were only used as a fall-back. On the card this saves two audio files and
+  one image per hit.
+- The decoders find DTMF and the dominant tone from audio computed in memory instead of reading the USB/LSB files.
+- The tuneable spectrum the dashboard draws on demand is cached in the RAM folder (`/dev/shm`, `spec/`, the last
+  300) instead of `reports/`; the old cached copies in `reports/` (`*_spectrum3*`) are removed by the clean-up.
+- Only FT8/FT4 hits (no I/Q recording since 1.8.139) still get a stored spectrum image, now at 900 × 450 pixels
+  instead of 1400 × 700 – enough to see everything, about half the size.
+- Older hits keep their stored files.
+- Self-test 193.
+
 ## 1.8.141 – 2026-12-07
 
 - Waiting is visible everywhere: every text that ends in " …" while data are on their way – "updating the other

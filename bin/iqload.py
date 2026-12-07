@@ -16,7 +16,7 @@ import math
 
 import numpy as np
 import soundfile as sf
-from scipy.signal import resample_poly
+from scipy.signal import butter, resample_poly, sosfiltfilt
 
 CHUNK_S = 2.0
 
@@ -84,3 +84,20 @@ def head(path, seconds=5.0, conj=False):
     z = (data[:, 0] + 1j * q).astype(np.complex64)
     z -= z.mean()
     return z, rate
+
+
+def demod_ssb(bb, rate, mode):
+    """SSB aus dem Basisband (Träger bei 0 Hz, 12 kHz): Durchlass 250–3000 Hz auf der richtigen Seite als
+    komplexer Bandpass (in die Mitte schieben, Tiefpass, zurückschieben), Realteil = Ton. Gemeinsam für
+    Auswertung und Dekodierung (1.8.142 – Ton wird nur noch im Speicher gebraucht, nicht mehr gespeichert)."""
+    lo, hi = 250.0, 3000.0
+    sgn = 1.0 if mode == "USB" else -1.0
+    n = np.arange(len(bb), dtype=np.float64)
+    rot = np.exp(-2j * np.pi * sgn * (lo + hi) / 2 * n / rate).astype(np.complex64)
+    sos = butter(6, (hi - lo) / 2, fs=rate, output="sos")
+    x = sosfiltfilt(sos, bb * rot).astype(np.complex64) * np.conj(rot)
+    audio = np.real(x).astype(np.float32)
+    peak = float(np.max(np.abs(audio))) if len(audio) else 0.0
+    if peak > 0:
+        audio = audio / peak * 0.85
+    return audio.astype(np.float32), rate

@@ -125,7 +125,7 @@ def make_spectrum(z, rate, rf_center, rf_hit, outfile):
     ax.grid(True)
 
     fig.tight_layout()
-    fig.savefig(outfile, dpi=140)
+    fig.savefig(outfile, dpi=90)                        # 900 × 450 Pixel reichen zum Erkennen (1.8.142, vorher 140)
     plt.close(fig)
 
 
@@ -189,6 +189,11 @@ def _drop_ram(src):
 
 for peak_id, rf_hz, recpath, center_hz, band, mode, sideband in rows:
     src = Path(recpath)
+    # 1.8.142: eine Quelle für alles – Treffer mit I/Q-Aufnahme bekommen Spektrum und Ton erst, wenn man sie im
+    # Dashboard ansieht oder anhört (aus der Aufnahme gerechnet). Vorab gerechnet wird nur noch für FT8/FT4, deren
+    # Rohdaten bloß bis hierher im RAM liegen.
+    if src.parent != RAM_HITS:
+        continue
     if not src.exists():
         if not (OUT / f"{src.stem}_spectrum.png").exists():   # FT8/FT4 nach der Auswertung: gewollt weg
             print("FEHLT:", src)

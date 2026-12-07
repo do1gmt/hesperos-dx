@@ -276,7 +276,10 @@ def run(settings, bulk_delete, log):
                 pass
     except Exception:
         pass
-    for p in (BASE / "reports").glob("*_spectrum2*.png"):            # alte Spektrumbilder (vor 1.5.1)
+    # alte Spektrumbilder (vor 1.5.1) und der frühere Zwischenspeicher der abstimmbaren Spektren auf der Karte
+    # (liegt ab 1.8.142 im RAM-Ordner)
+    for p in [*(BASE / "reports").glob("*_spectrum2*.png"), *(BASE / "reports").glob("*_spectrum3*.png"),
+              *(BASE / "reports").glob("*_spectrum3*.json")]:
         try:
             p.unlink()
         except OSError:

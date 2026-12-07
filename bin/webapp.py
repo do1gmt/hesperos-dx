@@ -2400,9 +2400,18 @@ def spectrum_png(peak_id, lang="de"):
     if not row or not row["recording_path"] or not Path(row["recording_path"]).exists():
         raise ValueError("Keine I/Q-Aufnahme vorhanden")
     en = lang == "en"
-    out = REPORTS / f"{Path(row['recording_path']).stem}_spectrum3{'_en' if en else ''}.png"
+    # Zwischenspeicher im RAM-Ordner (1.8.142): das Bild entsteht nur, wenn man es ansieht, und belastet die Karte nicht
+    sd = RD.ensure() / "spec"
+    sd.mkdir(mode=0o700, exist_ok=True)
+    out = sd / f"{Path(row['recording_path']).stem}_spectrum3{'_en' if en else ''}.png"
     if out.exists() and out.with_suffix(".json").exists():
         return out
+    try:                                                 # höchstens 300 Bilder behalten (älteste zuerst weg)
+        old = sorted(sd.glob("*.png"), key=lambda f: f.stat().st_mtime)
+        for f in old[:max(0, len(old) - 299)]:
+            f.unlink(missing_ok=True); f.with_suffix(".json").unlink(missing_ok=True)
+    except OSError:
+        pass
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt

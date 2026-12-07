@@ -721,6 +721,13 @@ def decode_dtmf_file(path):
         path,
         always_2d=False
     )
+    return decode_dtmf(x, rate)
+
+
+def decode_dtmf(x, rate):
+    """DTMF im Ton (Array) – der Ton kommt ab 1.8.142 aus dem Speicher statt aus einer USB/LSB-Datei."""
+    if x is None:
+        return None
 
     if x.ndim > 1:
         x = x[:, 0]
@@ -1473,6 +1480,13 @@ def dominant_audio_tone(
         path,
         always_2d=False
     )
+    return dominant_tone(x, rate)
+
+
+def dominant_tone(x, rate):
+    """Stärkster Ton im Ton-Array (ab 1.8.142 aus dem Speicher)."""
+    if x is None:
+        return None
 
     if x.ndim > 1:
         x = x[:, 0]
@@ -1688,23 +1702,17 @@ def main():
             if rtty:
                 results.append(rtty)
 
-            usb = (
-                REPORTS /
-                f"{stem}_USB.wav"
-            )
-
-            lsb = (
-                REPORTS /
-                f"{stem}_LSB.wav"
-            )
+            # USB/LSB-Ton im Speicher aus demselben Basisband (1.8.142 – vorher als Dateien von der Auswertung)
+            usb_a, usb_r = IQ.demod_ssb(bb, rate, "USB")
+            lsb_a, lsb_r = IQ.demod_ssb(bb, rate, "LSB")
 
             # DTMF beide Seiten versuchen
-            dtmf_usb = decode_dtmf_file(
-                usb
+            dtmf_usb = decode_dtmf(
+                usb_a, usb_r
             )
 
-            dtmf_lsb = decode_dtmf_file(
-                lsb
+            dtmf_lsb = decode_dtmf(
+                lsb_a, lsb_r
             )
 
             if dtmf_usb:
@@ -1737,8 +1745,8 @@ def main():
                 or
                 "DTMF" in strong_types
             ):
-                tone = dominant_audio_tone(
-                    usb
+                tone = dominant_tone(
+                    usb_a, usb_r
                 )
 
                 if tone:
