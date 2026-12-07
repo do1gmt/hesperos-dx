@@ -7654,5 +7654,16 @@ assert "mesh: 'empfang'" in js and "tabBtn('mesh')" in js and 'data-view="mesh"]
 assert 'data-ov="mesh"' in html and "Gehört → Stationen („Mesh“)" in html
 PY
 
+echo "== 189 MeshCore-Reiter „Messages“ auf Englisch, RDS-Programmart bleibt „News“ (1.8.138)"
+(timeout 30 python3 - "$SRC" <<'PY') && ok "eigene Übersetzung je Stelle (data-en) vor der allgemeinen; Reiter Nachrichten → Messages, Programmart Nachrichten → News" || bad "Messages statt News"
+import sys
+from pathlib import Path
+src = Path(sys.argv[1]); html = (src / "web/index.html").read_text(); i18n = (src / "web/i18n.js").read_text()
+assert 'data-meshtab="msgs" data-en="Messages">Nachrichten <span' in html
+assert "'Nachrichten': 'News'" in i18n
+st = i18n[i18n.index("function start()"):]
+assert st.index("querySelectorAll('[data-en]')") < st.index("translateNode(document.body)")
+PY
+
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

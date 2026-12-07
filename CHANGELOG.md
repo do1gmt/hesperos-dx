@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.8.138 – 2026-12-07
+
+- English dashboard: the first tab of the MeshCore companion card is called *Messages* (was *News*). The RDS
+  programme type "Nachrichten" stays *News*. For such words a place can now carry its own translation (`data-en`),
+  which comes before the general one.
+- Self-test 189.
+
 ## 1.8.137 – 2026-12-07
 
 - MeshCore moved to *Reception*: the cards *MeshCore room server* and *MeshCore node (companion)* now have a view of

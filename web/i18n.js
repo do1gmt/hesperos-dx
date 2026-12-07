@@ -966,6 +966,12 @@
 
   function start() {
     if (LANG !== 'en') return;
+    // eigene Übersetzung an der Stelle (data-en), wenn dasselbe deutsche Wort anderswo anders heißt – z. B.
+    // „Nachrichten“: bei MeshCore „Messages“, als RDS-Programmart „News“ (1.8.138)
+    document.querySelectorAll('[data-en]').forEach(el => {
+      const tn = [...el.childNodes].find(n => n.nodeType === 3 && n.data.trim());
+      if (tn) tn.data = tn.data.replace(tn.data.trim(), el.dataset.en);
+    });
     translateNode(document.body);
     new MutationObserver(muts => {
       for (const m of muts) {
