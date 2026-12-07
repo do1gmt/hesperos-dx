@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.8.141 – 2026-12-07
+
+- Waiting is visible everywhere: every text that ends in " …" while data are on their way – "updating the other
+  satellites …", "calculating the other satellites …", "fetching …", "checking …", "Connecting …", "waiting for the
+  first packets …" – gets the turning VFO knob behind it for as long as it stands there. This works for every such
+  place, also future ones; not in buttons, lists, messages with their own hourglass, or where "…" only shortens a
+  text (class `no-wait`).
+- Self-test 192.
+
 ## 1.8.140 – 2026-12-07
 
 Fewer SD card writes, scan recordings (step 2 of 2):

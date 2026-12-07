@@ -1198,7 +1198,10 @@ table.pr-heat td.now, table.pr-heat th.now { outline: 2px solid var(--accent); o
 /* 1.8.120: Ladeanzeige als VFO-Knopf – gerändelter Rand, Knopffläche mit Glanz und Griffmulde; dreht hin und her
    wie beim Abstimmen. Gilt für die Sanduhr in Knöpfen, laufende Meldungen und die Kacheln der Übersicht. */
 @keyframes hsp-vfo { 0% { transform: rotate(-50deg); } 50% { transform: rotate(250deg); } 100% { transform: rotate(-50deg); } }
-.btn.busy::after, button.busy::after, .save-note.busy::before, .ov-loading .ov-tile:not(#ovTPi) h3::after {
+/* 1.8.141: jeder Text, der auf Daten wartet („… wird berechnet …“, „hole …“), bekommt das VFO-Rad dahinter (.wait,
+   gesetzt in app.js für jeden Text, der auf „ …“ endet) */
+.wait::after { content: ""; display: inline-block; margin-left: .45em; --vfo-c: var(--accent); }
+.btn.busy::after, button.busy::after, .save-note.busy::before, .ov-loading .ov-tile:not(#ovTPi) h3::after, .wait::after {
   width: 1.05em; height: 1.05em; border: 0; border-radius: 50%; vertical-align: -.18em;
   background:
     radial-gradient(circle at 50% 25%, var(--vfo-c) 0 10%, transparent 12%),
@@ -1211,7 +1214,7 @@ table.pr-heat td.now, table.pr-heat th.now { outline: 2px solid var(--accent); o
 .save-note.busy::before { --vfo-c: var(--teal); }
 .ov-loading .ov-tile:not(#ovTPi) h3::after { --vfo-c: var(--accent); width: 1.15em; height: 1.15em; }
 @media (prefers-reduced-motion: reduce) {
-  .btn.busy::after, button.busy::after, .save-note.busy::before, .ov-loading .ov-tile:not(#ovTPi) h3::after { animation-duration: 6s; }
+  .btn.busy::after, button.busy::after, .save-note.busy::before, .ov-loading .ov-tile:not(#ovTPi) h3::after, .wait::after { animation-duration: 6s; }
 }
 
 /* ⚙ Einstellungen als eigener Reiter (1.8.126) */

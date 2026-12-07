@@ -7768,5 +7768,27 @@ assert dsrc.count("path = stage_dir() / recording_name(band, rf_hz)") == 3 and c
 assert sc.count("_DVF.finalize_recording(p)") == 3
 PY
 
+echo "== 192 Warten sichtbar: VFO-Rad hinter jedem Text, der auf „ …“ endet (1.8.141)"
+if command -v node >/dev/null && node -e "require('jsdom')" 2>/dev/null; then
+    node - "$SRC/web/app.js" "$SRC/web/style.css" <<'JS' && ok "Text mit „ …“ bekommt das Rad, fertiger Text verliert es, Knöpfe/Auswahl/Meldungen nicht, „…“ allein nicht (jsdom)" || bad "Warten sichtbar"
+const { JSDOM } = require('jsdom'); const fs = require('fs');
+const js = fs.readFileSync(process.argv[2], 'utf8'), css = fs.readFileSync(process.argv[3], 'utf8');
+if (!css.includes('.wait::after { content: ""; display: inline-block;')) { console.log('css'); process.exit(1); }
+const a = js.indexOf('const WAIT_RE'), b = js.indexOf('  function note(el, msg, err) {');
+const dom = new JSDOM('<body><span id="s">die übrigen Satelliten werden neu berechnet …</span><button id="b">Prüfen …</button><span id="d">…</span><p class="no-wait" id="n">abgekürzt …</p></body>');
+const w = dom.window; const f = new w.Function('document', 'NodeFilter', 'MutationObserver', js.slice(a, b));
+f(w.document, w.NodeFilter, w.MutationObserver);
+const $ = id => w.document.getElementById(id), has = id => $(id).classList.contains('wait');
+if (!has('s') || has('b') || has('d') || has('n')) { console.log('start', has('s'), has('b'), has('d'), has('n')); process.exit(1); }
+$('s').textContent = '3 Überflüge';
+setTimeout(() => {
+  if (has('s')) { console.log('bleibt'); process.exit(1); }
+  $('s').textContent = 'hole … 0:12';
+  const p = w.document.createElement('p'); p.textContent = 'Bahn wird berechnet …'; w.document.body.appendChild(p);
+  setTimeout(() => { if (!has('s') || !p.classList.contains('wait')) { console.log('neu'); process.exit(1); } }, 20);
+}, 20);
+JS
+fi
+
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

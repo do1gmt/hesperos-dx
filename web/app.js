@@ -184,6 +184,37 @@
   let lastChg = null;
   document.addEventListener('change', e => { lastChg = { el: e.target, t: Date.now() }; }, true);
   document.addEventListener('input', e => { const f = e.target.closest && e.target.closest('.save-err'); if (f) f.classList.remove('save-err'); }, true);
+  // ---------- Warten sichtbar machen (1.8.141) ----------
+  // Jeder Text, der auf „ …“ endet (auch mit Laufzeit dahinter) – „die übrigen Satelliten werden neu berechnet …“,
+  // „hole …“, „Verbinde …“ –, bekommt das drehende VFO-Rad dahinter, solange er so dasteht. Allgemein für alle
+  // Stellen, auch künftige: wer wartet, sieht, dass sich etwas tut. Nicht in Knöpfen, Auswahllisten, Meldungen
+  // (eigene Sanduhr) und dort, wo „…“ nur abkürzt (Klasse no-wait).
+  const WAIT_RE = /\s…(\s*[\d:]+)?$/;
+  const WAIT_SKIP = 'button, option, select, label, summary, textarea, a, .save-note, .toast, .no-wait, #toast';
+  function waitCheck(el) {
+    if (!el || el.nodeType !== 1) return;
+    const t = (el.textContent || '').trim();
+    const on = t.length > 2 && t.length < 220 && WAIT_RE.test(t) && !el.closest(WAIT_SKIP);
+    if (on !== el.classList.contains('wait')) el.classList.toggle('wait', on);
+  }
+  function waitScan(root) {
+    if (!root) return;
+    if (root.nodeType === 3) { waitCheck(root.parentElement); return; }
+    if (root.nodeType !== 1) return;
+    const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    for (let n = w.nextNode(); n; n = w.nextNode()) if (n.data.indexOf('…') >= 0) waitCheck(n.parentElement);
+    root.querySelectorAll('.wait').forEach(waitCheck);                 // Text ersetzt: Rad wieder weg
+    if (root.classList && root.classList.contains('wait')) waitCheck(root);
+  }
+  waitScan(document.body);
+  new MutationObserver(ms => {
+    for (const m of ms) {
+      if (m.type === 'characterData') { waitCheck(m.target.parentElement); continue; }
+      waitCheck(m.target);
+      m.addedNodes.forEach(waitScan);
+    }
+  }).observe(document.body, { subtree: true, childList: true, characterData: true });
+
   function note(el, msg, err) {
     el.textContent = msg; el.classList.toggle('err', !!err);
     // „… läuft“ (endet auf …, auch mit Laufzeit dahinter): bleibt stehen und dreht, bis das Ergebnis kommt (1.8.95)

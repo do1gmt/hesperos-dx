@@ -126,7 +126,8 @@ shortwave.
   browsers, web server and scheduler) never overwrite each other: only what changed is written, under a lock
   (`bin/settings_io.py`), and an unchanged save does not rewrite the file.
 - Every button that sends a job to the Pi shows an hourglass until the answer is there, and progress lines
-  („checking …“) stay with a spinner until the result replaces them. *Back up now* runs in the background and shows
+  („checking …“) stay with a spinner until the result replaces them. Since 1.8.141 every text that waits for data
+  and ends in " …" (e.g. "updating the other satellites …") has the turning VFO knob behind it. *Back up now* runs in the background and shows
   the elapsed time and the progress (since 1.8.118): while packing the raw data read so far of the total, then
   for a server/cloud backup the upload as rclone reports it (sent of total, %, speed, time left). A running
   backup also shows as a tile in the Hesperos DX card and on the overview.
