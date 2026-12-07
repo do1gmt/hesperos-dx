@@ -8059,5 +8059,65 @@ assert re.search(r"\.mesh-tabs \.chip\.on \{ background: var\(--accent\); color:
 assert 'class="chips mesh-tabs"' in html and 'class="chips mesh-tabs sv-tabs"' in js
 PY
 
+echo "== 201 Zeitpläne wählen ein Profil aus „Bänder & Betriebsarten“ (1.8.149)"
+(cd bin && timeout 60 python3 - <<'PY') && ok "Zeitplan mit Profil: Bänder und Betriebsarten vom Profil, folgt Änderungen, Profil in Benutzung nicht löschbar, fehlendes Profil abgewiesen; alte Zeitpläne bekommen beim Update ein Profil (vorhandenes passendes oder neues mit dem Namen), Betriebsarten wie bisher" || bad "Zeitpläne mit Profil"
+import calendar, json, subprocess, sys
+from pathlib import Path
+import webapp as W, scan_plan as SP
+plan = W.bandplan(); a, b = plan[0]["name"], plan[1]["name"]
+seg = plan[1]["segments"][0]["id"]
+st = W.read_json(W.SETTINGS, {}); st.pop("band_profiles", None); st["schedules"] = []; W.write_json(W.SETTINGS, st)
+W.save_settings({"selected_bands": [b], "selected_segments": {b: [seg]}})
+W.band_profile_action("save", "SSTV Tag")
+W.save_settings({"selected_bands": [a], "selected_segments": {}})
+# Zeitplan mit Profil anlegen: Bänder kommen vom Profil, nicht aus der Anfrage
+W.save_settings({"schedules": [{"name": "Tag", "from": "00:00", "to": "23:59", "days": [], "profile": "SSTV Tag", "bands": [a]}]})
+sc = W.read_json(W.SETTINGS, {})["schedules"][0]
+assert sc["profile"] == "SSTV Tag" and sc["bands"] == [b], sc
+s = W.read_json(W.SETTINGS, {})
+r = SP.resolve_schedule(sc, s)
+assert r["bands"] == [b] and r["segments"] == {b: [seg]}
+_as = SP.active_schedule; SP.active_schedule = lambda *x, **k: SP.resolve_schedule(sc, s)
+eff = SP.effective_settings(dict(s, selected_segments={a: ["all"]}))
+SP.active_schedule = _as
+assert eff["selected_bands"] == [b] and eff["selected_segments"][b] == [seg] and eff["selected_segments"][a] == ["all"], eff["selected_segments"]
+# Profil überschreiben: Zeitplan folgt (auch die gemerkte Kopie der Bänder)
+W.save_settings({"selected_bands": [a, b], "selected_segments": {b: ["all"]}})
+W.band_profile_action("save", "SSTV Tag")
+s = W.read_json(W.SETTINGS, {})
+assert sorted(s["schedules"][0]["bands"]) == sorted([a, b]) and sorted(SP.resolve_schedule(s["schedules"][0], s)["bands"]) == sorted([a, b])
+# Profil in Benutzung: nicht löschbar
+try:
+    W.band_profile_action("delete", "SSTV Tag"); raise SystemExit("benutztes Profil gelöscht")
+except ValueError as e:
+    assert "Tag" in str(e)
+# unbekanntes Profil abgewiesen
+try:
+    W.save_settings({"schedules": [{"name": "X", "from": "01:00", "to": "02:00", "profile": "gibt es nicht"}]}); raise SystemExit("unbekanntes Profil angenommen")
+except ValueError:
+    pass
+# Ohne Profil (alter Eintrag): Betriebsarten der normalen Auswahl, wie früher
+old = {"name": "Nacht", "bands": [b], "from": "22:00", "to": "06:00"}
+assert "segments" not in SP.resolve_schedule(old, {"band_profiles": []})
+# Umstellung beim Update
+ws = {"selected_segments": {b: [seg]}, "band_profiles": [{"name": "Passt", "bands": [a], "segments": {a: ["all"]}}],
+      "schedules": [{"name": "Morgens", "bands": [a]}, {"name": "Nacht", "bands": [b]}, {"name": "Neu", "bands": [a], "profile": "Passt"}]}
+msgs = SP.link_profiles(ws)
+assert [x.get("profile") for x in ws["schedules"]] == ["Passt", "Nacht", "Passt"], ws["schedules"]
+p = next(x for x in ws["band_profiles"] if x["name"] == "Nacht")
+assert p["bands"] == [b] and p["segments"] == {b: [seg]} and len(msgs) == 2
+assert SP.link_profiles(ws) == []                                    # zweiter Lauf ändert nichts
+ws2 = {"band_profiles": [{"name": "Nacht", "bands": [a], "segments": {}}], "schedules": [{"name": "Nacht", "bands": [b]}]}
+SP.link_profiles(ws2); assert ws2["schedules"][0]["profile"] == "Nacht (2)"
+src = Path("migrate_config.py").read_text()
+assert "_SP.link_profiles(st)" in src
+PY
+(node - "$SRC/web/app.js" "$SRC/web/index.html" <<'JS') && ok "Dashboard: Profil statt Bänder beim Anlegen, Profil je Zeitplan umstellbar, ohne Profil Hinweis und Knopf gesperrt" || bad "Zeitpläne mit Profil (Dashboard)"
+const fs = require('fs'); const js = fs.readFileSync(process.argv[2], 'utf8'), html = fs.readFileSync(process.argv[3], 'utf8');
+for (const s of ['id="scProf"', 'id="scProfHint"']) if (!html.includes(s)) throw new Error(s);
+if (html.includes('id="scBands"') || js.includes("$('scBands')")) throw new Error('Bänder-Chips noch da');
+for (const s of ["profile: $('scProf').value", "data-sprof=", "$('scAdd').disabled = noProf"]) if (!js.includes(s)) throw new Error(s);
+JS
+
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

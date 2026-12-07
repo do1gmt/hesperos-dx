@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.8.149 – 2026-12-07
+
+- Schedules choose a profile from *Bands & modes* instead of single bands. While a schedule applies, its profile
+  sets the bands **and** the modes (before only the bands – e.g. SSTV only by day was not possible). Changing the
+  profile changes the schedule with it; the profile of each schedule can be switched in the list. A profile that
+  a schedule uses cannot be deleted (the message names the schedule). Without any profile, the add form explains
+  where to create one and the save button stays disabled.
+- Update: existing schedules get a profile – an existing one with exactly these bands and modes, otherwise a new
+  one named after the schedule, with the modes of the current selection, so nothing changes in what is scanned.
+- Self-test 201.
+
 ## 1.8.148 – 2026-12-07
 
 - MeshCore: the tab rows of the companion and the room server cards have a coloured background now, and the

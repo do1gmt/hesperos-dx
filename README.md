@@ -59,7 +59,9 @@ shortwave.
   duration) using the German location table – live, on hit cards and as watchlist alerts ("A9").
 - Profiles in *Bands & modes* (since 1.8.145): save a selection of bands and modes under a name (e.g. "HF day",
   "SSTV marathon") and set it again with one choice; the profile matching the current selection is shown.
-- Band schedules: other bands by time of day and weekday. A scan starts right at the beginning of the window
+- Band schedules: another profile from *Bands & modes* (bands and modes) by time of day and weekday – e.g. an
+  "SSTV marathon" profile by day and "HF night" at night; changing the profile changes the schedule with it, and a
+  profile in use by a schedule cannot be deleted. A scan starts right at the beginning of the window
   (Live pauses for it and continues on the same frequency); the list shows "running now", the next start and
   the last run with its hits. A schedule whose bands the selected SDR stick cannot receive is framed in red and
   does not apply.

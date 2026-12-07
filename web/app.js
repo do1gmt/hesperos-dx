@@ -3102,7 +3102,15 @@
 
   // ---------- Zeitpläne ----------
   const DAYS = EN ? ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] : ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
-  const scSel = { days: new Set([0, 1, 2, 3, 4, 5, 6]), bands: new Set() };
+  const scSel = { days: new Set([0, 1, 2, 3, 4, 5, 6]) };
+  // Profil je Zeitplan (1.8.149): Auswahl aus „Bänder & Betriebsarten“; alte Einträge ohne Profil zeigen ihre Bänder
+  const schedProfs = () => ((settings && settings.band_profiles && settings.band_profiles.profiles) || []).map(p => p.name);
+  function schedProfOpts(r) {
+    const names = schedProfs(), cur = r ? r.profile || '' : '';
+    return (r && !cur ? `<option value="" selected>${esc((EN ? 'own bands: ' : 'eigene Bänder: ') + (r.bands || []).join(', '))}</option>` : '')
+      + (r && cur && !names.includes(cur) ? `<option value="${esc(cur)}" selected>${esc(cur)}</option>` : '')
+      + names.map(n => `<option value="${esc(n)}"${n === cur ? ' selected' : ''}>${esc(n)}</option>`).join('');
+  }
   // „läuft gerade“ / „nächstes Mal …“ / „ausgeschaltet“ und der letzte Lauf unter diesem Zeitplan
   function schedState(r, ss, on) {
     const parts = [];
@@ -3123,7 +3131,7 @@
     const act = settings.schedule_active;
     $('schedActiveNote').hidden = !act;
     if (act) { const sh = schedShown({ days: [tparts(new Date(), act.tz === 'utc' ? 'UTC' : (settings.pi_tzname || undefined)).wd], from: act.to, to: act.to, tz: act.tz });
-      $('schedActiveNote').textContent = `Zeitplan „${act.name}“ aktiv bis ${sh.to} ${tzLabel()} – gescannt wird gerade: ${act.bands.join(', ')}`; }
+      $('schedActiveNote').textContent = `Zeitplan „${act.name}“ aktiv bis ${sh.to} ${tzLabel()} – gescannt wird gerade: ${act.profile ? (EN ? `profile “${act.profile}”` : `Profil „${act.profile}“`) + ` (${act.bands.join(', ')})` : act.bands.join(', ')}`; }
     $('schedHint').dataset.pi = `${settings.pi_time} ${settings.pi_tz}`;
     const list = settings.schedules || [];
     $('schedList').innerHTML = list.length ? `<table class="table watch-table"><tbody>${list.map((r, i) => {
@@ -3133,11 +3141,13 @@
       const bad = ss.supported === false, on = !bad && act && (act.id ? act.id === r.id : act.name === r.name);
       return `<tr class="${on ? 'sched-now' : ''}${bad ? ' sched-bad' : ''}"><td><label class="check"><input type="checkbox" data-si="${i}" ${r.enabled ? 'checked' : ''}> <b>${esc(r.name)}</b>${on ? ' <span class="badge badge-new">aktiv</span>' : ''}${bad ? ` <span class="badge badge-off">${EN ? 'inactive' : 'inaktiv'}</span>` : ''}</label>
         <small class="muted">${esc(days)} · ${sh.from}–${sh.to} ${tzLabel()} · ${esc(r.bands.join(', '))}</small>
+        <label class="sched-ant"><span class="muted">${EN ? 'Profile' : 'Profil'}</span> <select data-sprof="${i}">${schedProfOpts(r)}</select></label>
         ${(antData && antData.profiles || []).length ? `<label class="sched-ant"><span class="muted">${EN ? 'Antenna' : 'Antenne'}</span> <select data-sant="${i}">${schedAntOpts(r.antenna)}</select></label>` : ''}
         ${bad ? `<div class="sched-why">${EN ? 'The current SDR stick does not support these bands – the schedule does not apply.' : 'Der aktuelle SDR-Stick unterstützt diese Bänder nicht – der Zeitplan greift nicht.'}</div>` : `<small class="muted sched-st">${schedState(r, ss, on)}</small>`}</td>
         <td><button type="button" class="btn btn-small btn-danger" data-sdel="${i}">✕</button></td></tr>`; }).join('')}</tbody></table>
         <p class="hint">${EN ? `Times in ${TZ.mode === 'utc' ? 'UTC' : "the Pi's local time"} (now ${esc(tfmt(new Date(), { date: false }))}) – switch under Settings → Station → Times.` : `Uhrzeiten in ${TZ.mode === 'utc' ? 'UTC' : 'der Ortszeit des Pi'} (jetzt ${esc(tfmt(new Date(), { date: false }))}) – umschalten unter Einstellungen → Station → Zeitangaben.`}</p>` : '<p class="muted">Noch kein Zeitplan.</p>';
     $('schedList').querySelectorAll('[data-si]').forEach(cb => cb.addEventListener('change', () => { const l = [...settings.schedules]; l[cb.dataset.si] = { ...l[cb.dataset.si], enabled: cb.checked }; saveSchedules(l); }));
+    $('schedList').querySelectorAll('[data-sprof]').forEach(sel => sel.addEventListener('change', () => { if (!sel.value) return; const l = [...settings.schedules]; l[sel.dataset.sprof] = { ...l[sel.dataset.sprof], profile: sel.value }; saveSchedules(l, '✓ Profil des Zeitplans gespeichert'); }));
     $('schedList').querySelectorAll('[data-sant]').forEach(sel => sel.addEventListener('change', () => { const l = [...settings.schedules]; l[sel.dataset.sant] = { ...l[sel.dataset.sant], antenna: sel.value }; saveSchedules(l, '✓ Antenne des Zeitplans gespeichert').then(() => loadAntennas()); }));
     if (!$('scAnt').matches(':focus')) { const v = $('scAnt').value; $('scAnt').innerHTML = schedAntOpts(v); $('scAnt').closest('.field').hidden = !(antData && antData.profiles || []).length; }
     $('schedList').querySelectorAll('[data-sdel]').forEach(b => b.addEventListener('click', () => { const l = [...settings.schedules]; l.splice(Number(b.dataset.sdel), 1); saveSchedules(l); }));
@@ -3150,10 +3160,8 @@
         : nxs ? (EN ? `next: ${nxs.name} ${tfmt(nx.next, { date: true })}` : `nächster: ${nxs.name} ${tfmt(nx.next, { date: true })}`)
         : list.length ? (EN ? `${list.length} schedules` : `${list.length} Zeitpläne`) : (EN ? 'none' : 'keiner'), bad);
     }
-    $('scBands').innerHTML = '';
-    bandplan.filter(b => bandOk(b, settings.active_device) && b.legal !== 'restricted').forEach(b => {
-      const c = chip(b.name, scSel.bands.has(b.name)); c.addEventListener('click', () => { scSel.bands.has(b.name) ? scSel.bands.delete(b.name) : scSel.bands.add(b.name); renderSchedules(); }); $('scBands').appendChild(c);
-    });
+    if (!$('scProf').matches(':focus')) { const v = $('scProf').value; $('scProf').innerHTML = schedProfOpts(null); if (schedProfs().includes(v)) $('scProf').value = v; }
+    const noProf = !schedProfs().length; $('scProfHint').hidden = !noProf; $('scAdd').disabled = noProf;
   }
   // Antenne je Zeitplan (1.8.35): "" = wie im Scan-Kasten, "auto" = nach Band, sonst ein Profil
   function schedAntOpts(cur) {
@@ -3169,9 +3177,9 @@
     try { const d = await api('/api/settings'); Object.assign(settings, { schedule_active: d.schedule_active, pi_time: d.pi_time, pi_tz: d.pi_tz }); renderSchedules(); loadAntennas(); } catch (e) { }
   }, 60000);
   $('scAdd').addEventListener('click', async () => {
-    const sc = { name: $('scName').value.trim(), from: $('scFrom').value, to: $('scTo').value, days: [...scSel.days], bands: [...scSel.bands], enabled: true, antenna: $('scAnt').value,
+    const sc = { name: $('scName').value.trim(), from: $('scFrom').value, to: $('scTo').value, days: [...scSel.days], profile: $('scProf').value, enabled: true, antenna: $('scAnt').value,
                  tz: TZ.mode };                                   // eingegeben in der gerade eingestellten Zeit
-    if (await saveSchedules([...(settings.schedules || []), sc], '✓ Zeitplan gespeichert')) { $('scName').value = ''; scSel.bands.clear(); renderSchedules(); }
+    if (await saveSchedules([...(settings.schedules || []), sc], '✓ Zeitplan gespeichert')) { $('scName').value = ''; renderSchedules(); }
   });
 
   // ---------- Gehörte Stationen ----------

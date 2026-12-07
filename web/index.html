@@ -279,7 +279,7 @@ window.addEventListener('load', function () { setTimeout(function () { try { ses
       </section>
       <section class="panel" id="panel-sched" data-sub="scan">
         <h2>Zeitpläne</h2>
-        <p class="hint" id="schedHint">Zu bestimmten Zeiten andere Bänder scannen, z. B. nachts 80 und 40 m. Solange ein Zeitplan gilt, ersetzt er die Auswahl oben (auch „Satelliten“) und – wenn eingestellt – die Antenne. Er gilt nur, wenn er Bänder des gewählten Geräts enthält.</p>
+        <p class="hint" id="schedHint">Zu bestimmten Zeiten ein anderes Profil aus „Bänder &amp; Betriebsarten“ scannen, z. B. nachts „KW Nacht“ mit 80 und 40 m. Solange ein Zeitplan gilt, ersetzt sein Profil die Auswahl oben – Bänder und Betriebsarten, auch „Satelliten“ – und, wenn eingestellt, die Antenne. Ändert man das Profil, folgt der Zeitplan. Er gilt nur, wenn das Profil Bänder des gewählten Geräts enthält.</p>
         <div id="schedList"></div>
         <details class="sched-add"><summary>Zeitplan hinzufügen</summary>
           <div class="filter-grid">
@@ -287,9 +287,10 @@ window.addEventListener('load', function () { setTimeout(function () { try { ses
             <label class="field"><span>von</span><input id="scFrom" type="time" value="22:00"></label>
             <label class="field"><span>bis</span><input id="scTo" type="time" value="06:00"></label>
             <label class="field" title="Antenne, solange der Zeitplan gilt (Scan und Überflüge). „wie im Scan-Kasten“ ändert nichts."><span>Antenne</span><select id="scAnt"></select></label>
+            <label class="field" title="Bänder und Betriebsarten, solange der Zeitplan gilt – ein Profil aus „Bänder &amp; Betriebsarten“"><span>Profil</span><select id="scProf"></select></label>
           </div>
+          <p class="hint" id="scProfHint" hidden>Noch kein Profil: oben unter „Bänder &amp; Betriebsarten“ die gewünschte Auswahl einstellen und „Auswahl als Profil speichern“ – dann hier wählen.</p>
           <div class="chips" id="scDays"></div>
-          <div class="chips" id="scBands"></div>
           <div class="actions"><button type="button" class="btn btn-primary" id="scAdd">Zeitplan speichern</button></div>
         </details>
         <div class="save-note" id="schedNote" aria-live="polite"></div>

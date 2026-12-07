@@ -116,7 +116,9 @@ def rtl_centers(ranges, points, step):
 
 # ---------------------------------------------------------------- Zeitpläne
 # web_settings.json → "schedules": [{"id", "name", "days": [0..6] (Mo=0), "from": "HH:MM", "to": "HH:MM",
-#                                    "bands": [...], "enabled": true}]
+#                                    "bands": [...], "profile": "Name", "enabled": true}]
+# "profile" (1.8.149): Profil aus „Bänder & Betriebsarten“ – Bänder und Betriebsarten kommen von dort (resolve_schedule);
+# "bands" ist die Kopie vom Speichern, falls das Profil fehlt.
 # "tz": "utc" oder "local" (Ortszeit des Pi, so auch alle Einträge ohne tz) – wie beim Anlegen unter Einstellungen
 # → Station → Zeitangaben eingestellt; im Dashboard wird jeder Eintrag in die gerade eingestellte Zeit umgerechnet.
 # "to" < "from" heißt über Mitternacht (22:00–06:00). Ein Zeitplan gilt nur,
@@ -184,12 +186,66 @@ def next_start(sc, now=None):
     return None
 
 
+def resolve_schedule(sc, settings):
+    """Zeitplan mit den Bändern und Betriebsarten seines Profils (1.8.149). Ein Zeitplan nennt ein Profil aus
+    „Bänder & Betriebsarten“ (settings["band_profiles"]); ändert man das Profil, folgt der Zeitplan. Fehlt das
+    Profil (alter Eintrag, Profil weg), gelten die im Zeitplan gemerkten Bänder mit den Betriebsarten der normalen
+    Auswahl – wie vor 1.8.149."""
+    out = dict(sc)
+    name = str(sc.get("profile") or "")
+    p = next((x for x in settings.get("band_profiles") or [] if isinstance(x, dict) and x.get("name") == name), None) if name else None
+    if p and p.get("bands"):
+        out["bands"] = [str(b) for b in p["bands"]]
+        seg = p.get("segments") if isinstance(p.get("segments"), dict) else {}
+        out["segments"] = {b: list(seg.get(b) or ["all"]) for b in out["bands"]}
+    else:
+        out.pop("segments", None)              # wie vor 1.8.149: Betriebsarten aus der normalen Auswahl
+    return out
+
+
+PROFILE_MAX = 20                                # wie BAND_PROFILE_MAX im Webserver
+
+
+def link_profiles(settings):
+    """Alte Zeitpläne (nur Bänder) bekommen ein Profil (1.8.149, beim Update): gibt es schon eines mit genau diesen
+    Bändern und Betriebsarten, wird es genommen, sonst wird eines mit dem Namen des Zeitplans angelegt – Betriebsarten
+    wie bisher aus der normalen Auswahl, damit sich nichts ändert. Ändert settings; Rückgabe: Meldungen."""
+    profs = [p for p in settings.get("band_profiles") or [] if isinstance(p, dict) and p.get("name")]
+    sel = settings.get("selected_segments") or {}
+    norm = lambda bands, seg: (sorted(bands), {b: sorted((seg or {}).get(b) or ["all"]) for b in bands})
+    msgs = []
+    for sc in settings.get("schedules") or []:
+        if sc.get("profile") or not sc.get("bands"):
+            continue
+        bands = [str(b) for b in sc["bands"]]
+        seg = {b: list(sel.get(b) or ["all"]) for b in bands}
+        hit = next((p for p in profs if norm(p.get("bands") or [], p.get("segments")) == norm(bands, seg)), None)
+        if hit is None:
+            if len(profs) >= PROFILE_MAX:
+                msgs.append(f"Zeitplan „{sc.get('name')}“: kein Platz für ein Profil (höchstens {PROFILE_MAX}) – bleibt bei seinen Bändern")
+                continue
+            base = (str(sc.get("name") or "Zeitplan").strip() or "Zeitplan")[:30]
+            name, n = base, 2
+            while any(p["name"] == name for p in profs):
+                name = f"{base[:26]} ({n})"; n += 1
+            hit = {"name": name, "bands": bands, "segments": seg}
+            profs.append(hit)
+            msgs.append(f"Zeitplan „{sc.get('name')}“: Profil „{name}“ angelegt ({', '.join(bands)})")
+        else:
+            msgs.append(f"Zeitplan „{sc.get('name')}“: nutzt Profil „{hit['name']}“")
+        sc["profile"] = hit["name"]
+    if msgs:
+        settings["band_profiles"] = profs
+    return msgs
+
+
 def active_schedule(settings, cfg=None, now=None):
     """Der gerade gültige Zeitplan (dict) oder None. Zeitpläne, deren Bänder das gewählte Gerät nicht empfangen
     kann, gelten nie (die Liste im Dashboard zeigt sie rot umrandet)."""
     cfg = cfg if cfg is not None else _bp(read_json(CFG, {"ranges": []}))
     dev_bands = device_bands(settings, cfg)
     for sc in settings.get("schedules") or []:
+        sc = resolve_schedule(sc, settings)
         if not sc.get("enabled", True):
             continue
         if _inside(sc, now) and dev_bands & set(sc.get("bands") or []):
@@ -204,6 +260,7 @@ def schedule_status(settings, cfg=None, now=None):
     act = active_schedule(settings, cfg, now)
     out = []
     for sc in settings.get("schedules") or []:
+        sc = resolve_schedule(sc, settings)
         ok = bool(dev_bands & set(sc.get("bands") or []))
         out.append({"id": sc.get("id"), "supported": ok, "active": act is not None and act.get("id") == sc.get("id"),
                     "next": next_start(sc, now) if ok and sc.get("enabled", True) else None})
@@ -217,6 +274,7 @@ def effective_settings(settings, cfg=None, now=None):
         return settings
     out = dict(settings)
     out["selected_bands"] = list(sc.get("bands") or [])
+    out["selected_segments"] = {**(settings.get("selected_segments") or {}), **(sc.get("segments") or {})}   # Betriebsarten des Profils
     out["schedule_active"] = sc.get("name") or "Zeitplan"
     return out
 

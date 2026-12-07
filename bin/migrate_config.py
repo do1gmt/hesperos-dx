@@ -128,3 +128,17 @@ except FileNotFoundError:
     pass
 except Exception as e:
     print(f"Satelliten-Auswahl nicht geprüft: {e}")
+
+# Zeitpläne nennen ein Profil aus „Bänder & Betriebsarten“ (1.8.149): alte Einträge (nur Bänder) bekommen eines
+try:
+    import scan_plan as _SP  # noqa: E402
+    st = json.loads(ws.read_text(encoding="utf-8"))
+    msgs = _SP.link_profiles(st)
+    if msgs:
+        ws.write_text(json.dumps(st, indent=2, ensure_ascii=False), encoding="utf-8")
+        for m_ in msgs:
+            print(m_)
+except FileNotFoundError:
+    pass
+except Exception as e:
+    print(f"Zeitpläne nicht auf Profile umgestellt: {e}")

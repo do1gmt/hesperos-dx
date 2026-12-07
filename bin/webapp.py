@@ -470,6 +470,9 @@ def band_profile_action(action, name):
             raise ValueError(f"Höchstens {BAND_PROFILE_MAX} Profile")
         profs.append(p)
         st["band_profiles"] = profs
+        for sc in st.get("schedules") or []:                        # Kopie der Bänder in den Zeitplänen nachziehen
+            if sc.get("profile") == name:
+                sc["bands"] = list(p["bands"])
         write_json(SETTINGS, st)
         APPLOG.log("INFO", "webapp", "band_profile_saved", name=name, bands=len(p["bands"]))
     elif action == "apply":
@@ -482,6 +485,9 @@ def band_profile_action(action, name):
     elif action == "delete":
         if not any(x["name"] == name for x in profs):
             raise ValueError("Profil nicht gefunden")
+        used = [str(sc.get("name") or "") for sc in st.get("schedules") or [] if sc.get("profile") == name]
+        if used:                                                    # Zeitpläne hängen daran (1.8.149)
+            raise ValueError("Profil wird von Zeitplan „" + "“, „".join(used) + "“ benutzt – erst dort ein anderes wählen")
         st["band_profiles"] = [x for x in profs if x["name"] != name]
         write_json(SETTINGS, st)
         APPLOG.log("INFO", "webapp", "band_profile_deleted", name=name)
@@ -1350,7 +1356,7 @@ def _active_schedule_info(data):
         d = dict(data)
         d["active_device"] = DEV.resolve_device("rtlsdr" if data.get("active_device") == "rtlsdr" else "pmsdr")
         sc = SP.active_schedule(d, scanner_config())
-        return {"id": sc.get("id"), "name": sc["name"], "bands": sc["bands"], "to": sc["to"],
+        return {"id": sc.get("id"), "name": sc["name"], "bands": sc["bands"], "to": sc["to"], "profile": sc.get("profile") or "",
                 "tz": sc.get("tz", "local")} if sc else None
     except Exception:
         return None
@@ -1393,9 +1399,16 @@ def clean_schedules(items):
         f, t = str(it.get("from", "")), str(it.get("to", ""))
         if not (_re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", f) and _re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", t)) or f == t:
             raise ValueError("Zeitplan: Uhrzeiten als HH:MM, Beginn und Ende verschieden")
-        bands = [b for b in it.get("bands") or [] if b in names]
+        prof = str(it.get("profile") or "").strip()                 # Profil aus „Bänder & Betriebsarten“ (1.8.149)
+        if prof:
+            p = next((x for x in band_profiles() if x["name"] == prof), None)
+            if p is None:
+                raise ValueError("Zeitplan: Profil nicht gefunden")
+            bands = [b for b in p["bands"] if b in names]
+        else:
+            bands = [b for b in it.get("bands") or [] if b in names]
         if not bands:
-            raise ValueError("Zeitplan: mindestens ein Band wählen")
+            raise ValueError("Zeitplan: Profil wählen" if not it.get("bands") else "Zeitplan: mindestens ein Band wählen")
         days = sorted({int(d) for d in it.get("days") or [] if 0 <= int(d) <= 6}) or list(range(7))
         sid = str(it.get("id") or "")
         sid = sid if _re.fullmatch(r"[A-Za-z0-9_-]{1,32}", sid) else secrets.token_hex(4)
@@ -1403,6 +1416,7 @@ def clean_schedules(items):
         ant = ant if ant == "auto" or _re.fullmatch(r"[A-Za-z0-9_-]{1,40}", ant) else ""
         out.append({"id": sid, "name": str(it.get("name") or "").strip()[:40] or f"{f}–{t}",
                     "days": days, "from": f, "to": t, "bands": bands, "enabled": bool(it.get("enabled", True)),
+                    **({"profile": prof} if prof else {}),
                     "antenna": ant,
                     # Zeitzone des Eintrags: wie beim Anlegen eingestellt (UTC oder Ortszeit); alte Einträge: Ortszeit
                     "tz": "utc" if it.get("tz") == "utc" else "local"})
