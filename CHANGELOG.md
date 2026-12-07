@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.8.150 – 2026-12-07
+
+- Schedules with a period: optional "valid from" and "valid until" dates (in the time of the schedule, UTC or Pi
+  local time). A window across midnight belongs to the day it starts, so "until 31 Dec" includes the night into
+  1 Jan. The next start is shown even weeks ahead; after the last day the list says "period over". Made for events
+  such as the RDRC New Year's SSTV Marathon (14–31 Dec): the schedule switches itself on and off.
+- MeshCore companion: writing and sending adverts moved into their own tab "✎ Write" (shown while the node is
+  connected). Before, the writing box sat above the tabs, so the lists jumped when switching. "Reply" and
+  "direct message" open the tab.
+- MeshCore answer bot: new switch "Understand commands without !" (off by default). Then "ping", "Status?" or
+  "wetter" alone are answered like "!ping" – only if the message is the command word alone, so a sentence such as
+  "ping me later" gets no answer. The switch is logged with the other bot settings.
+- Self-test 202.
+
 ## 1.8.149 – 2026-12-07
 
 - Schedules choose a profile from *Bands & modes* instead of single bands. While a schedule applies, its profile

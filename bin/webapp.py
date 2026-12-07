@@ -1412,11 +1412,18 @@ def clean_schedules(items):
         days = sorted({int(d) for d in it.get("days") or [] if 0 <= int(d) <= 6}) or list(range(7))
         sid = str(it.get("id") or "")
         sid = sid if _re.fullmatch(r"[A-Za-z0-9_-]{1,32}", sid) else secrets.token_hex(4)
+        dfrom, dto = str(it.get("date_from") or ""), str(it.get("date_to") or "")   # Zeitraum (1.8.150), leer = offen
+        for d_ in (dfrom, dto):
+            if d_ and not _re.fullmatch(r"20\d\d-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])", d_):
+                raise ValueError("Zeitplan: Datum als JJJJ-MM-TT")
+        if dfrom and dto and dto < dfrom:
+            raise ValueError("Zeitplan: „bis“ liegt vor „ab“")
         ant = str(it.get("antenna") or "").strip()                  # "" = wie im Scan-Kasten, "auto", Profil (1.8.35)
         ant = ant if ant == "auto" or _re.fullmatch(r"[A-Za-z0-9_-]{1,40}", ant) else ""
         out.append({"id": sid, "name": str(it.get("name") or "").strip()[:40] or f"{f}–{t}",
                     "days": days, "from": f, "to": t, "bands": bands, "enabled": bool(it.get("enabled", True)),
                     **({"profile": prof} if prof else {}),
+                    **({"date_from": dfrom} if dfrom else {}), **({"date_to": dto} if dto else {}),
                     "antenna": ant,
                     # Zeitzone des Eintrags: wie beim Anlegen eingestellt (UTC oder Ortszeit); alte Einträge: Ortszeit
                     "tz": "utc" if it.get("tz") == "utc" else "local"})
@@ -4485,7 +4492,7 @@ class Handler(BaseHTTPRequestHandler):
                 c = MB.validate(data, st.get("mesh_bot"))
                 st["mesh_bot"] = c
                 write_json(SETTINGS, st)
-                APPLOG.log("INFO", "webapp", "mesh_bot_set", enabled=c["enabled"], where=c["where"], lang=c["lang"],
+                APPLOG.log("INFO", "webapp", "mesh_bot_set", enabled=c["enabled"], where=c["where"], lang=c["lang"], bare=c["bare"],
                            channels=", ".join(c["channels"]) or None, commands=",".join(c["commands"]) or None)
                 return self.send_json({"ok": True, "mesh_bot": c})
             if path == "/api/mesh/cmd":

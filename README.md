@@ -61,7 +61,8 @@ shortwave.
   "SSTV marathon") and set it again with one choice; the profile matching the current selection is shown.
 - Band schedules: another profile from *Bands & modes* (bands and modes) by time of day and weekday – e.g. an
   "SSTV marathon" profile by day and "HF night" at night; changing the profile changes the schedule with it, and a
-  profile in use by a schedule cannot be deleted. A scan starts right at the beginning of the window
+  profile in use by a schedule cannot be deleted. An optional period (valid from/until a date) switches a schedule on
+  and off by itself, e.g. for a contest or the SSTV marathon. A scan starts right at the beginning of the window
   (Live pauses for it and continues on the same frequency); the list shows "running now", the next start and
   the last run with its hits. A schedule whose bands the selected SDR stick cannot receive is framed in red and
   does not apply.
@@ -879,7 +880,9 @@ Rpt Hesselberg>KATIT R3 · Flood · 3 s unterwegs · empfangen 21:40z`), `!statu
 in the last 24 h, `*` = new for the logbook) and `help` / `hilfe` / `info` / `?` (with or without `!`): one short
 message with the locator, the radio data (frequency in MHz, SF, bandwidth, CR, TX power), the commands and what
 `!ping` returns – without the node name, which the app already shows as the sender (e.g. `JN59hh · 869,618 SF8
-BW62,5 CR8 10dBm · !ping !status !sat !wetter !dx · !ping = SNR/RSSI/Weg/km`). Each command can be switched off. It answers
+BW62,5 CR8 10dBm · !ping !status !sat !wetter !dx · !ping = SNR/RSSI/Weg/km`). Each command can be switched off.
+*Understand commands without !* (since 1.8.150, off by default) also answers a message that is only the command word
+(`ping`, `status?`), never a sentence that merely starts with it. It answers
 direct messages only, or in addition in channels you tick (up to 8; the answer always goes into the channel where
 it was asked). Public is never offered and never answered – everyone reads there. Answers are in
 the language chosen under *Language of the answers* (like the dashboard, German or English) with times in UTC; at most one answer per sender and command per minute and 10 in 10

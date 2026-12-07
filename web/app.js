@@ -3116,6 +3116,7 @@
     const parts = [];
     if (on) parts.push(EN ? 'running now' : 'läuft gerade');
     else if (!r.enabled) parts.push(EN ? 'switched off' : 'ausgeschaltet');
+    else if (ss.expired) parts.push(EN ? 'period over' : 'Zeitraum vorbei');
     else if (ss.next) parts.push((EN ? 'next ' : 'nächstes Mal ') + tfmt(ss.next, { date: true, label: false }));
     if (settings.scan_interval_minutes === 0 && r.enabled) parts.push(EN ? 'automatic scan is off – the schedule does not scan' : 'automatischer Scan ist aus – der Zeitplan scannt nicht');
     const l = ss.last;
@@ -3125,6 +3126,15 @@
       parts.push(`${EN ? 'last' : 'zuletzt'} ${tfmt(l.started_at, { date: true, label: false })} · ${res}`);
     } else if (r.enabled) parts.push(EN ? 'not run yet' : 'noch nicht gelaufen');
     return esc(parts.join(' · '));
+  }
+  // Zeitraum (1.8.150): „14.12.–31.12.2026“, „ab 14.12.2026“, „bis 31.12.2026“ – in der Zeit des Eintrags (UTC/Ortszeit)
+  function schedRange(r) {
+    const f = d => { const [y, m, dd] = d.split('-'); return EN ? `${y}-${m}-${dd}` : `${dd}.${m}.${y}`; };
+    const z = r.tz === 'utc' ? ' UTC' : '';
+    if (r.date_from && r.date_to) return ` · ${f(r.date_from)}–${f(r.date_to)}${z}`;
+    if (r.date_from) return ` · ${EN ? 'from' : 'ab'} ${f(r.date_from)}${z}`;
+    if (r.date_to) return ` · ${EN ? 'until' : 'bis'} ${f(r.date_to)}${z}`;
+    return '';
   }
   function renderSchedules() {
     if (!settings) return;
@@ -3140,7 +3150,7 @@
       const ss = (settings.schedule_status || []).find(x => x.id === r.id) || {};
       const bad = ss.supported === false, on = !bad && act && (act.id ? act.id === r.id : act.name === r.name);
       return `<tr class="${on ? 'sched-now' : ''}${bad ? ' sched-bad' : ''}"><td><label class="check"><input type="checkbox" data-si="${i}" ${r.enabled ? 'checked' : ''}> <b>${esc(r.name)}</b>${on ? ' <span class="badge badge-new">aktiv</span>' : ''}${bad ? ` <span class="badge badge-off">${EN ? 'inactive' : 'inaktiv'}</span>` : ''}</label>
-        <small class="muted">${esc(days)} · ${sh.from}–${sh.to} ${tzLabel()} · ${esc(r.bands.join(', '))}</small>
+        <small class="muted">${esc(days)} · ${sh.from}–${sh.to} ${tzLabel()}${schedRange(r)} · ${esc(r.bands.join(', '))}</small>
         <label class="sched-ant"><span class="muted">${EN ? 'Profile' : 'Profil'}</span> <select data-sprof="${i}">${schedProfOpts(r)}</select></label>
         ${(antData && antData.profiles || []).length ? `<label class="sched-ant"><span class="muted">${EN ? 'Antenna' : 'Antenne'}</span> <select data-sant="${i}">${schedAntOpts(r.antenna)}</select></label>` : ''}
         ${bad ? `<div class="sched-why">${EN ? 'The current SDR stick does not support these bands – the schedule does not apply.' : 'Der aktuelle SDR-Stick unterstützt diese Bänder nicht – der Zeitplan greift nicht.'}</div>` : `<small class="muted sched-st">${schedState(r, ss, on)}</small>`}</td>
@@ -3177,9 +3187,9 @@
     try { const d = await api('/api/settings'); Object.assign(settings, { schedule_active: d.schedule_active, pi_time: d.pi_time, pi_tz: d.pi_tz }); renderSchedules(); loadAntennas(); } catch (e) { }
   }, 60000);
   $('scAdd').addEventListener('click', async () => {
-    const sc = { name: $('scName').value.trim(), from: $('scFrom').value, to: $('scTo').value, days: [...scSel.days], profile: $('scProf').value, enabled: true, antenna: $('scAnt').value,
+    const sc = { name: $('scName').value.trim(), from: $('scFrom').value, to: $('scTo').value, days: [...scSel.days], profile: $('scProf').value, enabled: true, date_from: $('scDateFrom').value, date_to: $('scDateTo').value, antenna: $('scAnt').value,
                  tz: TZ.mode };                                   // eingegeben in der gerade eingestellten Zeit
-    if (await saveSchedules([...(settings.schedules || []), sc], '✓ Zeitplan gespeichert')) { $('scName').value = ''; renderSchedules(); }
+    if (await saveSchedules([...(settings.schedules || []), sc], '✓ Zeitplan gespeichert')) { $('scName').value = ''; $('scDateFrom').value = ''; $('scDateTo').value = ''; renderSchedules(); }
   });
 
   // ---------- Gehörte Stationen ----------
@@ -3609,8 +3619,10 @@
   // empfangene Adverts seitenweise (1.8.58), „pro Seite“ im Ansicht-Profil (meshadv.per)
   // Nachrichten, gehörte Nodes und Adverts in einem Block mit Umschalter (1.8.74) – Wahl im Ansicht-Profil (mesh.tab)
   // ⚙ Einstellungen als eigener Reiter (1.8.126): Node, Kanäle, Bot, Webseite, Anschluss – getrennt vom Inhalt
+  // ✎ Schreiben als eigener Reiter (1.8.150): der Schreibkasten über den Reitern ließ die Liste beim Umschalten springen
   function meshTab(tab) {
-    if (!['msgs', 'nodes', 'adv', 'set'].includes(tab)) tab = 'msgs';
+    if (!['msgs', 'send', 'nodes', 'adv', 'set'].includes(tab)) tab = 'msgs';
+    if (tab === 'send' && $('meshTabSendBtn').hidden) tab = 'msgs';          // Schreiben nur mit verbundenem Node (1.8.150)
     $('panel-mesh').classList.toggle('mesh-set-mode', tab === 'set');
     if (tab === 'set') setTimeout(() => wpMeshLoad(), 0);
     document.querySelectorAll('#meshTabs [data-meshtab]').forEach(b => { const on = b.dataset.meshtab === tab; b.classList.toggle('on', on); b.setAttribute('aria-selected', on ? 'true' : 'false'); });
@@ -3983,7 +3995,7 @@
   function renderMeshBot(st) {
     const c = (settings && settings.mesh_bot) || { enabled: false, where: 'dm', channels: [], commands: [] };
     if (document.activeElement && document.activeElement.closest && document.activeElement.closest('#meshBotBox')) return;
-    $('meshBotOn').checked = !!c.enabled; $('meshBotWhere').value = c.where || 'dm'; $('meshBotLang').value = c.lang || 'auto';
+    $('meshBotOn').checked = !!c.enabled; $('meshBotBare').checked = !!c.bare; $('meshBotWhere').value = c.where || 'dm'; $('meshBotLang').value = c.lang || 'auto';
     // Kanäle des Nodes zum Ankreuzen (1.8.112: mehrere), Public nie
     const isPub = n => String(n || '').replace(/^#/, '').trim().toLowerCase() === 'public';
     const chans = Object.values((st && st.channels) || {}).filter(n => n && !isPub(n));
@@ -4002,7 +4014,7 @@
   }
   async function meshBotSave() {
     $('meshBotChanWrap').hidden = $('meshBotWhere').value !== 'dm_channel';
-    const body = { enabled: $('meshBotOn').checked, where: $('meshBotWhere').value, lang: $('meshBotLang').value,
+    const body = { enabled: $('meshBotOn').checked, bare: $('meshBotBare').checked, where: $('meshBotWhere').value, lang: $('meshBotLang').value,
                    channels: $('meshBotWhere').value === 'dm_channel' ? [...document.querySelectorAll('[data-mbch]:checked')].map(x => x.dataset.mbch) : [],
                    commands: [...document.querySelectorAll('[data-mbc]:checked')].map(x => x.dataset.mbc) };
     if (body.where === 'dm_channel' && !body.channels.length) { note($('meshBotNote'), EN ? 'Error: tick at least one channel' : 'Fehler: mindestens einen Kanal ankreuzen', true); return; }
@@ -4100,6 +4112,7 @@
     const on = st.state === 'connected';
     $('meshSetup').hidden = !on;
     meshLast = d; meshCanSend = on; $('meshCompose').hidden = !on; if (on) meshTargets(st);   // Schreiben (1.8.60)
+    if ($('meshTabSendBtn').hidden === on) { $('meshTabSendBtn').hidden = !on; meshTab(localStorage.getItem('mesh.tab')); }
     if (on) {
       const ck = st.clock || {};
       $('meshRadio').textContent = (EN ? 'Radio: ' : 'Funk: ') + [radio, me.sf ? `CR ${me.cr}` : '', me.tx_power != null ? `${me.tx_power} dBm (max ${me.max_tx_power})` : ''].filter(Boolean).join(' · ')
@@ -4234,7 +4247,7 @@
   });
   function meshStartDm(key, name) {
     meshDm = { key, name }; meshTargets((meshLast.status || {})); $('meshTo').value = 'd' + key; meshLen();
-    $('meshCompose').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); $('meshText').focus();
+    localStorage.setItem('mesh.tab', meshTab('send')); $('meshText').focus();
   }
   $('meshMsgs').addEventListener('click', e => {
     const b = e.target.closest('[data-reply]'); if (!b) return;
@@ -4243,7 +4256,7 @@
     const idx = Object.entries((meshLast.status || {}).channels || {}).find(([, n]) => n === m.channel_name);
     if (idx) $('meshTo').value = 'c' + idx[0];
     $('meshText').value = `@[${m.sender}] `; meshLen();
-    $('meshCompose').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); $('meshText').focus();
+    localStorage.setItem('mesh.tab', meshTab('send')); $('meshText').focus();
   });
   $('meshNodes').addEventListener('click', e => { const b = e.target.closest('[data-dm]'); if (b) meshStartDm(b.dataset.dm, b.dataset.name); });
   async function meshCmd(body, okText) {

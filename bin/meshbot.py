@@ -60,7 +60,8 @@ def cfg(settings):
     # bis 1.8.111 ein Kanal („channel“), seither mehrere („channels“)
     chans = _chan_list(c.get("channels") if isinstance(c.get("channels"), list) else [c.get("channel")])
     return {"enabled": bool(c.get("enabled")), "where": c.get("where") if c.get("where") in WHERE else "dm",
-            "channels": chans, "commands": cmds, "lang": c.get("lang") if c.get("lang") in LANGS else "auto"}
+            "channels": chans, "commands": cmds, "lang": c.get("lang") if c.get("lang") in LANGS else "auto",
+            "bare": bool(c.get("bare"))}             # Befehle auch ohne „!“ (1.8.150), Vorgabe aus
 
 
 def is_en(c, settings):
@@ -88,6 +89,8 @@ def validate(data, old=None):
             if is_public(ch):
                 raise ValueError("Im Kanal Public antwortet der Bot nicht")
         c["channels"] = _chan_list(raw)
+    if "bare" in data:
+        c["bare"] = bool(data["bare"])
     if "lang" in data:
         if data["lang"] not in LANGS:
             raise ValueError("Sprache: wie Dashboard, Deutsch oder Englisch")
@@ -102,21 +105,29 @@ def validate(data, old=None):
 HELP_WORDS = ("help", "hilfe", "info", "?")
 
 
-def parse(text):
+def parse(text, bare=False):
     """Befehl am Anfang der Nachricht („!ping“, „!WX bitte“) → Name aus COMMANDS bzw. „help“, sonst None. Steht nur
-    „help“, „hilfe“, „info“ oder „?“ in der Nachricht (ohne !), gilt das auch als Hilfe (1.8.103)."""
+    „help“, „hilfe“, „info“ oder „?“ in der Nachricht (ohne !), gilt das auch als Hilfe (1.8.103).
+    bare (1.8.150, im Dashboard einschaltbar): auch ohne „!“ – aber nur, wenn die Nachricht aus dem Befehlswort allein
+    besteht („ping“, „Status?“), damit normale Sätze wie „ping mich mal an“ keine Antwort auslösen."""
     t = str(text or "").strip()
     if t.lower().rstrip("!.") in HELP_WORDS or t == "?":
         return "help"
     m = re.match(r"^\s*!([^\s!]{1,12})", t)
-    return ALIASES.get(m.group(1).lower()) if m else None
+    if m:
+        return ALIASES.get(m.group(1).lower())
+    if bare:
+        w = t.lower().rstrip("!.?")
+        if re.fullmatch(r"[^\s!]{1,12}", w):
+            return ALIASES.get(w)
+    return None
 
 
 def applies(msg, c, channels):
     """Soll diese Nachricht beantwortet werden? Rückgabe (Befehl, Ziel) oder None. Ziel: {"to": key} oder {"channel": idx}."""
     if not c["enabled"] or msg.get("outgoing"):
         return None
-    cmd = parse(msg.get("text"))
+    cmd = parse(msg.get("text"), c.get("bare"))
     if not cmd or (cmd != "help" and cmd not in c["commands"]):
         return None
     if msg.get("kind") == "dm" and msg.get("sender_key"):

@@ -4975,7 +4975,7 @@ from pathlib import Path
 src = Path(sys.argv[1])
 html, js, prefs, head = ((src / f).read_text() for f in ("web/index.html", "web/app.js", "web/prefs.js", "devtools/publish_head.sh"))
 mesh = html[html.index('id="panel-mesh"'):html.index('<section class="view" data-view="live"')]   # letzte Karte der Ansicht MeshCore (1.8.137)
-assert mesh.count("data-meshtab=") == 4 and mesh.count("data-meshpane=") == 4      # 1.8.126: + ⚙ Einstellungen
+assert mesh.count("data-meshtab=") == 5 and mesh.count("data-meshpane=") == 5      # 1.8.126: + ⚙ Einstellungen, 1.8.150: + ✎ Schreiben
 assert '<h3 class="sub">Gehörte Nodes</h3>' not in mesh and '<h3 class="sub">Empfangene Adverts</h3>' not in mesh
 for pane, ids in (("msgs", ("meshChan", "meshMsgs", "meshMsgsPer")), ("nodes", ("meshNodes", "meshNodesPer")), ("adv", ("meshAdverts", "meshAdvPer"))):
     p = mesh[mesh.index(f'data-meshpane="{pane}"'):]
@@ -7255,7 +7255,7 @@ for i in ("meshPort", "meshSetup", "meshChannels", "meshBotBox", "wpMeshBox", "w
     assert f'id="{i}"' in pane, i
 assert panel.count("<details") == 1 and '<details class="sv-advbox" id="meshAdvBox">' in pane   # nur „Erweitert“ im Reiter (1.8.132)
 assert panel.index('data-meshtab="set"') < panel.index('data-meshpane="msgs"')
-assert "['msgs', 'nodes', 'adv', 'set'].includes(tab)" in js and "classList.toggle('mesh-set-mode', tab === 'set')" in js
+assert "['msgs', 'send', 'nodes', 'adv', 'set'].includes(tab)" in js and "classList.toggle('mesh-set-mode', tab === 'set')" in js
 assert "#panel-mesh.mesh-set-mode #meshCompose { display: none; }" in css
 assert "addEventListener('toggle'" not in js[js.index("function wpMeshRender"):js.index("function wpMeshRender") + 6000]
 srv = js[js.index("function renderMeshServers"):js.index("async function meshServerAction")]
@@ -8117,6 +8117,55 @@ const fs = require('fs'); const js = fs.readFileSync(process.argv[2], 'utf8'), h
 for (const s of ['id="scProf"', 'id="scProfHint"']) if (!html.includes(s)) throw new Error(s);
 if (html.includes('id="scBands"') || js.includes("$('scBands')")) throw new Error('Bänder-Chips noch da');
 for (const s of ["profile: $('scProf').value", "data-sprof=", "$('scAdd').disabled = noProf"]) if (!js.includes(s)) throw new Error(s);
+JS
+
+echo "== 202 Zeitplan mit Zeitraum (Datum ab/bis), MeshCore-Schreiben als eigener Reiter, Antwortbot ohne ! (1.8.150)"
+(cd bin && timeout 60 python3 - <<'PY') && ok "Zeitraum: gilt nur zwischen den Tagen, Nacht über Mitternacht gehört zum Starttag, nächster Beginn auch Wochen voraus, danach „vorbei“; Datum geprüft" || bad "Zeitplan-Zeitraum"
+import calendar
+import scan_plan as SP, webapp as W
+T = lambda y, mo, d, h, mi: calendar.timegm((y, mo, d, h, mi, 0, 0, 0, 0))
+sc = {"from": "22:00", "to": "06:00", "days": [], "tz": "utc", "date_from": "2026-12-14", "date_to": "2026-12-31"}
+assert not SP._inside(sc, T(2026, 12, 13, 23, 0))            # Tag davor
+assert not SP._inside(sc, T(2026, 12, 14, 3, 0))             # Nacht 13./14. beginnt am 13.
+assert SP._inside(sc, T(2026, 12, 14, 22, 30))
+assert SP._inside(sc, T(2027, 1, 1, 5, 0))                   # Nacht 31.12./1.1. gehört zum 31.
+assert not SP._inside(sc, T(2027, 1, 1, 22, 30))
+n = SP.next_start(sc, T(2026, 12, 7, 12, 0))                 # eine Woche vorher: Beginn am 14.12. 22:00
+assert n == T(2026, 12, 14, 22, 0), n
+assert SP.next_start(sc, T(2027, 1, 2, 12, 0)) is None
+assert not SP.expired(sc, T(2027, 1, 1, 5, 0)) and SP.expired(sc, T(2027, 1, 1, 7, 0)) and not SP.expired(sc, T(2026, 12, 20, 7, 0))
+day = {"from": "08:00", "to": "20:00", "days": [], "tz": "utc", "date_from": "2026-12-14"}
+assert SP._inside(day, T(2027, 3, 1, 9, 0)) and not SP._inside(day, T(2026, 12, 13, 9, 0))
+assert SP._inside({"from": "08:00", "to": "20:00", "tz": "utc"}, T(2030, 1, 1, 9, 0))      # ohne Zeitraum wie bisher
+st = W.read_json(W.SETTINGS, {}); st["schedules"] = []; W.write_json(W.SETTINGS, st)
+b = W.bandplan()[0]["name"]
+for bad in ({"date_from": "14.12.2026"}, {"date_from": "2026-12-31", "date_to": "2026-12-14"}):
+    try:
+        W.clean_schedules([dict({"name": "x", "from": "01:00", "to": "02:00", "bands": [b]}, **bad)]); raise SystemExit("angenommen: %s" % bad)
+    except ValueError:
+        pass
+c = W.clean_schedules([{"name": "M", "from": "01:00", "to": "02:00", "bands": [b], "date_from": "2026-12-14", "date_to": ""}])[0]
+assert c["date_from"] == "2026-12-14" and "date_to" not in c
+PY
+(cd bin && timeout 30 python3 - <<'PY') && ok "Antwortbot: Befehle ohne ! nur eingeschaltet und nur als Wort allein, Vorgabe aus, Schalter im Dashboard und im Protokoll" || bad "Antwortbot ohne !"
+import meshbot as MB
+from pathlib import Path
+assert MB.cfg({})["bare"] is False and MB.validate({"bare": True})["bare"] is True
+assert MB.parse("ping") is None and MB.parse("ping", True) == "ping" and MB.parse("Status?", True) == "status"
+assert MB.parse("ping mich mal an", True) is None and MB.parse("hallo", True) is None and MB.parse("!sat", False) == "sat"
+c = dict(MB.cfg({"mesh_bot": {"enabled": True, "bare": True}}))
+assert MB.applies({"kind": "dm", "sender_key": "ab12", "text": "wx"}, c, {}) == ("wx", {"to": "ab12"})
+c["bare"] = False
+assert MB.applies({"kind": "dm", "sender_key": "ab12", "text": "wx"}, c, {}) is None
+src = Path("webapp.py").read_text(); assert 'lang=c["lang"], bare=c["bare"],' in src
+PY
+(node - "$SRC/web/app.js" "$SRC/web/index.html" "$SRC/web/style.css" <<'JS') && ok "Dashboard: Datumsfelder beim Anlegen, Zeitraum und „Zeitraum vorbei“ in der Liste; Schreiben als Reiter „✎ Schreiben“ (nur mit verbundenem Node), Antworten/Direktnachricht öffnen ihn" || bad "Zeitraum/Schreiben-Reiter (Dashboard)"
+const fs = require('fs'); const [js, html] = [2, 3].map(i => fs.readFileSync(process.argv[i], 'utf8'));
+for (const s of ['id="meshBotBare"', 'id="scDateFrom" type="date"', 'id="scDateTo" type="date"', 'data-meshtab="send" id="meshTabSendBtn" hidden', 'data-meshpane="send"']) if (!html.includes(s)) throw new Error(s);
+const tabs = html.indexOf('id="meshTabs"'), comp = html.indexOf('id="meshCompose"');
+if (!(comp > tabs && html.lastIndexOf('data-meshpane="send"', comp) > tabs)) throw new Error('Schreiben nicht im Reiter');
+for (const s of ["bare: $('meshBotBare').checked", "$('meshBotBare').checked = !!c.bare", "date_from: $('scDateFrom').value", "function schedRange(r)", "ss.expired", "localStorage.setItem('mesh.tab', meshTab('send'))", "if (tab === 'send' && $('meshTabSendBtn').hidden) tab = 'msgs';"]) if (!js.includes(s)) throw new Error(s);
+if (js.includes("$('meshCompose').scrollIntoView")) throw new Error('springt noch');
 JS
 
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt

@@ -286,6 +286,8 @@ window.addEventListener('load', function () { setTimeout(function () { try { ses
             <label class="field"><span>Name</span><input id="scName" type="text" placeholder="z. B. Nacht" maxlength="40" autocomplete="off"></label>
             <label class="field"><span>von</span><input id="scFrom" type="time" value="22:00"></label>
             <label class="field"><span>bis</span><input id="scTo" type="time" value="06:00"></label>
+            <label class="field" title="Erster Tag, an dem der Zeitplan gilt – leer: ab sofort"><span>gilt ab (Datum)</span><input id="scDateFrom" type="date"></label>
+            <label class="field" title="Letzter Tag, an dem ein Fenster beginnt – leer: ohne Ende"><span>gilt bis (Datum)</span><input id="scDateTo" type="date"></label>
             <label class="field" title="Antenne, solange der Zeitplan gilt (Scan und Überflüge). „wie im Scan-Kasten“ ändert nichts."><span>Antenne</span><select id="scAnt"></select></label>
             <label class="field" title="Bänder und Betriebsarten, solange der Zeitplan gilt – ein Profil aus „Bänder &amp; Betriebsarten“"><span>Profil</span><select id="scProf"></select></label>
           </div>
@@ -449,23 +451,26 @@ window.addEventListener('load', function () { setTimeout(function () { try { ses
   <section class="panel" id="panel-mesh" hidden>
     <h2>MeshCore-Node (Companion)</h2>
     <p class="hint" id="meshState">–</p>
-    <div class="mesh-compose" id="meshCompose" hidden>
-      <div class="mesh-set-row">
-        <label class="field"><span>An</span><select id="meshTo"></select></label>
-        <label class="field mesh-text"><span>Nachricht <small class="muted" id="meshLen"></small></span><input id="meshText" type="text" maxlength="200" autocomplete="off" enterkeyhint="send"></label>
-        <button type="button" class="btn" id="meshSend">Senden</button>
-      </div>
-      <div class="mesh-set-row">
-        <button type="button" class="btn btn-small btn-primary" id="meshAdvert">Advert versenden</button>
-        <select id="meshAdvertHow" aria-label="Reichweite des Adverts"><option value="0">nur direkte Nachbarn</option><option value="1">übers ganze Mesh (über Repeater)</option></select>
-        <span class="save-note" id="meshSendNote" aria-live="polite"></span>
-      </div>
-    </div>
     <div class="chips mesh-tabs" id="meshTabs" role="tablist" aria-label="Ansicht">
       <button type="button" class="chip on" role="tab" aria-selected="true" data-meshtab="msgs" data-en="Messages">Nachrichten <span class="n no-i18n" id="meshTabMsgs"></span></button>
+      <button type="button" class="chip" role="tab" aria-selected="false" data-meshtab="send" id="meshTabSendBtn" hidden>✎ Schreiben</button>
       <button type="button" class="chip" role="tab" aria-selected="false" data-meshtab="nodes">Gehörte Nodes <span class="n no-i18n" id="meshTabNodes"></span></button>
       <button type="button" class="chip" role="tab" aria-selected="false" data-meshtab="adv">Adverts <span class="n no-i18n" id="meshTabAdv"></span></button>
       <button type="button" class="chip chip-set" role="tab" aria-selected="false" data-meshtab="set">⚙ Einstellungen</button>
+    </div>
+    <div class="mesh-pane" data-meshpane="send" hidden>
+      <div class="mesh-compose" id="meshCompose" hidden>
+        <div class="mesh-set-row">
+          <label class="field"><span>An</span><select id="meshTo"></select></label>
+          <label class="field mesh-text"><span>Nachricht <small class="muted" id="meshLen"></small></span><input id="meshText" type="text" maxlength="200" autocomplete="off" enterkeyhint="send"></label>
+          <button type="button" class="btn" id="meshSend">Senden</button>
+        </div>
+        <div class="mesh-set-row">
+          <button type="button" class="btn btn-small btn-primary" id="meshAdvert">Advert versenden</button>
+          <select id="meshAdvertHow" aria-label="Reichweite des Adverts"><option value="0">nur direkte Nachbarn</option><option value="1">übers ganze Mesh (über Repeater)</option></select>
+          <span class="save-note" id="meshSendNote" aria-live="polite"></span>
+        </div>
+      </div>
     </div>
     <div class="mesh-pane" data-meshpane="msgs">
       <div class="row filter-row">
@@ -565,6 +570,7 @@ window.addEventListener('load', function () { setTimeout(function () { try { ses
           <div class="check-list" id="meshBotChans"></div>
           <p class="hint">Der Bot antwortet immer in dem Kanal, in dem gefragt wurde. Public steht nicht zur Wahl – dort lesen alle mit.</p>
         </div>
+        <label class="check check-long"><input type="checkbox" id="meshBotBare"> <span>Befehle auch ohne ! verstehen – nur wenn die Nachricht aus dem Befehlswort allein besteht (z. B. „ping“, „status“), damit normale Sätze keine Antwort auslösen</span></label>
         <div class="check-list" id="meshBotCmds">
           <label class="check check-long"><input type="checkbox" data-mbc="ping"> <span><b>!ping</b> / !test – Signalbericht: SNR, RSSI, Sprünge samt Repeatern, dein Locator und die Entfernung (Reichweite testen)</span></label>
           <label class="check check-long"><input type="checkbox" data-mbc="status"> <span><b>!status</b> – was Hesperos gerade macht, nächster Scan und Überflug</span></label>
@@ -591,7 +597,7 @@ window.addEventListener('load', function () { setTimeout(function () { try { ses
         <p class="hint">Nie gesendet: Direktnachrichten, private Kanäle und Beiträge am schwarzen Brett. Zugang wie beim SSTV-Export (Einstellungen → Dienste &amp; Teilen): Adresse, Benutzer, Anwendungspasswort. Gesammelt wird im Arbeitsspeicher und einmal pro Minute geschickt; ohne Internet geht es bis zu 1 h später nach. Im Plugin die IDs deiner Geräte als Node-IDs eintragen (Match-Modus „gateway“) – die ID steht oben in der Statuszeile.</p>
       </section>
     </div>
-    <p class="hint">Ein MeshCore-Node mit der Firmware „Companion Radio (USB)“ (z. B. Heltec V3/V4, RAK) am USB des Pi: Hesperos DX liest mit, was er empfängt – Nachrichten in seinen Kanälen, Direktnachrichten an ihn und die Nodes in Reichweite. Ins Mesh gesendet wird nur, was du oben schreibst oder als Advert versendest; am Node geändert wird nur, was du unter „⚙ Einstellungen“ wählst, und die Uhr. Nachrichten bleiben 90 Tage, Positionen zeigt die Karte unter Gehört → Stationen („Mesh“).</p>
+    <p class="hint">Ein MeshCore-Node mit der Firmware „Companion Radio (USB)“ (z. B. Heltec V3/V4, RAK) am USB des Pi: Hesperos DX liest mit, was er empfängt – Nachrichten in seinen Kanälen, Direktnachrichten an ihn und die Nodes in Reichweite. Ins Mesh gesendet wird nur, was du unter „✎ Schreiben“ schreibst oder als Advert versendest; am Node geändert wird nur, was du unter „⚙ Einstellungen“ wählst, und die Uhr. Nachrichten bleiben 90 Tage, Positionen zeigt die Karte unter Gehört → Stationen („Mesh“).</p>
   </section>
 </section>
 

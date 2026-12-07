@@ -144,19 +144,39 @@ def device_bands(settings, cfg):
     return dev_bands
 
 
-def _inside(sc, now=None):
-    """Liegt now im Fenster des Zeitplans (Wochentage, über Mitternacht)? None bei kaputten Uhrzeiten."""
+def date_ok(sc, day):
+    """Liegt der Tag (date, Beginn des Fensters) im Zeitraum des Zeitplans (1.8.150)? "date_from"/"date_to" als
+    JJJJ-MM-TT in der Zeit des Zeitplans (UTC oder Ortszeit); leer = ohne Grenze. Ein Fenster über Mitternacht
+    gehört zum Tag, an dem es beginnt – „bis 31.12.“ schließt die Nacht 31.12./1.1. also ein."""
+    d = day.isoformat()
+    return not ((sc.get("date_from") and d < sc["date_from"]) or (sc.get("date_to") and d > sc["date_to"]))
+
+
+def expired(sc, now=None):
+    """Zeitraum vorbei (date_to liegt vor heute)?"""
     import time as _t
+    if not sc.get("date_to"):
+        return False
+    lt = _t.gmtime(now) if sc.get("tz") == "utc" else _t.localtime(now)
+    return "%04d-%02d-%02d" % (lt.tm_year, lt.tm_mon, lt.tm_mday) > sc["date_to"] and not _inside(sc, now)
+
+
+def _inside(sc, now=None):
+    """Liegt now im Fenster des Zeitplans (Wochentage, über Mitternacht, Zeitraum)? None bei kaputten Uhrzeiten."""
+    import time as _t
+    from datetime import date, timedelta
     try:
         a, b = _hm(sc["from"]), _hm(sc["to"])
     except Exception:
         return None
     lt = _t.gmtime(now) if sc.get("tz") == "utc" else _t.localtime(now)
     minute, wd = lt.tm_hour * 60 + lt.tm_min, lt.tm_wday
+    today = date(lt.tm_year, lt.tm_mon, lt.tm_mday)
     days = set(sc.get("days") or range(7))
     if a <= b:
-        return a <= minute < b and wd in days
-    return (minute >= a and wd in days) or (minute < b and (wd - 1) % 7 in days)   # über Mitternacht: Tag ab Beginn
+        return a <= minute < b and wd in days and date_ok(sc, today)
+    return ((minute >= a and wd in days and date_ok(sc, today))                     # über Mitternacht: Tag ab Beginn
+            or (minute < b and (wd - 1) % 7 in days and date_ok(sc, today - timedelta(days=1))))
 
 
 def next_start(sc, now=None):
@@ -173,9 +193,15 @@ def next_start(sc, now=None):
         base = datetime.fromtimestamp(now, timezone.utc)
     else:
         base = datetime.fromtimestamp(now).astimezone()
+    if sc.get("date_from") and sc["date_from"] > base.date().isoformat():       # Zeitraum beginnt später (1.8.150)
+        try:
+            y, m, dd = (int(x) for x in sc["date_from"].split("-"))
+            base = base.replace(year=y, month=m, day=dd, hour=0, minute=0, second=0, microsecond=0)
+        except ValueError:
+            return None
     for d in range(9):
         day = (base + timedelta(days=d)).date()
-        if day.weekday() not in days:
+        if day.weekday() not in days or not date_ok(sc, day):
             continue
         if sc.get("tz") == "utc":
             t = datetime(day.year, day.month, day.day, a // 60, a % 60, tzinfo=timezone.utc).timestamp()
@@ -263,7 +289,8 @@ def schedule_status(settings, cfg=None, now=None):
         sc = resolve_schedule(sc, settings)
         ok = bool(dev_bands & set(sc.get("bands") or []))
         out.append({"id": sc.get("id"), "supported": ok, "active": act is not None and act.get("id") == sc.get("id"),
-                    "next": next_start(sc, now) if ok and sc.get("enabled", True) else None})
+                    "next": next_start(sc, now) if ok and sc.get("enabled", True) else None,
+                    "expired": expired(sc, now)})
     return out
 
 
