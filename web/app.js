@@ -130,6 +130,18 @@
     const f = conv(r.from), t = conv(r.to);
     return { days: r.days.map(x => (x + f.shift + 7) % 7).sort((a, b) => a - b), from: f.hm, to: t.hm };
   }
+  // Stunden, die der Pi in seiner Ortszeit nimmt (automatische Sicherung, Neustart nach Systemupdates): zeigt das
+  // Dashboard die Zeiten in UTC, steht die UTC-Stunde dahinter – sonst passte „um 3 Uhr“ nicht zu „Letzte
+  // Sicherung 02:05 UTC“ (1.8.147)
+  function piHourHints() {
+    document.querySelectorAll('[data-pihour]').forEach(el => {
+      const inp = $(el.dataset.pihour), h = Number(inp && inp.value);
+      if (!inp || inp.value === '' || !(h >= 0 && h <= 23) || TZ.mode !== 'utc') { el.textContent = ''; return; }
+      const piZone = (settings && settings.pi_tzname) || undefined, n = tparts(new Date(), piZone);
+      const p = tparts(wallToDate(piZone, n.Y, n.M, n.D, h, 0), 'UTC');
+      el.textContent = `= ${pad(p.h)}:${pad(p.m)} UTC`;
+    });
+  }
   function tday(x) { const d = toDate(x); return d ? WDM[tparts(d).wd] : ''; }
   function tdate(x) { const d = toDate(x); if (!d) return '–'; const p = tparts(d); return EN ? `${p.D} ${MON[p.M - 1]} ${p.Y}` : `${pad(p.D)}.${pad(p.M)}.${p.Y}`; }
   function tzApply(s) {
@@ -3021,10 +3033,12 @@
       : (EN ? 'Restart needed after the update – automatic restart is off.' : 'Neustart nach dem Update nötig – der automatische Neustart ist aus.');
     if (document.activeElement !== $('suAuto')) $('suAuto').checked = c.reboot_auto !== false;
     if (document.activeElement !== $('suHour')) $('suHour').value = String(c.reboot_hour ?? 4);
+    piHourHints();
     clearTimeout(suTimer);
     if (run || d.requested || d.checking) suTimer = setTimeout(loadSysupd, 4000);
     else if (rs.state === 'done' && !rb && Date.now() / 1000 - (rs.finished || 0) < 120) suTimer = setTimeout(loadSysupd, 10000);   // gerade fertig: Ergebnis nachladen
   }
+  ['input', 'change'].forEach(ev => document.addEventListener(ev, e => { if (e.target.id === 'abHour' || e.target.id === 'suHour') piHourHints(); }));
   async function suPost(body, msg) {
     try { await post('/api/sysupdate', body); if (msg) note($('suNote'), msg); setTimeout(loadSysupd, 800); }
     catch (e) { note($('suNote'), (EN ? 'Error: ' : 'Fehler: ') + e.message, true); }
@@ -5152,7 +5166,7 @@
   function renderAutoBackup(d) {
     const c = d.auto || {}, st = d.auto_state || {};
     if (document.activeElement && document.activeElement.closest && document.activeElement.closest('#panel-backup .filter-grid, #abDir')) return;
-    $('abOn').checked = !!c.enabled; $('abInterval').value = c.interval || 'daily'; $('abHour').value = c.hour ?? 3;
+    $('abOn').checked = !!c.enabled; $('abInterval').value = c.interval || 'daily'; $('abHour').value = c.hour ?? 3; piHourHints();
     const ap = c.parts || ({ settings: [], all: Object.keys(BK_PARTS) }[c.scope] || ['data', 'images', 'protected']);
     document.querySelectorAll('[data-abp]').forEach(x => { x.checked = ap.includes(x.dataset.abp); });
     bkSums();

@@ -855,7 +855,7 @@ window.addEventListener('load', function () { setTimeout(function () { try { ses
         <div id="suReboot" class="su-reboot" hidden><p class="warn-text" id="suRebootText"></p><div class="actions"><button type="button" class="btn" id="suRebootNow">Jetzt neu starten</button></div></div>
         <div class="row">
           <label class="check"><input type="checkbox" id="suAuto"> nach Updates nachts automatisch neu starten</label>
-          <label class="field"><span>um (Uhr, Ortszeit des Pi)</span><select id="suHour"></select></label>
+          <label class="field"><span>um (Uhr, Ortszeit des Pi)</span><select id="suHour"></select><small class="muted pi-hour" data-pihour="suHour"></small></label>
         </div>
         <div class="save-note" id="suNote" aria-live="polite"></div>
         <p class="hint">Hesperos DX prüft einmal pro Woche, ob es Updates für Raspberry Pi OS gibt. Installiert wird nie von selbst – nur mit „System aktualisieren“. Das Update startet, sobald kein Scan läuft und kein Überflug in den nächsten 20 Minuten ansteht; solange es läuft, ruhen neue Scans. Selbst geänderte Konfigurationsdateien bleiben, wie sie sind. Der nächtliche Neustart wartet, bis kein Scan oder Überflug läuft und niemand Live im Browser hört – sonst in der nächsten Nacht.</p>
@@ -946,7 +946,7 @@ window.addEventListener('load', function () { setTimeout(function () { try { ses
         <label class="check"><input type="checkbox" id="abOn"> regelmäßig sichern</label>
         <div class="filter-grid">
           <label class="field"><span>Wann</span><select id="abInterval"><option value="daily">täglich</option><option value="weekly">wöchentlich (sonntags)</option></select></label>
-          <label class="field"><span>um (Uhr)</span><input id="abHour" type="number" min="0" max="23" value="3" inputmode="numeric"></label>
+          <label class="field"><span>um (Uhr, Ortszeit des Pi)</span><input id="abHour" type="number" min="0" max="23" value="3" inputmode="numeric"><small class="muted pi-hour" data-pihour="abHour"></small></label>
           <label class="field"><span>behalten (Anzahl)</span><input id="abKeep" type="number" min="1" max="60" value="7" inputmode="numeric"></label>
         </div>
         <div class="backup-scopes" id="abParts" role="group" aria-label="Umfang der automatischen Sicherung">

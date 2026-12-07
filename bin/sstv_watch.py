@@ -94,65 +94,94 @@ def _publish(png, img, band, seg, dial, side, rf, lvl, dev, cfg, t_img):
         pass
 
 
+GROUP_HZ = 8000      # SSTV-Frequenzen, die so nah beieinander liegen, teilen sich ein Empfangsfenster (1.8.147)
+
+
+def groups(freqs, width=GROUP_HZ):
+    """Frequenzen eines SSTV-Abschnitts in Gruppen, die ein 48-kHz-Fenster gemeinsam abdeckt (aufsteigend)."""
+    out = []
+    for f in sorted(float(x) for x in freqs):
+        if out and f - out[-1][0] <= width:
+            out[-1].append(f)
+        else:
+            out.append([f])
+    return out
+
+
 def watch_sstv(dev, band, seg, cfg, log=print):
-    """Eine SSTV-Frequenz prüfen; bei Aktivität lange aufnehmen und dekodieren. Rückgabe Trefferliste."""
+    """Alle Frequenzen eines SSTV-Abschnitts prüfen (1.8.147 – vorher nur die erste): je Gruppe naher Frequenzen
+    eine kurze Probe, bei Aktivität lange aufnehmen und jede aktive Frequenz dekodieren. Rückgabe Trefferliste."""
+    hits = []
+    for g in groups(seg.get("frequencies_hz") or []):
+        hits += _watch_group(dev, band, seg, cfg, g, log)
+    return hits
+
+
+def _watch_group(dev, band, seg, cfg, dials, log=print):
     import sstv_decode as SD
     from devices import RECDIR, recording_name, wav_write_iq
 
-    dial = float(seg["frequencies_hz"][0])
-    side = seg.get("sideband") or ("LSB" if dial < 10e6 else "USB")
     offset = float(cfg.get("digital_tune_offset_hz", 12000.0))
-    center = int(round(dial + offset))
+    center = int(round(dials[0] + offset))               # Gleichanteil 12 kHz über der untersten Frequenz
     ppm = float(cfg.get("frequency_correction_ppm", 0.0))
-    shift = dial - center * (1.0 + ppm * 1e-6)
     conj = bool(cfg.get("iq_conjugate", False))
     probe_s = float(cfg.get("sstv_probe_seconds", 4.0))
     rec_s = float(seg.get("record_seconds") or cfg.get("sstv_record_seconds", 120.0))   # 30 m schmal: MP140-N dauert 140 s
     thr = float(cfg.get("sstv_threshold_db", 6.0))
+    side_of = lambda d: seg.get("sideband") or ("LSB" if d < 10e6 else "USB")
+    shift_of = lambda d: d - center * (1.0 + ppm * 1e-6)
 
     dev.tune(center)
     i, q = dev.capture(probe_s)
-    lvl = sstv_activity(i, q, dev.rate, conj, shift, side)
-    if lvl < thr:
-        log(f"   SSTV {dial/1e6:.3f} MHz {side}: ruhig ({lvl:.1f} dB)")
+    active = []
+    for dial in dials:
+        lvl = sstv_activity(i, q, dev.rate, conj, shift_of(dial), side_of(dial))
+        if lvl < thr:
+            log(f"   SSTV {dial/1e6:.3f} MHz {side_of(dial)}: ruhig ({lvl:.1f} dB)")
+        else:
+            active.append((dial, lvl))
+    if not active:
         return []
-    log(f"   SSTV {dial/1e6:.3f} MHz {side}: Signal ({lvl:.1f} dB) – nehme {rec_s:.0f} s auf …")
+    log("   SSTV " + ", ".join(f"{d/1e6:.3f} MHz ({lv:.1f} dB)" for d, lv in active) + f": Signal – nehme {rec_s:.0f} s auf …")
     t_start = time.time()
     i2, q2 = dev.capture(rec_s)
     i = np.concatenate([i, i2]); q = np.concatenate([q, q2])
     del i2, q2
-    audio = ssb_audio(i, q, dev.rate, conj, shift, side)
-    imgs = SD.decode_all(audio, AUDIO_RATE, min_lines=0.2, auto_offset=True, headless=True)
-    if not imgs:
-        log(f"   SSTV {dial/1e6:.3f} MHz: kein Bild dekodiert")
-        return []
-    RECDIR.mkdir(parents=True, exist_ok=True)
-    REPORTS.mkdir(parents=True, exist_ok=True)
     hits = []
-    for k, img in enumerate(imgs):
-        mid = 2172.0 if img["mode"].endswith("-N") else 1900.0   # Bildmitte (schmale Modi: 2044–2300 Hz)
-        rf = dial + (mid if side == "USB" else -mid)
-        path = RECDIR / (Path(recording_name(band["name"], rf)).stem + f"_sstv{k}.wav")
-        # I/Q nur um das Bild herum speichern (Abhören/Download wie gewohnt)
-        a0 = int(max(0, img["start_s"] - 2) * dev.rate)
-        mode = next(m for m in SD.MODES.values() if m["name"] == img["mode"])
-        dur = SD.line_ms(mode) / 1000.0 * mode["height"] / mode.get("lines_per", 1) * img["complete"]
-        a1 = int(min(len(i), (img["start_s"] + dur + 2) * dev.rate))
-        wav_write_iq(path, i[a0:a1], q[a0:a1], dev.rate)
-        SD.save_png(img["image"], REPORTS / f"{path.stem}_sstv.png")
-        detail = (f"{img['mode']}, {img['complete']*100:.0f} % der Zeilen"
-                  + (", ohne Kopf (Aufnahme begann mitten im Bild)" if img.get("headless") else "")
-                  + (f", Gegenstation {img['offset_hz']:+d} Hz verstimmt" if img.get("offset_hz") else ""))
-        data = {"band": band["name"], "frequency_hz": rf,
-                "decoders": [{"type": "SSTV", "confidence": 100, "validated": True,
-                              "text": f"SSTV {detail}", "detail": f"Dial {dial/1e6:.3f} MHz {side}"}]}
-        (REPORTS / f"{path.stem}_decode.json").write_text(json.dumps(data, ensure_ascii=False, indent=2),
-                                                          encoding="utf-8")
-        log(f"   SSTV: Bild {img['mode']} ({detail})")
-        _publish(REPORTS / f"{path.stem}_sstv.png", img, band, seg, dial, side, rf, lvl, dev, cfg,
-                 t_start - probe_s + img["start_s"])
-        hits.append({"rf_hz": float(rf), "offset_hz": float(rf - center * (1.0 + ppm * 1e-6)),
-                     "level_db": lvl, "snr_db": lvl, "recording_path": str(path),
-                     "rec_center_hz": float(center), "segment_id": seg.get("id"), "mode": "sstv",
-                     "sideband": side, "note": f"SSTV {img['mode']}", "audio": "ton"})
+    for dial, lvl in active:                              # eine Aufnahme, jede aktive Frequenz für sich dekodiert
+        side, shift = side_of(dial), shift_of(dial)
+        audio = ssb_audio(i, q, dev.rate, conj, shift, side)
+        imgs = SD.decode_all(audio, AUDIO_RATE, min_lines=0.2, auto_offset=True, headless=True)
+        del audio
+        if not imgs:
+            log(f"   SSTV {dial/1e6:.3f} MHz: kein Bild dekodiert")
+            continue
+        RECDIR.mkdir(parents=True, exist_ok=True)
+        REPORTS.mkdir(parents=True, exist_ok=True)
+        for k, img in enumerate(imgs):
+            mid = 2172.0 if img["mode"].endswith("-N") else 1900.0   # Bildmitte (schmale Modi: 2044–2300 Hz)
+            rf = dial + (mid if side == "USB" else -mid)
+            path = RECDIR / (Path(recording_name(band["name"], rf)).stem + f"_sstv{k}.wav")
+            # I/Q nur um das Bild herum speichern (Abhören/Download wie gewohnt)
+            a0 = int(max(0, img["start_s"] - 2) * dev.rate)
+            mode = next(m for m in SD.MODES.values() if m["name"] == img["mode"])
+            dur = SD.line_ms(mode) / 1000.0 * mode["height"] / mode.get("lines_per", 1) * img["complete"]
+            a1 = int(min(len(i), (img["start_s"] + dur + 2) * dev.rate))
+            wav_write_iq(path, i[a0:a1], q[a0:a1], dev.rate)
+            SD.save_png(img["image"], REPORTS / f"{path.stem}_sstv.png")
+            detail = (f"{img['mode']}, {img['complete']*100:.0f} % der Zeilen"
+                      + (", ohne Kopf (Aufnahme begann mitten im Bild)" if img.get("headless") else "")
+                      + (f", Gegenstation {img['offset_hz']:+d} Hz verstimmt" if img.get("offset_hz") else ""))
+            data = {"band": band["name"], "frequency_hz": rf,
+                    "decoders": [{"type": "SSTV", "confidence": 100, "validated": True,
+                                  "text": f"SSTV {detail}", "detail": f"Dial {dial/1e6:.3f} MHz {side}"}]}
+            (REPORTS / f"{path.stem}_decode.json").write_text(json.dumps(data, ensure_ascii=False, indent=2),
+                                                              encoding="utf-8")
+            log(f"   SSTV {dial/1e6:.3f} MHz: Bild {img['mode']} ({detail})")
+            _publish(REPORTS / f"{path.stem}_sstv.png", img, band, seg, dial, side, rf, lvl, dev, cfg,
+                     t_start - probe_s + img["start_s"])
+            hits.append({"rf_hz": float(rf), "offset_hz": float(rf - center * (1.0 + ppm * 1e-6)),
+                         "level_db": lvl, "snr_db": lvl, "recording_path": str(path),
+                         "rec_center_hz": float(center), "segment_id": seg.get("id"), "mode": "sstv",
+                         "sideband": side, "note": f"SSTV {img['mode']}", "audio": "ton"})
     return hits

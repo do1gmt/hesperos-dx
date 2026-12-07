@@ -71,7 +71,7 @@ else
 fi
 echo "== 5 SSTV Kurzwelle"
 python3 devtools/test_hf_sstv.py USB 60 | tee /tmp/hsp_hf.txt | grep -E "Bild|kein"
-[ "$(grep -c "SSTV: Bild" /tmp/hsp_hf.txt)" = 2 ] && ok "2 Bilder" || bad "SSTV Kurzwelle"
+[ "$(grep -c "MHz: Bild " /tmp/hsp_hf.txt)" = 2 ] && ok "2 Bilder" || bad "SSTV Kurzwelle"
 echo "== 6 langer Überflug (11 min Ton, 5 Bilder): Speicherbedarf der SSTV-Auswertung"
 python3 - <<'PY' || FAIL=$((FAIL + 1))
 import sys, tracemalloc, numpy as np
@@ -5907,7 +5907,7 @@ assert [r["mode"] for r in res] == ["Robot 36"], [r["mode"] for r in res]       
 # Bandplan: Vorlage hat SSTV 10.132 auf 30 m; vorhandene scanner.json bekommt es beim Update dazu
 d = json.loads((src / "config" / "scanner.default.json").read_text())
 seg = next(s for b in d["ranges"] if b["name"] == "30m" for s in b["segments"] if s["id"] == "sstv")
-assert seg["frequencies_hz"] == [10132000] and seg["record_seconds"] == 150 and seg["sideband"] == "USB"
+assert seg["frequencies_hz"][0] == 10132000 and seg["record_seconds"] == 150 and seg["sideband"] == "USB"
 tmp = Path(tempfile.mkdtemp(prefix="hsp151_"))
 try:
     shutil.copytree(src / "bin", tmp / "bin"); (tmp / "config").mkdir()
@@ -7982,6 +7982,70 @@ for f in ('<link rel="stylesheet" href="/static/style.css" onerror="hspRetry()">
           '/static/layout.js" onerror="hspRetry()"'):
     assert f in src, f
 assert src.index("window.hspRetry = function") < src.index('rel="stylesheet"') and "if (n < 5)" in src
+PY
+
+echo "== 199 SSTV-Wache auf allen Frequenzen eines Abschnitts, Marathon-Frequenzen im Bandplan (1.8.147)"
+(cd bin && timeout 120 python3 - <<'PY') && ok "nahe Frequenzen teilen sich eine Probe, nur die aktive wird dekodiert; Bandplan mit 3730/3733, 7165/7171, 10132/10144, 14227–14235, 18117, 21337/21340, 24927; Update ergänzt vorhandene Abschnitte" || bad "SSTV alle Frequenzen"
+import json, os, shutil, subprocess, sys, tempfile
+from pathlib import Path
+import numpy as np
+import sstv_watch as SW, sstv_decode as SD
+assert SW.groups([14235000, 14227000, 14230000, 14233000]) == [[14227000.0, 14230000.0, 14233000.0, 14235000.0]]
+assert SW.groups([10132000, 10144000]) == [[10132000.0], [10144000.0]]
+class Dev:
+    rate = 48000
+    def __init__(self, tone_dial=None): self.calls = []; self.tone = tone_dial
+    def tune(self, c): self.c = c
+    def capture(self, secs):
+        n = int(self.rate * secs); t = np.arange(n) / self.rate
+        z = 0.002 * (np.random.default_rng(len(self.calls)).standard_normal(n) + 1j * np.random.default_rng(9).standard_normal(n))
+        if self.tone:
+            z = z + 0.3 * np.exp(2j * np.pi * (self.tone + 1900 - self.c) * t)            # SSTV-Ton (USB) über der Frequenz
+        self.calls.append(secs)
+        return z.real.astype(np.float32), z.imag.astype(np.float32)
+seg = {"id": "sstv", "mode": "sstv", "sideband": "USB", "frequencies_hz": [14227000, 14230000, 14233000, 14235000]}
+logs = []
+d = Dev(); assert SW.watch_sstv(d, {"name": "20m"}, seg, {"sstv_probe_seconds": 1.0}, log=logs.append) == []
+assert d.calls == [1.0] and sum("ruhig" in x for x in logs) == 4, (d.calls, logs)
+decoded = []
+SD.decode_all = lambda audio, rate, **k: decoded.append(len(audio)) or []
+logs = []
+d = Dev(14233000); SW.watch_sstv(d, {"name": "20m"}, seg, {"sstv_probe_seconds": 1.0, "sstv_record_seconds": 2.0}, log=logs.append)
+assert d.calls == [1.0, 2.0] and len(decoded) == 1, (d.calls, decoded, logs)
+assert any("14.233 MHz: kein Bild dekodiert" in x for x in logs) and sum("ruhig" in x for x in logs) == 3, logs
+# Bandplan und Update einer vorhandenen config/scanner.json
+src = Path(os.environ.get("SRC", "..")) if os.environ.get("SRC") else Path("..").resolve()
+dflt = json.loads((Path("..") / "config" / "scanner.default.json").read_text())
+ss = {r["name"]: next((x for x in r["segments"] if x["id"] == "sstv"), None) for r in dflt["ranges"]}
+want = {"80m": [3730000, 3733000], "40m": [7165000, 7171000], "30m": [10132000, 10144000],
+        "20m": [14227000, 14230000, 14233000, 14235000], "17m": [18117000], "15m": [21337000, 21340000],
+        "12m": [24927000], "10m": [28680000]}
+for b, f in want.items():
+    assert ss[b] and ss[b]["frequencies_hz"] == f, (b, ss[b])
+assert ss["17m"].get("record_seconds") == 150 and ss["12m"].get("record_seconds") == 150
+td = Path(tempfile.mkdtemp()); (td / "bin").mkdir(); (td / "config").mkdir()
+for f in ("migrate_config.py", "satellites.py"):
+    shutil.copy(f, td / "bin" / f)
+for f in Path(".").glob("*.py"):
+    if not (td / "bin" / f.name).exists():
+        shutil.copy(f, td / "bin" / f.name)
+shutil.copy(Path("..") / "config" / "scanner.default.json", td / "config" / "scanner.default.json")
+old = json.loads(json.dumps(dflt))
+for r in old["ranges"]:
+    for x in r["segments"]:
+        if x["id"] == "sstv" and r["name"] == "20m":
+            x["frequencies_hz"] = [14230000, 14240000]; x["label"] = "SSTV 14.230"      # eigene 14.240 bleibt
+    if r["name"] == "17m":
+        r["segments"] = [x for x in r["segments"] if x["id"] != "sstv"]
+(td / "config" / "scanner.json").write_text(json.dumps(old))
+(td / "config" / "web_settings.json").write_text("{}")
+out = subprocess.run([sys.executable, str(td / "bin" / "migrate_config.py")], capture_output=True, text=True, timeout=60)
+assert out.returncode == 0, out.stderr[-500:]
+new = json.loads((td / "config" / "scanner.json").read_text())
+n20 = next(x for r in new["ranges"] if r["name"] == "20m" for x in r["segments"] if x["id"] == "sstv")
+n17 = next((x for r in new["ranges"] if r["name"] == "17m" for x in r["segments"] if x["id"] == "sstv"), None)
+assert n20["frequencies_hz"] == [14227000, 14230000, 14233000, 14235000, 14240000] and n20["label"] == "SSTV 14.227–14.235", n20
+assert n17 and n17["frequencies_hz"] == [18117000]
 PY
 
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt

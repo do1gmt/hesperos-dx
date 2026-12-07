@@ -37,8 +37,9 @@ shortwave.
 - Every hit is stored with its I/Q recording, spectrum and audio. Listen in the browser, retune in
   10 Hz steps (SSB), switch sideband, apply noise reduction, add notes, protect hits from clean-up.
 - Decoders: **FT8/FT4** (via [ft8_lib](https://github.com/kgoba/ft8_lib)), **CW**, **RTTY**,
-  **APRS** and **POCSAG** (via multimon-ng), **SSTV** on shortwave (14.230, 21.340, 28.680 USB,
-  3.730 and 7.165 LSB) – including images whose start was missed and stations that are off-frequency.
+  **APRS** and **POCSAG** (via multimon-ng), **SSTV** on shortwave (14.227–14.235, 21.337/21.340, 28.680 USB, 3.730/3.733 and 7.165/7.171 LSB,
+  narrow MP-N modes on 10.132/10.144, 18.117 and 24.927 USB; every frequency of a band is watched, close ones share
+  one probe) – including images whose start was missed and stations that are off-frequency.
   APRS is searched in every FM hit, not only on the APRS frequency (ISS digipeater, satellites, other countries).
 - Live listening with favourites (drop-down, stored on the Pi; the name is suggested as mode, name and frequency,
   e.g. "RTTY DWD Pinneberg 7.646 MHz"), waterfall (tap to tune), seek function,

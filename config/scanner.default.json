@@ -154,11 +154,12 @@
         },
         {
           "id": "sstv",
-          "label": "SSTV 3.730",
+          "label": "SSTV 3.730/3.733",
           "mode": "sstv",
           "sideband": "LSB",
           "frequencies_hz": [
-            3730000
+            3730000,
+            3733000
           ],
           "legal": "amateur"
         }
@@ -288,11 +289,12 @@
         },
         {
           "id": "sstv",
-          "label": "SSTV 7.165",
+          "label": "SSTV 7.165/7.171",
           "mode": "sstv",
           "sideband": "LSB",
           "frequencies_hz": [
-            7165000
+            7165000,
+            7171000
           ],
           "legal": "amateur"
         }
@@ -361,11 +363,12 @@
         },
         {
           "id": "sstv",
-          "label": "SSTV 10.132 (schmal)",
+          "label": "SSTV 10.132/10.144 (schmal)",
           "mode": "sstv",
           "sideband": "USB",
           "frequencies_hz": [
-            10132000
+            10132000,
+            10144000
           ],
           "legal": "amateur",
           "record_seconds": 150,
@@ -476,11 +479,14 @@
         },
         {
           "id": "sstv",
-          "label": "SSTV 14.230",
+          "label": "SSTV 14.227–14.235",
           "mode": "sstv",
           "sideband": "USB",
           "frequencies_hz": [
-            14230000
+            14227000,
+            14230000,
+            14233000,
+            14235000
           ],
           "legal": "amateur"
         }
@@ -574,6 +580,18 @@
             ]
           ],
           "legal": "amateur"
+        },
+        {
+          "id": "sstv",
+          "label": "SSTV 18.117 (schmal)",
+          "mode": "sstv",
+          "sideband": "USB",
+          "frequencies_hz": [
+            18117000
+          ],
+          "legal": "amateur",
+          "record_seconds": 150,
+          "note": "nur die schmalen Modi MP73-N, MP110-N, MP140-N (MMSSTV)"
         }
       ],
       "legal": "amateur"
@@ -668,10 +686,11 @@
         },
         {
           "id": "sstv",
-          "label": "SSTV 21.340",
+          "label": "SSTV 21.337/21.340",
           "mode": "sstv",
           "sideband": "USB",
           "frequencies_hz": [
+            21337000,
             21340000
           ],
           "legal": "amateur"
@@ -766,6 +785,18 @@
             ]
           ],
           "legal": "amateur"
+        },
+        {
+          "id": "sstv",
+          "label": "SSTV 24.927 (schmal)",
+          "mode": "sstv",
+          "sideband": "USB",
+          "frequencies_hz": [
+            24927000
+          ],
+          "legal": "amateur",
+          "record_seconds": 150,
+          "note": "nur die schmalen Modi MP73-N, MP110-N, MP140-N (MMSSTV)"
         }
       ],
       "legal": "amateur"

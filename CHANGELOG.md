@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.8.147 – 2026-12-07
+
+- SSTV watch on all frequencies of an SSTV segment (before: only the first). Frequencies within 8 kHz share one
+  receive window: one short probe, and if a frequency is active, one long recording from which every active
+  frequency is decoded on its own.
+- Band plan with the frequencies of the RDRC New Year's SSTV Marathon (14–31 Dec 2026): 3.730/3.733, 7.165/7.171,
+  10.132/10.144 (narrow), 14.227/14.230/14.233/14.235, 21.337/21.340; new SSTV segments on 17 m (18.117) and 12 m
+  (24.927) for the narrow MP-N modes. The update adds missing frequencies to the SSTV segments of an existing
+  `config/scanner.json`; frequencies added by hand stay. (6 m, 2 m and 70 cm SSTV are not watched yet – that needs
+  the RTL-SDR path.)
+- Backup and system update: the hour is the Pi's local time, while the dashboard shows times in UTC – so "at 3" did
+  not match "Last backup 02:05 UTC". When times are shown in UTC, the UTC hour now stands below the field
+  ("= 02:00 UTC"); the backup hour is labelled "Pi local time" like the restart hour.
+- Self-test 199.
+
 ## 1.8.146 – 2026-12-07
 
 - Fix: after an update the dashboard could stay as bare text ("Verbinde …", no colours, nothing works). The new

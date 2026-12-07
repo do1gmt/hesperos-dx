@@ -73,6 +73,24 @@ for dr in d.get("ranges", []):
         if sg.get("id") not in have:
             lr.setdefault("segments", []).append(sg)
             added.append(f"{dr['name']}: {sg.get('label') or sg.get('id')}")
+# SSTV-Abschnitte mit mehreren Frequenzen (1.8.147, z. B. für den SSTV-Marathon): fehlende Frequenzen aus der
+# Vorlage ergänzen – eigene bleiben, die Beschriftung kommt aus der Vorlage
+for dr in d.get("ranges", []):
+    lr = next((r for r in c.get("ranges", []) if r.get("name") == dr["name"]), None)
+    if not lr:
+        continue
+    for dsg in dr.get("segments", []):
+        if dsg.get("mode") != "sstv":
+            continue
+        lsg = next((x for x in lr.get("segments", []) if x.get("id") == dsg.get("id")), None)
+        if not lsg:
+            continue
+        have = [int(f) for f in lsg.get("frequencies_hz") or []]
+        miss = [int(f) for f in dsg.get("frequencies_hz") or [] if int(f) not in have]
+        if miss:
+            lsg["frequencies_hz"] = sorted(have + miss)
+            lsg["label"] = dsg.get("label", lsg.get("label"))
+            added.append(f"{dr['name']}: {lsg['label']}")
 names = {r["name"] for r in c.get("ranges", [])}
 new_bands = [r for r in d.get("ranges", []) if r["name"] not in names]
 c.setdefault("ranges", []).extend(new_bands)
