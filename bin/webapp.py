@@ -2904,11 +2904,19 @@ def sat_passes(others=False):
         import satellites as SAT
         sel = {SAT.BY_ID[i]["norad"] for i in ids if i in SAT.BY_ID and SAT.eff_prio(i, prio) > 0}
         others, others_pending = _other_passes(sel, st)
+        others = mark_never(others, prio)
     except Exception:
         others, others_pending = [], False
     return dict(res, passes=passes, others=others, others_pending=others_pending,
                 nesdr=bool((st.get("hardware") or {}).get("rtlsdr", {}).get("present")),
                 tle=SAT.tle_status(), tle_fetching=_tle_fetch["running"], tle_result=_tle_fetch["result"])
+
+
+def mark_never(passes, prio):
+    """Priorität 0 („nie“) bei allen Kanälen des Satelliten: als inaktiv kennzeichnen (1.8.133)."""
+    import satellites as SAT
+    return [dict(x, never=bool(x.get("channels")) and all(SAT.eff_prio(c, prio) == 0 for c in x["channels"] if c in SAT.BY_ID))
+            for x in passes]
 
 
 _ov_cache = {"t": 0.0, "data": None, "asked": 0.0, "busy": False}
@@ -2924,7 +2932,8 @@ def next_passes(n=3, sp=None):
     # sind sie trotzdem; „planned“ heißt nur, dass Hesperos ihn aufnimmt (1.8.102: vorher fehlten sie, übrig blieb die ISS)
     own = [dict(x, planned=x.get("status") not in ("skipped", "joined")) for x in sp.get("passes", [])
            if x.get("los", 0) > now and x.get("kind") != "probe"]
-    oth = [dict(x, planned=False) for x in sp.get("others", []) if x.get("los", 0) > now and x.get("kind") != "probe"]
+    oth = [dict(x, planned=False) for x in sp.get("others", [])
+           if x.get("los", 0) > now and x.get("kind") != "probe" and not x.get("never")]   # Priorität 0: nicht zeigen
     nx = []
     for x in sorted(own + oth, key=lambda x: (x["aos"], not x.get("planned"))):
         dup = next((y for y in nx if y["norad"] == x.get("norad") and abs(y["aos"] - x["aos"]) < 600), None)
@@ -4591,6 +4600,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json({"ok": True, "port": port})
             if path == "/api/settings":
                 res = save_settings(data)
+                if any(k.startswith("sat_") or k == "selected_segments" for k in data):
+                    _ov_cache["slow"] = None                     # Überflüge auf der Übersicht gleich neu (1.8.133)
                 if "time_mode" in data:
                     APPLOG.log("INFO", "webapp", "time_mode_set", mode=data["time_mode"])
                 if "station_name" in data:                   # Rechnername im Netz mitziehen

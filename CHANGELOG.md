@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.8.133 – 2026-12-07
+
+- Satellites with priority 0 ("never") on all their channels: greyed out and struck through in the pass list with
+  "never (priority 0)", and no longer shown under *Next passes* on the overview. In *Satellite priorities* the rows
+  set to "never" are greyed as soon as you choose it. Any satellite setting refreshes the overview's passes at once.
+- `.gitignore`: helper and key files in `config/` (`.backup_key` – the password of the encrypted credentials –,
+  `.web_settings.lock`) are never offered for a commit and no longer show up as "changed files" in the diagnostic
+  package.
+- Self-test 184.
+
 ## 1.8.132 – 2026-12-06
 
 - MeshCore settings, step 2 for the companion: the *⚙ Settings* tab of the MeshCore card now has the sections

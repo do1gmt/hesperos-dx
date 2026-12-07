@@ -2555,7 +2555,8 @@
       const ch = p.channels.map(c => MHz(c)).join(' + ');
       const dropped = (p.dropped || []).length ? `<br><small class="muted">nicht gleichzeitig: ${p.dropped.map(MHz).join(', ')}</small>` : '';
       let plan = '';
-      if (p.other) plan = '<span class="muted">nicht ausgewählt</span>';
+      if (p.other && p.never) plan = `<span class="muted">${EN ? 'never (priority 0)' : 'nie (Priorität 0)'}</span>`;
+      else if (p.other) plan = '<span class="muted">nicht ausgewählt</span>';
       else if (d.preview && !p.result) plan = `<span class="muted">${past ? 'nicht aufgenommen' : 'Vorschau – keine Aufnahme'}</span>`
         + (p.below ? `<br><small class="muted">${esc(p.reason)}</small>` : '');
       else if (p.status === 'joined' && !p.result) plan = `<span class="ok">gemeinsam</span><br><small class="muted">${esc(p.reason)}</small>`;
@@ -2600,7 +2601,7 @@
         const parts = Object.entries(p.score_parts || {}).filter(([, v]) => v).map(([k, v]) => `${k} ${v > 0 ? '+' : ''}${v}`).join(', ');
         plan += `<br><small class="muted score" title="${esc(parts)}">${Math.round(p.score)} P${(p.why || []).length ? ' · ' + esc(p.why.join(' · ')) : ''}</small>`;
       }
-      return `<tr class="${p.other ? 'sat-other' : 'sat-sel'}${live ? ' sat-now' : ''}${past || p.below ? ' sat-past' : ''}"${p.other ? '' : ' title="ausgewählt – wird aufgenommen"'}>
+      return `<tr class="${p.other ? 'sat-other' : 'sat-sel'}${p.never ? ' sat-never' : ''}${live ? ' sat-now' : ''}${past || p.below ? ' sat-past' : ''}"${p.other ? '' : ' title="ausgewählt – wird aufgenommen"'}>
         <td><b>${esc(p.name)}</b> <button type="button" class="track-btn" data-track="${p.norad}|${p.aos}|${p.los}|${p.center_hz || ''}|${esc(p.name)}" title="Flugbahn ansehen" aria-label="Flugbahn ansehen">🛰</button><br><small>${ch} MHz</small>${dropped}</td>
         <td>${day(p.aos)} ${t(p.aos)}–${t(p.los)}<span class="${tzLabel(toDate(p.aos)) === tzLabel() ? 'tz-m' : 'tz-diff'}"> ${tzLabel(toDate(p.aos))}</span><br><small class="muted">${when}</small></td>
         <td>${Math.round(p.max_el)}°<br><small class="muted">${p.aos_az ?? ''}°→${p.los_az ?? ''}°${p.min_km ? `<br><span title="kürzeste Entfernung (am höchsten Punkt)">↓ ${Number(p.min_km).toLocaleString(I18N.locale)} km</span>` : ''}${beamTxt(p)}</small></td><td>${plan}</td></tr>`;
@@ -2635,12 +2636,14 @@
       const cur = sp[x.id] ?? '';
       const opts = [`<option value="">Standard (${x.prio})</option>`, '<option value="0">0 – nie</option>']
         .concat([1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(n => `<option value="${n}">${n}</option>`), ['<option value="pin">immer zuerst</option>']).join('');
-      return `<tr><td>${esc(x.label)}</td><td><select data-satprio="${x.id}">${opts}</select></td>
+      const never = (cur === '' ? x.prio : cur) === 0 || String(cur) === '0';     // „nie“: Zeile grau (1.8.133)
+      return `<tr class="${never ? 'prio-never' : ''}"><td>${esc(x.label)}</td><td><select data-satprio="${x.id}">${opts}</select></td>
         <td><small>${ago(st.last)}${st.passes_14d ? ` · ${st.passes_14d}× aufgenommen, ${st.hits_14d} Treffer` : ''}</small></td></tr>`;
     }).join('');
     root.querySelectorAll('[data-satprio]').forEach(sel => {
       sel.value = String(sp[sel.dataset.satprio] ?? '');
       sel.addEventListener('change', async () => {
+        sel.closest('tr').classList.toggle('prio-never', sel.value === '0');
         try { const d = await post('/api/settings', { sat_prio: { [sel.dataset.satprio]: sel.value } }); settings.sat_prio = d.settings.sat_prio; note($('satPrioNote'), '✓ gespeichert – der Plan wird neu berechnet'); setTimeout(loadSatPasses, 800); }
         catch (e) { note($('satPrioNote'), 'Fehler: ' + e.message, true); }
       });

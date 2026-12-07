@@ -1287,3 +1287,9 @@ table.pr-heat td.now, table.pr-heat th.now { outline: 2px solid var(--accent); o
 /* Karten (Leaflet) bilden eine eigene Ebene (1.8.132): ihre internen Ebenen (bis z-index 1000) lagen sonst über
    Fenstern wie der Rufzeichen-Ansicht unter Stationen → Karte */
 .leaflet-container { isolation: isolate; z-index: 0; }
+
+/* Satelliten mit Priorität 0 („nie“): links in der Liste und rechts bei den Kanälen deutlich zurückgenommen (1.8.133) */
+tr.sat-never td { opacity: .38; }
+tr.sat-never td b { text-decoration: line-through; text-decoration-thickness: 1px; }
+.satprio-table tr.prio-never td:first-child, .satprio-table tr.prio-never td:last-child { opacity: .45; }
+.satprio-table tr.prio-never select { color: var(--muted); }

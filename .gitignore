@@ -18,3 +18,8 @@ bin/*.pre_*
 *.u8
 config/auth.json
 config/auth.tmp
+# Hilfs- und Schlüsseldateien in config/ (1.8.133) – .backup_key ist das Passwort der verschlüsselten Zugangsdaten
+config/.backup_key
+config/.web_settings.lock
+config/.*.lock
+config/.*.tmp

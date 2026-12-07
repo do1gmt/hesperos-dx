@@ -7491,5 +7491,28 @@ assert ".leaflet-container { isolation: isolate; z-index: 0; }" in css and ".st-
 PY
 pkill -f "mesh_fake.py $MF" 2>/dev/null; rm -rf "$MF"
 
+echo "== 184 Satelliten mit Priorität 0: in der Liste grau, auf der Übersicht weg (1.8.133)"
+(cd bin && SRC="$SRC" timeout 60 python3 - <<'PY') && ok "übrige Satelliten, deren Kanäle alle „nie“ stehen, gekennzeichnet; Übersicht zeigt sie nicht; Satelliten-Einstellung erneuert die Übersicht sofort; Liste und Prioritäten-Tabelle grau" || bad "Priorität 0"
+import os, time
+import webapp as W
+import satellites as SAT
+n = time.time()
+a, b = [c for c in SAT.BY_ID if SAT.BY_ID[c].get("norad")][:2]
+oth = W.mark_never([{"name": "A", "aos": n + 60, "los": n + 400, "norad": 1, "channels": [a], "max_el": 40},
+                    {"name": "B", "aos": n + 120, "los": n + 500, "norad": 2, "channels": [b], "max_el": 50}], {a: "0", b: "5"})
+ev = {x["name"]: x["never"] for x in oth}
+assert ev == {"A": True, "B": False}, ev
+sp = {"passes": [], "others": oth}
+wsrc = open("webapp.py", encoding="utf-8").read()
+assert "others = mark_never(others, prio)" in wsrc
+nx = W.next_passes(3, sp)
+assert [x["name"] for x in nx] == ["B"]
+wa = open("webapp.py", encoding="utf-8").read()
+assert 'if any(k.startswith("sat_") or k == "selected_segments" for k in data):' in wa
+src = os.environ["SRC"]
+js = open(src + "/web/app.js", encoding="utf-8").read(); css = open(src + "/web/style.css", encoding="utf-8").read()
+assert "p.never ? ' sat-never' : ''" in js and "prio-never" in js and "tr.sat-never td { opacity: .38; }" in css
+PY
+
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi
