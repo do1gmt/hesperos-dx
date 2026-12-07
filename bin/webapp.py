@@ -372,6 +372,7 @@ def load_settings():
         "pskreporter": bool(data.get("pskreporter")),
         "watchlist": data.get("watchlist") or [],
         "mesh_bot": __import__("meshbot").cfg(data),
+        "mesh_bot_blocks": __import__("meshbot").blocks_list(),             # gesperrte Absender (1.8.152)
         "xota": __import__("xota").config(data),
         "own_frequencies": own_frequencies_out(data, plan),
         "afutools": __import__("afutools").public_config(data),   # ohne Schlüssel
@@ -3886,6 +3887,10 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/station":
                 return self.send_json(station_detail(qs.get("call", ""), max(1, min(int(qs.get("limit", 200)), 1000)),
                                                      max(0, int(qs.get("offset", 0)))))
+            if path == "/api/mesh/bot":                          # Antwortbot: Einstellung, Testbetrieb, Sperren (1.8.152)
+                import meshbot as MB
+                return self.send_json({"mesh_bot": MB.cfg(read_json(SETTINGS, {})), "blocks": MB.blocks_list(),
+                                       "now": time.time()})
             if path == "/api/mesh/wp":                           # MeshCore an die Webseite (1.8.115)
                 import wpmesh as WPM
                 st = read_json(SETTINGS, {})
@@ -4518,13 +4523,23 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json({"ok": True, "config": c, "state": WPM.status(), "site": bool(WPM.site(read_json(SETTINGS, {})))})
             if path == "/api/mesh/bot":                       # Antwortbot einstellen (1.8.100) – feste Auswahl
                 import meshbot as MB
+                if "unblock" in data:                         # gesperrten Absender freischalten (1.8.152)
+                    k = str(data.get("unblock") or "")
+                    e = next((x for x in MB.blocks_list() if x["key"] == k), None)
+                    if not MB.unblock(k):
+                        return self.send_json({"ok": False, "error": "Nicht gesperrt"}, 400)
+                    APPLOG.log("INFO", "webapp", "mesh_bot_unblocked", sender=(e or {}).get("name"))
+                    return self.send_json({"ok": True, "blocks": MB.blocks_list()})
                 st = read_json(SETTINGS, {})
                 c = MB.validate(data, st.get("mesh_bot"))
                 st["mesh_bot"] = c
                 write_json(SETTINGS, st)
-                APPLOG.log("INFO", "webapp", "mesh_bot_set", enabled=c["enabled"], where=c["where"], lang=c["lang"], bare=c["bare"],
+                if "test" in data:
+                    APPLOG.log("INFO", "webapp", "mesh_bot_test", on=bool(data["test"]),
+                               until=time.strftime("%H:%M", time.localtime(c["test_until"])) if data["test"] else None)
+                APPLOG.log("INFO", "webapp", "mesh_bot_set", enabled=c["enabled"], where=c["where"], lang=c["lang"], bare=c["bare"], cap=c["cap"],
                            channels=", ".join(c["channels"]) or None, commands=",".join(c["commands"]) or None)
-                return self.send_json({"ok": True, "mesh_bot": c})
+                return self.send_json({"ok": True, "mesh_bot": c, "blocks": MB.blocks_list()})
             if path == "/api/mesh/cmd":
                 cmd = str(data.get("cmd", ""))
                 if cmd == "name":

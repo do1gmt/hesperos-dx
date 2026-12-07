@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.8.152 – 2026-12-07
+
+- Answer bot limits, as a protection for the mesh:
+  - per sender and command at most 5 answers per hour (still at least a minute apart; before: one per minute
+    without an hourly limit);
+  - all answers together at most 10/20/30/60 per hour, chosen under *Answers per hour* (default 20; before: 10 in
+    10 minutes);
+  - *Test mode 1 h* lifts both limits for an hour and then switches back by itself (blocks stay);
+  - anyone asking over their limit three times within 10 minutes is blocked automatically: first 1 h, then 3 h,
+    6 h, 12 h, 24 h, 1 week, then permanently; 30 days without a block reset the level. *Blocked senders* lists them
+    with *Release*. Blocks survive a restart (`data/meshbot_blocks.json`, written only when a block changes). Blocked
+    senders are ignored silently; blocking, releasing and test mode are logged. Senders from private channels are
+    stored without their name.
+- Self-test 204.
+
 ## 1.8.151 – 2026-12-07
 
 - SSTV watch on 6 m, 2 m and 70 cm with the RTL-SDR stick: new SSTV segments 50.300, 144.500 and 433.700 MHz (the

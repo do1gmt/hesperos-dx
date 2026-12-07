@@ -6235,7 +6235,7 @@ if command -v git >/dev/null && bash -n "$SRC/get.sh" && bash -n "$SRC/install.s
 rm -rf "$G"
 
 echo "== 157 MeshCore-Antwortbot: !ping/!status/!sat/!wetter/!dx/!hilfe, nur Direktnachrichten oder dazu ein Kanal, Ruhezeiten, Länge"
-(cd bin && timeout 120 python3 - "$SRC" <<'PY') && ok "Befehle deutsch/englisch erkannt, nur am Anfang; !ping mit SNR, RSSI, Sprüngen über benannte Repeater, Laufzeit; aus = keine Antwort, abgeschaltete Befehle still; Direktnachricht an den Absender, Kanal nur der gewählte (mit/ohne #); 60 s je Absender und Befehl, 10 in 10 min; Antworten passen in eine Nachricht (Kanal samt Name); Texte für alle Befehle; Webserver antwortet über den Node im eigenen Faden" || bad "MeshCore-Antwortbot"
+(cd bin && timeout 120 python3 - "$SRC" <<'PY') && ok "Befehle deutsch/englisch erkannt, nur am Anfang; !ping mit SNR, RSSI, Sprüngen über benannte Repeater, Laufzeit; aus = keine Antwort, abgeschaltete Befehle still; Direktnachricht an den Absender, Kanal nur der gewählte (mit/ohne #); 60 s je Absender und Befehl, 20 pro Stunde; Antworten passen in eine Nachricht (Kanal samt Name); Texte für alle Befehle; Webserver antwortet über den Node im eigenen Faden" || bad "MeshCore-Antwortbot"
 import json, re, sys, threading, time
 from pathlib import Path
 import meshbot as MB
@@ -6264,8 +6264,8 @@ t0 = 1000000.0
 assert MB.allowed("x", "ping", t0) and not MB.allowed("x", "ping", t0 + 30) and MB.allowed("x", "ping", t0 + 61)
 assert MB.allowed("x", "sat", t0 + 62)
 MB._seen.clear(); MB._sent.clear()
-assert all(MB.allowed(f"s{i}", "ping", t0 + i) for i in range(10)) and not MB.allowed("s99", "ping", t0 + 20)
-assert MB.allowed("s99", "ping", t0 + 700)                                               # 10 min später wieder
+assert all(MB.allowed(f"s{i}", "ping", t0 + i) for i in range(20)) and not MB.allowed("s99", "ping", t0 + 30)   # 1.8.152: 20 pro Stunde
+assert MB.allowed("s99", "ping", t0 + 3601)                                              # eine Stunde später wieder
 MB._seen.clear(); MB._sent.clear()
 now = time.time()
 P = {"status": lambda: {"activity": "scan", "next_scan": now + 600},
@@ -8247,6 +8247,83 @@ assert "Pi at JN59hh · 72 km" in t and t.endswith("z"), t
 c = MB.cfg({"mesh_bot": {"enabled": True, "bare": True, "commands": ["ping"]}})
 assert MB.applies({"kind": "dm", "sender_key": "ab", "text": "Ping"}, c, {}) == ("ping", {"to": "ab"})
 PY
+
+echo "== 204 Antwortbot: 5 pro Stunde je Befehl, Grenze pro Stunde wählbar, Testbetrieb, Spammer gesperrt und freischaltbar (1.8.152)"
+(cd bin && timeout 60 python3 - <<'PY') && ok "je Absender und Befehl 5 pro Stunde (60 s Abstand), alle zusammen 10/20/30/60; Testbetrieb 1 h ohne Grenzen; dreimal über der Grenze in 10 min → Sperre 1 h, 3 h, 6 h, 12 h, 24 h, 1 Woche, dauerhaft; 30 Tage sauber setzt zurück; Sperren überstehen den Neustart, Freischalten von Hand; Protokoll" || bad "Antwortbot-Grenzen"
+import json, tempfile, time
+from pathlib import Path
+import meshbot as MB
+MB.BLOCKS = Path(tempfile.mkdtemp()) / "meshbot_blocks.json"
+def reset():
+    MB._seen.clear(); MB._sent.clear(); MB._strikes.clear(); MB._blocks = None
+    if MB.BLOCKS.exists(): MB.BLOCKS.unlink()
+reset()
+c = MB.cfg({"mesh_bot": {"enabled": True}})
+assert c["cap"] == 20 and c["test_until"] == 0
+t = 1_000_000.0
+assert [MB.check("a", "ping", c, t + i * 61) for i in range(5)] == [None] * 5
+assert MB.check("a", "ping", c, t + 5 * 61) == "per_cmd" and MB.check("a", "sat", c, t + 5 * 61) is None
+assert MB.check("a", "ping", c, t + 3601 + 61) is None                                  # nach einer Stunde wieder
+# Gesamtgrenze wählbar
+reset(); c10 = MB.cfg({"mesh_bot": {"cap": 10}})
+assert all(MB.check(f"s{i}", "ping", c10, t + i) is None for i in range(10)) and MB.check("s99", "ping", c10, t + 11) == "cap"
+for bad in ({"cap": 15}, {"cap": "x"}):
+    try:
+        MB.validate(bad); raise SystemExit(f"angenommen {bad}")
+    except ValueError:
+        pass
+assert MB.validate({"cap": 60})["cap"] == 60
+# Testbetrieb: keine Grenzen, schaltet sich nach 1 h selbst zurück
+reset(); ct = MB.validate({"test": True}); assert time.time() + 3500 < ct["test_until"] < time.time() + 3700
+now = time.time()
+assert all(MB.check("t", "ping", ct, now + i) is None for i in range(30))
+assert MB.check("t", "ping", ct, now + 3605) == "per_cmd"                                # nach 1 h gelten die Grenzen wieder
+assert MB.validate({"test": False}, ct)["test_until"] == 0
+# Spammer: dreimal über der Grenze in 10 min → gesperrt, Stufen steigen
+reset()
+def spam(who, at):
+    MB.check(who, "ping", c, at, name="Spammer")                                      # Antwort
+    r = [MB.check(who, "ping", c, at + k, name="Spammer") for k in (1, 2, 3)]          # drei Mal zu schnell
+    return r
+r = spam("bad", t)
+assert r[:2] == ["gap", "gap"] and r[2][0] == "blocked_now" and r[2][1]["level"] == 1 and r[2][1]["until"] == t + 3 + 3600, r
+assert MB.check("bad", "sat", c, t + 10) == "blocked" and MB.blocked("bad", t + 10)
+assert json.loads(MB.BLOCKS.read_text())["bad"]["level"] == 1
+MB._blocks = None                                                                     # „Neustart“: Sperre aus der Datei
+assert MB.blocked("bad", t + 100) and MB.blocks_list(t + 100)[0]["name"] == "Spammer"
+lv = []
+at = t + 3700
+for k in range(6):
+    e = spam("bad", at)[2]; lv.append((e[1]["level"], e[1]["until"] and round(e[1]["until"] - (at + 3))))
+    at = (e[1]["until"] or at) + 10
+assert lv == [(2, 3 * 3600), (3, 6 * 3600), (4, 12 * 3600), (5, 86400), (6, 7 * 86400), (7, None)], lv
+assert MB.blocked("bad", at + 10 ** 7) and spam("bad", at + 10 ** 7) == ["blocked"] * 3              # dauerhaft
+assert MB.unblock("bad") and not MB.blocked("bad", at) and not MB.unblock("bad")
+# 30 Tage ohne Sperre: Stufe vergessen
+reset(); spam("x", t); assert MB.blocks_list(t + 10)[0]["level"] == 1
+assert MB.blocked("x", t + 31 * 86400) is None and "x" not in MB._load_blocks()
+r = spam("x", t + 31 * 86400); assert r[2][1]["level"] == 1
+# Antwort über handle: gesperrt still, gerade gesperrt im Protokoll
+reset(); logs = []
+cc = {"mesh_bot": {"enabled": True, "commands": ["ping"]}}
+dm = {"kind": "dm", "sender_key": "ab12", "sender": "DL1SPAM", "text": "!ping", "rx": {"snr": 1, "rssi": -70, "hops": 0}}
+for k in range(4):
+    MB.handle(dict(dm), cc, {}, {}, lambda kw: {"ok": True}, log=lambda *a, **kw: logs.append((a, kw)))
+ev = [a[2] for a, kw in logs]
+assert ev == ["mesh_bot_reply", "mesh_bot_skipped", "mesh_bot_skipped", "mesh_bot_blocked"], ev
+assert logs[-1][1]["sender"] == "DL1SPAM" and logs[-1][1]["level"] == 1
+n = len(logs); MB.handle(dict(dm), cc, {}, {}, lambda kw: {"ok": True}, log=lambda *a, **kw: logs.append((a, kw)))
+assert len(logs) == n                                                                 # gesperrt: nichts im Protokoll
+src = Path("webapp.py").read_text()
+for x in ('if "unblock" in data:', '"mesh_bot_unblocked"', '"mesh_bot_test"', '"mesh_bot_blocks": __import__("meshbot").blocks_list()', 'cap=c["cap"]'):
+    assert x in src, x
+PY
+(node - "$SRC/web/app.js" "$SRC/web/index.html" "$SRC/web/i18n.js" <<'JS') && ok "Dashboard: Auswahl Antworten pro Stunde, Knopf Testbetrieb, Liste gesperrter Absender mit Freischalten, Ereignistexte" || bad "Antwortbot-Grenzen (Dashboard)"
+const fs = require('fs'); const [js, html, i18n] = [2, 3, 4].map(i => fs.readFileSync(process.argv[i], 'utf8'));
+for (const s of ['id="meshBotCap"', '<option value="20">20 (Vorgabe)</option>', 'id="meshBotTest"', 'id="meshBotBlocks"', 'dreimal über seiner Grenze']) if (!html.includes(s)) throw new Error(s);
+for (const s of ["cap: Number($('meshBotCap').value)", "function meshBotLive(d)", "data-mbub=", "{ unblock: b.dataset.mbub }", "{ test: !meshBotTestOn }", "'mesh_bot_blocked': 'Antwortbot: Absender gesperrt'", "'mesh_bot_unblocked'", "'mesh_bot_test'"]) if (!js.includes(s)) throw new Error(s);
+for (const s of ["'Antwortbot: Absender gesperrt': 'Answer bot: sender blocked'", '"Gesperrte Absender": "Blocked senders"']) if (!i18n.includes(s)) throw new Error(s);
+JS
 
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

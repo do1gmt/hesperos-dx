@@ -578,8 +578,17 @@ window.addEventListener('load', function () { setTimeout(function () { try { ses
           <label class="check check-long"><input type="checkbox" data-mbc="wx"> <span><b>!wetter</b> / !wx – Funkwetter (afu.tools)</span></label>
           <label class="check check-long"><input type="checkbox" data-mbc="dx"> <span><b>!dx</b> – zuletzt gehörte DX-Stationen, * = neu fürs Logbuch</span></label>
         </div>
+        <div class="mesh-set-row">
+          <label class="field" title="Alle Antworten des Bots zusammen – schützt das Funknetz, wenn viele gleichzeitig fragen"><span>Antworten pro Stunde (alle zusammen)</span><select id="meshBotCap"><option value="10">10</option><option value="20">20 (Vorgabe)</option><option value="30">30</option><option value="60">60</option></select></label>
+          <button type="button" class="btn btn-small" id="meshBotTest">Testbetrieb 1 h (ohne Grenzen)</button>
+          <span class="muted" id="meshBotTestNote" aria-live="polite"></span>
+        </div>
+        <div id="meshBotBlockWrap">
+          <h4 class="sub">Gesperrte Absender <small class="muted" id="meshBotBlockSum"></small></h4>
+          <div id="meshBotBlocks"></div>
+        </div>
         <div class="save-note" id="meshBotNote" aria-live="polite"></div>
-        <p class="hint">„help“, „hilfe“, „info“ oder „?“ (mit oder ohne !) schickt eine kurze Info in einer Nachricht: dein Locator laut Einstellungen → Station, die Sendedaten und die Befehle. Antworten kommen in der Sprache des Dashboards, Zeiten in UTC (z) – beim !ping die Ortszeit des Pi. Rücksicht aufs Netz: je Absender und Befehl höchstens eine Antwort pro Minute, insgesamt höchstens 10 in 10 Minuten. Eigene Nachrichten und Beiträge am schwarzen Brett werden nie beantwortet.</p>
+        <p class="hint">„help“, „hilfe“, „info“ oder „?“ (mit oder ohne !) schickt eine kurze Info in einer Nachricht: dein Locator laut Einstellungen → Station, die Sendedaten und die Befehle. Antworten kommen in der Sprache des Dashboards, Zeiten in UTC (z) – beim !ping die Ortszeit des Pi. Rücksicht aufs Netz: je Absender und Befehl höchstens 5 Antworten pro Stunde (mindestens 1 Minute Abstand), alle zusammen höchstens so viele wie oben gewählt. Wer in 10 Minuten dreimal über seiner Grenze fragt, wird gesperrt – erst 1 h, dann 3, 6, 12, 24 h, 1 Woche, danach dauerhaft; 30 Tage ohne Sperre setzen das zurück. Der Testbetrieb hebt die Grenzen für 1 Stunde auf (Sperren bleiben) und schaltet sich dann selbst zurück. Eigene Nachrichten und Beiträge am schwarzen Brett werden nie beantwortet.</p>
       </section>
       <section class="mesh-setup mesh-sec" id="wpMeshBox"><h3 class="sub">An die Webseite senden <small class="muted" id="wpMeshSum"></small></h3>
         <label class="check check-long"><input type="checkbox" id="wpMeshOn"> <span>Was die MeshCore-Geräte am Pi senden und empfangen, an die WordPress-Plugins „DO1GMT LoRa Monitor“ und „DO1GMT Mesh Map“ schicken</span></label>

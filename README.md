@@ -889,8 +889,12 @@ on the companion node (else a room server, else the locator), says when the send
 the time received in the Pi's local time. It answers
 direct messages only, or in addition in channels you tick (up to 8; the answer always goes into the channel where
 it was asked). Public is never offered and never answered – everyone reads there. Answers are in
-the language chosen under *Language of the answers* (like the dashboard, German or English) with times in UTC; at most one answer per sender and command per minute and 10 in 10
-minutes overall; own messages and notice board posts are never answered. It runs on the companion node that is
+the language chosen under *Language of the answers* (like the dashboard, German or English) with times in UTC. Limits (since 1.8.152): at most 5 answers per sender and command per hour (at least a minute
+apart) and 10/20/30/60 answers per hour overall (*Answers per hour*, default 20); *Test mode 1 h* lifts both for an
+hour and switches back by itself. Anyone asking over their limit three times within 10 minutes is blocked – 1 h,
+3 h, 6 h, 12 h, 24 h, 1 week, then permanently; 30 days without a block reset the level. Blocked senders are listed
+under *Blocked senders* with *Release*; blocks survive a restart (`data/meshbot_blocks.json`). Blocked senders are
+ignored silently; the block itself is logged; own messages and notice board posts are never answered. It runs on the companion node that is
 already plugged in.
 
 **To the website** (since 1.8.115): *Send to the website* in the MeshCore card sends what the MeshCore devices

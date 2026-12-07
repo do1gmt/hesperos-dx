@@ -14,25 +14,39 @@ Befehle (deutsch und englisch, Groß-/Kleinschreibung egal, nur am Anfang der Na
 Wo: nur auf Direktnachrichten („dm“) oder zusätzlich in gewählten Kanälen („dm_channel“, bis 8; Antwort immer im
 Kanal der Anfrage, nie in Public – 1.8.112). Die Hilfe darf zwei Nachrichten brauchen, alles andere bleibt eine. Einstellungen unter mesh_bot in config/web_settings.json, im Dashboard Empfang → MeshCore → Antwortbot.
 
-Rücksicht aufs Funknetz: je Absender und Befehl höchstens alle 60 s eine Antwort, insgesamt höchstens 10 Antworten
-in 10 Minuten; Antworten passen in eine Nachricht (bei Kanälen samt Name davor). Eigene Nachrichten, Room-Server-
+Rücksicht aufs Funknetz (1.8.152): je Absender und Befehl höchstens 5 Antworten pro Stunde (mindestens 60 s Abstand),
+alle zusammen höchstens 10/20/30/60 pro Stunde (wählbar); der Testbetrieb hebt beides 1 h lang auf. Wer dreimal in
+10 min über seiner Grenze fragt, wird gesperrt: 1 h, 3 h, 6 h, 12 h, 24 h, 1 Woche, dann dauerhaft; 30 Tage ohne
+Sperre setzen die Stufe zurück. Antworten passen in eine Nachricht (bei Kanälen samt Name davor). Eigene Nachrichten, Room-Server-
 Beiträge und Nachrichten ohne Befehl werden nie beantwortet. Die Antworttexte baut answer() aus Daten, die der
 Webserver übergibt (providers) – so bleibt dieses Modul ohne Netz und ohne Datenbank testbar.
 """
+import json
+import os
 import re
 import threading
 import time
+from pathlib import Path
 
 COMMANDS = ("ping", "status", "sat", "wx", "dx")
 ALIASES = {"ping": "ping", "test": "ping", "status": "status", "sat": "sat", "pass": "sat", "passes": "sat",
            "überflug": "sat", "ueberflug": "sat", "wetter": "wx", "wx": "wx", "funkwetter": "wx", "dx": "dx",
            "hilfe": "help", "help": "help", "?": "help"}
 WHERE = ("dm", "dm_channel")
-PER_SENDER_S = 60
-BURST_N, BURST_S = 10, 600
+PER_SENDER_S = 60                            # Mindestabstand je Absender und Befehl
+PER_CMD_HOUR = 5                             # je Absender und Befehl höchstens 5 Antworten pro Stunde (1.8.152)
+CAPS = (10, 20, 30, 60)                      # alle Antworten zusammen pro Stunde, im Dashboard wählbar
+CAP_DEFAULT = 20
+TEST_S = 3600                                # Testbetrieb: 1 h ohne Grenzen, schaltet sich selbst zurück
+STRIKES_N, STRIKES_S = 3, 600                # dreimal über der Grenze in 10 min → gesperrt
+BLOCK_STEPS = (3600, 3 * 3600, 6 * 3600, 12 * 3600, 86400, 7 * 86400, None)    # None = dauerhaft
+CLEAN_S = 30 * 86400                         # 30 Tage ohne Sperre: Stufe beginnt wieder bei 1 h
+BLOCKS = Path(__file__).resolve().parent.parent / "data" / "meshbot_blocks.json"
 _LOCK = threading.Lock()
-_seen = {}                                   # (Absender, Befehl) → Zeit der letzten Antwort
-_sent = []                                   # Zeiten der letzten Antworten (Grenze fürs ganze Netz)
+_seen = {}                                   # (Absender, Befehl) → Zeiten der Antworten der letzten Stunde
+_sent = []                                   # Zeiten aller Antworten der letzten Stunde (Grenze fürs ganze Netz)
+_strikes = {}                                # Absender → Zeiten, zu denen er über der Grenze fragte
+_blocks = None                               # Absender → {"name", "level", "until", "since", "last"} (Datei BLOCKS)
 
 
 MAX_CHANNELS = 8
@@ -61,7 +75,9 @@ def cfg(settings):
     chans = _chan_list(c.get("channels") if isinstance(c.get("channels"), list) else [c.get("channel")])
     return {"enabled": bool(c.get("enabled")), "where": c.get("where") if c.get("where") in WHERE else "dm",
             "channels": chans, "commands": cmds, "lang": c.get("lang") if c.get("lang") in LANGS else "auto",
-            "bare": bool(c.get("bare"))}             # Befehle auch ohne „!“ (1.8.150), Vorgabe aus
+            "bare": bool(c.get("bare")),             # Befehle auch ohne „!“ (1.8.150), Vorgabe aus
+            "cap": int(c["cap"]) if str(c.get("cap")) in [str(x) for x in CAPS] else CAP_DEFAULT,   # 1.8.152
+            "test_until": float(c.get("test_until") or 0)}
 
 
 def is_en(c, settings):
@@ -91,6 +107,12 @@ def validate(data, old=None):
         c["channels"] = _chan_list(raw)
     if "bare" in data:
         c["bare"] = bool(data["bare"])
+    if "cap" in data:
+        if str(data["cap"]) not in [str(x) for x in CAPS]:
+            raise ValueError("Antworten pro Stunde: 10, 20, 30 oder 60")
+        c["cap"] = int(data["cap"])
+    if "test" in data:                                   # Testbetrieb an (1 h) / aus
+        c["test_until"] = time.time() + TEST_S if data["test"] else 0
     if "lang" in data:
         if data["lang"] not in LANGS:
             raise ValueError("Sprache: wie Dashboard, Deutsch oder Englisch")
@@ -143,22 +165,122 @@ def applies(msg, c, channels):
     return None
 
 
-def allowed(sender, cmd, now=None):
-    """Rücksicht aufs Netz: je Absender und Befehl 60 s, insgesamt 10 Antworten in 10 min. Merkt sich die Antwort."""
+def _load_blocks():
+    global _blocks
+    if _blocks is None:
+        try:
+            d = json.loads(BLOCKS.read_text(encoding="utf-8"))
+            _blocks = {str(k): v for k, v in d.items() if isinstance(v, dict)} if isinstance(d, dict) else {}
+        except (OSError, ValueError):
+            _blocks = {}
+    return _blocks
+
+
+def _save_blocks():
+    """Nur bei einer Änderung schreiben (Sperre, Freischalten, Aufräumen) – schont die SD-Karte."""
+    try:
+        BLOCKS.parent.mkdir(parents=True, exist_ok=True)
+        tmp = BLOCKS.with_suffix(".tmp")
+        tmp.write_text(json.dumps(_blocks, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, BLOCKS)
+    except OSError:
+        pass
+
+
+def blocked(sender, now=None):
+    """Gesperrt? Rückgabe der Eintrag oder None. Abgelaufene Sperren bleiben als Stufe gemerkt (für die nächste),
+    nach 30 Tagen ohne neue Sperre werden sie vergessen."""
     now = now or time.time()
     with _LOCK:
-        if now - _seen.get((sender, cmd), 0) < PER_SENDER_S:
-            return False
-        while _sent and now - _sent[0] > BURST_S:
+        b = _load_blocks()
+        gone = [k for k, v in b.items() if v.get("until") is not None and now - float(v.get("last") or 0) > CLEAN_S]
+        for k in gone:
+            b.pop(k, None)
+        if gone:
+            _save_blocks()
+        e = b.get(sender)
+        if e and (e.get("until") is None or now < float(e["until"])):
+            return dict(e)
+    return None
+
+
+def blocks_list(now=None):
+    """Für das Dashboard: gerade gesperrte Absender (Schlüssel, Name, Stufe, bis)."""
+    now = now or time.time()
+    with _LOCK:
+        b = _load_blocks()
+        out = [{"key": k, "name": v.get("name") or "?", "level": int(v.get("level") or 1), "until": v.get("until"),
+                "since": v.get("since")} for k, v in b.items() if v.get("until") is None or now < float(v["until"])]
+    return sorted(out, key=lambda x: -(x.get("since") or 0))
+
+
+def unblock(sender):
+    """Von Hand freischalten: Sperre und Stufe vergessen. True, wenn es eine gab."""
+    with _LOCK:
+        b = _load_blocks()
+        had = b.pop(str(sender), None) is not None
+        if had:
+            _save_blocks()
+    return had
+
+
+def _strike(sender, name, now):
+    """Über der Grenze gefragt: mitzählen; dreimal in 10 min → sperren (Stufe 1 h, 3 h, … dauerhaft).
+    Rückgabe der neue Sperr-Eintrag oder None. Aufruf unter _LOCK."""
+    st = [x for x in _strikes.get(sender, []) if now - x < STRIKES_S] + [now]
+    _strikes[sender] = st
+    if len(st) < STRIKES_N:
+        return None
+    _strikes.pop(sender, None)
+    b = _load_blocks()
+    old = b.get(sender) or {}
+    level = min(len(BLOCK_STEPS), int(old.get("level") or 0) + 1)
+    dur = BLOCK_STEPS[level - 1]
+    e = {"name": name or old.get("name") or "?", "level": level, "until": None if dur is None else now + dur,
+         "since": now, "last": now}
+    b[sender] = e
+    _save_blocks()
+    return dict(e)
+
+
+def check(sender, cmd, c=None, now=None, name=""):
+    """Rücksicht aufs Netz (1.8.152): None = antworten (und die Antwort merken), sonst der Grund:
+    "blocked" (gesperrt), "gap" (keine 60 s seit der letzten Antwort auf diesen Befehl), "per_cmd" (schon 5 in der
+    Stunde), "cap" (alle zusammen schon N in der Stunde). Im Testbetrieb gelten die Grenzen nicht. Wer dreimal in
+    10 min über seiner Grenze fragt (gap/per_cmd), wird gesperrt – das Ergebnis ist dann ("blocked_now", Eintrag)."""
+    now = now or time.time()
+    c = c or {"cap": CAP_DEFAULT, "test_until": 0}
+    if blocked(sender, now):
+        return "blocked"
+    test = float(c.get("test_until") or 0) > now
+    with _LOCK:
+        hist = [x for x in _seen.get((sender, cmd), []) if now - x < 3600]
+        while _sent and now - _sent[0] >= 3600:
             _sent.pop(0)
-        if len(_sent) >= BURST_N:
-            return False
-        _seen[(sender, cmd)] = now
+        why = None
+        if not test:
+            if hist and now - hist[-1] < PER_SENDER_S:
+                why = "gap"
+            elif len(hist) >= PER_CMD_HOUR:
+                why = "per_cmd"
+            elif len(_sent) >= int(c.get("cap") or CAP_DEFAULT):
+                why = "cap"
+        if why in ("gap", "per_cmd"):
+            e = _strike(sender, name, now)
+            return ("blocked_now", e) if e else why
+        if why:
+            return why
+        _seen[(sender, cmd)] = hist + [now]
         _sent.append(now)
         if len(_seen) > 500:                          # alte Einträge vergessen
-            for k in [k for k, v in _seen.items() if now - v > PER_SENDER_S]:
+            for k in [k for k, v in _seen.items() if not v or now - v[-1] > 3600]:
                 _seen.pop(k, None)
-        return True
+    return None
+
+
+def allowed(sender, cmd, now=None, c=None):
+    """Kurzform von check(): True = antworten."""
+    return check(sender, cmd, c, now) is None
 
 
 def fit(text, limit):
@@ -356,9 +478,20 @@ def handle(msg, settings, channels, providers, send, log=None, limit_dm=150, lim
         return None
     cmd, target = hit
     sender = msg.get("sender_key") or msg.get("sender") or "?"
-    if not allowed(sender, cmd):
+    name = None if msg.get("private") else msg.get("sender")
+    why = check(sender, cmd, c, name=name or ("(privater Kanal)" if msg.get("private") else ""))   # privat: Name bleibt draußen
+    if why == "blocked":                                 # gesperrt: still – sonst füllt ein Spammer das Protokoll
+        return None
+    if isinstance(why, tuple):                           # gerade gesperrt (1.8.152)
+        e = why[1]
         if log:
-            log("INFO", "mesh", "mesh_bot_skipped", cmd=cmd, sender=None if msg.get("private") else msg.get("sender"), why="Ruhezeit")
+            log("WARN", "mesh", "mesh_bot_blocked", sender=name, level=e["level"],
+                until=None if e["until"] is None else time.strftime("%Y-%m-%d %H:%M", time.gmtime(e["until"])) + " UTC")
+        return None
+    if why:
+        if log:
+            log("INFO", "mesh", "mesh_bot_skipped", cmd=cmd, sender=name,
+                why={"gap": "Ruhezeit", "per_cmd": "5 pro Stunde", "cap": "Grenze pro Stunde"}.get(why, why))
         return None
     en = is_en(c, settings)
     try:

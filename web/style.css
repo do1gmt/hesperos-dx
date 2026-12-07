@@ -1315,3 +1315,7 @@ tr.sat-never td { opacity: .38; }
 tr.sat-never td b { text-decoration: line-through; text-decoration-thickness: 1px; }
 .satprio-table tr.prio-never td:first-child, .satprio-table tr.prio-never td:last-child { opacity: .45; }
 .satprio-table tr.prio-never select { color: var(--muted); }
+
+/* Antwortbot: gesperrte Absender (1.8.152) – Zeilen, die auf dem Handy umbrechen */
+.bot-block { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .7rem; padding: .35rem 0; border-bottom: 1px solid var(--line); }
+.bot-block .btn { margin-left: auto; }
