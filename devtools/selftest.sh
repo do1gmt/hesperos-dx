@@ -5696,7 +5696,7 @@ finally:
     fake.terminate()
     import shutil; shutil.rmtree(tmp, ignore_errors=True)
 js = (src / "web" / "app.js").read_text(); html = (src / "web" / "index.html").read_text(); wp = (src / "bin" / "webapp.py").read_text()
-assert "WL.annotate(out)" in wp and "WL.filter_rows(rows, wl)" in wp and 'str(qs.get("wl", ""))' in wp and '"wavelog").new_heard(db, since)' in wp
+assert "WL.annotate(out)" in wp and "WL.filter_rows(rows, wl)" in wp and 'str(qs.get("wl", ""))' in wp and '"wavelog").new_heard(db, since, limit=10)' in wp
 assert 'id="stWl"' in html and 'id="ovLog"' in html and 'id="wlNotify"' in html and "function wlBadge(w)" in js and "o.wl = $('stWl').value" in js
 PY
 
@@ -7897,6 +7897,32 @@ for x, y in ((a, b), (b, c), (c, d)):
     sm.wby_add(x, y)
 assert sm.wby == {"scanner.py": 40_000_000}, sm.wby
 PY
+
+echo "== 196 Uhrzeit als Stunde : Minute, Satelliten mit Priorität 0 aus der Liste, Logbuch-Kachel gefüllt (1.8.144)"
+if command -v node >/dev/null && node -e "require('jsdom')" 2>/dev/null; then
+    node - "$SRC/web/app.js" <<'JS' && ok "jedes Zeitfeld wird zu zwei Auswahllisten (5-Minuten-Schritte, fremde Minute bleibt wählbar), .value liest/setzt HH:MM, Auswahl löst change aus, ohne Vorgabe leer wählbar; Priorität 0 nicht in der Überflugliste; Logbuch-Kachel 10 Zeilen wie Stationen (jsdom)" || bad "Uhrzeit/Prio 0/Logbuch-Kachel"
+const { JSDOM } = require('jsdom'); const fs = require('fs');
+const js = fs.readFileSync(process.argv[2], 'utf8');
+const a = js.indexOf('  function timePick(inp) {'), b = js.indexOf("  document.querySelectorAll('input[type=\"time\"]').forEach(timePick);");
+const dom = new JSDOM('<body><label><input id="f" type="time" value="22:00"></label><label><input id="u" type="time"></label></body>');
+const w = dom.window;
+const timePick = new w.Function('document', 'HTMLInputElement', 'Event', js.slice(a, b) + '\nreturn timePick;')(w.document, w.HTMLInputElement, w.Event);
+timePick(w.document.getElementById('f')); timePick(w.document.getElementById('u'));
+const f = w.document.getElementById('f'), u = w.document.getElementById('u');
+const [h, m] = f.parentElement.querySelectorAll('select');
+const fail = x => { console.log(x); process.exit(1); };
+if (f.type !== 'hidden' || f.value !== '22:00' || h.value !== '22' || m.value !== '00' || m.options.length !== 12) fail(['start', f.value, h.value, m.value]);
+let c = 0; f.addEventListener('change', () => c++);
+h.value = '06'; h.dispatchEvent(new w.Event('change')); m.value = '30'; m.dispatchEvent(new w.Event('change'));
+if (f.value !== '06:30' || c !== 2) fail(['pick', f.value, c]);
+f.value = '18:47'; if (h.value !== '18' || m.value !== '47') fail(['set', h.value, m.value]);
+const [uh] = u.parentElement.querySelectorAll('select');
+if (u.value !== '' || uh.value !== '' || uh.options[0].textContent !== '––') fail(['leer', u.value, uh.value]);
+if (!js.includes("(d.others || []).filter(p => !p.never)")) fail('prio0');
+if (!js.includes('$(\'ovLogList\').innerHTML = lg.items.map(x => `<div class="ov-line">')) fail('kachel');
+JS
+fi
+grep -q 'new_heard(db, since, limit=10)' "$SRC/bin/webapp.py" && ok "Logbuch-Kachel holt 10 Einträge" || bad "Logbuch-Kachel 10"
 
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

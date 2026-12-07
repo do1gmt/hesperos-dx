@@ -3140,7 +3140,7 @@ def _overview_build():
             try:                                                 # fürs Logbuch neu (Wavelog, 1.8.88)
                 db = db_connect()
                 try:
-                    out["logbook"] = __import__("wavelog").new_heard(db, since)
+                    out["logbook"] = __import__("wavelog").new_heard(db, since, limit=10)   # so viele wie Stationen (1.8.144)
                 finally:
                     db.close()
             except Exception:

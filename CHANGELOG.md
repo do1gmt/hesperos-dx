@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.8.144 – 2026-12-07
+
+- Time entry: every time field (schedules, SSTV events, end of the Live continuous watch) is now two small lists,
+  hour : minute in 5-minute steps, instead of the browser's time field (as wide as the card, picker only at the far
+  right, and after the minute another click somewhere). Every choice is taken at once. A time with other minutes
+  (e.g. 18:47 from before) stays selectable; fields without a default can be left empty ("––").
+- Satellite passes: satellites with priority 0 ("never") are no longer shown in the pass list at all (before:
+  greyed out), to save space. They stay in *Satellite priorities*, where they can be switched on again.
+- Overview, *New for the logbook*: up to 10 entries in the same rows as *Stations heard* next to it, so the tile is
+  filled (before: 5).
+- Self-test 196.
+
 ## 1.8.143 – 2026-12-07
 
 - The evaluations after a scan (`analyze_recordings`, `analyze_fm`, `analyze_vhf`, `decode_recordings`, `decode_rds`)

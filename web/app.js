@@ -184,6 +184,49 @@
   let lastChg = null;
   document.addEventListener('change', e => { lastChg = { el: e.target, t: Date.now() }; }, true);
   document.addEventListener('input', e => { const f = e.target.closest && e.target.closest('.save-err'); if (f) f.classList.remove('save-err'); }, true);
+  // ---------- Uhrzeit-Auswahl (1.8.144) ----------
+  // Statt des Browser-Zeitfelds (über die ganze Breite, Auswahl nur ganz rechts, danach noch irgendwohin klicken)
+  // zwei kleine Auswahllisten: Stunde und Minute (5-Minuten-Schritte). Gilt für jedes input[type=time]; das Feld
+  // bleibt (versteckt) erhalten, .value liest und setzt „HH:MM“ wie bisher, jede Auswahl löst sofort „change“ aus.
+  function timePick(inp) {
+    if (inp.dataset.tp) return;
+    inp.dataset.tp = '1';
+    const optional = !inp.hasAttribute('value');                 // ohne Vorgabe darf es leer bleiben („––“)
+    const box = document.createElement('span'); box.className = 'tp';
+    const h = document.createElement('select'), m = document.createElement('select');
+    h.className = m.className = 'tp-sel'; h.setAttribute('aria-label', (inp.getAttribute('aria-label') || '') + ' Stunde'); m.setAttribute('aria-label', (inp.getAttribute('aria-label') || '') + ' Minute');
+    const pad = n => String(n).padStart(2, '0');
+    h.innerHTML = (optional ? '<option value="">––</option>' : '') + Array.from({ length: 24 }, (_, i) => `<option>${pad(i)}</option>`).join('');
+    const mins = () => (optional ? '<option value="">––</option>' : '') + Array.from({ length: 12 }, (_, i) => `<option>${pad(i * 5)}</option>`).join('');
+    m.innerHTML = mins();
+    const colon = document.createElement('span'); colon.textContent = ':'; colon.className = 'tp-colon';
+    const desc = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+    const show = v => {
+      const mt = /^(\d{1,2}):(\d{2})/.exec(v || '');
+      if (!mt) { h.value = optional ? '' : '00'; m.value = optional ? '' : '00'; return; }
+      h.value = pad(Number(mt[1]));
+      if (![...m.options].some(o => o.value === mt[2])) { m.innerHTML = mins(); m.insertAdjacentHTML('beforeend', `<option>${mt[2]}</option>`); }
+      m.value = mt[2];
+    };
+    Object.defineProperty(inp, 'value', {
+      configurable: true,
+      get() { return desc.get.call(inp); },
+      set(v) { desc.set.call(inp, v); show(v); },
+    });
+    const pick = () => {
+      if (h.value === '' && m.value === '') desc.set.call(inp, '');
+      else { if (h.value === '') h.value = '00'; if (m.value === '') m.value = '00'; desc.set.call(inp, `${h.value}:${m.value}`); }
+      inp.dispatchEvent(new Event('input', { bubbles: true })); inp.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+    h.addEventListener('change', pick); m.addEventListener('change', pick);
+    const v0 = inp.getAttribute('value') || desc.get.call(inp);
+    inp.type = 'hidden';
+    inp.parentNode.insertBefore(box, inp);
+    box.append(h, colon, m, inp);
+    show(v0); desc.set.call(inp, v0 || '');
+  }
+  document.querySelectorAll('input[type="time"]').forEach(timePick);
+
   // ---------- Warten sichtbar machen (1.8.141) ----------
   // Jeder Text, der auf „ …“ endet (auch mit Laufzeit dahinter) – „die übrigen Satelliten werden neu berechnet …“,
   // „hole …“, „Verbinde …“ –, bekommt das drehende VFO-Rad dahinter, solange er so dasteht. Allgemein für alle
@@ -1488,7 +1531,7 @@
     try { favStarUpdate(); } catch (e) { }
     renderLiveDec(on ? st.decode : null);
     if (on && document.activeElement !== $('liveWatch')) $('liveWatch').checked = !!st.watch;
-    if (on && st.watch && st.watch.until && document.activeElement !== $('liveWatchUntil')) {
+    if (on && st.watch && st.watch.until && !$('liveWatchUntil').parentElement.contains(document.activeElement)) {
       $('liveWatchUntil').value = tfmt(st.watch.until, { date: false, label: false });     // in der eingestellten Zeit
     }
   }
@@ -2047,7 +2090,9 @@
       $('ovLogN').textContent = lg.entities + lg.bands ? (EN ? `${lg.entities} entities · ${lg.bands} bands` : `${lg.entities} Länder · ${lg.bands} Bänder`) : '✓';
       $('ovLogN').className = 'ov-big ' + (lg.entities ? 'warn' : lg.bands ? 'teal' : 'ok');
       $('ovLogLbl').textContent = lg.entities + lg.bands ? (EN ? 'heard in 24 h, not yet in your logbook' : 'in 24 h gehört, noch nicht im Logbuch') : (EN ? 'nothing new heard in 24 h' : 'in 24 h nichts Neues gehört');
-      $('ovLogList').innerHTML = lg.items.map(x => `<div class="ov-wl-row"><b>${esc(x.call)}</b> · ${esc(x.name)} <span class="muted">${x.new === 'entity' ? (EN ? 'new entity' : 'neues Land') : (EN ? 'new on ' : 'neu auf ') + esc(x.bands.join(', '))}</span></div>`).join('');
+      // gleiche Zeilen wie „Gehörte Stationen“ daneben – die Kachel füllt sich genauso (1.8.144)
+      $('ovLogList').innerHTML = lg.items.map(x => `<div class="ov-line"><span class="no-i18n">${esc(x.call)}</span><span>${esc(x.name)}</span>`
+        + `<span class="muted">${x.new === 'entity' ? (EN ? 'new entity' : 'neues Land') : (EN ? 'new on ' : 'neu auf ') + esc(x.bands.join(', '))}</span></div>`).join('');
     }
     // Hinweise
     const nt = d.notices;
@@ -2591,7 +2636,9 @@
     const day = x => tday(x);
     const showPast = $('satShowPast').checked, cnt = $('satCount').value, n = cnt === 'all' ? Infinity : Number(cnt) || 5;
     // ausgewählte Satelliten farbig, die übrigen (nur zum Anschauen) dazwischen (1.8.83)
-    const oth = $('satOthers').checked ? (d.others || []) : [];
+    // übrige Satelliten mit Priorität 0 („nie“) gar nicht erst zeigen – spart Platz (1.8.144); in der Prioritäten-
+    // Tabelle bleiben sie, dort lassen sie sich wieder einschalten
+    const oth = $('satOthers').checked ? (d.others || []).filter(p => !p.never) : [];
     let list = [...(d.passes || []), ...oth].sort((a, b) => a.aos - b.aos).filter(p => showPast || p.los > now);
     // Anzahl je Richtung: die nächsten n und mit „vergangene zeigen“ die jüngsten n vergangenen (nicht die ältesten)
     list = [...list.filter(p => p.los <= now).slice(-n), ...list.filter(p => p.los > now).slice(0, n)];
