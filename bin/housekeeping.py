@@ -264,10 +264,11 @@ def run(settings, bulk_delete, log):
         LI.cleanup(now)
     except Exception:
         pass
-    # 2d. FT8/FT4-Rohdaten im RAM, die keine Auswertung mehr abgeholt hat (Scan abgebrochen): nach 2 h weg (1.8.139)
+    # 2d. Rohdaten im RAM (FT8/FT4 bis zur Auswertung, Treffer-Aufnahmen bis zum Speichern), die liegen blieben
+    #     (Scan abgebrochen): nach 2 h weg (1.8.139/1.8.140)
     try:
         import rundir
-        for p in (rundir.directory() / "hits").glob("*.wav"):
+        for p in [*(rundir.directory() / "hits").glob("*.wav"), *(rundir.directory() / "stage").glob("*.wav")]:
             try:
                 if now - p.stat().st_mtime > 7200:
                     p.unlink()

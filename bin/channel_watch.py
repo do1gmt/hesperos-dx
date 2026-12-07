@@ -454,7 +454,7 @@ def watch_window(dev, band, center, cfg, selected, owner_half_width, log=print):
             log(f"      {c['rf']/1e6:10.5f} MHz  Dauerträger ohne Ton – verworfen")
             continue
         RECDIR.mkdir(parents=True, exist_ok=True)
-        path = RECDIR / recording_name(band["name"], c["rf"])
+        path = __import__("devices").stage_dir() / recording_name(band["name"], c["rf"])   # erst im RAM (1.8.140)
         peak = float(np.max(np.abs(zi + 1j * zq))) or 1.0
         wav_write_iq(path, zi / peak * 0.8, zq / peak * 0.8, AUDIO_RATE)
         hits.append({
@@ -721,7 +721,7 @@ def watch_voice(dev, band, center, cfg, selected, owner_half_width, corrected_rf
             except Exception:
                 rec = (i, q)
         RECDIR.mkdir(parents=True, exist_ok=True)
-        path = RECDIR / recording_name(band["name"], carrier)
+        path = __import__("devices").stage_dir() / recording_name(band["name"], carrier)   # erst im RAM (1.8.140)
         wav_write_iq(path, rec[0], rec[1], rate)                    # ganzes Fenster (wie bisher bei PMSDR)
         hits.append({
             "rf_hz": float(carrier), "offset_hz": float(carrier - corrected_rf(center, 0.0)),

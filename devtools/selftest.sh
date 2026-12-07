@@ -7716,5 +7716,57 @@ HK.run({}, lambda d: (0, 0), lambda *a, **k: None)
 assert not old.exists() and new.exists()
 PY
 
+echo "== 191 Schmale Betriebsarten: Treffer-Aufnahme als 12-kHz-Ausschnitt, Leser finden den Treffer wie vorher (1.8.140)"
+(cd bin && timeout 120 python3 - <<'PY') && ok "Aufnahme entsteht im RAM; schmale Betriebsart 12 kHz um den Treffer (Konjugation und ppm wie die Leser, Seitenlage bleibt), ein Viertel so groß; breite Betriebsart unverändert verschoben; Kurzwelle und UKW" || bad "schmale Aufnahmen"
+import json, os, wave
+from pathlib import Path
+import numpy as np
+import devices as DV, iqload as IQ, rundir
+BASE = Path("..").resolve()
+cfgp = BASE / "config" / "scanner.json"; c0 = cfgp.read_text()
+def tone_at(path, center, rf, conj, ppm):
+    """wie Auswertung/Dashboard: Basisband 12 kHz um den Treffer, Frequenz des stärksten Tons"""
+    hf = center < 30e6
+    cc = center * (1 + (ppm if hf else 0) * 1e-6)
+    bb, r = IQ.baseband(str(path), rf - cc, 12000, conj and hf)
+    sp = np.abs(np.fft.fft(bb)); f = np.fft.fftfreq(len(bb), 1 / r)
+    return f[np.argmax(sp)]
+def make(center, rf, tone, conj, rate=48000, secs=3):
+    n = rate * secs; t = np.arange(n) / rate
+    off = rf - center * (1 + 2e-6 * (center < 30e6)) + tone      # Ton tone Hz über dem Treffer
+    z = 0.3 * np.exp(2j * np.pi * off * t) + 0.003 * (np.random.default_rng(4).standard_normal(n) + 1j * np.random.default_rng(5).standard_normal(n))
+    if conj and center < 30e6:
+        z = np.conj(z)                                             # Rohdaten in PMSDR-Lage
+    p = DV.stage_dir() / DV.recording_name("40m", rf)
+    DV.wav_write_iq(p, z.real, z.imag, rate)
+    return p
+for conj in (True, False):
+    cfgp.write_text(json.dumps(dict(json.loads(c0), iq_conjugate=conj, frequency_correction_ppm=2.0)))
+    for center, rf, mode in ((7_030_000, 7_041_200.0, "cw"), (7_150_000, 7_136_500.0, "voice"), (144_300_000, 144_312_000.0, "beacon")):
+        src = make(center, rf, 700, conj)
+        before = tone_at(src, center, rf, conj, 2.0)
+        size0 = src.stat().st_size
+        p = {"recording_path": str(src), "rec_center_hz": center, "rf_hz": rf, "mode": mode}
+        DV.finalize_recording(p)
+        dst = Path(p["recording_path"])
+        assert dst.parent == BASE / "recordings" and dst.exists() and not src.exists(), p
+        with wave.open(str(dst)) as w:
+            assert w.getframerate() == 12000 and w.getnchannels() == 2
+        assert dst.stat().st_size < size0 / 3.5, (dst.stat().st_size, size0)
+        after = tone_at(dst, p["rec_center_hz"], rf, conj, 2.0)
+        assert abs(before - 700) < 5 and abs(after - 700) < 5, (conj, center, before, after)
+        dst.unlink()
+# breite Betriebsart: unverändert auf die Karte
+src = make(7_100_000, 7_100_000.0, 0, False)
+data = src.read_bytes()
+p = DV.finalize_recording({"recording_path": str(src), "rec_center_hz": 7_100_000, "rf_hz": 7_100_000.0, "mode": "am"})
+assert Path(p["recording_path"]).read_bytes() == data and not src.exists() and p["rec_center_hz"] == 7_100_000
+cfgp.write_text(c0)
+# Aufnahmewege schreiben in den RAM-Ordner, der Scanner bringt sie vor dem Speichern auf die Karte
+dsrc = open("devices.py", encoding="utf-8").read(); cw = open("channel_watch.py", encoding="utf-8").read(); sc = open("scanner.py", encoding="utf-8").read()
+assert dsrc.count("path = stage_dir() / recording_name(band, rf_hz)") == 3 and cw.count('__import__("devices").stage_dir() / recording_name(') == 2
+assert sc.count("_DVF.finalize_recording(p)") == 3
+PY
+
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

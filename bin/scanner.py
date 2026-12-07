@@ -1858,6 +1858,9 @@ def main():
                         for p in fresh:
                             applog("DEBUG", "scanner", "hit", band=name, rf_hz=round(p["rf_hz"]),
                                    snr_db=round(p["snr_db"], 1), audio=p.get("audio"))
+                        import devices as _DVF
+                        for p in fresh:
+                            _DVF.finalize_recording(p)         # aus dem RAM auf die Karte, schmal (1.8.140)
                         save_scan(db, band["name"], center, result, fresh)
                         print(f"{center/1e6:9.3f} MHz  Kanalwache: {len(fresh)} Treffer mit Aufnahme")
 
@@ -1935,6 +1938,9 @@ def main():
                         for p in fresh:
                             applog("DEBUG", "scanner", "hit", band=name, rf_hz=round(p["rf_hz"]),
                                    snr_db=round(p["snr_db"], 1), mode="voice")
+                        import devices as _DVF
+                        for p in fresh:
+                            _DVF.finalize_recording(p)         # aus dem RAM auf die Karte, schmal (1.8.140)
                         save_scan(db, band["name"], center, result, fresh)
                         print(f"{center/1e6:9.3f} MHz  Sprachwache: {len(fresh)} Station(en)")
 
@@ -2211,6 +2217,9 @@ def main():
                         p["segment_id"] = None
                         p["mode"] = "unknown"
                         p["sideband"] = None
+                    # Aufnahme aus dem RAM auf die Karte – schmale Betriebsarten nur als 12-kHz-Ausschnitt (1.8.140)
+                    import devices as _DVF
+                    _DVF.finalize_recording(p)
 
                 save_scan(
                     db,

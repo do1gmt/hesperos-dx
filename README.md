@@ -433,7 +433,9 @@ lives in the RAM folder (`/dev/shm`) – it means nothing after a restart. Since
 are written to the station list once a minute in one go, and the frequent writers of `scanner.db` use
 `synchronous=NORMAL` (in WAL mode the card is only forced to write at a checkpoint). Since 1.8.139 FT8/FT4 hits keep
 no I/Q recording: the raw data of the cycle stay in the RAM folder until the evaluation has made the spectrum image,
-then they are deleted – the hit shows the decoded messages and the spectrum image, without audio.
+then they are deleted – the hit shows the decoded messages and the spectrum image, without audio. Since 1.8.140 hits
+of narrow modes (CW, SSB, beacons, digital, WSPR, SSTV, carriers) keep only a 12 kHz slice around the hit (a quarter
+of the former 48 kHz); every hit recording is made in the RAM folder first and written to the card once, finished.
 If a requested scan cannot start because the receiver or a run is still busy, the scan box says so with the
 process holding the lock (`scan_start_rejected` in the log; `python3 bin/lockinfo.py` shows it any time); a
 request that has not started after 3 minutes is reset, so the dashboard never stays at "Scan requested 0 %".

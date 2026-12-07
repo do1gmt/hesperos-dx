@@ -116,6 +116,93 @@ DEVICE_DEFAULTS = {
 # Breite des Aufnahme-Ausschnitts je Betriebsart (RTL-SDR); Standard 48 kHz
 SLICE_RATE = {"wfm": 240000, "dab": 240000}
 
+# Schmale Betriebsarten (1.8.140): gespeichert wird nur ein 12-kHz-Ausschnitt um den Treffer (±6 kHz) – genau das,
+# was Spektrumbild, Dekoder und Anhören ohnehin auswerten. Vorher lagen 48 kHz auf der Karte (viermal so groß).
+NARROW_MODES = ("cw", "voice", "beacon", "digital", "wspr", "ft8", "ft4", "sstv", "carrier")
+NARROW_RATE = 12000
+
+
+def stage_dir():
+    """Treffer-Aufnahmen entstehen im RAM-Ordner; auf die Karte kommt erst die fertige (bei schmalen Betriebsarten
+    schmale) Fassung – siehe finalize_recording()."""
+    import rundir
+    d = rundir.ensure() / "stage"
+    d.mkdir(mode=0o700, exist_ok=True)
+    return d
+
+
+def _global_iq_cfg():
+    """iq_conjugate und frequency_correction_ppm so, wie sie die Leser der Aufnahmen nehmen (config/scanner.json)."""
+    try:
+        import json
+        c = json.loads((BASE / "config" / "scanner.json").read_text(encoding="utf-8"))
+    except Exception:
+        c = {}
+    return bool(c.get("iq_conjugate", False)), float(c.get("frequency_correction_ppm", 0.0) or 0.0)
+
+
+def _shift_resample(z, rate, shift, out_rate):
+    """Komplexes Signal um shift (Hz) verschieben und auf out_rate bringen – stückweise mit Überlappung."""
+    g = math.gcd(int(out_rate), int(rate))
+    up, down = int(out_rate) // g, int(rate) // g
+    pad = 20 * max(up, down)
+    chunk = max(down, (262144 // down) * down)
+    n_total, out = len(z), []
+    for s0 in range(0, n_total, chunk):
+        a, b = max(0, s0 - pad), min(n_total, s0 + chunk + pad)
+        n = np.arange(a, b, dtype=np.float64)
+        y = resample_poly(z[a:b] * np.exp(-2j * np.pi * shift * n / rate).astype(np.complex64), up, down)
+        lo = (s0 - a) * up // down
+        hi = lo + (min(n_total, s0 + chunk) - s0) * up // down
+        out.append(y[lo:hi].astype(np.complex64))
+    return np.concatenate(out) if out else np.zeros(0, np.complex64)
+
+
+def finalize_recording(p):
+    """Treffer-Aufnahme aus dem RAM-Ordner auf die Karte bringen (vor dem Speichern des Treffers, 1.8.140).
+    Schmale Betriebsart: 12-kHz-Ausschnitt mit dem Treffer in der Mitte; die neue Aufnahme-Mitte ist so gewählt,
+    dass alle Leser (Dashboard, Auswertung, Dekoder) mit ihrer üblichen Rechnung – Konjugation und ppm wie in
+    config/scanner.json, unter 30 MHz – den Treffer genau bei 0 Hz finden. Sonst unverändert verschieben."""
+    src = Path(p.get("recording_path") or "")
+    if not p.get("recording_path") or not src.exists() or src.parent != stage_dir():
+        return p
+    RECDIR.mkdir(parents=True, exist_ok=True)
+    dst = RECDIR / src.name
+    try:
+        mode = p.get("mode") or ""
+        with wave.open(str(src), "rb") as w:
+            rate, ch, sw = w.getframerate(), w.getnchannels(), w.getsampwidth()
+            frames = w.readframes(w.getnframes()) if (mode in NARROW_MODES and rate > NARROW_RATE and ch == 2 and sw == 2) else None
+        if frames is not None:
+            center, rf = float(p.get("rec_center_hz") or 0), float(p["rf_hz"])
+            hf = center < 30e6
+            conj, ppm = _global_iq_cfg()
+            conj, ppm = (conj, ppm) if hf else (False, 0.0)
+            offset = rf - center * (1.0 + ppm * 1e-6)
+            s16 = np.frombuffer(frames, dtype="<i2")
+            s16 = s16[: len(s16) // 2 * 2].reshape(-1, 2)
+            i = s16[:, 0].astype(np.float32) / 32768.0
+            q = s16[:, 1].astype(np.float32) / 32768.0
+            del frames, s16
+            z = (i - i.mean()) + 1j * (q - q.mean())
+            del i, q
+            z = _shift_resample(z.astype(np.complex64), rate, -offset if conj else offset, NARROW_RATE)
+            pk = float(np.max(np.abs(z))) if len(z) else 0.0
+            z = z / (pk or 1.0) * 0.8
+            wav_write_iq(dst, z.real, z.imag, NARROW_RATE)
+            src.unlink(missing_ok=True)
+            p["rec_center_hz"] = rf / (1.0 + ppm * 1e-6)
+        else:
+            shutil.move(str(src), str(dst))
+    except Exception as e:
+        _applog("WARN", "scanner", "recording_finalize_failed", file=src.name, error=f"{type(e).__name__}: {e}")
+        try:
+            shutil.move(str(src), str(dst))
+        except Exception:
+            return p
+    p["recording_path"] = str(dst)
+    return p
+
 
 def wav_write_iq(path, i, q, rate):
     i16 = np.clip(i * 32767, -32768, 32767).astype("<i2")
@@ -300,8 +387,7 @@ class PmsdrDevice:
     def record(self, center, seconds, band, rf_hz, mode=None):
         """Aufnahme auf der Scan-Mitte (die Aufnahme deckt das ganze 48-kHz-Fenster ab)."""
         self.tune(center)
-        RECDIR.mkdir(parents=True, exist_ok=True)
-        path = RECDIR / recording_name(band, rf_hz)
+        path = stage_dir() / recording_name(band, rf_hz)        # erst im RAM (finalize_recording)
         cmd = ["arecord", "-q", "-D", f"plughw:{self.card},{self.dev}", "-f", "S16_LE",
                "-r", str(self.rate), "-c", "2", "-d", str(int(math.ceil(seconds))), str(path)]
         r = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
@@ -564,8 +650,7 @@ class RtlDevice:
         out_rate = SLICE_RATE.get(mode or "", 48000)
         i, q = self._grab(center, seconds)
         ri, rq = self._slice(i, q, center, rf_hz, out_rate)
-        RECDIR.mkdir(parents=True, exist_ok=True)
-        path = RECDIR / recording_name(band, rf_hz)
+        path = stage_dir() / recording_name(band, rf_hz)        # erst im RAM (finalize_recording)
         wav_write_iq(path, ri, rq, out_rate)
         return str(path), int(round(rf_hz))
 
@@ -752,8 +837,7 @@ class RtlHfDevice:
 
     def record(self, center, seconds, band, rf_hz, mode=None):
         self.tune(center)
-        RECDIR.mkdir(parents=True, exist_ok=True)
-        path = RECDIR / recording_name(band, rf_hz)
+        path = stage_dir() / recording_name(band, rf_hz)        # erst im RAM (finalize_recording)
         i, q = self.capture(seconds)
         wav_write_iq(path, i, q, self.rate)
         return str(path), int(center)

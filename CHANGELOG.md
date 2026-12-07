@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.8.140 – 2026-12-07
+
+Fewer SD card writes, scan recordings (step 2 of 2):
+- Hits of narrow modes (CW, SSB voice, beacon, digital, WSPR, SSTV, carrier) keep only a 12 kHz slice around the
+  hit (±6 kHz) instead of the 48 kHz window – a quarter of the size. That is exactly what the spectrum image, the
+  decoders and listening use anyway; only the tuneable spectrum at the hit now shows ±6 kHz instead of ±24 kHz.
+- Every hit recording is made in the RAM folder first (`/dev/shm`, `stage/`) and only the finished version goes to
+  `recordings/` before the hit is saved. The slice is computed so that every reader (dashboard, evaluation,
+  decoders) finds the hit at the same place as before – including the I/Q conjugation and ppm correction of
+  `config/scanner.json`; the sideband stays the right way round.
+- Wide modes (FM, AM, satellites, FM broadcast, unknown) are kept as before. Older recordings stay as they are.
+- Recordings left in the RAM folder (scan cancelled) are deleted after 2 hours.
+- Self-test 191.
+
 ## 1.8.139 – 2026-12-07
 
 Fewer SD card writes, scan recordings (step 1 of 2):
