@@ -3619,7 +3619,7 @@
   // empfangene Adverts seitenweise (1.8.58), „pro Seite“ im Ansicht-Profil (meshadv.per)
   // Nachrichten, gehörte Nodes und Adverts in einem Block mit Umschalter (1.8.74) – Wahl im Ansicht-Profil (mesh.tab)
   // ⚙ Einstellungen als eigener Reiter (1.8.126): Node, Kanäle, Bot, Webseite, Anschluss – getrennt vom Inhalt
-  // ✎ Schreiben als eigener Reiter (1.8.150): der Schreibkasten über den Reitern ließ die Liste beim Umschalten springen
+  // ✎ Senden als eigener Reiter (1.8.150): der Schreibkasten über den Reitern ließ die Liste beim Umschalten springen
   function meshTab(tab) {
     if (!['msgs', 'send', 'nodes', 'adv', 'set'].includes(tab)) tab = 'msgs';
     if (tab === 'send' && $('meshTabSendBtn').hidden) tab = 'msgs';          // Schreiben nur mit verbundenem Node (1.8.150)

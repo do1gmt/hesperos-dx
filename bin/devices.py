@@ -706,6 +706,11 @@ class RtlHfDevice:
     def tune(self, center):
         self.center = int(center)
 
+    def _tuner_flags(self):
+        """Kurzwelle: Direktabtastung (keine Verstärkung); UKW (RtlNarrowDevice): Verstärkung des Sticks."""
+        ds = list(self.rtl.ds_flags or [])
+        return ds if ds else (["-g", str(self.rtl.gain)] if self.rtl.gain else [])
+
     def _to48(self, i, q):
         zi, zq = self.rtl._slice(i, q, self.center + self.OFFSET, self.center, self.rate)
         zi, zq = np.asarray(zi, dtype=np.float64), np.asarray(zq, dtype=np.float64)
@@ -753,7 +758,7 @@ class RtlHfDevice:
         pad = 20 * down
         n_total = int(rate * seconds)
         cmd = [self.rtl.binary, "-f", str(int(self.center + self.OFFSET)), "-s", str(rate), "-n", str(n_total),
-               "-d", str(self.rtl.index), "-p", str(self.rtl.ppm)] + list(self.rtl.ds_flags) + \
+               "-d", str(self.rtl.index), "-p", str(self.rtl.ppm)] + self._tuner_flags() + \
               (["-T"] if self.rtl.bias_t else []) + ["-"]
         p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
         fd = p.stdout.fileno()
@@ -802,7 +807,7 @@ class RtlHfDevice:
         rate = self.WIDE
         T = math.ceil((time.time() + lead_s + 1.0) / slot_s) * slot_s
         cmd = [self.rtl.binary, "-f", str(int(self.center + self.OFFSET)), "-s", str(rate), "-d", str(self.rtl.index),
-               "-p", str(self.rtl.ppm)] + list(self.rtl.ds_flags) + (["-T"] if self.rtl.bias_t else []) + ["-"]
+               "-p", str(self.rtl.ppm)] + self._tuner_flags() + (["-T"] if self.rtl.bias_t else []) + ["-"]
         p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
         fd = p.stdout.fileno()
         block = rate // 20
@@ -852,17 +857,32 @@ class RtlHfDevice:
         pass
 
 
+class RtlNarrowDevice(RtlHfDevice):
+    """UKW/UHF mit dem RTL-Stick als schmales 48-kHz-Fenster (1.8.151) – für die SSTV-Wache auf 6 m, 2 m und 70 cm:
+    wie RtlHfDevice (240 kS/s, 60 kHz neben der Mitte abgestimmt, Datenstrom bei langen Aufnahmen), aber über den
+    Tuner mit der eingestellten Verstärkung statt Direktabtastung. So braucht eine 2-min-Aufnahme ~90 MB statt ~2 GB."""
+    name = "rtlvhf"
+
+    def __init__(self, cfg):
+        self.cfg = cfg
+        self.rate = 48000
+        self.center = None
+        self.rtl = RtlDevice(dict(cfg, sample_rate=self.WIDE))
+        self.rtl.ds_flags = []
+        self.conj = bool(cfg.get("iq_conjugate", False))
+
+
 def open_device(name, cfg):
     if name == "rtlhf":
         lk = BASE / "data" / "live.lock"
         if lk.exists() and (time.time() - lk.stat().st_mtime) < 120:
             raise RuntimeError("Stick belegt: Live-Empfang läuft – erst im Dashboard unter Live stoppen")
         return RtlHfDevice(cfg)
-    if name == "rtlsdr":
+    if name in ("rtlsdr", "rtlvhf"):
         lk = BASE / "data" / "live.lock"
         if lk.exists() and (time.time() - lk.stat().st_mtime) < 120:
             raise RuntimeError("Stick belegt: Live-Empfang läuft – erst im Dashboard unter Live stoppen")
-        return RtlDevice(cfg)
+        return RtlNarrowDevice(cfg) if name == "rtlvhf" else RtlDevice(cfg)
     return PmsdrDevice(cfg)
 
 

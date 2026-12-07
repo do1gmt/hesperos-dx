@@ -1748,6 +1748,36 @@ def main():
                 if not centers:
                     print("   (nur FT8/FT4/SSTV gewählt – keine weiteren Fenster)")
 
+            # SSTV auf 6 m, 2 m, 70 cm (1.8.151): der Stick als schmales 48-kHz-Fenster (wie Kurzwelle per Stick),
+            # FM oder SSB am Signal erkannt. ppm stellt rtl_sdr selbst ein, darum hier 0.
+            if cfg.get("device") == "rtlsdr" and cfg.get("sstv_watch", True):
+                sel = set(str(x) for x in selected_segments) if selected_segments else {"all"}
+                vsstv = [sg for sg in band.get("segments", [])
+                         if sg.get("mode") == "sstv" and sg.get("frequencies_hz")
+                         and ("all" in sel or str(sg.get("id")) in sel)]
+                if vsstv:
+                    ncfg = dict(cfg, frequency_correction_ppm=0.0)
+                    for sg in vsstv:
+                        try:
+                            import sstv_watch as SW
+                            shits = SW.watch_sstv(get_device("rtlvhf", ncfg), band, sg, ncfg)
+                        except Exception as e:
+                            applog("WARN", "scanner", "sstv_watch_failed", band=name, segment=sg.get("id"),
+                                   error=f"{type(e).__name__}: {e}")
+                            print(f"   SSTV-Wache fehlgeschlagen: {e}")
+                            shits = []
+                        if shits:
+                            total_peaks += len(shits)
+                            for p in shits:
+                                band_seen_rf.append(p["rf_hz"])
+                                applog("INFO", "scanner", "hit", band=name, rf_hz=round(p["rf_hz"]),
+                                       mode="sstv", note=p.get("note"))
+                            save_scan(db, band["name"], int(shits[0]["rec_center_hz"]),
+                                      {"noise_db": 0.0, "rms_i": 0.0, "rms_q": 0.0}, shits)
+                    if "all" not in sel and sel <= {str(sg.get("id")) for sg in vsstv}:
+                        centers = []                   # nur SSTV gewählt: keine breiten Fenster nötig
+                        print("   (nur SSTV gewählt – keine weiteren Fenster)")
+
             # PASS 1:
             # komplettes Band aufnehmen und Basisbandmuster lernen
             for center in centers:

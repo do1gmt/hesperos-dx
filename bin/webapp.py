@@ -1677,24 +1677,53 @@ def _bot_grid(st):
     return g[:4].upper() + g[4:6].lower() if len(g) >= 4 else ""
 
 
-def _bot_dist(key, st):
-    """Entfernung zum Absender in km, wenn sein Node eine Position angekündigt hat; sonst None."""
-    pos, g = MESH.node_pos(key), str(st.get("my_locator") or "")
-    if not pos or len(g) < 4:
+def _bot_home(st, ms=None):
+    """Eigener Standort für die Entfernung im !ping (1.8.151): zuerst die Position, die am Companion-Node eingestellt
+    ist, dann die eines Room-Servers am Pi, zuletzt der Locator laut Einstellungen. (Breite, Länge, Quelle) oder None.
+    Gesendet wird nur die Entfernung in km – nie die Position selbst."""
+    ms = ms if ms is not None else MESH.status()
+    def ok(d):
+        try:
+            la, lo = float((d or {}).get("lat") or 0), float((d or {}).get("lon") or 0)
+        except (TypeError, ValueError):
+            return None
+        return (la, lo) if (la or lo) and -90 <= la <= 90 and -180 <= lo <= 180 else None
+    p = ok(ms.get("self"))
+    if p:
+        return p + ("node",)
+    for sv in ms.get("servers") or []:
+        p = ok(sv)
+        if p:
+            return p + ("server",)
+    g = str(st.get("my_locator") or "")
+    if len(g) >= 4:
+        import satellites as SAT
+        return tuple(SAT.locator_to_latlon(g[:6])) + ("grid",)
+    return None
+
+
+def _bot_dist(key, st, ms=None):
+    """Entfernung zum Absender (1.8.151): {"km": n} wenn sein Node eine Position angekündigt hat, {"missing": True}
+    wenn nicht (die Antwort sagt dann, dass seine Position fehlt), None ohne eigenen Standort."""
+    home = _bot_home(st, ms)
+    if not home:
         return None
+    pos = MESH.node_pos(key)
+    if not pos or not (pos[0] or pos[1]):
+        return {"missing": True}
     import math
-    import satellites as SAT
-    la, lo = SAT.locator_to_latlon(g[:6])
+    la, lo = home[0], home[1]
     r = math.pi / 180
     c = math.sin(la * r) * math.sin(pos[0] * r) + math.cos(la * r) * math.cos(pos[0] * r) * math.cos((pos[1] - lo) * r)
-    return round(6371 * math.acos(max(-1.0, min(1.0, c))))
+    return {"km": round(6371 * math.acos(max(-1.0, min(1.0, c)))), "from": home[2]}
 
 
 def mesh_bot(data):
     """Antwortbot (1.8.100): im eigenen Faden – der Lesefaden des Nodes wartet nie, das Senden wartet auf den Node."""
     import meshbot as MB
     st = read_json(SETTINGS, {})
-    if not MB.cfg(st)["enabled"] or not MB.parse(data.get("text")):
+    c = MB.cfg(st)
+    if not c["enabled"] or not MB.parse(data.get("text"), c["bare"]):   # 1.8.151: Schalter „ohne !“ auch hier
         return
 
     def run():
@@ -1703,7 +1732,8 @@ def mesh_bot(data):
             ms = MESH.status()
             MB.handle(data, st, ms.get("channels") or {},
                       {"status": _bot_status, "passes": lambda n: next_passes(n), "wx": AFT.wx, "dx": _bot_dx, "span": lambda: heard_span(1.0),
-                       "via": MESH.via_names, "grid": _bot_grid(st), "dist": lambda k: _bot_dist(k, st),
+                       "via": MESH.via_names, "grid": _bot_grid(st), "dist": lambda k: _bot_dist(k, st, ms),
+                       "local": lambda t: __import__("timefmt").fmt(t, "%H:%M", st, m="local"),
                        "node": lambda: ms.get("self") or {}},
                       lambda kw: MESH.command("send", timeout=20, **kw), log=APPLOG.log,
                       limit_dm=MESH.MAX_DM, limit_chan=MESH.MAX_CHAN, me=(ms.get("self") or {}).get("name") or "")

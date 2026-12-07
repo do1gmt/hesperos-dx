@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.8.151 – 2026-12-07
+
+- SSTV watch on 6 m, 2 m and 70 cm with the RTL-SDR stick: new SSTV segments 50.300, 144.500 and 433.700 MHz (the
+  VHF/UHF frequencies of the RDRC New Year's SSTV Marathon; the update adds them to an existing band plan). The
+  stick records only a narrow 48 kHz window like shortwave via the stick (≈ 90 MB in memory for 2 minutes instead of
+  about 2 GB), with its own gain instead of direct sampling. The marathon does not say FM or SSB, so the watch tells
+  them apart by the signal (FM is symmetric around the frequency, SSB only above it) and tries the other one if no
+  image comes out. SSB stations are tuned coarsely first, because a stick without correction is often 1–2 kHz off
+  at 144 MHz. If only SSTV is selected in a band, the wide windows of that band are skipped.
+- MeshCore: the tab "✎ Write" is now called "✎ Send".
+- Answer bot: "Understand commands without !" (1.8.150) did not work – the web server only passed messages starting
+  with ! to the bot. Fixed.
+- Answer bot `!ping`: the distance is measured from the position set on the companion node, else from a room
+  server at the Pi, else from the locator (before: always the locator). If the sender's node announces no position,
+  the answer says so ("km ? (deine Position fehlt)"). The time received is the Pi's local time (e.g. "21:40 MEZ").
+  Only the distance is sent, never the position itself.
+- Self-test 203.
+
 ## 1.8.150 – 2026-12-07
 
 - Schedules with a period: optional "valid from" and "valid until" dates (in the time of the schedule, UTC or Pi

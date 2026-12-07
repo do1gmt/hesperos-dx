@@ -1122,6 +1122,17 @@
           "legal": "amateur"
         },
         {
+          "id": "sstv",
+          "label": "SSTV 50.300",
+          "mode": "sstv",
+          "demod": "auto",
+          "frequencies_hz": [
+            50300000
+          ],
+          "legal": "amateur",
+          "note": "FM oder SSB – erkennt die Wache am Signal (SSTV-Marathon des RDRC)"
+        },
+        {
           "id": "fm",
           "label": "FM Simplex (Anruf 51.510)",
           "mode": "fm",
@@ -1224,6 +1235,17 @@
             144174000
           ],
           "legal": "amateur"
+        },
+        {
+          "id": "sstv",
+          "label": "SSTV 144.500",
+          "mode": "sstv",
+          "demod": "auto",
+          "frequencies_hz": [
+            144500000
+          ],
+          "legal": "amateur",
+          "note": "FM oder SSB – erkennt die Wache am Signal (SSTV-Marathon des RDRC)"
         },
         {
           "id": "beacon",
@@ -1398,6 +1420,17 @@
             432174000
           ],
           "legal": "amateur"
+        },
+        {
+          "id": "sstv",
+          "label": "SSTV 433.700",
+          "mode": "sstv",
+          "demod": "auto",
+          "frequencies_hz": [
+            433700000
+          ],
+          "legal": "amateur",
+          "note": "FM oder SSB – erkennt die Wache am Signal (SSTV-Marathon des RDRC)"
         },
         {
           "id": "beacon",

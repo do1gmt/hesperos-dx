@@ -4975,7 +4975,7 @@ from pathlib import Path
 src = Path(sys.argv[1])
 html, js, prefs, head = ((src / f).read_text() for f in ("web/index.html", "web/app.js", "web/prefs.js", "devtools/publish_head.sh"))
 mesh = html[html.index('id="panel-mesh"'):html.index('<section class="view" data-view="live"')]   # letzte Karte der Ansicht MeshCore (1.8.137)
-assert mesh.count("data-meshtab=") == 5 and mesh.count("data-meshpane=") == 5      # 1.8.126: + ⚙ Einstellungen, 1.8.150: + ✎ Schreiben
+assert mesh.count("data-meshtab=") == 5 and mesh.count("data-meshpane=") == 5      # 1.8.126: + ⚙ Einstellungen, 1.8.150: + ✎ Senden
 assert '<h3 class="sub">Gehörte Nodes</h3>' not in mesh and '<h3 class="sub">Empfangene Adverts</h3>' not in mesh
 for pane, ids in (("msgs", ("meshChan", "meshMsgs", "meshMsgsPer")), ("nodes", ("meshNodes", "meshNodesPer")), ("adv", ("meshAdverts", "meshAdvPer"))):
     p = mesh[mesh.index(f'data-meshpane="{pane}"'):]
@@ -8159,7 +8159,7 @@ c["bare"] = False
 assert MB.applies({"kind": "dm", "sender_key": "ab12", "text": "wx"}, c, {}) is None
 src = Path("webapp.py").read_text(); assert 'lang=c["lang"], bare=c["bare"],' in src
 PY
-(node - "$SRC/web/app.js" "$SRC/web/index.html" "$SRC/web/style.css" <<'JS') && ok "Dashboard: Datumsfelder beim Anlegen, Zeitraum und „Zeitraum vorbei“ in der Liste; Schreiben als Reiter „✎ Schreiben“ (nur mit verbundenem Node), Antworten/Direktnachricht öffnen ihn" || bad "Zeitraum/Schreiben-Reiter (Dashboard)"
+(node - "$SRC/web/app.js" "$SRC/web/index.html" "$SRC/web/style.css" <<'JS') && ok "Dashboard: Datumsfelder beim Anlegen, Zeitraum und „Zeitraum vorbei“ in der Liste; Schreiben als Reiter „✎ Senden“ (nur mit verbundenem Node), Antworten/Direktnachricht öffnen ihn" || bad "Zeitraum/Schreiben-Reiter (Dashboard)"
 const fs = require('fs'); const [js, html] = [2, 3].map(i => fs.readFileSync(process.argv[i], 'utf8'));
 for (const s of ['id="meshBotBare"', 'id="scDateFrom" type="date"', 'id="scDateTo" type="date"', 'data-meshtab="send" id="meshTabSendBtn" hidden', 'data-meshpane="send"']) if (!html.includes(s)) throw new Error(s);
 const tabs = html.indexOf('id="meshTabs"'), comp = html.indexOf('id="meshCompose"');
@@ -8167,6 +8167,86 @@ if (!(comp > tabs && html.lastIndexOf('data-meshpane="send"', comp) > tabs)) thr
 for (const s of ["bare: $('meshBotBare').checked", "$('meshBotBare').checked = !!c.bare", "date_from: $('scDateFrom').value", "function schedRange(r)", "ss.expired", "localStorage.setItem('mesh.tab', meshTab('send'))", "if (tab === 'send' && $('meshTabSendBtn').hidden) tab = 'msgs';"]) if (!js.includes(s)) throw new Error(s);
 if (js.includes("$('meshCompose').scrollIntoView")) throw new Error('springt noch');
 JS
+
+echo "== 203 SSTV-Wache auf 6 m, 2 m und 70 cm (FM oder SSB), Antwortbot ohne ! und !ping mit Position (1.8.151)"
+(cd bin && PYTHONPATH="$SRC/devtools/vendor:$SRC/devtools" timeout 300 python3 - <<'PY') && ok "FM-Bild (auch verstimmt) und SSB-Bild mit 2 kHz Stick-Ablage dekodiert, Rauschen ruhig; Bandplan 50.300/144.500/433.700 (auto); Stick mit Verstärkung statt Direktabtastung; Scanner ruft die Wache für Stick-Bänder" || bad "SSTV UKW"
+import json, shutil, tempfile
+from pathlib import Path
+import numpy as np
+from scipy.signal import resample_poly, hilbert
+from PIL import Image
+from pysstv.color import Robot36
+import narrow_sstv as N
+import devices as DV, sstv_watch as SW
+tmp = Path(tempfile.mkdtemp(prefix="hsp203_"))
+DV.RECDIR = tmp / "rec"; SW.REPORTS = tmp / "rep"
+au = np.array(list(Robot36(Image.fromarray(N.test_image(320, 240).astype(np.uint8)), 24000, 16).gen_samples()), float) / 32768
+au48 = resample_poly(au, 2, 1); R = 48000
+class Dev:
+    rate = R
+    def __init__(self, kind, dial):
+        self.kind, self.dial, self.pos = kind, dial, 0
+        rng = np.random.default_rng(1); self.z = 0.01 * (rng.standard_normal(R * 45) + 1j * rng.standard_normal(R * 45))
+    def tune(self, c):
+        if not self.kind:
+            return
+        n0 = R // 2; a = au48[: len(self.z) - n0]; t = np.arange(len(a)) / R; off = self.dial - c
+        s = (0.3 * np.exp(1j * 2 * np.pi * np.cumsum(off + 3000.0 * a / np.max(np.abs(a))) / R) if self.kind == "FM"
+             else 0.3 * hilbert(a) * np.exp(2j * np.pi * off * t))
+        self.z[n0:n0 + len(s)] += s
+    def capture(self, secs):
+        n = int(R * secs); z = self.z[self.pos:self.pos + n]; self.pos += n
+        return z.real.copy(), z.imag.copy()
+seg = {"id": "sstv", "mode": "sstv", "demod": "auto", "frequencies_hz": [144500000], "record_seconds": 38}
+try:
+    for kind, off in (("FM", 0), ("FM", 800), ("USB", 2200), ("USB", -1500), (None, 0)):
+        logs = []
+        h = SW.watch_sstv(Dev(kind, 144500000 + off), {"name": "2m"}, seg, {"sstv_probe_seconds": 4.0}, log=logs.append)
+        if kind is None:
+            assert h == [] and any("FM/USB: ruhig" in x for x in logs), logs
+            continue
+        assert len(h) == 1 and h[0]["sideband"] == kind and h[0]["note"] == "SSTV Robot 36", (kind, off, h, logs)
+        if kind == "USB":
+            assert abs(h[0]["rf_hz"] - (144500000 + off + 1900)) < 300, h[0]["rf_hz"]
+        assert any(("FM: Bild" if kind == "FM" else "MHz: Bild") in x for x in logs), logs
+finally:
+    shutil.rmtree(tmp, ignore_errors=True)
+d = json.loads((Path("..") / "config" / "scanner.default.json").read_text())
+ss = {r["name"]: next((x for x in r["segments"] if x["id"] == "sstv"), None) for r in d["ranges"]}
+for b, f in (("6m", 50300000), ("2m", 144500000), ("70cm", 433700000)):
+    assert ss[b] and ss[b]["frequencies_hz"] == [f] and ss[b]["demod"] == "auto", (b, ss[b])
+n = DV.RtlNarrowDevice.__new__(DV.RtlNarrowDevice)
+class R_: ds_flags = []; gain = 30
+n.rtl = R_(); assert n._tuner_flags() == ["-g", "30"]
+R_.ds_flags = ["-D", "2"]; assert n._tuner_flags() == ["-D", "2"]
+sc = Path("scanner.py").read_text()
+assert 'SW.watch_sstv(get_device("rtlvhf", ncfg), band, sg, ncfg)' in sc and 'dict(cfg, frequency_correction_ppm=0.0)' in sc
+assert 'return RtlNarrowDevice(cfg) if name == "rtlvhf" else RtlDevice(cfg)' in Path("devices.py").read_text()
+PY
+
+(cd bin && timeout 60 python3 - <<'PY') && ok "Antwortbot: „ohne !“ wirkt auch am Eingang des Webservers; !ping misst ab Companion-Position, sonst Room-Server, sonst Locator, sagt „Position fehlt“, Empfangszeit in Ortszeit" || bad "Antwortbot ohne ! / !ping-Position"
+from pathlib import Path
+import webapp as W, meshbot as MB
+src = Path("webapp.py").read_text()
+assert 'if not c["enabled"] or not MB.parse(data.get("text"), c["bare"]):' in src
+assert '"local": lambda t: __import__("timefmt").fmt(t, "%H:%M", st, m="local"),' in src
+st = {"my_locator": "JN59hh"}
+assert W._bot_home(st, {"self": {"lat": 49.5, "lon": 10.6}, "servers": [{"lat": 48.0, "lon": 11.0}]}) == (49.5, 10.6, "node")
+assert W._bot_home(st, {"self": {"lat": 0, "lon": 0}, "servers": [{"lat": 48.0, "lon": 11.0}]}) == (48.0, 11.0, "server")
+assert W._bot_home(st, {"self": {}, "servers": []})[2] == "grid" and W._bot_home({}, {"self": {}}) is None
+W.MESH.node_pos = lambda k: None
+assert W._bot_dist("ab", st, {"self": {"lat": 49.5, "lon": 10.6}}) == {"missing": True}
+W.MESH.node_pos = lambda k: (49.5, 11.6)
+d = W._bot_dist("ab", st, {"self": {"lat": 49.5, "lon": 10.6}})
+assert d["from"] == "node" and 70 <= d["km"] <= 75, d
+msg = {"sender": "DL1ABC", "kind": "dm", "sender_key": "ab", "rx": {"snr": 5, "rssi": -80, "hops": 0, "path": []}}
+t = MB.ping_text(msg, {"local": lambda x: "21:40 MEZ"}, grid="JN59hh", km={"missing": True})
+assert "Pi in JN59hh · km ? (deine Position fehlt)" in t and t.endswith("empfangen 21:40 MEZ"), t
+t = MB.ping_text(msg, {}, en=True, grid="JN59hh", km={"km": 72, "from": "node"})
+assert "Pi at JN59hh · 72 km" in t and t.endswith("z"), t
+c = MB.cfg({"mesh_bot": {"enabled": True, "bare": True, "commands": ["ping"]}})
+assert MB.applies({"kind": "dm", "sender_key": "ab", "text": "Ping"}, c, {}) == ("ping", {"to": "ab"})
+PY
 
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

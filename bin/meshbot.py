@@ -222,8 +222,14 @@ def ping_text(msg, p, en=False, now=None, grid="", km=None):
         parts.append(hop)
     elif msg.get("kind") == "dm" and rx.get("route") != "flood":
         parts.append(T("feste Route", "direct route"))
-    if grid:
-        parts.append(T("Pi in ", "Pi at ") + grid + (f" · {km} km" if km is not None else ""))
+    # Entfernung (1.8.151): km zum Absender – oder der Hinweis, dass sein Node keine Position ankündigt
+    d = km if isinstance(km, dict) else ({"km": km} if km is not None else {})
+    if grid or d:
+        parts.append(" · ".join(x for x in (
+            (T("Pi in ", "Pi at ") + grid) if grid else "",
+            f"{d['km']} km" if d.get("km") is not None else "",
+            T("km ? (deine Position fehlt)", "km ? (no position from you)")
+            if d.get("missing") else "") if x))
     if rx.get("route") == "flood" and hops:
         parts.append("Flood")
     ts = msg.get("sender_ts")
@@ -232,7 +238,12 @@ def ping_text(msg, p, en=False, now=None, grid="", km=None):
     # statt Unsinn zu senden (1.8.114: „47 s unterwegs“ bei direkter Verbindung)
     if ts is not None and 0 <= now - ts <= TRANSIT_MAX_S * (1 + (hops or 0)):
         parts.append(T(f"{round(now - ts)} s unterwegs", f"{round(now - ts)} s in transit"))
-    parts.append(T("empfangen ", "received ") + _hm(now))
+    loc = p.get("local")                                   # Ortszeit des Pi (1.8.151), sonst UTC
+    try:
+        when = loc(now) if loc else _hm(now)
+    except Exception:
+        when = _hm(now)
+    parts.append(T("empfangen ", "received ") + when)
     return " · ".join(parts)
 
 

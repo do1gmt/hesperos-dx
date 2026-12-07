@@ -39,7 +39,9 @@ shortwave.
 - Decoders: **FT8/FT4** (via [ft8_lib](https://github.com/kgoba/ft8_lib)), **CW**, **RTTY**,
   **APRS** and **POCSAG** (via multimon-ng), **SSTV** on shortwave (14.227–14.235, 21.337/21.340, 28.680 USB, 3.730/3.733 and 7.165/7.171 LSB,
   narrow MP-N modes on 10.132/10.144, 18.117 and 24.927 USB; every frequency of a band is watched, close ones share
-  one probe) – including images whose start was missed and stations that are off-frequency.
+  one probe) and on 6 m, 2 m and 70 cm with the RTL-SDR stick (50.300, 144.500, 433.700 – FM or SSB, told apart by the
+  signal; the stick records only a narrow 48 kHz window) – including images whose start was missed and stations that
+  are off-frequency.
   APRS is searched in every FM hit, not only on the APRS frequency (ISS digipeater, satellites, other countries).
 - Live listening with favourites (drop-down, stored on the Pi; the name is suggested as mode, name and frequency,
   e.g. "RTTY DWD Pinneberg 7.646 MHz"), waterfall (tap to tune), seek function,
@@ -882,7 +884,9 @@ message with the locator, the radio data (frequency in MHz, SF, bandwidth, CR, T
 `!ping` returns – without the node name, which the app already shows as the sender (e.g. `JN59hh · 869,618 SF8
 BW62,5 CR8 10dBm · !ping !status !sat !wetter !dx · !ping = SNR/RSSI/Weg/km`). Each command can be switched off.
 *Understand commands without !* (since 1.8.150, off by default) also answers a message that is only the command word
-(`ping`, `status?`), never a sentence that merely starts with it. It answers
+(`ping`, `status?`), never a sentence that merely starts with it. `!ping` measures the distance from the position set
+on the companion node (else a room server, else the locator), says when the sender announces no position, and gives
+the time received in the Pi's local time. It answers
 direct messages only, or in addition in channels you tick (up to 8; the answer always goes into the channel where
 it was asked). Public is never offered and never answered – everyone reads there. Answers are in
 the language chosen under *Language of the answers* (like the dashboard, German or English) with times in UTC; at most one answer per sender and command per minute and 10 in 10
