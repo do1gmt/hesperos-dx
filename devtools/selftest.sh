@@ -8048,5 +8048,16 @@ assert n20["frequencies_hz"] == [14227000, 14230000, 14233000, 14235000, 1424000
 assert n17 and n17["frequencies_hz"] == [18117000]
 PY
 
+echo "== 200 MeshCore-Reiterleisten farbig hinterlegt (1.8.148)"
+(python3 - "$SRC" <<'PY') && ok "Reiterleiste von Companion und Room-Server in Akzent-Tönung, aktiver Reiter gefüllt" || bad "Reiterleiste farbig"
+import re, sys
+from pathlib import Path
+w = Path(sys.argv[1]) / "web"
+css, js, html = (w / "style.css").read_text(), (w / "app.js").read_text(), (w / "index.html").read_text()
+assert re.search(r"\.mesh-tabs \{ background: color-mix\(in srgb, var\(--accent\)", css)
+assert re.search(r"\.mesh-tabs \.chip\.on \{ background: var\(--accent\); color: var\(--accent-ink\)", css)
+assert 'class="chips mesh-tabs"' in html and 'class="chips mesh-tabs sv-tabs"' in js
+PY
+
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

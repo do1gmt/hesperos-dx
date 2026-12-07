@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.8.148 – 2026-12-07
+
+- MeshCore: the tab rows of the companion and the room server cards have a coloured background now, and the
+  active tab is filled with the accent colour, so it is clear where the tabs are and which one is open.
+- Self-test 200.
+
 ## 1.8.147 – 2026-12-07
 
 - SSTV watch on all frequencies of an SSTV segment (before: only the first). Frequencies within 8 kHz share one
