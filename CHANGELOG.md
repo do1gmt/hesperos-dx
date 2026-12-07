@@ -1,5 +1,26 @@
 # Changelog
 
+## 1.8.136 – 2026-12-07
+
+Fewer SD card writes, step 3 (database):
+- Callsigns heard in Live are collected and written to the station list once a minute in one go, instead of once
+  per FT8 cycle (240 writes an hour during a continuous watch). Watchlist alerts still come at once; only the
+  *Stations heard* list shows a new callsign up to a minute later. When the web server stops (restart, update) the
+  collected callsigns are written first.
+- `scanner.db` connections of the frequent writers (web server, Live, MeshCore, scan, satellite pass, evaluation)
+  use `synchronous=NORMAL`: in WAL mode the card is only forced to write (fsync) at a checkpoint, not at every
+  change. The database stays intact on a power cut; at most the last few seconds are lost.
+
+Fixes:
+- *System → State → Raspberry Pi* no longer shows MAC addresses (Wi-Fi, cable, router access point) – they are not
+  even read any more.
+- English dashboard: the hints of the Wavelog and afu.tools cards, the mode badge of hits ("Carrier" instead of
+  "Dauerträger"), "connected/not connected" of the cable and Wi-Fi in *Raspberry Pi*, and the radio-weather summary
+  from afu.tools (known phrases translated; if an unknown German phrase is left, the line is hidden in English –
+  the numbers and the table say the same). In general, translations of text in front of a link or bold text no
+  longer fail because of a space at the edge.
+- Self-test 187.
+
 ## 1.8.135 – 2026-12-07
 
 Fewer SD card writes, step 2:

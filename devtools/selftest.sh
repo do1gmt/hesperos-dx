@@ -680,6 +680,8 @@ assert len(ev) == 1 and ev[0].get("img") and list(LD.REPORTS.glob("live_sstv_*.p
 LD.DB = Path(tempfile.mkdtemp()) / "t.db"
 d = LD.LiveDecoders(); d.running = False; d.freq_hz = 14_074_000
 d._heard([("DL1ABC", "JO31", -10.0, "CQ DL1ABC JO31", "FT8", 14_075_000), ("OE3XYZ", "JN88", None, "x", "APRS", 144_800_000)], time.time())
+assert not LD.DB.exists() or not sqlite3.connect(LD.DB).execute("SELECT name FROM sqlite_master WHERE name='heard'").fetchone()
+assert LD.flush_heard() == 2                                   # gesammelt, dann in einem Schreibvorgang (1.8.136)
 rows = sqlite3.connect(LD.DB).execute("SELECT call, mode, grid, peak_id < 0, info FROM heard").fetchall()
 assert {r[0] for r in rows} == {"DL1ABC", "OE3XYZ"} and all(r[3] for r in rows) and rows[0][4].startswith("Live:"), rows
 PY
@@ -1949,11 +1951,12 @@ assert not BK.auto_state().get("error") and not NT.is_active("auto_backup")
 js = (Path(sys.argv[1]) / "web" / "app.js").read_text()
 assert "showOld || (r.active && !r.acked)" in js
 PY
-(cd bin && python3 - <<'PY') && ok "System → Raspberry Pi: Schnittstellen mit MAC, Router, Namensserver (zwischengespeichert)" || bad "Netz-Angaben"
+(cd bin && python3 - <<'PY') && ok "System → Raspberry Pi: Schnittstellen ohne MAC-Adressen (ab 1.8.136), Router, Namensserver (zwischengespeichert)" || bad "Netz-Angaben"
+import json
 import sysmon as M
 n = M.network()
 assert {"ifaces", "gateway", "dns", "hostname"} <= set(n), n
-assert all({"name", "mac", "wifi"} <= set(f) for f in n["ifaces"])
+assert all({"name", "wifi"} <= set(f) and "mac" not in f and "bssid" not in f for f in n["ifaces"])
 assert M.net_details() is M.net_details()                  # 30 s zwischengespeichert
 PY
 grep -q '"/favicon.ico"' "$SRC/bin/webapp.py" && [ -s "$SRC/web/favicon.ico" ] && ok "favicon.ico vorhanden" || bad "favicon.ico"
@@ -3567,6 +3570,7 @@ dec = object.__new__(LD.LiveDecoders); dec.freq_hz = 7074000; dec.antenna = None
 rows = [("DL1ABC", "JO62", -12, "CQ DL1ABC JO62", "FT8", 7076000)]
 dec._heard(rows, 1795500000); dec._heard(rows, 1795500000)
 assert len(got) == 1 and got[0][0][0]["call"] == "DL1ABC" and got[0][1] == "40m", got
+LD.flush_heard()
 # Text der Meldung aus Live verweist auf die Stationsliste
 import notify as N
 out = []
@@ -7589,6 +7593,49 @@ t1 = os.stat(ep).st_mtime_ns; time.sleep(0.02); W.scan_estimate()
 assert os.stat(ep).st_mtime_ns == t1, "Schätzung ohne Änderung neu geschrieben"
 d = json.loads(ep.read_text()); d["t"] -= 90000; ep.write_text(json.dumps(d)); W.scan_estimate()
 assert json.loads(ep.read_text())["t"] > time.time() - 60
+PY
+
+echo "== 187 Datenbank: Rufzeichen aus Live gesammelt, fsync nur beim Checkpoint (1.8.136)"
+(cd bin && SRC="$SRC" timeout 90 python3 - <<'PY') && ok "Live-Rufzeichen sammeln (Meldung sofort, je Takt nur einmal), ein Schreibvorgang für viele Takte, nach einer Minute oder beim Beenden; synchronous=NORMAL bei den häufigen Schreibern" || bad "Datenbank-Schreiben"
+import os, signal, sqlite3, subprocess, sys, tempfile, time
+from pathlib import Path
+import live_decode as LD
+LD.DB = Path(tempfile.mkdtemp()) / "t.db"
+got = []
+LD.ON_CALLS[0] = lambda c, band, t: got.append([x["call"] for x in c])
+dec = object.__new__(LD.LiveDecoders); dec.freq_hz = 7074000; dec.antenna = None
+for i in range(8):                                            # 8 FT8-Takte, je 2 Rufzeichen, eines doppelt
+    dec._heard([("DL1AB%d" % i, "JO62", -12, "CQ", "FT8", 7076000), ("OE3XYZ", None, -5, "x", "FT8", 7075000),
+                ("OE3XYZ", None, -5, "x", "FT8", 7075000)], 1795500000 + 15 * i)
+assert len(got) == 8 and all(len(g) == 2 for g in got), got
+assert LD._HTIMER[0] is not None and len(LD._HBUF) == 16
+assert LD.flush_heard() == 16 and LD._HTIMER[0] is None and not LD._HBUF
+db = sqlite3.connect(LD.DB)
+assert db.execute("SELECT COUNT(*) FROM heard").fetchone()[0] == 16
+assert db.execute("SELECT n FROM station WHERE call='OE3XYZ'").fetchone()[0] == 8
+# Zeitgeber schreibt von selbst
+LD.HEARD_FLUSH_S = 0.3
+dec._heard([("DK9ZZ", None, 0, "x", "FT8", 7075000)], 1795600000)
+time.sleep(1.0)
+assert db.execute("SELECT COUNT(*) FROM heard WHERE call='DK9ZZ'").fetchone()[0] == 1
+# beim Stoppen des Webservers (SIGTERM) wird noch geschrieben
+src = open("webapp.py", encoding="utf-8").read()
+assert '__import__("live_decode").flush_heard()' in src and "_sig.signal(_sig.SIGTERM, _on_term)" in src
+code = ("import sys, os, signal, time; sys.path.insert(0, '.'); import live_decode as LD; from pathlib import Path; "
+        f"LD.DB = Path({str(LD.DB)!r}); "
+        "d = object.__new__(LD.LiveDecoders); d.freq_hz = 7074000; d.antenna = None; "
+        "d._heard([('DF0TERM', None, 0, 'x', 'FT8', 7075000)], 1795700000); "
+        "signal.signal(signal.SIGTERM, lambda s, f: (LD.flush_heard(), os._exit(0))); print('ready', flush=True); time.sleep(30)")
+p = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, text=True)
+assert p.stdout.readline().strip() == "ready"
+p.send_signal(signal.SIGTERM); p.wait(10)
+assert db.execute("SELECT COUNT(*) FROM heard WHERE call='DF0TERM'").fetchone()[0] == 1
+for f, needle in (("webapp.py", 'db.execute("PRAGMA synchronous=NORMAL")'), ("mesh.py", "PRAGMA synchronous=NORMAL"),
+                  ("scanner.py", "PRAGMA synchronous=NORMAL"), ("sat_pass.py", "PRAGMA synchronous=NORMAL"),
+                  ("analyze_recordings.py", "PRAGMA synchronous=NORMAL"), ("live_decode.py", "PRAGMA synchronous=NORMAL")):
+    assert needle in open(f, encoding="utf-8").read(), f
+import webapp as W
+assert W.db_connect().execute("PRAGMA synchronous").fetchone()[0] == 1
 PY
 
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt

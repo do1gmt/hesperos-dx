@@ -132,6 +132,7 @@ def ensure_tables(db):
 def _db():
     db = sqlite3.connect(DB, timeout=15)
     db.execute("PRAGMA busy_timeout=15000")
+    db.execute("PRAGMA synchronous=NORMAL")                  # fsync nur beim Checkpoint (1.8.136)
     return db
 
 

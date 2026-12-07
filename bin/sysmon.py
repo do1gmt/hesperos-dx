@@ -314,7 +314,8 @@ def net_details():
         pass
     for n in names:
         base = f"/sys/class/net/{n}"
-        d = {"name": n, "mac": (_read(f"{base}/address") or "").strip() or None,
+        # keine MAC-Adressen (auch nicht die des Routers) – sie gehören nicht aufs Dashboard (1.8.136)
+        d = {"name": n,
              "up": (_read(f"{base}/operstate") or "").strip() == "up", "ipv4": addrs.get(n, []),
              "wifi": os.path.isdir(f"{base}/wireless")}
         if not d["wifi"]:
@@ -327,7 +328,7 @@ def net_details():
                 fr = g(r"freq: (\d+(?:\.\d+)?)")
                 d.update(ssid=g(r"SSID: (.+)"), freq_mhz=round(float(fr)) if fr else None,
                          tx=g(r"tx bitrate: ([\d.]+ MBit/s)"), rx=g(r"rx bitrate: ([\d.]+ MBit/s)"),
-                         signal_dbm=int(g(r"signal: (-?\d+)")) if g(r"signal: (-?\d+)") else None, bssid=g(r"Connected to ([0-9a-f:]{17})"))
+                         signal_dbm=int(g(r"signal: (-?\d+)")) if g(r"signal: (-?\d+)") else None)
                 f = d.get("freq_mhz")
                 if f:
                     d["band"] = "2,4 GHz" if f < 3000 else "5 GHz" if f < 5950 else "6 GHz"

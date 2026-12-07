@@ -216,6 +216,72 @@ class StreamResampler:
 
 
 ON_CALLS = [None]        # Rückruf (calls, band, t) für neu gehörte Rufzeichen – das Dashboard prüft damit sofort
+HEARD_FLUSH_S = 60      # gehörte Rufzeichen aus Live: so lange gesammelt, dann in einem Schreibvorgang
+_HLOCK = threading.Lock()
+_HBUF, _HKEYS, _HTIMER = [], set(), [None]
+
+
+def _log_heard_error(e):
+    try:
+        from applog import log
+        log("WARN", "live", "live_heard_failed", error=f"{type(e).__name__}: {e}")
+    except Exception:
+        pass
+
+
+def _heard_timer():
+    """(unter _HLOCK) Schreiben in HEARD_FLUSH_S Sekunden vormerken, falls noch nicht geschehen."""
+    if _HTIMER[0] is None and _HBUF:
+        tm = threading.Timer(HEARD_FLUSH_S, flush_heard)
+        tm.daemon = True
+        _HTIMER[0] = tm
+        tm.start()
+
+
+def flush_heard():
+    """Gesammelte Rufzeichen in die Tabellen heard und station schreiben – ein Schreibvorgang für alle."""
+    with _HLOCK:
+        rows = list(_HBUF)
+        _HBUF.clear()
+        _HKEYS.clear()
+        if _HTIMER[0] is not None:
+            _HTIMER[0].cancel()
+            _HTIMER[0] = None
+    if not rows:
+        return 0
+    import sqlite3
+    try:
+        db = sqlite3.connect(DB, timeout=10)
+        try:
+            db.execute("PRAGMA synchronous=NORMAL")
+            db.execute("""CREATE TABLE IF NOT EXISTS heard (
+                id INTEGER PRIMARY KEY, peak_id INTEGER, time TEXT, call TEXT, band TEXT, freq_hz REAL,
+                mode TEXT, grid TEXT, snr REAL, info TEXT, UNIQUE(peak_id, call))""")   # wie stations.py
+            if "antenna" not in {r[1] for r in db.execute("PRAGMA table_info(heard)")}:
+                db.execute("ALTER TABLE heard ADD COLUMN antenna TEXT")
+            import stations as ST
+            db.execute("CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT)")
+            db.execute("""CREATE TABLE IF NOT EXISTS station (call TEXT PRIMARY KEY, first TEXT, last TEXT,
+                n INTEGER, bands TEXT, modes TEXT, best_snr REAL, grid TEXT, lat REAL, lon REAL)""")
+            if "grids" not in {r[1] for r in db.execute("PRAGMA table_info(station)")}:
+                db.execute("ALTER TABLE station ADD COLUMN grids TEXT")
+            for pid, ts, call, band, fq, typ, grid, snr, info, ant in rows:
+                cur = db.execute("""INSERT OR IGNORE INTO heard (peak_id, time, call, band, freq_hz, mode, grid, snr, info, antenna)
+                              VALUES (?,?,?,?,?,?,?,?,?,?)""", (pid, ts, call, band, fq, typ, grid, snr, info, ant))
+                if cur.rowcount == 1:
+                    try:
+                        ST.upsert_station(db, call, ts, band, typ, grid, snr)
+                    except Exception:
+                        pass
+            db.commit()
+        finally:
+            db.close()
+    except Exception as e:
+        _log_heard_error(e)
+        return 0
+    return len(rows)
+
+
                          # den Rufzeichen-Alarm der Beobachtungsliste (1.8.30); calls: [{call, grid, mode, snr, f}]
 
 
@@ -274,6 +340,7 @@ class LiveDecoders:
         self.running = False
         self._stop_mm()
         self.record(False)
+        flush_heard()                                          # Gesammeltes nicht liegen lassen
 
     # ---------------- Ergebnisse
     def _add(self, typ, text, **kw):
@@ -467,49 +534,30 @@ class LiveDecoders:
 
     # ---------------- Stationsliste (Tabelle heard): peak_id negativ = aus Live (ein Eintrag je Takt/Paket)
     def _heard(self, rows, t):
+        """Gehörte Rufzeichen merken – gesammelt und höchstens einmal pro Minute in die Datenbank (1.8.136; vorher
+        ein Schreibvorgang je FT8-Takt, bei Dauerwache 240 pro Stunde). Neu ist ein Rufzeichen je Takt; die Meldung
+        (Beobachtungsliste) kommt sofort, nur die Stationsliste zeigt es bis zu einer Minute später."""
         if not rows:
             return
-        import sqlite3
         from datetime import datetime, timezone
         ts = datetime.fromtimestamp(t, timezone.utc).isoformat(timespec="seconds")
         band = band_of(self.freq_hz)
-        try:
-            db = sqlite3.connect(DB, timeout=10)
+        fresh = []
+        with _HLOCK:
+            for call, grid, snr, text, typ, f in rows:
+                k = (-int(t), call)
+                if k in _HKEYS:
+                    continue
+                _HKEYS.add(k)
+                fq = float(f or self.freq_hz)
+                _HBUF.append((k[0], ts, call, band, fq, typ, grid, snr, ("Live: " + str(text or ""))[:200], self.antenna))
+                fresh.append({"call": call, "grid": grid, "mode": typ, "snr": snr, "f": fq})
+            _heard_timer()
+        if fresh and ON_CALLS[0]:
             try:
-                db.execute("""CREATE TABLE IF NOT EXISTS heard (
-                    id INTEGER PRIMARY KEY, peak_id INTEGER, time TEXT, call TEXT, band TEXT, freq_hz REAL,
-                    mode TEXT, grid TEXT, snr REAL, info TEXT, UNIQUE(peak_id, call))""")   # wie stations.py
-                if "antenna" not in {r[1] for r in db.execute("PRAGMA table_info(heard)")}:
-                    db.execute("ALTER TABLE heard ADD COLUMN antenna TEXT")
-                fresh = []
-                for call, grid, snr, text, typ, f in rows:
-                    cur = db.execute("""INSERT OR IGNORE INTO heard (peak_id, time, call, band, freq_hz, mode, grid, snr, info, antenna)
-                                  VALUES (?,?,?,?,?,?,?,?,?,?)""",
-                               (-int(t), ts, call, band, float(f or self.freq_hz), typ, grid, snr,
-                                ("Live: " + str(text or ""))[:200], self.antenna))
-                    if cur.rowcount == 1:
-                        fresh.append({"call": call, "grid": grid, "mode": typ, "snr": snr, "f": float(f or self.freq_hz)})
-                        try:
-                            import stations as ST
-                            db.execute("CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT)")
-                            db.execute("""CREATE TABLE IF NOT EXISTS station (call TEXT PRIMARY KEY, first TEXT, last TEXT,
-                                n INTEGER, bands TEXT, modes TEXT, best_snr REAL, grid TEXT, lat REAL, lon REAL)""")
-                            if "grids" not in {r[1] for r in db.execute("PRAGMA table_info(station)")}:
-                                db.execute("ALTER TABLE station ADD COLUMN grids TEXT")
-                            ST.upsert_station(db, call, ts, band, typ, grid, snr)
-                        except Exception:
-                            pass
-                db.commit()
-            finally:
-                db.close()
-            if fresh and ON_CALLS[0]:
                 ON_CALLS[0](fresh, band, t)
-        except Exception as e:
-            try:
-                from applog import log
-                log("WARN", "live", "live_heard_failed", error=f"{type(e).__name__}: {e}")
-            except Exception:
-                pass
+            except Exception as e:
+                _log_heard_error(e)
 
     # ---------------- CW / RTTY (Abschnitte) und SSTV (wachsendes Bild)
     def _block_feed(self, t, x):

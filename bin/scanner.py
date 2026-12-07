@@ -1315,6 +1315,7 @@ def open_database():
     db = sqlite3.connect(DB_FILE)
 
     db.execute("PRAGMA journal_mode=WAL")
+    db.execute("PRAGMA synchronous=NORMAL")                  # fsync nur beim Checkpoint (1.8.136)
 
     db.execute("""
         CREATE TABLE IF NOT EXISTS scan (

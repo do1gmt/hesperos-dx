@@ -130,6 +130,7 @@ def make_spectrum(z, rate, rf_center, rf_hit, outfile):
 
 
 db = sqlite3.connect(DB)
+db.execute("PRAGMA synchronous=NORMAL")                      # fsync nur beim Checkpoint (1.8.136)
 
 rows = db.execute("""
 SELECT

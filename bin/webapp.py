@@ -108,6 +108,9 @@ def write_json(path, data):
 def db_connect():
     db = sqlite3.connect(DB, timeout=10)
     db.row_factory = sqlite3.Row
+    # WAL mit synchronous=NORMAL: nicht bei jedem Schreiben auf die Karte zwingen (fsync), nur beim Checkpoint –
+    # die Datenbank bleibt auch bei Stromausfall heil, verloren gehen höchstens die letzten Sekunden (1.8.136)
+    db.execute("PRAGMA synchronous=NORMAL")
     return db
 
 
@@ -5376,6 +5379,18 @@ def main():
         _LDC.ON_CALLS[0] = live_call_alert
     except Exception as e:
         APPLOG.log("WARN", "watch", "live_alert_failed", error=f"{type(e).__name__}: {e}")
+    import signal as _sig
+
+    def _on_term(signum, frame):
+        # beim Stoppen (Neustart, Update): gesammelte Rufzeichen aus Live noch schreiben, dann beenden wie bisher
+        try:
+            __import__("live_decode").flush_heard()
+        finally:
+            os._exit(0)
+    try:
+        _sig.signal(_sig.SIGTERM, _on_term)
+    except ValueError:                                 # nicht im Hauptfaden gestartet (Tests)
+        pass
     try:                                                     # wer schreibt welche Datei? (Diagnose: io_files.txt)
         import writewatch
         writewatch.start()

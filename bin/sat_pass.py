@@ -168,6 +168,7 @@ def remember_interference(rf_hz, sat_name):
     try:
         db = sqlite3.connect(DB)
         db.execute("PRAGMA busy_timeout=5000")
+        db.execute("PRAGMA synchronous=NORMAL")                  # fsync nur beim Checkpoint (1.8.136)
         db.execute("""CREATE TABLE IF NOT EXISTS interference (id INTEGER PRIMARY KEY, band TEXT, rf_hz REAL,
             first TEXT, last TEXT, n INTEGER, source TEXT, ignored INTEGER DEFAULT 0)""")
         now = datetime.now(timezone.utc).isoformat(timespec="seconds")
@@ -189,6 +190,7 @@ def db_save(sat, hits, antenna=None):
         return 0
     db = sqlite3.connect(DB)
     db.execute("PRAGMA busy_timeout=5000")
+    db.execute("PRAGMA synchronous=NORMAL")                  # fsync nur beim Checkpoint (1.8.136)
     # frische Installation: Tabellen anlegen (sonst macht das erst der Webserver bzw. der erste Scan)
     db.execute("""CREATE TABLE IF NOT EXISTS scan (id INTEGER PRIMARY KEY, time TEXT NOT NULL, band TEXT NOT NULL,
         center_hz INTEGER NOT NULL, noise_db REAL NOT NULL, rms_i REAL NOT NULL, rms_q REAL NOT NULL)""")

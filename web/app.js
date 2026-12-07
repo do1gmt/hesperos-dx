@@ -972,7 +972,7 @@
   $('statNew').closest('.stat').addEventListener('click', () => setLastFilter(!filter.last));
 
   function badges(h) {
-    return `<span class="badge badge-band">${h.band}</span>${h.device === 'rtlsdr' ? `<span class="badge badge-device">${esc(devName('rtlsdr'))}</span>` : ''}<span class="badge badge-mode px ${h.mode}">${h.mode_label}${h.sideband ? ' ' + h.sideband : ''}</span>${h.audio === 'ton' ? '<span class="badge badge-audio">🔊 Ton</span>' : h.audio === 'traeger' ? '<span class="badge badge-quiet">nur Träger</span>' : ''}${h.is_new ? '<span class="badge badge-new">neu</span>' : ''}${h.protected ? '<span class="badge badge-prot">★ geschützt</span>' : ''}${h.watch ? `<span class="badge badge-watch px" title="Beobachtungsliste">🔔 ${esc(h.watch)}</span>` : ''}${(h.decodes || []).filter(d => d.ps).map(d => `<span class="badge badge-rds px" title="RDS-Sendername">📻 ${esc(d.ps)}</span>`).join('')}${h.interference ? '<span class="badge badge-interf" title="Gelernte Störlinie – siehe Stationen → Störlinien">⚡ Störlinie</span>' : ''}${h.repeater ? `<span class="badge badge-watch px no-i18n" title="Relais (afu.tools)">📡 ${esc(h.repeater.call)}</span>` : ''}${h.xota ? xoBadge(h.xota, true) : ''}${h.rare ? `<span class="badge dx-stufe dx-${esc(h.rare.stufe)} no-i18n" title="${esc((EN ? 'currently spotted as rare (afu.tools): ' : 'gerade selten gespottet (afu.tools): ') + (h.rare.entitaet || ''))}">🔥 ${esc(h.rare.call)}</span>` : ''}`;
+    return `<span class="badge badge-band">${h.band}</span>${h.device === 'rtlsdr' ? `<span class="badge badge-device">${esc(devName('rtlsdr'))}</span>` : ''}<span class="badge badge-mode px ${h.mode}">${esc(I18N.t(h.mode_label || ''))}${h.sideband ? ' ' + h.sideband : ''}</span>${h.audio === 'ton' ? '<span class="badge badge-audio">🔊 Ton</span>' : h.audio === 'traeger' ? '<span class="badge badge-quiet">nur Träger</span>' : ''}${h.is_new ? '<span class="badge badge-new">neu</span>' : ''}${h.protected ? '<span class="badge badge-prot">★ geschützt</span>' : ''}${h.watch ? `<span class="badge badge-watch px" title="Beobachtungsliste">🔔 ${esc(h.watch)}</span>` : ''}${(h.decodes || []).filter(d => d.ps).map(d => `<span class="badge badge-rds px" title="RDS-Sendername">📻 ${esc(d.ps)}</span>`).join('')}${h.interference ? '<span class="badge badge-interf" title="Gelernte Störlinie – siehe Stationen → Störlinien">⚡ Störlinie</span>' : ''}${h.repeater ? `<span class="badge badge-watch px no-i18n" title="Relais (afu.tools)">📡 ${esc(h.repeater.call)}</span>` : ''}${h.xota ? xoBadge(h.xota, true) : ''}${h.rare ? `<span class="badge dx-stufe dx-${esc(h.rare.stufe)} no-i18n" title="${esc((EN ? 'currently spotted as rare (afu.tools): ' : 'gerade selten gespottet (afu.tools): ') + (h.rare.entitaet || ''))}">🔥 ${esc(h.rare.call)}</span>` : ''}`;
   }
   function buildCard(h) {
     const el = document.createElement('article'); el.className = 'hit'; el.dataset.id = h.id;
@@ -2436,6 +2436,20 @@
   // loadWx = WSJT-X-Weitergabe)
   const WXQ = { gut: ['good', 'wx-good'], mittel: ['fair', 'wx-fair'], schlecht: ['poor', 'wx-poor'], zu: ['closed', 'wx-closed'] };
   const wxCell = v => v ? `<span class="wx-q ${WXQ[v][1]}">${EN ? WXQ[v][0] : v}</span>` : '–';
+  // Lagetext des Funkwetters kommt von afu.tools auf Deutsch: bekannte Satzteile übersetzen; bleibt etwas
+  // Deutsches übrig, auf Englisch weglassen (die Zahlen und die Tabelle darunter sagen dasselbe)
+  function lageEN(s) {
+    const R = [[/Stark gestörtes Magnetfeld/g, 'Strongly disturbed magnetic field'], [/Leicht gestörtes Magnetfeld/g, 'Slightly disturbed magnetic field'],
+               [/Gestörtes Magnetfeld/g, 'Disturbed magnetic field'], [/Unruhiges Magnetfeld/g, 'Unsettled magnetic field'],
+               [/Ruhiges Magnetfeld/g, 'Quiet magnetic field'], [/Geomagnetischer Sturm/g, 'Geomagnetic storm'], [/Solarflux/g, 'solar flux'],
+               [/Tagsüber gehen (\d+) bis (\d+) m gut/g, 'by day $1 to $2 m are good'], [/Tagsüber geht (\d+) m gut/g, 'by day $1 m is good'],
+               [/nachts (\d+) bis (\d+) m/g, 'at night $1 to $2 m'], [/nachts (\d+) m/g, 'at night $1 m']];
+    let r = String(s);
+    for (const [re, rep] of R) r = r.replace(re, rep);
+    r = r.replace(/(^|\. )([a-z])/g, (m, a, b) => a + b.toUpperCase());
+    return /[äöüßÄÖÜ]|\b(und|gehen|geht|nachts|tagsüber|Tagsüber|gut|schlecht|kaum|offen|zu|bei|mit|ist|sind)\b/.test(r) ? '' : r;
+  }
+
   async function loadRadioWx() {
     let d; try { d = await api('/api/afutools/wx'); } catch (e) { return; }
     $('panel-wx').hidden = !d.on || !d.head;
@@ -2450,7 +2464,7 @@
       [esc(h.xray || '–'), EN ? 'X-ray' : 'Röntgen'], [esc(h.rauschen || '–'), EN ? 'noise' : 'Rauschen'],
       [h.tag_dl ? (EN ? 'day' : 'Tag') : (EN ? 'night' : 'Nacht'), EN ? 'in DL' : 'in DL']]
       .map(([v, l]) => `<div class="stat"><b>${v}</b><span>${l}</span></div>`).join('');
-    $('rwLage').textContent = d.lage ? I18N.t(d.lage) : '';
+    $('rwLage').textContent = d.lage ? (EN ? lageEN(d.lage) : d.lage) : '';
     const o = d.open || {}, m = o.matrix || {};
     $('rwOpenAge').textContent = o.stand ? `(${EN ? 'last' : 'letzte'} ${o.minuten} min, ${o.sender} ${EN ? 'senders' : 'Sender'})` : '';
     const rows = (d.bands || []).map(b => b.band);
@@ -5417,11 +5431,10 @@
     for (const f of n.ifaces || []) {
       if (f.wifi) {
         const det = f.ssid ? [`„${f.ssid}“`, f.band && f.channel ? `${EN ? String(f.band).replace(',', '.') : f.band}, ${EN ? 'channel' : 'Kanal'} ${f.channel}` : f.band, f.signal_dbm != null ? `${f.signal_dbm} dBm` : null,
-                              f.tx ? `${f.tx.replace(' MBit/s', '')} MBit/s` : null].filter(Boolean).join(' · ') : 'nicht verbunden';
-        kv.push([`WLAN (${f.name})`, det], [`MAC WLAN`, f.mac]);
-        if (f.bssid) kv.push(['Router-Zugangspunkt', f.bssid]);
+                              f.tx ? `${f.tx.replace(' MBit/s', '')} MBit/s` : null].filter(Boolean).join(' · ') : (EN ? 'not connected' : 'nicht verbunden');
+        kv.push([`WLAN (${f.name})`, det]);
       } else {
-        kv.push([`Kabel (${f.name})`, f.ipv4 && f.ipv4.length ? `verbunden${f.speed_mbit ? ' · ' + f.speed_mbit + ' MBit/s' : ''}` : 'nicht verbunden'], [`MAC Kabel`, f.mac]);
+        kv.push([`Kabel (${f.name})`, f.ipv4 && f.ipv4.length ? `${EN ? 'connected' : 'verbunden'}${f.speed_mbit ? ' · ' + f.speed_mbit + ' MBit/s' : ''}` : (EN ? 'not connected' : 'nicht verbunden')]);
       }
     }
     kv.push(['läuft seit', s.uptime_h != null ? fmtUp(s.uptime_h) : null]);
