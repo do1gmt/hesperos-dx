@@ -5,9 +5,19 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
 <title>Hesperos DX · Ham Radio Watch</title>
-<link rel="stylesheet" href="/static/style.css">
-<script src="/static/prefs.js"></script>
-<script src="/static/theme.js"></script>
+<script>
+/* 1.8.146: Kommt Stylesheet oder ein Skript nicht an (Webserver startet gerade neu, z. B. nach einem Update),
+   die Seite nach 3 s neu laden – höchstens 5-mal hintereinander, dann bleibt sie stehen */
+window.hspRetry = function () {
+  if (window.__hspRetrying) return; window.__hspRetrying = true;
+  var n = 0; try { n = +(sessionStorage.getItem('hsp-retry') || 0); sessionStorage.setItem('hsp-retry', n + 1); } catch (e) { }
+  if (n < 5) setTimeout(function () { location.reload(); }, 3000);
+};
+window.addEventListener('load', function () { setTimeout(function () { try { sessionStorage.removeItem('hsp-retry'); } catch (e) { } }, 15000); });
+</script>
+<link rel="stylesheet" href="/static/style.css" onerror="hspRetry()">
+<script src="/static/prefs.js" onerror="hspRetry()"></script>
+<script src="/static/theme.js" onerror="hspRetry()"></script>
 <link rel="icon" href="/favicon.ico" sizes="48x48">
 <link rel="icon" type="image/svg+xml" href="/static/icon.svg">
 <link rel="apple-touch-icon" href="/static/icon-180.png">
@@ -1301,8 +1311,8 @@
   <div class="track-view" id="trackMap" hidden><div id="trackLeaflet"></div><p class="hint" id="trackMapNote">Kartenhintergrund: OpenStreetMap (braucht Internet im Browser). Der Kreis um den Satelliten zeigt, wo man ihn gerade hören kann.</p></div>
   <p class="hint">Himmel: Mitte = senkrecht über dir, Rand = Horizont, Ringe bei 30° und 60°. Die Linie ist der Weg über den Himmel, der Punkt die aktuelle Stelle.</p>
 </aside>
-<script src="/static/i18n.js"></script>
-<script src="/static/app.js"></script>
-<script src="/static/layout.js"></script>
+<script src="/static/i18n.js" onerror="hspRetry()"></script>
+<script src="/static/app.js" onerror="hspRetry()"></script>
+<script src="/static/layout.js" onerror="hspRetry()"></script>
 </body>
 </html>

@@ -52,6 +52,10 @@ SCANNER_CONFIG = BASE / "config" / "scanner.json"
 TRIGGER = BASE / "data" / "scan_now.trigger"
 import rundir as RD                              # Laufzeit-Dateien im RAM
 STATUSFILE = RD.status_file()
+try:                                                       # Version beim Start dieses Prozesses (1.8.146)
+    RUN_VERSION = (BASE / "VERSION").read_text().strip()
+except OSError:
+    RUN_VERSION = ""
 LOCKFILE = BASE / "data" / "scan.lock"
 DB = BASE / "data" / "scanner.db"
 
@@ -404,7 +408,7 @@ def load_settings():
         "antennas": antennas_effective(),
         "rtl_caps": (_main_stick() or {}).get("caps"),
         "rtl_serial": (_main_stick() or {}).get("serial"),
-        "version": (BASE / "VERSION").read_text().strip() if (BASE / "VERSION").exists() else "?",
+        "version": RUN_VERSION or "?",                    # Version dieses laufenden Webservers (1.8.146)
         "live_state": live_state(),
         "follow": {k: scanner_config().get(k) for k in FOLLOW_KEYS},
         "hf_device": {"label": (scanner_config().get("device_labels") or {}).get("pmsdr", ""),
@@ -3735,7 +3739,7 @@ class Handler(BaseHTTPRequestHandler):
                 html = html.replace("<head>", f'<head>\n  <meta name="hsp-version" content="{ver}">', 1)
                 try:                                     # Einstellungen der Oberfläche je Profil (web/prefs.js)
                     import uiprefs as UIP
-                    html = html.replace('<script src="/static/prefs.js">', UIP.script_tag() + '\n<script src="/static/prefs.js">', 1)
+                    html = html.replace('<script src="/static/prefs.js"', UIP.script_tag() + '\n<script src="/static/prefs.js"', 1)
                 except Exception as e:
                     APPLOG.log("WARN", "webapp", "ui_prefs_failed", error=f"{type(e).__name__}: {e}")
                 data = html.encode("utf-8")
@@ -3756,10 +3760,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_file(REPORTS / name, download_name=name if qs.get("dl") else None)
             if path == "/api/status":
                 st_ = load_status()
-                try:                                     # Version des Servers: nach einem Update lädt sich die Seite neu
-                    st_["version"] = (BASE / "VERSION").read_text().strip()
-                except OSError:
-                    pass
+                # Version, mit der dieser Webserver gestartet ist (1.8.146) – nicht die Datei: nach dem Einspielen
+                # liegt die neue VERSION schon da, während noch der alte Server läuft; lud die Seite dann neu, kam
+                # sie mitten im Neustart ohne Stylesheet und Skript an
+                if RUN_VERSION:
+                    st_["version"] = RUN_VERSION
                 st_["mesh_board"] = MESH.board_latest()      # neuer Beitrag am schwarzen Brett → Hervorhebung/Hinweis
                 try:
                     import powerhold as PH

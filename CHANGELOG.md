@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.8.146 – 2026-12-07
+
+- Fix: after an update the dashboard could stay as bare text ("Verbinde …", no colours, nothing works). The new
+  `VERSION` file is on the card while the old web server still runs; the page saw the new number, reloaded after
+  2.5 s and hit the web server in the middle of its restart – the page came, stylesheet and scripts did not. More
+  likely on a fast Pi (Pi 5). Now the status reports the version the running web server started with, so the page
+  only reloads once the new server answers. In addition, if the stylesheet or a script does not arrive, the page
+  reloads itself after 3 s (at most 5 times in a row).
+- Self-test 198.
+
 ## 1.8.145 – 2026-12-07
 
 Profiles in *Bands & modes*, step 1 of 2:

@@ -1751,7 +1751,7 @@ assert not toks - set(re.findall(r"--([a-z0-9-]+):", auto))
 rest = re.sub(r":root[^{]*\{.*?\}", "", css, flags=re.S)
 for bad in ("rgba(15,22,32,.9", "#0a0f16", "#2b1d00", "#a78bfa"):
     assert bad not in rest, bad
-assert '<script src="/static/theme.js"></script>' in html and '<script src="/static/theme.js"></script>' in (w / "login.html").read_text()
+assert '<script src="/static/theme.js" onerror="hspRetry()"></script>' in html and '<script src="/static/theme.js"></script>' in (w / "login.html").read_text()   # 1.8.146: mit Nachladen
 PY
 (node - "$SRC/web/theme.js" <<'JS') && ok "Design je Browser: Wahl bleibt, Unsinn wird „Automatisch“, gesperrter Speicher stört nicht" || bad "Design-Umschalter"
 const src = require('fs').readFileSync(process.argv[2], 'utf8');
@@ -1784,7 +1784,7 @@ ids = [re.search(r'id="([^"]+)"', t) for t in tags]
 assert all(ids), [t for t, i in zip(tags, ids) if not i]
 ids = [i.group(1) for i in ids]
 assert len(ids) == len(set(ids)), "doppelte Kennung"
-assert '<script src="/static/layout.js"></script>' in html and 'id="layoutReset"' in html
+assert '<script src="/static/layout.js" onerror="hspRetry()"></script>' in html and 'id="layoutReset"' in html
 for k in ("pointerdown", "window.addEventListener('pointermove'", "localStorage", "ArrowUp", "layoutchange"):
     assert k in js, k
 PY
@@ -3051,8 +3051,8 @@ srv = W._Server(("127.0.0.1", 0), W.Handler); threading.Thread(target=srv.serve_
 op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 base = f"http://127.0.0.1:{srv.server_address[1]}"
 html = op.open(base + "/", timeout=30).read().decode()
-i, j, k = html.index("window.HSP_PREFS="), html.index('<script src="/static/prefs.js">'), html.index('<script src="/static/theme.js">')
-assert i < j < k and html.index('<script src="/static/i18n.js">') > k
+i, j, k = html.index("window.HSP_PREFS="), html.index('<script src="/static/prefs.js"'), html.index('<script src="/static/theme.js"')
+assert i < j < k and html.index('<script src="/static/i18n.js"') > k
 req = urllib.request.Request(base + "/api/ui-prefs", data=json.dumps({"profile": "handy", "set": {"liveVol": "40"}}).encode(),
                              headers={"Content-Type": "application/json"})
 assert json.load(op.open(req, timeout=30))["profile"] == {"theme": "night", "liveVol": "40"}
@@ -7955,6 +7955,33 @@ except ValueError:
     pass
 src = open("webapp.py", encoding="utf-8").read()
 assert 'if path == "/api/band-profiles":' in src
+PY
+
+echo "== 198 Nach dem Update: Neuladen erst mit dem neuen Webserver, fehlende Dateien laden nach (1.8.146)"
+(cd bin && SRC="$SRC" timeout 60 python3 - <<'PY') && ok "Status meldet die Version des laufenden Webservers (nicht die Datei); Stylesheet und Skripte laden bei Fehler die Seite nach 3 s neu, höchstens 5-mal" || bad "Neuladen nach Update"
+import json, os, re, threading, urllib.request
+from pathlib import Path
+BASE = Path("..").resolve(); vf = BASE / "VERSION"
+old = vf.read_text() if vf.exists() else None
+vf.write_text("1.8.146\n")                                     # so startet der Webserver
+import webapp as W
+assert W.RUN_VERSION == "1.8.146"
+W.WEB = Path(os.environ["SRC"]) / "web"                         # die Kopie des Selbsttests hat kein web/
+srv = W._Server(("127.0.0.1", 0), W.Handler); threading.Thread(target=srv.serve_forever, daemon=True).start()
+try:
+    vf.write_text("9.9.999\n")                                  # neue Datei, alter Server
+    st = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{srv.server_address[1]}/api/status").read())
+    assert st["version"] == W.RUN_VERSION and st["version"] != "9.9.999", st.get("version")
+    html = urllib.request.urlopen(f"http://127.0.0.1:{srv.server_address[1]}/").read().decode()
+    assert "window.HSP_PREFS=" in html                          # Ansicht-Profil wird weiter eingesetzt
+finally:
+    vf.write_text(old) if old is not None else vf.unlink(); srv.shutdown()
+src = open(os.environ["SRC"] + "/web/index.html", encoding="utf-8").read()
+for f in ('<link rel="stylesheet" href="/static/style.css" onerror="hspRetry()">', '/static/prefs.js" onerror="hspRetry()"',
+          '/static/theme.js" onerror="hspRetry()"', '/static/i18n.js" onerror="hspRetry()"', '/static/app.js" onerror="hspRetry()"',
+          '/static/layout.js" onerror="hspRetry()"'):
+    assert f in src, f
+assert src.index("window.hspRetry = function") < src.index('rel="stylesheet"') and "if (n < 5)" in src
 PY
 
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
