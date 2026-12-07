@@ -7514,5 +7514,44 @@ js = open(src + "/web/app.js", encoding="utf-8").read(); css = open(src + "/web/
 assert "p.never ? ' sat-never' : ''" in js and "prio-never" in js and "tr.sat-never td { opacity: .38; }" in css
 PY
 
+echo "== 185 Weniger Schreibzugriffe: Zugriffsprotokoll nur Fehler, Ansicht-Profil nur bei Änderung, WLAN-Liste nicht jede Minute (1.8.134)"
+(cd bin && SRC="$SRC" timeout 60 python3 - <<'PY') && ok "erfolgreiche Anfragen nicht im Journal, Fehler schon; gleiches Profil wird nicht neu geschrieben; Browser schickt gleiche Werte nicht; Verbindungsliste nur beim WLAN-Wechsel" || bad "Schreibzugriffe"
+import io, os, sys, time
+import webapp as W, uiprefs as U, netheal as NH
+class H(W.Handler):
+    def __init__(self):
+        self.requestline = "GET /api/hits HTTP/1.1"; self.client_address = ("127.0.0.1", 1)
+    def address_string(self): return "x"
+buf = io.StringIO(); old = sys.stderr; sys.stderr = buf
+try:
+    h = H(); h.log_request(200, 123); h.log_request(304); h.log_request(404, 9); h.log_request(500)
+finally:
+    sys.stderr = old
+out = buf.getvalue().splitlines()
+assert len(out) == 2 and " 404 " in out[0] and " 500 " in out[1], out
+U.update("pc", set_={"theme": "dark"})
+t0 = os.stat(U.FILE).st_mtime_ns; time.sleep(0.05)
+os.utime(U.FILE, ns=(t0 - 10**9, t0 - 10**9)); t1 = os.stat(U.FILE).st_mtime_ns
+U.update("pc", set_={"theme": "dark"})
+assert os.stat(U.FILE).st_mtime_ns == t1, "unverändert neu geschrieben"
+U.update("pc", set_={"theme": "light"})
+assert os.stat(U.FILE).st_mtime_ns != t1
+js = open(os.environ["SRC"] + "/web/prefs.js", encoding="utf-8").read()
+assert "mine[k] === String(v))) return;" in js
+calls = []
+NH.networks = lambda: calls.append(1) or [{"name": "Heim", "ssid": "Heim", "prio": 0, "active": True, "fallback": False}]
+w = {}
+for i in range(30):
+    NH._back_to_main(w, {"ssid": "Heim"}, 1000 + i * 60)
+assert len(calls) == 1, calls
+NH.networks = lambda: calls.append(1) or [{"name": "hsp-Handy", "ssid": "Handy", "prio": -10, "active": True, "fallback": True},
+                                          {"name": "Heim", "ssid": "Heim", "prio": 0, "active": False, "fallback": False}]
+NH.scan = lambda: []
+NH._back_to_main(w, {"ssid": "Handy"}, 5000)
+assert len(calls) == 2 and "main_ssid" not in w and w["main_try"] == 5000
+NH._back_to_main(w, {"ssid": "Handy"}, 5060)
+assert len(calls) == 2
+PY
+
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

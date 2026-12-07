@@ -3507,6 +3507,16 @@ class Handler(BaseHTTPRequestHandler):
         finally:
             _INFLIGHT.pop(threading.get_ident(), None)
 
+    def log_request(self, code="-", size="-"):
+        # Zugriffsprotokoll nur für Fehler (ab 400): jede erfolgreiche Anfrage des Dashboards landete sonst als
+        # Zeile im Systemjournal (gut 2.000 Zeilen pro Stunde, Schreiblast auf der Speicherkarte)
+        try:
+            c = int(getattr(code, "value", code))
+        except (TypeError, ValueError):
+            c = 0
+        if c >= 400:
+            self.log_message('"%s" %s %s', self.requestline, str(c), str(size))
+
     def log_message(self, fmt, *args):  # ruhig bleiben
         if any(x in (args[0] if args else "") for x in ("/api/status", "/api/system/live")):
             return

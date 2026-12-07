@@ -49,6 +49,8 @@
     return send({ profile: profile, set: set }, keepalive);
   }
   function queue(k, v) {
+    // gleicher Wert wie auf dem Pi: nichts schicken (viele Ansichten speichern bei jedem Neuzeichnen erneut)
+    if (mine && !(k in pending) && (v === null ? !(k in mine) : mine[k] === String(v))) return;
     pending[k] = v;
     if (mine) { if (v === null) delete mine[k]; else mine[k] = String(v); }
     if (!timer) timer = setTimeout(function () { flush(false); }, 2000);

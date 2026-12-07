@@ -77,7 +77,8 @@ def update(profile, set_=None, replace=None, copy_from=None):
                     p[k] = v
         if len(d["profiles"][profile]) > MAX_KEYS:
             raise ValueError("Zu viele Einstellungen")
-        _write(d)
+        if d != load():                         # nichts geändert: Speicherkarte nicht beschreiben
+            _write(d)
         return d["profiles"][profile]
 
 

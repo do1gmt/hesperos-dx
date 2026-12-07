@@ -480,12 +480,19 @@ def check(st, now=None, nt=None):
 
 def _back_to_main(w, ln, now):
     """Auf einem Ausweich-WLAN und das Haupt-WLAN wieder in Reichweite: zurückwechseln (höchstens alle 10 min)."""
-    if not (ln.get("ssid") and now - w.get("main_try", 0) >= BACK_TO_MAIN_S):
+    ssid = ln.get("ssid")
+    # schon als Haupt-WLAN erkannt: nicht jede Minute die Verbindungsliste holen (jeder Aufruf geht über sudo und
+    # schreibt drei Zeilen ins Systemjournal – vorher gut 1.400-mal am Tag); erst wieder, wenn das WLAN wechselt
+    if not ssid or w.get("main_ssid") == ssid or now - w.get("main_try", 0) < BACK_TO_MAIN_S:
         return
     nets = networks()
     cur = next((n for n in nets if n["active"]), None)
-    if not cur or not cur["fallback"]:
+    if not cur:
         return
+    if not cur["fallback"]:
+        w["main_ssid"] = ssid
+        return
+    w.pop("main_ssid", None)
     w["main_try"] = now
     mains = sorted((n for n in nets if not n["fallback"]), key=lambda n: -n["prio"])
     visible = {x["ssid"] for x in scan()}

@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.8.134 – 2026-12-07
+
+Fewer SD card writes, step 1:
+- The web server no longer writes every successful request to the system journal, only errors (status 400 and up).
+  The dashboard's polling alone was about 2,400 journal lines an hour on a test Pi.
+- The view profile (`data/ui_prefs.json`) is only rewritten when a value really changed, and the browser no longer
+  sends values the Pi already has.
+- Wi-Fi self-repair: once the connected network is known as the main Wi-Fi, the list of saved connections is only
+  fetched again when the network changes – before, it ran every minute through `sudo` (three journal lines each,
+  about 1,400 calls a day).
+- Self-test 185.
+
 ## 1.8.133 – 2026-12-07
 
 - Satellites with priority 0 ("never") on all their channels: greyed out and struck through in the pass list with
