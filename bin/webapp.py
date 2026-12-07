@@ -2018,6 +2018,7 @@ def delete_hit(peak_id, action="manual"):
     log_delete(db, action, row["id"], row["band"], row["rf_hz"], row["recording_path"],
                "geschützter Treffer manuell gelöscht" if row["protected"] else "")
     db.execute("DELETE FROM peak WHERE id=?", (peak_id,))
+    __import__("donemark").clamp(db)                   # Nummern werden neu vergeben: Auswerter-Marken senken (1.8.143)
     db.commit()
     db.close()
     for f in related_files(row["recording_path"]):

@@ -164,6 +164,8 @@ def demod_fm(
 
 
 db = sqlite3.connect(DB)
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import donemark as _DM  # noqa: E402                         # nur neue Treffer (1.8.143)
 
 rows = db.execute(
     """
@@ -181,10 +183,10 @@ rows = db.execute(
             COALESCE(p.mode, '') IN ('fm', 'sat', 'data')
          OR (COALESCE(p.mode, '') = '' AND s.band IN ('10m', '11m'))
       )
+      AND p.id > ?
     ORDER BY p.id
-    """
+    """, (_DM.last(db, "fm"),)
 ).fetchall()
-
 db.close()
 
 count = 0
@@ -249,3 +251,8 @@ print(
     "Neue FM-Dateien:",
     count
 )
+
+if rows:                                                     # fertig bis hier (1.8.143)
+    db = sqlite3.connect(DB)
+    _DM.mark(db, "fm", max(r[0] for r in rows))
+    db.close()

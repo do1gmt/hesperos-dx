@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.8.143 – 2026-12-07
+
+- The evaluations after a scan (`analyze_recordings`, `analyze_fm`, `analyze_vhf`, `decode_recordings`, `decode_rds`)
+  only take new hits. Before, each went through every hit in the database after every scan – thousands by now –
+  and checked its files. Each now remembers up to which hit number it is done (`meta`, keys `done.*`); the first
+  run takes all as before. Deleting hits lowers the marks, because SQLite then hands out those numbers again.
+  `analyze_vhf` still looks at the last 3 days again (APRS/POCSAG check when multimon-ng arrives later).
+- Stick register: the comparison with the plugged-in sticks only takes the lock file when something changes.
+  Dashboard, scheduler and Live called it about once a second, each time with the lock.
+- System history: the writes of a finished program are no longer counted again at the program that started it
+  (Linux adds them to the parent when the child ends). The split "of which: …" no longer shows the same scan three
+  times (scanner, run_cycle.sh/bash, scheduler). Older entries in the history keep the old values for 24 h / 7 days.
+- Self-test 194, 195.
+
 ## 1.8.142 – 2026-12-07
 
 One source for every hit: the I/Q recording. Spectrum and audio are made from it when you look or listen.

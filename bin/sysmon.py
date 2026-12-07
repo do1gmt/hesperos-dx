@@ -541,7 +541,7 @@ def _short(cmd):
 
 
 def own_writes():
-    """{pid: (Kurzname, write_bytes)} der eigenen Prozesse (fremde sind ohne root nicht lesbar)."""
+    """{pid: (Kurzname, write_bytes, ppid)} der eigenen Prozesse (fremde sind ohne root nicht lesbar)."""
     out, uid = {}, os.getuid()
     for d in os.scandir("/proc"):
         if not d.name.isdigit():
@@ -553,8 +553,10 @@ def own_writes():
                 wb = int(next(x for x in f.read().splitlines() if x.startswith(b"write_bytes")).split()[1])
             with open(f"/proc/{d.name}/cmdline", "rb") as f:
                 cmd = f.read()
+            with open(f"/proc/{d.name}/stat", "rb") as f:
+                ppid = f.read().rsplit(b")", 1)[1].split()[1].decode()
             if cmd:
-                out[d.name] = (_short(cmd), wb)
+                out[d.name] = (_short(cmd), wb, ppid)
         except (OSError, StopIteration, ValueError):
             continue
     return out
@@ -580,6 +582,26 @@ class Sampler:
             return None
         return round(cur - prev if cur >= prev else cur, 2)          # kleiner: Neustart, Zähler von vorn
 
+    def wby_add(self, prev, w):
+        """Zuwachs je Programm. Linux rechnet einem Prozess, sobald ein Kindprozess endet, dessen ganze Schreibmenge
+        noch einmal zu (Planer → run_cycle.sh → Scanner): so stand derselbe Scan dreimal im Verlauf. Deshalb vom
+        Zuwachs des Elternprozesses abziehen, was seine beendeten Kinder schon gezählt hatten; der Rest – was ein
+        Kind in seinen letzten Sekunden noch schrieb – zählt beim Kind (1.8.143)."""
+        gone = {pid: v for pid, v in prev.items() if pid not in w or w[pid][0] != v[0]}
+        for pid, v in w.items():
+            name, wb = v[0], v[1]
+            if pid not in prev or prev[pid][0] != name:
+                continue
+            d = wb - prev[pid][1]
+            kids = [g for g in gone.values() if len(g) > 2 and g[2] == pid]
+            if kids:
+                d -= sum(g[1] for g in kids)
+                if d > 0 and len(kids) == 1:                           # Rest gehört zum beendeten Kind
+                    self.wby[kids[0][0]] = self.wby.get(kids[0][0], 0) + d
+                    continue
+            if d > 0:
+                self.wby[name] = self.wby.get(name, 0) + d
+
     def reset(self, now):
         self.t0, self.cpu0 = now, cpu_times()
         self.last = self.cpu0
@@ -598,10 +620,7 @@ class Sampler:
         try:                                                            # wer schreibt? (Zuwachs je Prozess)
             w = own_writes()
             prev = getattr(self, "wprev", {})
-            for pid, (name, wb) in w.items():
-                d = wb - prev[pid][1] if pid in prev and prev[pid][0] == name else 0
-                if d > 0:
-                    self.wby[name] = self.wby.get(name, 0) + d
+            self.wby_add(prev, w)
             self.wprev = w
         except Exception:
             pass

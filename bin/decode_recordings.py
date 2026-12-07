@@ -1582,6 +1582,7 @@ def dominant_tone(x, rate):
 # --------------------------------------------------
 
 def main():
+    import donemark as _DM
     db = sqlite3.connect(DB)
 
     rows = db.execute("""
@@ -1598,8 +1599,9 @@ def main():
         IS NOT NULL
       AND COALESCE(p.mode, '') IN
           ('', 'unknown', 'cw', 'digital', 'rtty', 'beacon', 'carrier')
+      AND p.id > ?
     ORDER BY p.id
-    """).fetchall()
+    """, (_DM.last(db, "decode"),)).fetchall()             # nur neue Treffer (1.8.143)
 
     db.close()
 
@@ -1824,6 +1826,10 @@ def main():
         "Treffer mit Decodergebnis:",
         decoded_count
     )
+    if rows:                                                     # fertig bis hier (1.8.143)
+        db = sqlite3.connect(DB)
+        _DM.mark(db, "decode", max(r[0] for r in rows))
+        db.close()
 
 
 

@@ -76,6 +76,7 @@ def _checked(jpath):
 
 
 def main():
+    import donemark as _DM
     db = sqlite3.connect(DB)
     rows = db.execute("""
         SELECT p.id, p.rf_hz, p.recording_path, COALESCE(p.rec_center_hz, s.center_hz), s.band, COALESCE(p.mode,''),
@@ -83,7 +84,8 @@ def main():
         FROM peak p JOIN scan s ON s.id = p.scan_id
         WHERE p.recording_path IS NOT NULL
           AND COALESCE(p.rec_center_hz, s.center_hz) >= 30000000
-        ORDER BY p.id""").fetchall()
+          AND (p.id > ? OR s.time >= datetime('now', '-3 days'))
+        ORDER BY p.id""", (_DM.last(db, "vhf"),)).fetchall()       # nur neue (und die letzten 3 Tage) (1.8.143)
     db.close()
     done = 0
     for peak_id, rf_hz, recpath, center_hz, band, mode, recent in rows:
@@ -135,6 +137,10 @@ def main():
         except Exception as e:
             print(f"FEHLER {band} {rf_hz/1e6:.4f} MHz: {e}")
     print(f"VHF/UHF-Audio erzeugt: {done}")
+    if rows:                                                     # fertig bis hier (1.8.143)
+        db = sqlite3.connect(DB)
+        _DM.mark(db, "vhf", max(r[0] for r in rows))
+        db.close()
 
 
 if __name__ == "__main__":

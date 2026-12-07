@@ -7827,5 +7827,76 @@ src = open("analyze_recordings.py", encoding="utf-8").read()
 assert "if src.parent != RAM_HITS:" in src and "fig.savefig(outfile, dpi=90)" in src
 PY
 
+echo "== 194 Auswertung nach dem Scan: nur neue Treffer (1.8.143)"
+(cd bin && timeout 240 python3 - <<'PY') && ok "jeder Auswerter merkt sich, bis wohin er fertig ist (meta done.*), nimmt nur neuere Treffer; erster Lauf nimmt alle; nur vorwärts" || bad "nur neue Treffer"
+import json, sqlite3, subprocess, sys
+from pathlib import Path
+import numpy as np
+import devices as DV, webapp as W, donemark as DM
+BASE = Path("..").resolve(); rep = BASE / "reports"
+W.ensure_schema()
+def add(n):
+    r = 12000; t = np.arange(r) / r
+    z = 0.3 * np.exp(2j * np.pi * 800 * t) + 0.002 * np.random.default_rng(n).standard_normal(len(t))
+    rec = BASE / "recordings" / f"20261207_14000{n}_20m_14060000Hz.wav"
+    DV.wav_write_iq(rec, z.real, z.imag, r)
+    db = sqlite3.connect(W.DB)
+    sid = db.execute("INSERT INTO scan (time, band, center_hz, noise_db, rms_i, rms_q) VALUES ('2026-12-07T14:00:00+00:00', '20m', 14060000, -100, 0, 0)").lastrowid
+    pid = db.execute("INSERT INTO peak (scan_id, rf_hz, offset_hz, level_db, snr_db, recording_path, rec_center_hz, mode, sideband) VALUES (?,?,?,?,?,?,?,?,?)",
+                     (sid, 14060000.0, 0, -10, 20, str(rec), 14060000.0, "cw", None)).lastrowid
+    db.commit(); db.close()
+    return pid, rec
+run = lambda: subprocess.run([sys.executable, "decode_recordings.py"], capture_output=True, text=True, timeout=180)
+p1, r1 = add(1)
+assert run().returncode == 0 and (rep / f"{r1.stem}_decode.json").exists()
+db = sqlite3.connect(W.DB); assert DM.last(db, "decode") >= p1; db.close()
+(rep / f"{r1.stem}_decode.json").unlink()                     # alter Treffer: wird nicht noch einmal angefasst
+p2, r2 = add(2)
+assert run().returncode == 0
+assert (rep / f"{r2.stem}_decode.json").exists() and not (rep / f"{r1.stem}_decode.json").exists()
+db = sqlite3.connect(W.DB); DM.mark(db, "decode", 1); assert DM.last(db, "decode") >= p2; db.close()   # nur vorwärts
+# neueste Treffer gelöscht: SQLite vergibt deren Nummern neu – der neue Treffer wird trotzdem ausgewertet
+W.delete_hit(p2)
+assert not (rep / f"{r2.stem}_decode.json").exists()          # mit dem Treffer gelöscht
+p3, r3 = add(3)
+assert p3 == p2 and run().returncode == 0 and (rep / f"{r3.stem}_decode.json").exists()
+for f in ("analyze_recordings.py", "analyze_fm.py", "analyze_vhf.py", "decode_rds.py", "decode_recordings.py"):
+    src = open(f, encoding="utf-8").read()
+    assert "_DM.last(db," in src and "_DM.mark(db," in src, f
+PY
+
+echo "== 195 Stick-Abgleich ohne Sperrdatei, Systemhistorie ohne Doppelzählung (1.8.143)"
+(cd bin && timeout 60 python3 - <<'PY') && ok "Abgleich nimmt die Sperre nur bei einer Änderung; beendete Kindprozesse zählen nicht noch einmal beim Elternprozess, ihr Rest beim Kind" || bad "Sperre/Doppelzählung"
+import contextlib, json, tempfile, time
+from pathlib import Path
+import sticks as S, sysmon as SM
+td = Path(tempfile.mkdtemp()); S.REG = td / "sticks.json"; S.REG_LOCK = td / "sticks.lock"   # eigenes Register
+dev = {"kind": "rtl", "vid": "0bda", "pid": "2838", "serial": "27244444", "manufacturer": "Nooelec", "product": "NESDR SMArt v5", "port": "1-1.4"}
+S.usb_scan = lambda: [dict(dev)]
+n = [0]
+orig = S._locked
+@contextlib.contextmanager
+def counting():
+    n[0] += 1
+    with orig():
+        yield
+S._locked = counting
+S.sync(notify=False); first = n[0]
+for _ in range(20):
+    S.sync(notify=False)
+assert first == 1 and n[0] == 1, n                           # neu eingetragen einmal, danach ohne Sperre
+S.usb_scan = lambda: [dict(dev, port="1-1.3")]                 # anderer Port: Änderung → mit Sperre
+S.sync(notify=False); assert n[0] == 2 and S.load()["sticks"][next(iter(S.load()["sticks"]))]["port"] == "1-1.3"
+# Planer (1) → run_cycle.sh (2) → Scanner (3): Scanner schreibt 40 MB, endet; bash endet; je Elternteil springt der Zähler
+sm = SM.Sampler.__new__(SM.Sampler); sm.wby = {}
+a = {"1": ("scheduler.py", 1_000_000, "0"), "2": ("bash", 0, "1"), "3": ("scanner.py", 0, "2")}
+b = {"1": ("scheduler.py", 1_000_000, "0"), "2": ("bash", 0, "1"), "3": ("scanner.py", 38_000_000, "2")}
+c = {"1": ("scheduler.py", 1_000_000, "0"), "2": ("bash", 40_000_000, "1")}                 # Scanner beendet: +2 MB Rest
+d = {"1": ("scheduler.py", 41_000_000, "0")}                                                   # bash beendet
+for x, y in ((a, b), (b, c), (c, d)):
+    sm.wby_add(x, y)
+assert sm.wby == {"scanner.py": 40_000_000}, sm.wby
+PY
+
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

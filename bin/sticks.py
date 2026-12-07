@@ -163,42 +163,53 @@ def _label(r):
     return f"{m} {rest}".strip()
 
 
+def _apply(reg, present, now):
+    """Angesteckte Geräte ins Register übernehmen (ändert reg). Rückgabe: (geändert, neue Schlüssel, zusammengeführte)."""
+    st = reg["sticks"]
+    changed, new, merged = False, [], []
+    for dev in present:
+        k = reg_key(dev, reg)
+        ghost = f"port:{dev['port']}"
+        if dev["serial"] and ghost in st and not st[ghost].get("serial") \
+                and (st[ghost].get("vid"), st[ghost].get("pid")) == (dev["vid"], dev["pid"]):
+            g = st.pop(ghost)                            # derselbe Stick, einmal ohne Seriennummer gelesen
+            if k not in st:                              # noch kein Eintrag mit Nummer: Einstellungen übernehmen
+                st[k] = dict(g, key=k, serial=dev["serial"], manufacturer=dev["manufacturer"], product=dev["product"])
+            merged.append((g.get("role"), k))
+            changed = True
+        r = st.get(k)
+        if r is None:
+            rtl_known = any(x.get("kind") == "rtl" for x in st.values())
+            role = "main" if dev["kind"] == "rtl" and not rtl_known else None
+            r = st[k] = {"key": k, "kind": dev["kind"], "vid": dev["vid"], "pid": dev["pid"],
+                         "manufacturer": dev["manufacturer"], "product": dev["product"], "serial": dev["serial"],
+                         "tuner": None, "tuner_tries": 0, "role": role, "auto": role == "main",
+                         "ppm": None, "gain": None, "antenna": "", "first_seen": int(now), "last_seen": int(now)}
+            new.append(k)
+            changed = True
+        elif now - r.get("last_seen", 0) > LAST_SEEN_WRITE_S:
+            r["last_seen"] = int(now)
+            changed = True
+        if dev["kind"] == "rtl" and r.get("port") != dev["port"]:
+            r["port"] = dev["port"]
+            changed = True
+    return changed, new, merged
+
+
 def sync(now=None, notify=True):
     """Angesteckte Geräte mit dem Register abgleichen. Neue eintragen (und melden), last_seen pflegen.
-    Schreibt nur bei Änderungen. Rückgabe: (register, angesteckte Geräte, neu eingetragene Schlüssel)."""
+    Schreibt nur bei Änderungen. Rückgabe: (register, angesteckte Geräte, neu eingetragene Schlüssel).
+    Ändert sich nichts (fast immer), ohne Sperre (1.8.143 – Dashboard, Planer und Live riefen das zusammen etwa
+    einmal pro Sekunde auf, jedes Mal mit Sperrdatei)."""
+    import copy
     now = now or time.time()
     present = usb_scan()
-    new, merged = [], []
+    reg = load()
+    if not _apply(copy.deepcopy(reg), present, now)[0]:
+        return reg, present, []
     with _locked():
         reg = load()
-        st = reg["sticks"]
-        changed = False
-        for dev in present:
-            k = reg_key(dev, reg)
-            ghost = f"port:{dev['port']}"
-            if dev["serial"] and ghost in st and not st[ghost].get("serial") \
-                    and (st[ghost].get("vid"), st[ghost].get("pid")) == (dev["vid"], dev["pid"]):
-                g = st.pop(ghost)                            # derselbe Stick, einmal ohne Seriennummer gelesen
-                if k not in st:                              # noch kein Eintrag mit Nummer: Einstellungen übernehmen
-                    st[k] = dict(g, key=k, serial=dev["serial"], manufacturer=dev["manufacturer"], product=dev["product"])
-                merged.append((g.get("role"), k))
-                changed = True
-            r = st.get(k)
-            if r is None:
-                rtl_known = any(x.get("kind") == "rtl" for x in st.values())
-                role = "main" if dev["kind"] == "rtl" and not rtl_known else None
-                r = st[k] = {"key": k, "kind": dev["kind"], "vid": dev["vid"], "pid": dev["pid"],
-                             "manufacturer": dev["manufacturer"], "product": dev["product"], "serial": dev["serial"],
-                             "tuner": None, "tuner_tries": 0, "role": role, "auto": role == "main",
-                             "ppm": None, "gain": None, "antenna": "", "first_seen": int(now), "last_seen": int(now)}
-                new.append(k)
-                changed = True
-            elif now - r.get("last_seen", 0) > LAST_SEEN_WRITE_S:
-                r["last_seen"] = int(now)
-                changed = True
-            if dev["kind"] == "rtl" and r.get("port") != dev["port"]:
-                r["port"] = dev["port"]
-                changed = True
+        changed, new, merged = _apply(reg, present, now)
         if changed:
             _save(reg)
     if merged:

@@ -37,9 +37,11 @@ def pending():
     """Anzahl der UKW-Aufnahmen, deren RDS noch nicht geprüft ist."""
     if not DB.exists():
         return 0
+    import donemark as _DM
     db = sqlite3.connect(DB)
     rows = db.execute("""SELECT p.recording_path FROM peak p JOIN scan s ON s.id = p.scan_id
-                         WHERE p.recording_path IS NOT NULL AND (p.mode = 'wfm' OR s.band = 'Rundfunk')""").fetchall()
+                         WHERE p.recording_path IS NOT NULL AND (p.mode = 'wfm' OR s.band = 'Rundfunk')
+                           AND p.id > ?""", (_DM.last(db, "rds"),)).fetchall()          # nur neue (1.8.143)
     db.close()
     n = 0
     for (rec,) in rows:
@@ -55,10 +57,12 @@ def pending():
 def main(only_new=True):
     if not DB.exists():
         return 0
+    import donemark as _DM
     db = sqlite3.connect(DB)
     rows = db.execute("""SELECT p.id, p.rf_hz, p.recording_path, s.band FROM peak p JOIN scan s ON s.id = p.scan_id
                          WHERE p.recording_path IS NOT NULL AND (p.mode = 'wfm' OR s.band = 'Rundfunk')
-                         ORDER BY p.id""").fetchall()
+                           AND p.id > ?
+                         ORDER BY p.id""", (_DM.last(db, "rds") if only_new else 0,)).fetchall()   # nur neue (1.8.143)
     db.close()
     found = 0
     for pid, rf, rec, band in rows:
@@ -93,6 +97,10 @@ def main(only_new=True):
         out.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
     if found:
         applog("INFO", "rds", "rds_decoded", stations=found)
+    if rows:                                                     # fertig bis hier (1.8.143)
+        db = sqlite3.connect(DB)
+        _DM.mark(db, "rds", max(r[0] for r in rows))
+        db.close()
     return found
 
 

@@ -131,6 +131,7 @@ def make_spectrum(z, rate, rf_center, rf_hit, outfile):
 
 db = sqlite3.connect(DB)
 db.execute("PRAGMA synchronous=NORMAL")                      # fsync nur beim Checkpoint (1.8.136)
+import donemark as _DM  # noqa: E402                         # nur neue Treffer (1.8.143)
 
 rows = db.execute("""
 SELECT
@@ -143,9 +144,9 @@ SELECT
     COALESCE(p.sideband, '')
 FROM peak p
 JOIN scan s ON s.id = p.scan_id
-WHERE p.recording_path IS NOT NULL
+WHERE p.recording_path IS NOT NULL AND p.id > ?
 ORDER BY p.id
-""").fetchall()
+""", (_DM.last(db, "analyze"),)).fetchall()
 
 if not rows:
     print("Keine Aufzeichnungen gefunden.")
@@ -261,6 +262,7 @@ for peak_id, rf_hz, recpath, center_hz, band, mode, sideband in rows:
 
     count += 1
 
+_DM.mark(db, "analyze", max(r[0] for r in rows))
 db.close()
 
 print()
