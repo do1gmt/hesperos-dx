@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.8.179 – 2026-12-08
+
+- MeshCore telemetry: if a node sends more than one temperature on the same channel, they are labelled – the last one
+  is the temperature inside the processor chip (MeshCore always adds it last), the ones before come from sensors of
+  the device (e.g. the NTC in the T1000-E): *Temperature (sensor)* and *Temperature (chip)*.
+- MeshCore node card: *☆ Add to my contacts* (and the other contact buttons) no longer makes the page jump up – the card
+  stays as it is until the new one is loaded, and the scroll position is kept.
+- Self-test 230.
+
 ## 1.8.178 – 2026-12-08
 
 - MeshCore distances to the metre in the dashboard (lists, node card, mouse-over): below 1 km in metres, otherwise

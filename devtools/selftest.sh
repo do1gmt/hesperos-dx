@@ -9260,5 +9260,15 @@ const DS = ','; const f = new Function('DS', js.match(/function meshDistT\(km\) 
 if (f(0.8504) !== '850 m' || f(3.21449) !== '3,214 km' || f(null) !== '–') throw new Error([f(0.8504), f(3.21449)].join('|'));
 JS
 
+echo "== 230 Temperatur Sensor/Chip, kein Hochspringen bei „Zu meinen Kontakten“ (1.8.179)"
+(node - "$SRC/web/app.js" <<'JS') && ok "Dashboard: zwei Temperaturen auf einem Kanal als Sensor und Chip (die letzte = Chip), eine allein ohne Zusatz; Steckbrief desselben Nodes bleibt beim Neuladen stehen, Bildlaufposition gehalten" || bad "Temperatur/Springen"
+const js = require('fs').readFileSync(process.argv[2], 'utf8');
+for (const s of ["function tempWhich(vals, i)", "${tempWhich(t.values, i)}", "const again = box._key === key && box.querySelector('.node-card'), y = window.scrollY;",
+  "if (!again) box.innerHTML = `<p class=\"muted wait\">", "if (again) window.scrollTo(0, y);"]) if (!js.includes(s)) throw new Error(s);
+const EN = false; const f = new Function('EN', js.match(/function tempWhich\(vals, i\) \{[\s\S]*?\n  \}/)[0] + '; return tempWhich;')(EN);
+const v = [{ type: 'voltage', ch: 1 }, { type: 'temperature', ch: 1 }, { type: 'temperature', ch: 1 }, { type: 'temperature', ch: 2 }];
+if (f(v, 0) !== '' || !f(v, 1).includes('Sensor') || !f(v, 2).includes('Chip') || f(v, 3) !== '') throw new Error([f(v, 1), f(v, 2), f(v, 3)].join('|'));
+JS
+
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

@@ -3856,12 +3856,21 @@
     digital_in: ['Digitaleingang', 'Digital input'], presence: ['Anwesenheit', 'Presence'], concentration: ['Konzentration', 'Concentration'],
     distance: ['Entfernung', 'Distance'], direction: ['Richtung', 'Direction'], frequency: ['Frequenz', 'Frequency'], switch: ['Schalter', 'Switch'],
     gps: ['GPS-Position', 'GPS position'] };
+  // 1.8.179: mehrere Temperaturen auf demselben Kanal – MeshCore hängt die Temperatur im Prozessor-Chip immer als
+  // letzte an (nach den Sensoren des Geräts, z. B. dem Fühler im T1000-E); die davor kommen von Sensoren
+  function tempWhich(vals, i) {
+    const v = vals[i];
+    if (v.type !== 'temperature') return '';
+    const same = vals.map((x, j) => j).filter(j => vals[j].type === 'temperature' && vals[j].ch === v.ch);
+    if (same.length < 2) return '';
+    return ` <small class="muted">(${i === same[same.length - 1] ? (EN ? 'chip' : 'Chip') : (EN ? 'sensor' : 'Sensor')})</small>`;
+  }
   function nodeTelem(t) {
     if (!t || !(t.values || []).length) return `<p class="muted node-telem">${EN ? 'Telemetry: not requested yet' : 'Telemetrie: noch nicht abgefragt'}</p>`;
     const val = v => v.type === 'gps' ? (v.value && v.lat != null ? `${dn(v.lat, 5)}, ${dn(v.lon, 5)}` : v.value ? (EN ? 'present' : 'vorhanden') : (EN ? 'no fix' : 'kein Fix'))
       : `${dn(v.value, v.unit === 'V' ? 2 : null)}${v.unit ? ' ' + v.unit : ''}`;
     return `<div class="node-telem"><h5 class="node-sec-h">📡 ${EN ? 'Telemetry' : 'Telemetrie'} <span class="node-sec-t">${tfmt(t.time, { date: true, year: true })}</span></h5>
-      <table class="kv"><tbody>${t.values.map(v => `<tr><th>${esc((TELEM[v.type] || [v.type, v.type])[EN ? 1 : 0])}${v.ch > 1 ? ` <small class="muted">(${EN ? 'ch.' : 'Kanal'} ${v.ch})</small>` : ''}</th><td>${esc(val(v))}</td></tr>`).join('')}</tbody></table></div>`;
+      <table class="kv"><tbody>${t.values.map((v, i) => `<tr><th>${esc((TELEM[v.type] || [v.type, v.type])[EN ? 1 : 0])}${tempWhich(t.values, i)}${v.ch > 1 ? ` <small class="muted">(${EN ? 'ch.' : 'Kanal'} ${v.ch})</small>` : ''}</th><td>${esc(val(v))}</td></tr>`).join('')}</tbody></table></div>`;
   }
   // Kennwortfeld unter „Telemetrie abfragen“ (1.8.162): erscheint, sobald eine Abfrage ohne Anmeldung nichts brachte –
   // viele Repeater geben Telemetrie nur angemeldeten Nutzern. Das Kennwort bleibt nur im Feld (nicht gespeichert).
@@ -4042,9 +4051,12 @@
   // Telemetrie und Notiz ändern nur ihren Teil – kein Neuaufbau des Kastens (die Karte bleibt offen).
   async function nodePanel(box, key, onChange) {
     if (box._key !== key) { box._pw = null; box._needPw = false; }      // anderer Node: Kennwort vergessen (1.8.172)
+    // derselbe Node neu (z. B. nach „Zu meinen Kontakten“): alte Karte stehen lassen, bis die neue da ist, und die
+    // Bildlaufposition halten – vorher schrumpfte die Karte kurz auf „lade …“ und die Seite sprang hoch (1.8.179)
+    const again = box._key === key && box.querySelector('.node-card'), y = window.scrollY;
     box._key = key;
-    box.innerHTML = `<p class="muted wait">${EN ? 'loading …' : 'lade …'}</p>`;
-    try { nodeInfoCache.delete(key); const d = await nodeInfo(key); if (box._key === key) { box.innerHTML = nodeCard(d); box._needPw = !!d.telem_login; pwState(box); } }
+    if (!again) box.innerHTML = `<p class="muted wait">${EN ? 'loading …' : 'lade …'}</p>`;
+    try { nodeInfoCache.delete(key); const d = await nodeInfo(key); if (box._key === key) { box.innerHTML = nodeCard(d); box._needPw = !!d.telem_login; pwState(box); if (again) window.scrollTo(0, y); } }
     catch (e) { box.innerHTML = `<p class="muted">${EN ? 'Node unknown.' : 'Node unbekannt.'}</p>`; }
     box._onChange = onChange;
     if (box.dataset.bound) return;
