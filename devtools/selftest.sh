@@ -9270,5 +9270,14 @@ const v = [{ type: 'voltage', ch: 1 }, { type: 'temperature', ch: 1 }, { type: '
 if (f(v, 0) !== '' || !f(v, 1).includes('Sensor') || !f(v, 2).includes('Chip') || f(v, 3) !== '') throw new Error([f(v, 1), f(v, 2), f(v, 3)].join('|'));
 JS
 
+echo "== 231 Übersicht: Kachel „Nächste Überflüge“ mit Reiter Dekodierungen (1.8.181)"
+(node - "$SRC/web/app.js" "$SRC/web/index.html" "$SRC/web/i18n.js" <<'JS') && ok "Dashboard: Reiter Dekodierungen (Standard) und Nächste Überflüge, gemerkt, Abfrage nur auf der Übersicht (15 s im Scan, sonst 60 s), Klick öffnet den Treffer, Kachel führt zur passenden Karte" || bad "Übersicht Dekodierungen"
+const fs = require('fs'); const [js, html, i18n] = [2, 3, 4].map(i => fs.readFileSync(process.argv[i], 'utf8'));
+for (const s of ["function ovTabSet(t)", "async function ovDecLoad()", "ovDecTimer = setTimeout(ovDecLoad, busy ? 15000 : 60000);", "if (curView !== 'overview' || ovTab !== 'dec') return;",
+  "tile.dataset.ov = t === 'dec' ? 'scan:scan:panel-scandec' : 'scan:sat';", "localStorage.setItem('ov.passtab', t)", "const pk = e.target.closest('#ovDecList [data-peak]');", "$('scanDecList').innerHTML = scanDecHtml(it);"]) if (!js.includes(s)) throw new Error(s);
+for (const s of ['data-ovtab="dec">Dekodierungen</button>', 'data-ovtab="pass">Nächste Überflüge</button>', 'id="ovDecList"', 'id="ovPassBox"']) if (!html.includes(s)) throw new Error(s);
+if (!i18n.includes("'Dekodierungen': 'Decodes'")) throw new Error('i18n');
+JS
+
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

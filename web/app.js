@@ -869,6 +869,42 @@
   // Dekodierungen aus dem Scan (1.8.169): nur lesen, was die Auswertung der Scans gefunden hat – alle 20 s, solange
   // die Karte offen und sichtbar ist; während eines Scans ein Hinweis mit dem VFO-Rad (Einträge kommen verzögert)
   let scanDecSig = '';
+  // ein Eintrag je Dekodierung – im Block unter Scan und in der Kachel auf der Übersicht (1.8.181)
+  const scanDecHtml = it => it.length ? it.map(e => `<div class="live-dec-ev scan-dec-ev" data-peak="${e.peak_id}" role="button" tabindex="0"><small class="muted">${esc(tfmt(e.time, { date: 'auto' }))}</small>`
+      + ` <span class="badge badge-band px" title="${fmtMHz(e.freq_hz)} MHz">${esc(e.band || fmtMHz(e.freq_hz) + ' MHz')}</span> <b class="px">${esc(e.type || '')}</b>`
+      + ` <span class="no-i18n scan-dec-text">${esc(e.text)}</span>${e.detail ? ` <small class="muted">${esc(e.detail)}</small>` : ''}`
+      + (e.img ? `<br><img class="live-sstv" src="${esc(e.img)}" alt="SSTV-Bild" loading="lazy">` : '') + '</div>').join('')
+      : `<div class="muted">${EN ? 'Nothing decoded in the last 24 h.' : 'In den letzten 24 h nichts dekodiert.'}</div>`;
+  // Übersicht, Kachel „Nächste Überflüge“ (1.8.181): Reiter „Dekodierungen“ (Standard) – was die Scans dekodiert haben,
+  // während eines Scans alle 15 s frisch, sonst alle 60 s; „Nächste Überflüge“ für die Satelliten. Gewählter Reiter
+  // bleibt gemerkt. Abgefragt wird nur, solange die Übersicht sichtbar und der Reiter offen ist.
+  let ovTab = (() => { try { return localStorage.getItem('ov.passtab') === 'pass' ? 'pass' : 'dec'; } catch (e) { return 'dec'; } })();
+  let ovDecSig = '', ovDecTimer = null, ovTabInit = false;
+  function ovTabSet(t) {
+    ovTab = t; try { localStorage.setItem('ov.passtab', t); } catch (e) { /* ohne Speicher */ }
+    document.querySelectorAll('#ovTPass [data-ovtab]').forEach(b => { const on = b.dataset.ovtab === t; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); });
+    $('ovPassBox').hidden = t !== 'pass'; $('ovDecBox').hidden = t !== 'dec';
+    const tile = $('ovTPass');
+    tile.dataset.ov = t === 'dec' ? 'scan:scan:panel-scandec' : 'scan:sat';
+    tile.title = t === 'dec' ? (EN ? 'To Reception → Scan' : 'Zu Empfang → Scan') : (EN ? 'To Reception → Satellites' : 'Zu Empfang → Satelliten');
+    if (t === 'dec') ovDecLoad();
+  }
+  async function ovDecLoad() {
+    clearTimeout(ovDecTimer); ovDecTimer = null;
+    if (curView !== 'overview' || ovTab !== 'dec') return;
+    const busy = lastStatus && (lastStatus.state === 'running' || lastStatus.state === 'queued');
+    if (!document.hidden) {
+      let d; try { d = await api('/api/scan/decodes'); } catch (e) { d = null; }
+      if (d) {
+        const it = (d.items || []).slice(0, 12), w = $('ovDecWait');
+        w.hidden = !busy;
+        if (busy) w.textContent = EN ? 'Scan running – new decodes appear as soon as a window has been analysed …' : 'Scan läuft – neue Dekodierungen erscheinen, sobald ein Fenster ausgewertet ist …';
+        const sig = it.map(x => x.peak_id + x.type).join(',');
+        if (sig !== ovDecSig) { ovDecSig = sig; $('ovDecList').innerHTML = scanDecHtml(it); }
+      }
+    }
+    ovDecTimer = setTimeout(ovDecLoad, busy ? 15000 : 60000);
+  }
   async function loadScanDecodes() {
     let d; try { d = await api('/api/scan/decodes'); } catch (e) { return; }
     const it = d.items || [], busy = lastStatus && (lastStatus.state === 'running' || lastStatus.state === 'queued');
@@ -877,11 +913,7 @@
     $('scanDecCount').textContent = it.length ? String(it.length) : '';
     const sig = it.map(x => x.peak_id + x.type).join(',');
     if (sig === scanDecSig) return; scanDecSig = sig;
-    $('scanDecList').innerHTML = it.length ? it.map(e => `<div class="live-dec-ev scan-dec-ev" data-peak="${e.peak_id}" role="button" tabindex="0"><small class="muted">${esc(tfmt(e.time, { date: 'auto' }))}</small>`
-      + ` <span class="badge badge-band px" title="${fmtMHz(e.freq_hz)} MHz">${esc(e.band || fmtMHz(e.freq_hz) + ' MHz')}</span> <b class="px">${esc(e.type || '')}</b>`
-      + ` <span class="no-i18n scan-dec-text">${esc(e.text)}</span>${e.detail ? ` <small class="muted">${esc(e.detail)}</small>` : ''}`
-      + (e.img ? `<br><img class="live-sstv" src="${esc(e.img)}" alt="SSTV-Bild" loading="lazy">` : '') + '</div>').join('')
-      : `<div class="muted">${EN ? 'Nothing decoded in the last 24 h.' : 'In den letzten 24 h nichts dekodiert.'}</div>`;
+    $('scanDecList').innerHTML = scanDecHtml(it);
     cardStatus('panel-scandec', it.length ? (EN ? `${it.length} in 24 h` : `${it.length} in 24 h`) : (EN ? 'none' : 'keine'));
   }
   const scanDecTick = () => { const v = document.querySelector('.view[data-view="scan"]'); if (v && !v.hidden && !document.hidden && panelOpen('panel-scandec')) loadScanDecodes(); };
@@ -2138,6 +2170,7 @@
       loadOvSys();                        // Pi-Werte parallel, nicht erst nach der Übersicht (1.8.119)
       let d; try { d = await api('/api/overview'); } catch (e) { d = null; }
       if (d && curView === 'overview') { renderOverview(d); $('ovGrid').classList.remove('ov-loading'); }
+      if (!ovTabInit) { ovTabInit = true; ovTabSet(ovTab); } else if (ovTab === 'dec' && !ovDecTimer) ovDecLoad();
     }
     ovStatus();
     ovTimer = setTimeout(loadOverview, 30000);
@@ -2211,6 +2244,10 @@
     $('ovNoteList').innerHTML = nt && nt.top.length ? nt.top.map(x => `<li class="${x.level === 'error' ? 'bad' : x.level === 'warn' ? 'warn' : ''}">${esc(EN && x.en ? x.en : x.title)}</li>`).join('') : '';
   }
   $('ovGrid').addEventListener('click', e => {
+    const tb = e.target.closest('[data-ovtab]');
+    if (tb) { e.stopPropagation(); ovTabSet(tb.dataset.ovtab); return; }       // Reiter der Kachel: nicht weiterspringen
+    const pk = e.target.closest('#ovDecList [data-peak]');
+    if (pk) { filter.id = pk.dataset.peak; $('hits').innerHTML = ''; showView('hits'); loadHits(); return; }   // zum Treffer
     const h = e.target.closest('[data-hit]');
     if (h) { $('stDetail').hidden = true; filter.id = h.dataset.hit; $('hits').innerHTML = ''; showView('hits'); loadHits(); return; }
     const t = e.target.closest('[data-ov]'); if (!t) return;

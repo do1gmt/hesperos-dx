@@ -488,7 +488,7 @@
     'Danach holt Hesperos keine QSOs mehr aus dem Logbuch.': 'After that Hesperos fetches no more QSOs from the logbook.',
     'In Wavelog (Benutzermenü → API) einen neuen v2-Schlüssel mit „qso:read“ und „station:read“ anlegen und unter Einstellungen → Dienste & Teilen → Logbuch (Wavelog) eintragen.': 'Create a new v2 key with “qso:read” and “station:read” in Wavelog (user menu → API) and enter it under Settings → Services & sharing → Logbook (Wavelog).',
     // 1.8.95
-    'Nächste Überflüge': 'Next passes', 'MeshCore-Nodes': 'MeshCore nodes', 'wird berechnet …': 'calculating …', 'am Himmel': 'in the sky',
+    'Nächste Überflüge': 'Next passes', 'Dekodierungen': 'Decodes', 'MeshCore-Nodes': 'MeshCore nodes', 'wird berechnet …': 'calculating …', 'am Himmel': 'in the sky',
     'Eine Sicherung läuft gerade – bitte warten': 'A backup is running – please wait', 'Sicherung von Hand fehlgeschlagen': 'Manual backup failed',
     // 1.8.94
     'Server / Cloud': 'Server / cloud', '(FTP, SFTP, Nextcloud)': '(FTP, SFTP, Nextcloud)', 'SFTP (SSH)': 'SFTP (SSH)',

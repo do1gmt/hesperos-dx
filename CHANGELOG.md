@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.8.181 – 2026-12-08
+
+- Overview: the tile *Next passes* gets two tabs – *Decodes* (default: what the scans decoded, the same entries as
+  *Decodes from the scan* under Scan, newest first, every 15 s while a scan runs, otherwise every minute; a click opens
+  the hit) and *Next passes* (as before). The chosen tab is remembered; the tile leads to the card that fits the tab.
+- Screenshots of the scan page and the room server from 1.8.180 shrunk with `devtools/shrink_screenshots.sh`
+  (452 → 136 KB and 120 → 37 KB; the scan page was over the 400 KB limit).
+- Self-test 231.
+
 ## 1.8.180 – 2026-12-08
 
 - README: new screenshots of the scan page and of the MeshCore room server.

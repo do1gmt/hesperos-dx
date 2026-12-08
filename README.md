@@ -155,7 +155,9 @@ shortwave.
   settings.
 - Tabs by task, each with sections as buttons below it – mobile first, no page reloads:
   *Overview* (start tab: the Pi with the *Now* and *Hesperos DX* blocks from *System → State* at the top; *Now* – what is running, the next scan, a propagation line (MUF and foF2 from afu.tools if radio weather is on, and *heard (1 h)*: the lowest and highest shortwave band with decoded stations in the last hour – measured, not a calculated LUF) and the latest hits; the next 3 passes of all
-  amateur satellites, the selected ones (recorded) in colour; open notices; stations heard – callsigns with their
+  amateur satellites, the selected ones (recorded) in colour – since 1.8.181 in the same tile behind the tab *Next passes*;
+  its first tab *Decodes* shows what the scans decoded (FT8/FT4, APRS, POCSAG, CW, RTTY, SSTV …, newest first, refreshed
+  every 15 s while a scan runs, a click opens the hit; the chosen tab is remembered); open notices; stations heard – callsigns with their
   bands on the left, MeshCore nodes on the right; new for the logbook – every tile leads to its tab), *Reception* (Scan · Live · Satellites · Events · MeshCore – MeshCore since 1.8.137, before under *Heard*), *Heard* (Hits · Stations · Broadcast & interference),
   *System* (State · Devices & network · Maintenance · Log) and *Settings*. The last section of every tab is kept in
   the view profile; a link to a card (e.g. from a notice) opens its tab and section.

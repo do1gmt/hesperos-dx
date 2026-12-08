@@ -1402,3 +1402,11 @@ p.node-telem { background: none; border-left-color: var(--line); padding: .2rem 
 .scan-dec-ev:hover { background: color-mix(in srgb, var(--accent) 8%, transparent); }
 .scan-dec-text { white-space: pre-line; }
 .scan-dec-list { max-height: 28rem; overflow-y: auto; }
+
+/* Übersicht: Reiter in der Kachel „Nächste Überflüge“ – Dekodierungen / Überflüge (1.8.181) */
+.ov-tabs { display: inline-flex; gap: .3rem; flex-wrap: wrap; }
+.ov-tabs .chip { text-transform: none; letter-spacing: 0; font-size: .78rem; }
+#ovTPass { display: flex; flex-direction: column; }
+#ovPassBox:not([hidden]) { display: flex; flex-direction: column; flex: 1; }
+.ov-dec-list { max-height: 22rem; overflow-y: auto; font-size: .8rem; }
+.ov-dec-list .live-sstv { max-width: 100%; max-height: 10rem; }

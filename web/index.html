@@ -65,8 +65,10 @@ window.addEventListener('load', function () { setTimeout(function () { try { ses
       <div class="ov-list" id="ovHitList"></div>
     </div>
     <div class="ov-tile" id="ovTPass" data-ov="scan:sat" role="button" tabindex="0" title="Zu Empfang → Satelliten">
-      <h3>Nächste Überflüge</h3><div class="ov-list" id="ovPassList"></div>
-      <span class="ov-sub hint" id="ovPassNote" hidden>nur Vorschau – Satelliten werden gerade nicht aufgenommen</span>
+      <h3><span class="ov-tabs" role="tablist"><button type="button" class="chip" role="tab" data-ovtab="dec">Dekodierungen</button><button type="button" class="chip" role="tab" data-ovtab="pass">Nächste Überflüge</button></span></h3>
+      <div class="ov-tabbox" id="ovPassBox"><div class="ov-list" id="ovPassList"></div>
+      <span class="ov-sub hint" id="ovPassNote" hidden>nur Vorschau – Satelliten werden gerade nicht aufgenommen</span></div>
+      <div class="ov-tabbox" id="ovDecBox" hidden><span class="ov-sub hint" id="ovDecWait" hidden></span><div class="live-dec-list scan-dec-list ov-dec-list" id="ovDecList"><div class="muted">–</div></div></div>
     </div>
     <div class="ov-tile ov-wide ov-heard" id="ovHeard">
       <div class="ov-half" data-ov="stations:stationen" role="button" tabindex="0" title="Zu Gehört → Stationen">
