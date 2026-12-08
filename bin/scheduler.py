@@ -988,9 +988,18 @@ def held():
     return h
 
 
+try:                                                            # Datenbank-Schreibzähler (1.8.168, Diagnose)
+    import dbwatch as _DBW
+    _DBW.install("scheduler")
+except Exception:
+    _DBW = None
+_dbw_saved = [time.time()]
 while True:
     if _sdn:
         _sdn.notify("WATCHDOG=1")
+    if _DBW and time.time() - _dbw_saved[0] >= 600:
+        _dbw_saved[0] = time.time()
+        _DBW.save_ram("scheduler")
     try:
         try:
             _RD.touch(_RD.path("scheduler.heartbeat"))          # im RAM: schont die Speicherkarte

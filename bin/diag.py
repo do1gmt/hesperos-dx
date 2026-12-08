@@ -278,6 +278,16 @@ def write(fileobj, stream=True):
         th.join(45)
         add("io_all.txt", ioa.get("t") or "keine Antwort vom Root-Helfer\n")
         add("journal_top.txt", journal_top())                                         # Systemprotokoll je Dienst (1.8.162)
+        try:                                                                          # Datenbank-Schreibzähler (1.8.168)
+            import dbwatch
+            add("db_writes.txt", dbwatch.report())
+        except Exception as e:
+            add("db_writes.txt", f"{type(e).__name__}: {e}\n")
+        try:                                                                          # Ansicht-Einstellungen: was ändert sich?
+            import uiprefs
+            add("ui_prefs_changes.txt", uiprefs.changes_report())
+        except Exception as e:
+            add("ui_prefs_changes.txt", f"{type(e).__name__}: {e}\n")
         try:                                                                          # je Datei, seit Start des Webservers
             import writewatch
             add("io_files.txt", writewatch.report())

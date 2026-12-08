@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.8.168 – 2026-12-08
+
+- Diagnostics, step 1 of bundling database writes: `db_writes.txt` counts the writing SQL commands and commits per
+  database, table and place in the program – for the web server and the scheduler, per hour, only counters, no
+  contents. Each commit is a write to the SD card; this shows what is worth bundling (the database log file was
+  written up to 10 000 times an hour).
+- Diagnostics: `ui_prefs_changes.txt` shows which view settings change how often (`ui_prefs.json` was rewritten
+  up to 120 times an hour).
+- Self-test 219.
+
 ## 1.8.167 – 2026-12-08
 
 - MeshCore node card of a repeater or room server: **📶 Ping** – is it reachable right now? A MeshCore trace runs

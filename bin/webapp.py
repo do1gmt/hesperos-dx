@@ -5643,6 +5643,11 @@ class Handler(BaseHTTPRequestHandler):
 
 def main():
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 8080
+    try:                                                         # wer schreibt wie oft in die Datenbank? (1.8.168, Diagnose)
+        import dbwatch
+        dbwatch.install("webapp")
+    except Exception:
+        pass
     for d in ("data", "log", "recordings", "reports"):           # frische Installation
         (BASE / d).mkdir(parents=True, exist_ok=True)
     _cfg = BASE / "config" / "scanner.json"                      # lokale Kopie des Bandplans anlegen

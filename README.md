@@ -612,7 +612,8 @@ per Hesperos DX process, and whether `/tmp` lives in RAM or on the card. Since 1
 same for **all** processes of the system (journald, NetworkManager, …) via the root helper – what they wrote in
 10 seconds (measured at the same time as `io.txt`) and since they started (≈ per day); only program name and PID, no command lines. It needs the helper
 from 1.8.159 (installed by the update). `journal_top.txt` (since 1.8.162) shows which programs write how much
-into the system journal in the last hour – message texts only as masked patterns from systemd, sudo, logind and cron.
+into the system journal in the last hour – message texts only as masked patterns from systemd, sudo, logind and cron. `db_writes.txt` (since 1.8.168) counts
+writing database commands and commits per table and program place (web server and scheduler, counters only).
 
 ### Swap
 

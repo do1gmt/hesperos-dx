@@ -10,6 +10,7 @@ legt die Werte in den Browser-Speicher, bevor Design, Sprache und Anordnung gele
 Änderungen gesammelt zurück (POST /api/ui-prefs).
 """
 import json
+import time
 import os
 import re
 import threading
@@ -77,9 +78,32 @@ def update(profile, set_=None, replace=None, copy_from=None):
                     p[k] = v
         if len(d["profiles"][profile]) > MAX_KEYS:
             raise ValueError("Zu viele Einstellungen")
-        if d != load():                         # nichts geändert: Speicherkarte nicht beschreiben
+        old = load()
+        if d != old:                            # nichts geändert: Speicherkarte nicht beschreiben
+            _note_changes(old, d)
             _write(d)
         return d["profiles"][profile]
+
+
+_changes = {"since": time.time(), "keys": {}}
+
+
+def _note_changes(old, new):
+    """Welche Schlüssel ändern sich wie oft? (1.8.168, für die Diagnose: ui_prefs.json wurde bis zu 120-mal pro
+    Stunde neu geschrieben)."""
+    for prof in PROFILES:
+        a, b = (old.get("profiles") or {}).get(prof) or {}, (new.get("profiles") or {}).get(prof) or {}
+        for k in set(a) | set(b):
+            if a.get(k) != b.get(k):
+                key = f"{prof}:{k}"
+                _changes["keys"][key] = _changes["keys"].get(key, 0) + 1
+
+
+def changes_report():
+    h = max(1 / 60, (time.time() - _changes["since"]) / 3600)
+    rows = sorted(_changes["keys"].items(), key=lambda x: -x[1])[:30]
+    return (f"Änderungen je Schlüssel seit dem Start des Webservers ({h:.1f} h), je Stunde:\n"
+            + "".join(f"{n / h:8.1f}  {k}\n" for k, n in rows) if rows else "keine Änderungen\n")
 
 
 def script_tag():

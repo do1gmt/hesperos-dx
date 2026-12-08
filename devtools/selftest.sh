@@ -8907,5 +8907,34 @@ const js = require('fs').readFileSync(process.argv[2], 'utf8');
 for (const s of ["data-nc=\"ping\">📶 Ping</button>", "function nodeTrace(t)", "await post('/api/mesh/trace', { key: cur })", "'mesh_trace': 'Mesh: Ping (Trace)'"]) if (!js.includes(s)) throw new Error(s);
 JS
 
+echo "== 219 Datenbank-Schreibzähler und Ansicht-Änderungen in der Diagnose (1.8.168)"
+(cd bin && python3 - <<'PY') && ok "Diagnose zählt schreibende SQL-Befehle und COMMITs je Datenbank, Tabelle und Programmstelle (Webserver und Zeitplaner, nur Zähler); Ansicht-Einstellungen: welche Schlüssel sich wie oft ändern" || bad "DB-Schreibzähler"
+import json, sqlite3, tempfile, time
+from pathlib import Path
+import dbwatch, uiprefs, rundir
+dbwatch.install("webapp")
+p = Path(tempfile.mkdtemp()) / "x.db"
+def schreibe():
+    db = sqlite3.connect(p); db.execute("CREATE TABLE IF NOT EXISTS mesh_node (a)"); db.execute("INSERT OR IGNORE INTO mesh_node VALUES (1)")
+    db.execute("UPDATE mesh_node SET a = 2"); db.commit(); db.execute("SELECT * FROM mesh_node").fetchall(); db.close()
+for _ in range(4):
+    schreibe()
+snap = dbwatch.snapshot()
+c = {(t, cl): n for d, t, cl, n in snap["counts"]}
+assert sum(n for (t, cl), n in c.items() if t == "mesh_node") == 8, c
+assert sum(n for (t, cl), n in c.items() if t == "COMMIT") == 4, c
+rep = dbwatch.report()
+assert "COMMITs gesamt" in rep and "x.db" in rep and "SELECT" not in rep, rep
+uiprefs.FILE = Path(tempfile.mkdtemp()) / "ui.json"
+for v in ("a", "b", "a"):
+    uiprefs.update("pc", {"mesh.tab": v})
+uiprefs.update("pc", {"mesh.tab": "a"})                       # gleich: kein Schreiben, keine Änderung
+r = uiprefs.changes_report()
+assert "pc:mesh.tab" in r, r
+src = Path("diag.py").read_text()
+assert 'add("db_writes.txt", dbwatch.report())' in src and 'add("ui_prefs_changes.txt", uiprefs.changes_report())' in src
+assert 'dbwatch.install("webapp")' in Path("webapp.py").read_text() and '_DBW.save_ram("scheduler")' in Path("scheduler.py").read_text()
+PY
+
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi
