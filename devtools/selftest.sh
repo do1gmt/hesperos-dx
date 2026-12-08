@@ -8758,5 +8758,36 @@ if (/if \(!tr\) inlineClose\(\)/.test(js)) throw new Error('Steckbrief schließt
 for (const s of ["const telemPwBox = (k, need) => telemPw.has(k) || need ?", "${telemPwBox(d.key, d.telem_login)}", "data-smove=\"${i}\" data-dir=\"-1\"${i ? '' : ' disabled'}", "[l[i], l[j]] = [l[j], l[i]]; saveSchedules(l,", "Überschneiden sich Zeitpläne, gilt der weiter oben stehende"]) if (!js.includes(s)) throw new Error(s);
 JS
 
+echo "== 215 Steckbrief: ganzer Schlüssel, Uhr des Nodes, Verlauf, alle Wege (1.8.164)"
+(cd bin && python3 - <<'PY') && ok "Steckbrief: Uhr des Nodes (Median aus Advert-Zeitstempel minus Empfang), SNR/RSSI-Verlauf, Adverts je Tag (14 Tage), alle Wege der letzten 30 Tage mit Anzahl (aufgelöst wie die Route), ganzer öffentlicher Schlüssel" || bad "Steckbrief-Erweiterung"
+import tempfile, time
+from pathlib import Path
+import mesh as M, webapp as W
+M.DB = Path(tempfile.mkdtemp()) / "t.db"
+db = M._db(); M.ensure_tables(db); now = time.time()
+k = "c0c0c0c0c0c0" + "55" * 26
+db.execute("INSERT INTO mesh_node VALUES (?,?,?,?,?,?,?,?)", ("1c" + "00" * 31, "Rpt Mitte", 2, 49.4, 10.7, 0, M._iso(now), M._iso(now)))
+for i in range(6):
+    t = now - 3600 * (6 - i)
+    db.execute("INSERT INTO mesh_advert (time,key,adv_ts,name,type,lat,lon,snr,rssi,hops,path) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+               (M._iso(t), k, int(t) + 300, "Uhr-Node", 1, 49.5, 10.8, -5.0 + i, -100 + i, 1 if i % 2 else 0, "1c" if i % 2 else ""))
+db.commit(); db.close()
+d = M.node_detail("c0c0c0c0c0c0")
+assert d["clock"] == {"offset_s": 300, "n": 6}, d["clock"]
+assert [x[1] for x in d["history"]] == [-5.0, -4.0, -3.0, -2.0, -1.0, 0.0] and len(d["per_day"]) == 14 and sum(x[1] for x in d["per_day"]) == 6
+ps = M.node_paths("c0c0c0c0c0c0", (49.3, 10.6))
+assert sorted((p["count"], [h["name"] for h in p["path"]]) for p in ps) == [(3, []), (3, ["Rpt Mitte"])], ps
+W.MESH.status = lambda: {"self": {"lat": 49.3, "lon": 10.6}, "servers": []}
+info = W.mesh_node_info("c0c0c0c0c0c0", {"my_locator": "JN59nh"})
+assert info["pubkey"] == k and len(info["paths"]) == 2 and "key_full" not in info
+PY
+(node - "$SRC/web/app.js" <<'JS') && ok "Dashboard: Zeilen Wege (30 Tage), Verlauf (SNR-Kurve und Balken je Tag), Uhr des Nodes, Public Key mit Kopieren (klappt auch über http)" || bad "Dashboard 1.8.164"
+const js = require('fs').readFileSync(process.argv[2], 'utf8');
+for (const s of ["function nodeClock(c)", "function nodeHist(d)", "function nodePaths(d)", "row('Public Key', d.pubkey ?", "async function copyText(t)", "document.execCommand('copy')", "if (b.dataset.nc === 'copykey')"]) if (!js.includes(s)) throw new Error(s);
+const f = new Function('EN', 'dn', js.slice(js.indexOf('function nodeClock(c)'), js.indexOf('function nodeHist(d)')) + '; return nodeClock;')(false, (v, d) => Number(v).toFixed(d).replace('.', ','));
+const r = [f({ offset_s: 30 }), f({ offset_s: 600 }), f({ offset_s: -7200 }), f({ offset_s: -3 * 86400 }), f({ offset_s: -2e9 })];
+if (r.join('|') !== 'stimmt (±1 min)|geht 10 min vor|geht 2,0 h nach|geht 3 Tage nach|nicht gestellt (zeigt ein Datum Jahre daneben)') throw new Error(r.join('|'));
+JS
+
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

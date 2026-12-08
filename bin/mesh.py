@@ -1289,6 +1289,25 @@ def node_detail(prefix):
                 rep[pp[-1]] = rep.get(pp[-1], 0) + 1
         top = sorted(rep.items(), key=lambda x: -x[1])[:3]
         via = [{"name": (_via(db, h) or [h.upper()])[0], "count": n, "h": h.upper()} for h, n in top]
+        # 1.8.164: Uhr des Nodes (Zeitstempel im Advert minus Empfang, Median der letzten 10), Verlauf SNR/RSSI (bis 60
+        # Adverts in 30 Tagen) und Adverts je Tag (14 Tage, UTC)
+        from datetime import datetime as _dt
+        offs = []
+        for t, ts in db.execute("""SELECT time, adv_ts FROM mesh_advert WHERE key >= ? AND key < ? AND adv_ts > 0
+                                   ORDER BY id DESC LIMIT 10""", rng):
+            try:
+                offs.append(int(ts) - _dt.fromisoformat(t).timestamp())
+            except (TypeError, ValueError):
+                pass
+        offs.sort()
+        clock = {"offset_s": int(offs[len(offs) // 2]), "n": len(offs)} if offs else None
+        hist = [[t, sn, rs] for t, sn, rs in reversed(db.execute(
+            """SELECT time, snr, rssi FROM mesh_advert WHERE key >= ? AND key < ? AND time >= ? ORDER BY id DESC LIMIT 60""",
+            rng + (_iso(time.time() - 30 * 86400),)).fetchall())]
+        per_day = dict(db.execute("""SELECT substr(time, 1, 10), COUNT(*) FROM mesh_advert WHERE key >= ? AND key < ?
+                                     AND time >= ? GROUP BY substr(time, 1, 10)""",
+                                  rng + (_iso(time.time() - 14 * 86400)[:10],)).fetchall())
+        days = [time.strftime("%Y-%m-%d", time.gmtime(time.time() - i * 86400)) for i in range(13, -1, -1)]
         names = [x[0] for x in db.execute("""SELECT name FROM mesh_advert WHERE key >= ? AND key < ? AND name IS NOT NULL
                                               AND name != '' GROUP BY name ORDER BY MAX(id) DESC LIMIT 6""", rng)]
         who = [x for x in {name, key[:12]} if x]
@@ -1308,7 +1327,8 @@ def node_detail(prefix):
                         "last_hops": last[3] if last else None,
                         "usual_hops": max(hops, key=hops.get) if hops else None, "via": via},
             "names": names, "messages": {"count": mt[0], "last": mt[1], "recent": msgs},
-            "telemetry": last_telemetry(key[:12]), "telem_login": telem_login(key[:12])}
+            "telemetry": last_telemetry(key[:12]), "telem_login": telem_login(key[:12]),
+            "clock": clock, "history": hist, "per_day": [[d, per_day.get(d, 0)] for d in days]}
 
 
 def _reps(db):
@@ -1367,25 +1387,46 @@ def node_routes(prefix, home, n=1):
         reps = _reps(db)
     finally:
         db.close()
-    dist = _dist
-    out = []
-    for t, path, snr, hops in rows:
-        hs = [h.lower() for h in path.split() if h]
-        prev, res = (tuple(home[:2]) if home else None), []
-        for h in reversed(hs):
-            cands = [x for x in reps if x[0].startswith(h)]
-            pos = [x for x in cands if x[2] is not None and x[3] is not None and (x[2] or x[3])]
-            pick = (min(pos, key=lambda x: dist(prev, (x[2], x[3]))) if prev else pos[0]) if pos else None
-            if pick:
-                prev = (pick[2], pick[3])
-            named = pick or (cands[0] if len(cands) == 1 else None)
-            res.append({"h": h.upper(), "name": named[1] if named else None,
-                        "lat": pick[2] if pick else None, "lon": pick[3] if pick else None,
-                        "sure": len(cands) == 1 and pick is not None,
-                        "alt": [x[1] or x[0][:8] for x in cands if x is not named][:4]})
-        res.reverse()
-        out.append({"time": t, "snr": snr, "hops": hops, "path": res})
-    return out
+    return [{"time": t, "snr": snr, "hops": hops, "path": _resolve(path, home, reps)} for t, path, snr, hops in rows]
+
+
+def _resolve(path, home, reps):
+    """Weg (Kürzel der Repeater) vom Pi aus rückwärts auflösen – siehe node_routes."""
+    hs = [h.lower() for h in str(path or "").split() if h]
+    prev, res = (tuple(home[:2]) if home else None), []
+    for h in reversed(hs):
+        cands = [x for x in reps if x[0].startswith(h)]
+        pos = [x for x in cands if x[2] is not None and x[3] is not None and (x[2] or x[3])]
+        pick = (min(pos, key=lambda x: _dist(prev, (x[2], x[3]))) if prev else pos[0]) if pos else None
+        if pick:
+            prev = (pick[2], pick[3])
+        named = pick or (cands[0] if len(cands) == 1 else None)
+        res.append({"h": h.upper(), "name": named[1] if named else None,
+                    "lat": pick[2] if pick else None, "lon": pick[3] if pick else None,
+                    "sure": len(cands) == 1 and pick is not None,
+                    "alt": [x[1] or x[0][:8] for x in cands if x is not named][:4]})
+    res.reverse()
+    return res
+
+
+def node_paths(prefix, home, days=30):
+    """Alle verschiedenen Wege der Adverts eines Nodes in den letzten Tagen (1.8.164): je Weg Anzahl, zuletzt,
+    aufgelöste Sprünge (wie node_routes), häufigster zuerst; direkt gehörte als leerer Weg."""
+    prefix = str(prefix or "").lower()
+    if len(prefix) < 8 or any(c not in "0123456789abcdef" for c in prefix):
+        return []
+    db = _db()
+    try:
+        ensure_tables(db)
+        k = prefix[:12]
+        rows = db.execute("""SELECT COALESCE(path, ''), COUNT(*), MAX(time) FROM mesh_advert WHERE key >= ? AND key < ?
+                             AND time >= ? GROUP BY COALESCE(path, '') ORDER BY COUNT(*) DESC, MAX(time) DESC LIMIT 12""",
+                          (k, k + "g", _iso(time.time() - days * 86400))).fetchall()
+        reps = _reps(db)
+    finally:
+        db.close()
+    return [{"count": n, "last": t, "path": [{"h": x["h"], "name": x["name"], "sure": x["sure"]} for x in _resolve(p, home, reps)]}
+            for p, n, t in rows]
 
 
 LPP = {   # Cayenne LPP (Big-Endian): Typ -> (Name, Bytes, Teiler, mit Vorzeichen, Einheit)

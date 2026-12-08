@@ -1772,7 +1772,11 @@ def mesh_node_info(key, st=None):
     except Exception:
         rt = []
     d["route"] = [{"h": x["h"], "name": x.get("name"), "sure": bool(x.get("sure"))} for x in (rt[0]["path"] if rt else [])]
-    d.pop("key_full", None)
+    try:                                                          # alle Wege der letzten 30 Tage (1.8.164)
+        d["paths"] = MESH.node_paths(d["key"], home, 30)
+    except Exception:
+        d["paths"] = []
+    d["pubkey"] = d.pop("key_full", None)                         # ganzer öffentlicher Schlüssel (1.8.164)
     # Koordinaten des Nodes und das GPS aus seiner Telemetrie werden seit 1.8.163 angezeigt – der Node sendet sie selbst
     # aus, und auf der Karte im Steckbrief steht der Punkt ohnehin (vorher nur „vorhanden“ bzw. nur die Entfernung)
     d["has_pos"] = d.get("lat") is not None and bool(d.get("lat") or d.get("lon"))

@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.8.164 – 2026-12-08
+
+- MeshCore node card, new lines:
+  - **Paths (30 days):** every different path its adverts took, with how often and when last (repeater names
+    resolved like the route; "?" = best guess).
+  - **Signal history:** a small SNR curve of the last adverts (up to 60 in 30 days) and adverts per day (14 days).
+  - **Node's clock:** how far its clock is off compared with the Pi (from the time stamp in its adverts); "not set"
+    when it shows a date years off.
+  - **Public key:** the whole key with a copy button.
+- Copy buttons now also work when the dashboard is opened over plain http in the home network (the browser only
+  allows the clipboard over https; a fallback is used).
+- Self-test 215.
+
 ## 1.8.163 – 2026-12-08
 
 - Schedules: ↑/↓ at every schedule changes the order. When schedules overlap, the one higher up applies (as

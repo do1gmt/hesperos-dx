@@ -277,6 +277,15 @@
     }
   }).observe(document.body, { subtree: true, childList: true, characterData: true });
 
+  // Text in die Zwischenablage (1.8.164): navigator.clipboard gibt es nur über https oder localhost – das Dashboard
+  // läuft im Heimnetz über http, dort klappte Kopieren nie. Dann über ein unsichtbares Textfeld (execCommand).
+  async function copyText(t) {
+    try { if (navigator.clipboard && window.isSecureContext) { await navigator.clipboard.writeText(t); return true; } } catch (e) { /* weiter unten */ }
+    const ta = document.createElement('textarea'); ta.value = t; ta.setAttribute('readonly', '');
+    ta.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0'; document.body.appendChild(ta); ta.select();
+    let ok = false; try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+    ta.remove(); return ok;
+  }
   function note(el, msg, err) {
     el.textContent = msg; el.classList.toggle('err', !!err);
     // „… läuft“ (endet auf …, auch mit Laufzeit dahinter): bleibt stehen und dreht, bis das Ergebnis kommt (1.8.95)
@@ -2001,7 +2010,7 @@
   $('noticeList').addEventListener('click', async e => {
     const a = e.target.closest('[data-ack]'), c = e.target.closest('[data-copy]');
     if (a) { try { await post('/api/notices/ack', { id: a.dataset.ack }); loadNotices(); } catch (err) { toast(err.message); } }
-    if (c) { try { await navigator.clipboard.writeText(c.dataset.copy); toast('kopiert'); } catch (err) { toast('Kopieren nicht möglich – Befehl markieren und kopieren'); } }
+    if (c) { toast(await copyText(c.dataset.copy) ? 'kopiert' : 'Kopieren nicht möglich – Befehl markieren und kopieren'); }
   });
   $('noticeAckAll').addEventListener('click', async () => { try { await post('/api/notices/ack', {}); loadNotices(); } catch (err) { toast(err.message); } });
   $('noticeShowOld').addEventListener('change', renderNotices);
@@ -3836,6 +3845,38 @@
   const telemPwBox = (k, need) => telemPw.has(k) || need ? `<span class="node-telem-pw"><input type="password" class="nt-pw" maxlength="15" autocomplete="off"
       placeholder="${EN ? 'password of the node' : 'Kennwort des Nodes'}" aria-label="${EN ? 'password of the node' : 'Kennwort des Nodes'}">
       <button type="button" class="btn btn-small" data-nc="telempw">${EN ? 'Log in and request' : 'Anmelden und abfragen'}</button></span>` : '';
+  // 1.8.164: Uhr des Nodes, Verlauf (SNR-Kurve, Adverts je Tag) und alle Wege der letzten 30 Tage
+  function nodeClock(c) {
+    if (!c) return '';
+    const o = c.offset_s, a = Math.abs(o);
+    if (a > 365 * 86400) return EN ? 'not set (shows a date years off)' : 'nicht gestellt (zeigt ein Datum Jahre daneben)';
+    if (a < 90) return EN ? 'correct (±1 min)' : 'stimmt (±1 min)';
+    const v = a < 5400 ? `${Math.round(a / 60)} min` : a < 172800 ? `${dn(a / 3600, 1)} h` : `${Math.round(a / 86400)} ${EN ? 'days' : 'Tage'}`;
+    return o > 0 ? (EN ? `${v} fast` : `geht ${v} vor`) : (EN ? `${v} slow` : `geht ${v} nach`);
+  }
+  function nodeHist(d) {
+    const h = (d.history || []).filter(x => x[1] != null), pd = d.per_day || [];
+    if (!h.length && !pd.some(x => x[1])) return '';
+    const W = 220, H = 40;
+    let spark = '';
+    if (h.length > 1) {
+      const v = h.map(x => x[1]), lo = Math.min(...v, -15), hi = Math.max(...v, 10), sx = W / (h.length - 1);
+      const y = s => (H - 3 - (s - lo) / (hi - lo) * (H - 6)).toFixed(1);
+      const pts = v.map((s, i) => `${(i * sx).toFixed(1)},${y(s)}`).join(' ');
+      spark = `<svg class="node-spark" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="SNR"><title>SNR ${EN ? 'of the last' : 'der letzten'} ${h.length} Adverts: ${dn(Math.min(...v), 1)} … ${dn(Math.max(...v), 1)} dB</title>`
+        + `<line x1="0" x2="${W}" y1="${y(0)}" y2="${y(0)}" class="spark-zero"/><polyline points="${pts}" class="spark-line"/></svg>`;
+    }
+    const mx = Math.max(1, ...pd.map(x => x[1])), bw = W / Math.max(1, pd.length);
+    const bars = pd.length ? `<svg class="node-bars" viewBox="0 0 ${W} 24" width="${W}" height="24" role="img" aria-label="${EN ? 'adverts per day' : 'Adverts je Tag'}">`
+      + pd.map((x, i) => `<rect x="${(i * bw + 1).toFixed(1)}" y="${(24 - Math.max(x[1] ? 2 : 0, x[1] / mx * 22)).toFixed(1)}" width="${(bw - 2).toFixed(1)}" height="${Math.max(x[1] ? 2 : 0, x[1] / mx * 22).toFixed(1)}"><title>${esc(x[0])}: ${x[1]}</title></rect>`).join('') + '</svg>' : '';
+    return `<div class="node-hist">${spark ? `<div><small class="muted">SNR (${h.length} Adverts)</small>${spark}</div>` : ''}${bars ? `<div><small class="muted">${EN ? 'Adverts per day (14 days)' : 'Adverts je Tag (14 Tage)'}</small>${bars}</div>` : ''}</div>`;
+  }
+  function nodePaths(d) {
+    const ps = d.paths || [];
+    if (ps.length < 2) return '';
+    const hop = h => h.name ? `${esc(h.name)}${h.sure ? '' : '?'}` : esc(h.h);
+    return `<div class="node-paths">${ps.map(p => `<div><span class="mono-num">${p.count}×</span> <span class="no-i18n">${p.path.length ? p.path.map(hop).join(' › ') : (EN ? 'direct' : 'direkt')}</span> <small class="muted">${EN ? 'last' : 'zuletzt'} ${tfmt(p.last, { date: true })}</small></div>`).join('')}</div>`;
+  }
   function nodeCard(d) {
     const a = d.adverts || {}, m = d.messages || {}, c = d.contact;
     const row = (k, v) => v === '' || v == null ? '' : `<tr><th>${k}</th><td>${v}</td></tr>`;
@@ -3854,6 +3895,10 @@
       ${row(EN ? 'Hops' : 'Sprünge', a.count ? `${EN ? 'last' : 'zuletzt'} ${a.last_hops ?? '–'} · ${EN ? 'usually' : 'meist'} ${a.usual_hops ?? '–'} · ${EN ? 'fewest' : 'kürzester'} ${a.min_hops ?? '–'}` : '')}
       ${row(EN ? 'Heard via' : 'Kommt meist über', via ? `<span class="no-i18n">${via}</span>` : '')}
       ${row('Route', route ? `<span class="no-i18n">${route}</span>` : '')}
+      ${row(EN ? 'Paths (30 days)' : 'Wege (30 Tage)', nodePaths(d))}
+      ${row(EN ? 'Signal history' : 'Verlauf', nodeHist(d))}
+      ${row(EN ? "Node's clock" : 'Uhr des Nodes', nodeClock(d.clock))}
+      ${row('Public Key', d.pubkey ? `<span class="mono-num node-pubkey no-i18n">${esc(d.pubkey)}</span> <button type="button" class="btn btn-small" data-nc="copykey">${EN ? 'Copy' : 'Kopieren'}</button>` : '')}
       ${row(EN ? 'Other names' : 'Frühere Namen', (d.names || []).filter(n => n !== d.name).map(esc).join(', '))}
       ${row(EN ? 'Messages from him' : 'Nachrichten von ihm', m.count ? `${m.count} · ${EN ? 'last' : 'zuletzt'} ${tfmt(m.last, { date: true })}` : '0')}
       ${row(EN ? 'Answer bot' : 'Antwortbot', d.bot_blocked ? (EN ? 'blocked' : 'gesperrt') + (d.bot_blocked.until ? ` ${EN ? 'until' : 'bis'} ${tfmt(d.bot_blocked.until, { date: true })}` : ` (${EN ? 'permanently' : 'dauerhaft'})`) : '')}
@@ -3927,6 +3972,7 @@
       const msg = box.querySelector('.node-msg'), d = nodeInfoCache.get(cur) && nodeInfoCache.get(cur).d;
       try {
         if (b.dataset.nc === 'dm') { meshStartDm(cur, d ? d.name : cur); return; }
+        if (b.dataset.nc === 'copykey') { const k = box.querySelector('.node-pubkey'), ok = !!(k && await copyText(k.textContent)); note(msg, ok ? (EN ? '✓ key copied' : '✓ Schlüssel kopiert') : (EN ? 'Copying not possible – select the key and copy it' : 'Kopieren nicht möglich – Schlüssel markieren und kopieren'), !ok); return; }
         if (b.dataset.nc === 'map' || b.dataset.nc === 'mapclose') {
           const w = box.querySelector('.node-mapwrap'); w.hidden = b.dataset.nc === 'mapclose';
           if (!w.hidden) { await nodeMap(w.querySelector('.node-map'), cur, w.querySelector('.nm-route').checked ? Number(w.querySelector('.nm-n').value) : 0); w.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }

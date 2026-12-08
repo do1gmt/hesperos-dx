@@ -1372,3 +1372,13 @@ tr.sat-never td b { text-decoration: line-through; text-decoration-thickness: 1p
 /* Zeitpläne: ↑/↓ und ✕ nebeneinander (1.8.163) */
 .sched-ops { white-space: nowrap; text-align: right; vertical-align: top; }
 .sched-ops .btn + .btn { margin-left: .25rem; }
+
+/* Steckbrief: Schlüssel, Verlauf, Wege (1.8.164) */
+.node-pubkey { overflow-wrap: anywhere; word-break: break-all; font-size: .82rem; }
+.node-hist { display: flex; flex-wrap: wrap; gap: .4rem 1.2rem; }
+.node-hist > div { display: flex; flex-direction: column; gap: .15rem; }
+.node-spark, .node-bars { max-width: 100%; height: auto; display: block; }
+.node-spark .spark-line { fill: none; stroke: var(--accent); stroke-width: 1.6; stroke-linejoin: round; }
+.node-spark .spark-zero { stroke: var(--line); stroke-dasharray: 3 3; }
+.node-bars rect { fill: var(--accent); opacity: .75; }
+.node-paths > div + div { margin-top: .15rem; }
