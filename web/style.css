@@ -1368,3 +1368,7 @@ tr.sat-never td b { text-decoration: line-through; text-decoration-thickness: 1p
 /* großer VFO-Knopf beim Laden (1.8.158) */
 .wait-big::after { width: 1.9em; height: 1.9em; vertical-align: -.6em; margin-left: .6em; }
 .node-card .kv td { white-space: normal; }
+
+/* Zeitpläne: ↑/↓ und ✕ nebeneinander (1.8.163) */
+.sched-ops { white-space: nowrap; text-align: right; vertical-align: top; }
+.sched-ops .btn + .btn { margin-left: .25rem; }

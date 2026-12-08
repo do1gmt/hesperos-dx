@@ -117,6 +117,7 @@ def ensure_tables(db):
     db.execute("CREATE TABLE IF NOT EXISTS mesh_gone (h TEXT PRIMARY KEY, time TEXT)")
     # Telemetrie auf Anfrage (1.8.157): je Abfrage eine Zeile, nur von Hand ausgelöst – kaum Schreiblast
     db.execute("CREATE TABLE IF NOT EXISTS mesh_telem (id INTEGER PRIMARY KEY, time TEXT, key TEXT, data TEXT)")
+    db.execute("CREATE TABLE IF NOT EXISTS mesh_telem_login (key TEXT PRIMARY KEY, time TEXT)")   # Telemetrie braucht Kennwort (1.8.163)
     if not _MIGRATED:                                    # 1.8.60: eigene Nachrichten (Richtung, Bestätigung)
         cols = {r[1] for r in db.execute("PRAGMA table_info(mesh_msg)")}
         for c, t in (("outgoing", "INTEGER DEFAULT 0"), ("ack", "TEXT"), ("delivered", "TEXT"),
@@ -1307,7 +1308,7 @@ def node_detail(prefix):
                         "last_hops": last[3] if last else None,
                         "usual_hops": max(hops, key=hops.get) if hops else None, "via": via},
             "names": names, "messages": {"count": mt[0], "last": mt[1], "recent": msgs},
-            "telemetry": last_telemetry(key[:12])}
+            "telemetry": last_telemetry(key[:12]), "telem_login": telem_login(key[:12])}
 
 
 def _reps(db):
@@ -1434,6 +1435,35 @@ def store_telemetry(key12, vals):
         db.execute("DELETE FROM mesh_telem WHERE key = ? AND id NOT IN (SELECT id FROM mesh_telem WHERE key = ? ORDER BY id DESC LIMIT 20)",
                    (key12, key12))
         db.commit()
+    finally:
+        db.close()
+
+
+def set_telem_login(key12, on):
+    """Merken, dass ein Node für Telemetrie ein Kennwort will (1.8.163) – dann steht das Kennwortfeld im Steckbrief
+    gleich da. Gemerkt wird nur das „ja/nein“, nie das Kennwort. Geschrieben nur bei einer Änderung."""
+    key12 = str(key12 or "").lower()[:12]
+    if len(key12) != 12:
+        return
+    db = _db()
+    try:
+        ensure_tables(db)
+        have = db.execute("SELECT 1 FROM mesh_telem_login WHERE key = ?", (key12,)).fetchone() is not None
+        if on and not have:
+            db.execute("INSERT INTO mesh_telem_login (key, time) VALUES (?,?)", (key12, _iso()))
+            db.commit()
+        elif not on and have:
+            db.execute("DELETE FROM mesh_telem_login WHERE key = ?", (key12,))
+            db.commit()
+    finally:
+        db.close()
+
+
+def telem_login(key12):
+    db = _db()
+    try:
+        ensure_tables(db)
+        return db.execute("SELECT 1 FROM mesh_telem_login WHERE key = ?", (str(key12 or "").lower()[:12],)).fetchone() is not None
     finally:
         db.close()
 

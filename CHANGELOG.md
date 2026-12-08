@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.8.163 – 2026-12-08
+
+- Schedules: ↑/↓ at every schedule changes the order. When schedules overlap, the one higher up applies (as
+  before – now you can choose which one); a hint below the list says so.
+- Schedules: the names you give them are no longer translated in the English dashboard ("Nacht" stayed "Nacht").
+- MeshCore: the Pi remembers which node wants a password for telemetry (only yes/no – never the password): its
+  card shows the password field right away. If a request without password works again, it is forgotten.
+- MeshCore: an open node card closed by itself when the list refreshed and its row could not be found again (a
+  name only known from messages, or the node moved in the list). It now stays open – found by key or name, and
+  otherwise left where it was; it closes only with ✕, a second click on the name or a tab switch.
+- Node card: the node's coordinates are shown (new line "Position"), and a GPS fix in its telemetry shows its
+  coordinates instead of "present (not shown)" – the node broadcasts them itself and the map in the card shows the
+  point anyway.
+- Self-test 214.
+
 ## 1.8.162 – 2026-12-08
 
 - Diagnostics: `journal_top.txt` shows who writes how much into the system journal – lines and KB per program and

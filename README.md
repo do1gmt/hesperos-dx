@@ -64,7 +64,8 @@ shortwave.
 - Band schedules: another profile from *Bands & modes* (bands and modes) by time of day and weekday – e.g. an
   "SSTV marathon" profile by day and "HF night" at night; changing the profile changes the schedule with it, and a
   profile in use by a schedule cannot be deleted. An optional period (valid from/until a date) switches a schedule on
-  and off by itself, e.g. for a contest or the SSTV marathon. A scan starts right at the beginning of the window
+  and off by itself, e.g. for a contest or the SSTV marathon. If schedules overlap, the one higher up in the list
+  applies; ↑/↓ change the order. A scan starts right at the beginning of the window
   (Live pauses for it and continues on the same frequency); the list shows "running now", the next start and
   the last run with its hits. A schedule whose bands the selected SDR stick cannot receive is framed in red and
   does not apply.
@@ -887,8 +888,8 @@ and restarts the server.
 **Contacts** (since 1.8.158): the tab *★ Contacts* lists your own contacts with their notes.
 
 **Node search** (since 1.8.154): the tab *🔍 Search* in the companion and room server blocks finds a node by name or
-key and shows everything the Pi knows about it (distance, first/last heard, adverts, SNR/RSSI, hops, usual repeater,
-earlier names, its messages, a block by the answer bot); its telemetry can be requested on demand – if that brings nothing, a password field appears below the button: Hesperos logs in to the node with it first and then asks (since 1.8.162; a node that is not a contact of the companion is added for the login and removed again; if the login went out over a stored route and got no answer, the route is forgotten and the login repeated as flood; the password is never stored or logged). "Heard via" names the repeater (a short key that fits several repeaters is resolved to the one nearest the Pi, marked "?"), and "Route" shows the whole path of the last advert. The map in the card shows your QTH at the position your companion node announces (or a room server on the Pi), the locator centre only if no position is set. It can be added to *my contacts* (a list in Hesperos with a
+key and shows everything the Pi knows about it (distance, position, first/last heard, adverts, SNR/RSSI, hops, usual repeater,
+earlier names, its messages, a block by the answer bot); its telemetry can be requested on demand – if that brings nothing, a password field appears below the button: Hesperos logs in to the node with it first and then asks (since 1.8.162; a node that is not a contact of the companion is added for the login and removed again; if the login went out over a stored route and got no answer, the route is forgotten and the login repeated as flood; the password is never stored or logged; the Pi only remembers *that* a node wants one and then shows the field right away). "Heard via" names the repeater (a short key that fits several repeaters is resolved to the one nearest the Pi, marked "?"), and "Route" shows the whole path of the last advert. The map in the card shows your QTH at the position your companion node announces (or a room server on the Pi), the locator centre only if no position is set. It can be added to *my contacts* (a list in Hesperos with a
 note), saved as a contact on the companion node, messaged directly, put on the watchlist or shown on a map inside the card –
 optionally with its radio route (the path of its last or last 5 adverts via the repeaters; hops whose short key
 fits several repeaters are resolved geographically and drawn dashed). Node names in the lists

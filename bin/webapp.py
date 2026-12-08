@@ -1773,10 +1773,9 @@ def mesh_node_info(key, st=None):
         rt = []
     d["route"] = [{"h": x["h"], "name": x.get("name"), "sure": bool(x.get("sure"))} for x in (rt[0]["path"] if rt else [])]
     d.pop("key_full", None)
-    for v in ((d.get("telemetry") or {}).get("values") or []):     # GPS aus der Telemetrie: nur „vorhanden“
-        v.pop("lat", None); v.pop("lon", None)
-    d["has_pos"] = d.pop("lat", None) is not None                 # nur die Entfernung zeigen, keine Koordinaten
-    d.pop("lon", None)
+    # Koordinaten des Nodes und das GPS aus seiner Telemetrie werden seit 1.8.163 angezeigt – der Node sendet sie selbst
+    # aus, und auf der Karte im Steckbrief steht der Punkt ohnehin (vorher nur „vorhanden“ bzw. nur die Entfernung)
+    d["has_pos"] = d.get("lat") is not None and bool(d.get("lat") or d.get("lon"))
     return d
 
 
@@ -4623,8 +4622,15 @@ class Handler(BaseHTTPRequestHandler):
                 pw = str(data.get("password") or "")[:32]     # vorher anmelden (1.8.162) – Kennwort nie gespeichert/protokolliert
                 lg = bool(pw)
                 r = MESH.command("telemetry", timeout=200 if lg else 50, key=key, password=pw)
-                for v in r.get("values") or []:
-                    v.pop("lat", None); v.pop("lon", None)
+                try:                                          # merken, ob der Node ein Kennwort will (1.8.163)
+                    if lg and r.get("login") in ("ok", "refused"):
+                        MESH.set_telem_login(key, True)
+                    elif not lg and r.get("no_answer"):
+                        MESH.set_telem_login(key, True)
+                    elif not lg and r.get("ok"):
+                        MESH.set_telem_login(key, False)
+                except Exception:
+                    pass
                 APPLOG.log("INFO" if r.get("ok") else "WARN", "webapp", "mesh_telemetry", key=key[:8], ok=bool(r.get("ok")),
                            values=len(r.get("values") or []), error=r.get("error"), **({"login": r.get("login") or "no", "seen": r.get("seen")} if lg else {}))
                 return self.send_json(r, 200 if r.get("ok") else 400)

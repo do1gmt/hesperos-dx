@@ -8326,7 +8326,7 @@ for (const s of ["'Antwortbot: Absender gesperrt': 'Answer bot: sender blocked'"
 JS
 
 echo "== 205 MeshCore: Node-Suche mit Steckbrief, eigene Kontaktliste, Kontakt am Node, Kurzinfo beim Darüberfahren (1.8.154)"
-(cd bin && timeout 60 python3 - <<'PY') && ok "Suche nach Name und Schlüsselanfang; Steckbrief mit Adverts, SNR/RSSI, Sprüngen, häufigstem Repeater, früheren Namen, Nachrichten, Entfernung (ohne Koordinaten); Kontaktliste in Hesperos; Kontakt am Node nur wenn noch nicht dort (Rahmen wie die Kontaktliste des Nodes)" || bad "Node-Suche"
+(cd bin && timeout 60 python3 - <<'PY') && ok "Suche nach Name und Schlüsselanfang; Steckbrief mit Adverts, SNR/RSSI, Sprüngen, häufigstem Repeater, früheren Namen, Nachrichten, Entfernung und (seit 1.8.163) Koordinaten; Kontaktliste in Hesperos; Kontakt am Node nur wenn noch nicht dort (Rahmen wie die Kontaktliste des Nodes)" || bad "Node-Suche"
 import tempfile, time
 from pathlib import Path
 import mesh as M, webapp as W
@@ -8360,13 +8360,13 @@ s.contact_keys = lambda: {k1}; s.request = lambda p, want, timeout=4: (sent.appe
 assert M.Session.run_command(s, "contact_add", {"key": "a1b2c3d4e5f0"}) == {"ok": True, "already": True} and not sent
 s.contact_keys = lambda: set()
 assert M.Session.run_command(s, "contact_add", {"key": "a1b2c3d4e5f0"}) == {"ok": True} and sent[0][0] == 9
-# Webserver: Steckbrief ohne Koordinaten, Kontaktliste
+# Webserver: Steckbrief mit Koordinaten (seit 1.8.163), Kontaktliste
 W.MESH = M
 st = {"my_locator": "JN59nk", "mesh_contacts": [{"key": "a1b2c3d4e5f0", "name": "DO1XYZ-Mobil", "note": "Tom unterwegs"}, {"key": "x", "name": "kaputt"}],
       "watchlist": [{"type": "mesh_node", "value": "do1xyz*"}]}
 M.STATUS["self"] = {}; M.STATUS["servers"] = []
 info = W.mesh_node_info("a1b2c3d4e5f0", st)
-assert "lat" not in info and "lon" not in info and info["has_pos"] is True and isinstance(info["km"], int)
+assert info["lat"] is not None and info["has_pos"] is True and isinstance(info["km"], int)          # Koordinaten seit 1.8.163 im Steckbrief
 assert info["contact"]["note"] == "Tom unterwegs" and info["watched"] is True and len(W.mesh_contacts(st)) == 1
 src = Path("webapp.py").read_text()
 for x in ('if path == "/api/mesh/search":', 'if path == "/api/mesh/node":', 'if path == "/api/mesh/contacts":', '"mesh_contact_added"', '"mesh_contact_node"'):
@@ -8476,7 +8476,7 @@ r = M.Session.run_command(s, "telemetry", {"key": "a1b2c3d4e5f0"})
 assert r["ok"] and sent[0][:4] == b"\x27\x00\x00\x00" and sent[0][4:] == bytes.fromhex(k) and len(r["values"]) == 4
 t = M.last_telemetry("a1b2c3d4e5f0"); assert t and t["values"][0]["type"] == "voltage"
 info = W.mesh_node_info("a1b2c3d4e5f0", {"my_locator": "JN59nh"})
-assert info["has_pos"] and all("lat" not in x for x in info["telemetry"]["values"])
+assert info["has_pos"] and [x for x in info["telemetry"]["values"] if x["type"] == "gps"][0]["lat"] == 49.3007     # GPS seit 1.8.163 mit Koordinaten
 s.l = L(); s.l.q = []; r = M.Session.run_command(s, "telemetry", {"key": "a1b2c3d4e5f0"})
 assert not r["ok"] and "angemeldeten" in r["error"]
 # Abstimmung
@@ -8659,7 +8659,7 @@ assert "lat" not in str(info["route"])
 PY
 (node - "$SRC/web/app.js" "$SRC/web/i18n.js" <<'JS') && ok "Dashboard: Kennwortfeld unter „Telemetrie abfragen“ erscheint nach einer erfolglosen Abfrage; QTH-Hinweis nennt die Quelle" || bad "Dashboard Standardpasswort"
 const fs = require('fs'); const [js, i18n] = [2, 3].map(i => fs.readFileSync(process.argv[i], 'utf8'));
-for (const s of ["q.addEventListener('input', () => { clearTimeout(timer); card.innerHTML = ''; card._key = null;", "${row('Route', route ? `<span class=\"no-i18n\">${route}</span>` : '')}", "const telemPwBox = k =>", "telemPw.add(cur); b.insertAdjacentHTML('afterend', telemPwBox(cur));", "post('/api/mesh/telemetry', { key: cur, password })", "data-nc=\"telempw\"", "Rot: dein QTH (${qs})."]) if (!js.includes(s)) throw new Error(s);
+for (const s of ["q.addEventListener('input', () => { clearTimeout(timer); card.innerHTML = ''; card._key = null;", "${row('Route', route ? `<span class=\"no-i18n\">${route}</span>` : '')}", "const telemPwBox = (k, need) =>", "telemPw.add(cur); b.insertAdjacentHTML('afterend', telemPwBox(cur));", "post('/api/mesh/telemetry', { key: cur, password })", "data-nc=\"telempw\"", "Rot: dein QTH (${qs})."]) if (!js.includes(s)) throw new Error(s);
 if (!i18n.includes('"Kennwort abgelehnt": "Password refused"')) throw new Error('i18n');
 JS
 echo "== 212 Update von Hand gefunden: keine Mail/Push; Steckbrief hält die Bildlaufposition, Reiterwechsel schließt ihn, Fokus im Suchfeld, Standardpasswort-Haken (1.8.161)"
@@ -8693,7 +8693,7 @@ assert 'by_hand=qs.get("check") == "1")' in Path("webapp.py").read_text()
 PY
 (node - "$SRC/web/app.js" <<'JS') && ok "Steckbrief unter der Zeile: beim Neuaufbau sofort wieder eingehängt, Bildlaufposition bleibt (kein Hochhüpfen); Reiterwechsel schließt offene Steckbriefe; Suche-Reiter setzt den Fokus ins Suchfeld; Platz unter dem Knopf für das Kennwortfeld" || bad "Steckbrief: Hüpfen/Reiterwechsel"
 const js = require('fs').readFileSync(process.argv[2], 'utf8');
-for (const s of ["<span class=\"telem-grp\"><button type=\"button\" class=\"btn btn-small\" data-nc=\"telem\">", "if (tab === 'find') setTimeout(() => { const q = document.querySelector('#meshFinder .mf-q');", "if (t === 'find') setTimeout(() => { const q = el.querySelector('.mf-q');", "if (Math.abs(window.scrollY - y) > 1) window.scrollTo(window.scrollX, y);", "tb: tr.parentElement };", "e.target.closest('[data-meshtab], [data-svtab]')) return;\n    inlineClose();"]) if (!js.includes(s)) throw new Error(s);
+for (const s of ["<span class=\"telem-grp\"><button type=\"button\" class=\"btn btn-small\" data-nc=\"telem\">", "if (tab === 'find') setTimeout(() => { const q = document.querySelector('#meshFinder .mf-q');", "if (t === 'find') setTimeout(() => { const q = el.querySelector('.mf-q');", "if (Math.abs(window.scrollY - y) > 1) window.scrollTo(window.scrollX, y);", "tb: tr.parentElement, idx: [...tr.parentElement.children].indexOf(tr) };", "e.target.closest('[data-meshtab], [data-svtab]')) return;\n    inlineClose();"]) if (!js.includes(s)) throw new Error(s);
 if (js.includes("x.closest('tr') && x.offsetParent !== null")) throw new Error('alte Suche über die ganze Seite');
 JS
 
@@ -8724,9 +8724,38 @@ for kind, extra in (("chan", {"channel": 2}), ("dm", {"sender_key": "aa" * 32}))
 assert sent and sent[0]["text"].startswith("@[DL9XYZ] SNR") and "pong" not in sent[0]["text"], sent
 assert len(sent) == 2 and sent[1]["text"].startswith("pong DL9XYZ"), sent
 PY
-(node - "$SRC/web/app.js" <<'JS') && ok "Liste mit offenem Steckbrief: Neuaufbau tauscht nur geänderte Zeilen, der Steckbrief bleibt stehen (kein Hüpfen); andere Seite = Steckbrief zu" || bad "Listen ohne Hüpfen"
+(node - "$SRC/web/app.js" <<'JS') && ok "Liste mit offenem Steckbrief: Neuaufbau tauscht nur geänderte Zeilen, der Steckbrief bleibt stehen (kein Hüpfen)" || bad "Listen ohne Hüpfen"
 const js = require('fs').readFileSync(process.argv[2], 'utf8');
-for (const s of ["function guardRows(tb)", "if (old[i].outerHTML !== neu[i].outerHTML) old[i].replaceWith(neu[i]);", "if (!tr) inlineClose(); else if (meshInline.row.previousElementSibling !== tr) tr.after(meshInline.row);", "guardRows(tr.parentElement);"]) if (!js.includes(s)) throw new Error(s);
+for (const s of ["function guardRows(tb)", "if (old[i].outerHTML !== neu[i].outerHTML) old[i].replaceWith(neu[i]);", "if (tr) { if (meshInline.row.previousElementSibling !== tr) tr.after(meshInline.row); }", "function inlineAnchor(root)", "guardRows(tr.parentElement);"]) if (!js.includes(s)) throw new Error(s);
+JS
+
+echo "== 214 Node mit Kennwort für Telemetrie gemerkt, Reihenfolge der Zeitpläne (1.8.163)"
+(cd bin && python3 - <<'PY') && ok "Telemetrie: Pi merkt sich, welcher Node ein Kennwort will (nur ja/nein, nie das Kennwort) – Steckbrief zeigt das Feld gleich; klappt es ohne Kennwort, wird es wieder vergessen; bei Überschneidung gilt der obere Zeitplan" || bad "Kennwort-Node / Zeitplan-Reihenfolge"
+import tempfile, time
+from pathlib import Path
+import mesh as M, scan_plan as SP
+M.DB = Path(tempfile.mkdtemp()) / "t.db"
+db = M._db(); M.ensure_tables(db); now = time.time()
+k = "a1b2c3d4e5f0" + "44" * 26
+db.execute("INSERT INTO mesh_node VALUES (?,?,?,?,?,?,?,?)", (k, "Rpt PW", 2, 0.0, 0.0, 0, M._iso(now), M._iso(now)))
+db.commit(); db.close()
+assert M.node_detail("a1b2c3d4e5f0")["telem_login"] is False
+M.set_telem_login("a1b2c3d4e5f0", True); M.set_telem_login("a1b2c3d4e5f0", True)
+assert M.node_detail("a1b2c3d4e5f0")["telem_login"] is True and M._db().execute("SELECT COUNT(*) FROM mesh_telem_login").fetchone()[0] == 1
+M.set_telem_login("a1b2c3d4e5f0", False); assert not M.telem_login("a1b2c3d4e5f0")
+src = Path("webapp.py").read_text()
+assert 'if lg and r.get("login") in ("ok", "refused"):' in src and 'elif not lg and r.get("no_answer"):' in src and 'elif not lg and r.get("ok"):\n                        MESH.set_telem_login(key, False)' in src
+# zwei Zeitpläne zur selben Zeit: der obere gilt, nach dem Tausch der andere
+a = {"id": "a", "name": "A", "enabled": True, "from": "00:00", "to": "23:59", "days": list(range(7)), "bands": ["20m"]}
+b = {"id": "b", "name": "B", "enabled": True, "from": "00:00", "to": "23:59", "days": list(range(7)), "bands": ["20m"]}
+SP.device_bands = lambda st, cfg: {"20m"}
+assert SP.active_schedule({"schedules": [a, b]}, {"ranges": []})["id"] == "a"
+assert SP.active_schedule({"schedules": [b, a]}, {"ranges": []})["id"] == "b"
+PY
+(node - "$SRC/web/app.js" <<'JS') && ok "Dashboard: Steckbrief bleibt beim Neuaufbau offen (auch wenn die Zeile wandert); Kennwortfeld gleich da bei gemerkten Nodes; ↑/↓ an jedem Zeitplan (erster ohne ↑, letzter ohne ↓) mit Hinweis auf den Vorrang" || bad "Dashboard 1.8.163"
+const js = require('fs').readFileSync(process.argv[2], 'utf8');
+if (/if \(!tr\) inlineClose\(\)/.test(js)) throw new Error('Steckbrief schließt sich beim Neuaufbau');
+for (const s of ["const telemPwBox = (k, need) => telemPw.has(k) || need ?", "${telemPwBox(d.key, d.telem_login)}", "data-smove=\"${i}\" data-dir=\"-1\"${i ? '' : ' disabled'}", "[l[i], l[j]] = [l[j], l[i]]; saveSchedules(l,", "Überschneiden sich Zeitpläne, gilt der weiter oben stehende"]) if (!js.includes(s)) throw new Error(s);
 JS
 
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt

@@ -3213,19 +3213,26 @@
       const days = sh.days.length === 7 ? 'täglich' : sh.days.map(d => DAYS[d]).join(' ');
       const ss = (settings.schedule_status || []).find(x => x.id === r.id) || {};
       const bad = ss.supported === false, on = !bad && act && (act.id ? act.id === r.id : act.name === r.name);
-      return `<tr class="${on ? 'sched-now' : ''}${bad ? ' sched-bad' : ''}"><td><label class="check"><input type="checkbox" data-si="${i}" ${r.enabled ? 'checked' : ''}> <b>${esc(r.name)}</b>${on ? ' <span class="badge badge-new">aktiv</span>' : ''}${bad ? ` <span class="badge badge-off">${EN ? 'inactive' : 'inaktiv'}</span>` : ''}</label>
+      return `<tr class="${on ? 'sched-now' : ''}${bad ? ' sched-bad' : ''}"><td><label class="check"><input type="checkbox" data-si="${i}" ${r.enabled ? 'checked' : ''}> <b class="no-i18n">${esc(r.name)}</b>${on ? ' <span class="badge badge-new">aktiv</span>' : ''}${bad ? ` <span class="badge badge-off">${EN ? 'inactive' : 'inaktiv'}</span>` : ''}</label>
         <small class="muted">${esc(days)} · ${sh.from}–${sh.to} ${tzLabel()}${schedRange(r)} · ${esc(r.bands.join(', '))}</small>
         <label class="sched-ant"><span class="muted">${EN ? 'Profile' : 'Profil'}</span> <select data-sprof="${i}">${schedProfOpts(r)}</select></label>
         ${(antData && antData.profiles || []).length ? `<label class="sched-ant"><span class="muted">${EN ? 'Antenna' : 'Antenne'}</span> <select data-sant="${i}">${schedAntOpts(r.antenna)}</select></label>` : ''}
         ${bad ? `<div class="sched-why">${EN ? 'The current SDR stick does not support these bands – the schedule does not apply.' : 'Der aktuelle SDR-Stick unterstützt diese Bänder nicht – der Zeitplan greift nicht.'}</div>` : `<small class="muted sched-st">${schedState(r, ss, on)}</small>`}
         <details class="sched-det" data-sdet="${esc(r.id || r.name)}"${schedOpen.has(r.id || r.name) ? ' open' : ''}><summary class="btn btn-small">${EN ? 'Details' : 'Details'}</summary>${schedDetail(r, sh, days)}</details></td>
-        <td><button type="button" class="btn btn-small btn-danger" data-sdel="${i}">✕</button></td></tr>`; }).join('')}</tbody></table>
+        <td class="sched-ops"><button type="button" class="btn btn-small" data-smove="${i}" data-dir="-1"${i ? '' : ' disabled'} title="${EN ? 'up – takes precedence when schedules overlap' : 'nach oben – hat Vorrang, wenn sich Zeitpläne überschneiden'}" aria-label="${EN ? 'up' : 'nach oben'}">↑</button><button type="button" class="btn btn-small" data-smove="${i}" data-dir="1"${i < list.length - 1 ? '' : ' disabled'} title="${EN ? 'down' : 'nach unten'}" aria-label="${EN ? 'down' : 'nach unten'}">↓</button><button type="button" class="btn btn-small btn-danger" data-sdel="${i}">✕</button></td></tr>`; }).join('')}</tbody></table>
+        ${list.length > 1 ? `<p class="hint">${EN ? 'If schedules overlap, the one higher up applies – change the order with ↑/↓.' : 'Überschneiden sich Zeitpläne, gilt der weiter oben stehende – die Reihenfolge änderst du mit ↑/↓.'}</p>` : ''}
         <p class="hint">${EN ? `Times in ${TZ.mode === 'utc' ? 'UTC' : "the Pi's local time"} (now ${esc(tfmt(new Date(), { date: false }))}) – switch under Settings → Station → Times.` : `Uhrzeiten in ${TZ.mode === 'utc' ? 'UTC' : 'der Ortszeit des Pi'} (jetzt ${esc(tfmt(new Date(), { date: false }))}) – umschalten unter Einstellungen → Station → Zeitangaben.`}</p>` : '<p class="muted">Noch kein Zeitplan.</p>';
     $('schedList').querySelectorAll('[data-si]').forEach(cb => cb.addEventListener('change', () => { const l = [...settings.schedules]; l[cb.dataset.si] = { ...l[cb.dataset.si], enabled: cb.checked }; saveSchedules(l); }));
     $('schedList').querySelectorAll('[data-sprof]').forEach(sel => sel.addEventListener('change', () => { if (!sel.value) return; const l = [...settings.schedules]; l[sel.dataset.sprof] = { ...l[sel.dataset.sprof], profile: sel.value }; saveSchedules(l, '✓ Profil des Zeitplans gespeichert'); }));
     $('schedList').querySelectorAll('[data-sant]').forEach(sel => sel.addEventListener('change', () => { const l = [...settings.schedules]; l[sel.dataset.sant] = { ...l[sel.dataset.sant], antenna: sel.value }; saveSchedules(l, '✓ Antenne des Zeitplans gespeichert').then(() => loadAntennas()); }));
     if (!$('scAnt').matches(':focus')) { const v = $('scAnt').value; $('scAnt').innerHTML = schedAntOpts(v); $('scAnt').closest('.field').hidden = !(antData && antData.profiles || []).length; }
     $('schedList').querySelectorAll('[data-sdel]').forEach(b => b.addEventListener('click', () => { const l = [...settings.schedules]; l.splice(Number(b.dataset.sdel), 1); saveSchedules(l); }));
+    // Reihenfolge (1.8.163): oben = Vorrang bei Überschneidungen (scan_plan.active_schedule nimmt den ersten gültigen)
+    $('schedList').querySelectorAll('[data-smove]').forEach(b => b.addEventListener('click', () => {
+      const i = Number(b.dataset.smove), j = i + Number(b.dataset.dir), l = [...settings.schedules];
+      if (j < 0 || j >= l.length) return;
+      [l[i], l[j]] = [l[j], l[i]]; saveSchedules(l, EN ? '✓ order saved' : '✓ Reihenfolge gespeichert');
+    }));
     $('scDays').innerHTML = ''; DAYS.forEach((d, i) => { const c = chip(d, scSel.days.has(i)); c.addEventListener('click', () => { scSel.days.has(i) ? scSel.days.delete(i) : scSel.days.add(i); renderSchedules(); }); $('scDays').appendChild(c); });
     {                                                   // Kurzzustand: aktiv / nächster / greift nicht
       const stl = settings.schedule_status || [];
@@ -3817,15 +3824,16 @@
     gps: ['GPS-Position', 'GPS position'] };
   function nodeTelem(t) {
     if (!t || !(t.values || []).length) return `<p class="muted node-telem">${EN ? 'Telemetry: not requested yet' : 'Telemetrie: noch nicht abgefragt'}</p>`;
-    const val = v => v.type === 'gps' ? (v.value ? (EN ? 'present (not shown)' : 'vorhanden (wird nicht angezeigt)') : (EN ? 'no fix' : 'kein Fix'))
+    const val = v => v.type === 'gps' ? (v.value && v.lat != null ? `${dn(v.lat, 5)}, ${dn(v.lon, 5)}` : v.value ? (EN ? 'present' : 'vorhanden') : (EN ? 'no fix' : 'kein Fix'))
       : `${dn(v.value, v.unit === 'V' ? 2 : null)}${v.unit ? ' ' + v.unit : ''}`;
     return `<div class="node-telem"><b>${EN ? 'Telemetry' : 'Telemetrie'}</b> <small class="muted">${tfmt(t.time, { date: true, year: true })}</small>
       <table class="kv"><tbody>${t.values.map(v => `<tr><th>${esc((TELEM[v.type] || [v.type, v.type])[EN ? 1 : 0])}${v.ch > 1 ? ` <small class="muted">(${EN ? 'ch.' : 'Kanal'} ${v.ch})</small>` : ''}</th><td>${esc(val(v))}</td></tr>`).join('')}</tbody></table></div>`;
   }
   // Kennwortfeld unter „Telemetrie abfragen“ (1.8.162): erscheint, sobald eine Abfrage ohne Anmeldung nichts brachte –
   // viele Repeater geben Telemetrie nur angemeldeten Nutzern. Das Kennwort bleibt nur im Feld (nicht gespeichert).
+  // Seit 1.8.163 merkt sich der Pi, welcher Node ein Kennwort will (telem_login): dann steht das Feld gleich da.
   const telemPw = new Set();                                   // Schlüssel, bei denen das Feld offen ist
-  const telemPwBox = k => telemPw.has(k) ? `<span class="node-telem-pw"><input type="password" class="nt-pw" maxlength="15" autocomplete="off"
+  const telemPwBox = (k, need) => telemPw.has(k) || need ? `<span class="node-telem-pw"><input type="password" class="nt-pw" maxlength="15" autocomplete="off"
       placeholder="${EN ? 'password of the node' : 'Kennwort des Nodes'}" aria-label="${EN ? 'password of the node' : 'Kennwort des Nodes'}">
       <button type="button" class="btn btn-small" data-nc="telempw">${EN ? 'Log in and request' : 'Anmelden und abfragen'}</button></span>` : '';
   function nodeCard(d) {
@@ -3837,6 +3845,7 @@
     return `<div class="node-card"><h4 class="sub"><span class="no-i18n">${esc(d.name)}</span> <small class="muted">${esc(meshTypeT(d.type))} · <span class="mono-num">${esc(d.key)}</span></small></h4>
       <table class="kv"><tbody>
       ${row(EN ? 'Distance' : 'Entfernung', d.km != null ? `${d.km} km` : (!d.has_pos ? (EN ? 'announces no position' : 'kündigt keine Position an') : ''))}
+      ${row(EN ? 'Position' : 'Position', d.has_pos ? `<span class="mono-num">${dn(d.lat, 5)}, ${dn(d.lon, 5)}</span>` : '')}
       ${row(EN ? 'First / last heard' : 'Zuerst / zuletzt gehört', `${tfmt(d.first_seen, { date: true, year: true })} / ${tfmt(d.last_seen, { date: true, year: true })}`)}
       ${row(EN ? 'Last advert sent' : 'Letztes Advert gesendet', d.last_advert ? tfmt(d.last_advert, { date: true, year: true }) : '')}
       ${row('Adverts', a.count ? `${a.count} (${EN ? '30 days' : '30 Tage'}: ${a.count_30d})` : '0')}
@@ -3855,7 +3864,7 @@
         <button type="button" class="btn btn-small${c ? '' : ' btn-primary'}" data-nc="${c ? 'remove' : 'add'}">${c ? (EN ? '★ Remove from my contacts' : '★ Aus meinen Kontakten entfernen') : (EN ? '☆ Add to my contacts' : '☆ Zu meinen Kontakten')}</button>
         ${meshCanSend ? `<button type="button" class="btn btn-small" data-nc="node">${EN ? 'Save as contact on the node' : 'Als Kontakt am Node speichern'}</button>` : ''}
         ${meshCanSend && d.type === 'Companion' ? `<button type="button" class="btn btn-small" data-nc="dm">✉ ${EN ? 'Direct message' : 'Direktnachricht'}</button>` : ''}
-        ${meshCanSend ? `<span class="telem-grp"><button type="button" class="btn btn-small" data-nc="telem">📡 ${EN ? 'Request telemetry' : 'Telemetrie abfragen'}</button>${telemPwBox(d.key)}</span>` : ''}
+        ${meshCanSend ? `<span class="telem-grp"><button type="button" class="btn btn-small" data-nc="telem">📡 ${EN ? 'Request telemetry' : 'Telemetrie abfragen'}</button>${telemPwBox(d.key, d.telem_login)}</span>` : ''}
         ${d.has_pos ? `<button type="button" class="btn btn-small" data-nc="map">🗺 ${EN ? 'Map' : 'Karte'}</button>` : ''}
         ${d.watched ? `<span class="muted">${EN ? '✓ on the watchlist' : '✓ in der Beobachtungsliste'}</span>` : `<button type="button" class="btn btn-small" data-nc="watch">${EN ? 'Report when he is heard' : 'Melden, wenn er sich meldet'}</button>`}
       </div>
@@ -4018,6 +4027,12 @@
   // Der Steckbrief bleibt dabei die ganze Zeit stehen; gilt für alle Listen, auch künftige (gilt je Tabelle ab dem
   // ersten Aufklappen dort). Ist die Zeile des Nodes nicht mehr da (anders geblättert), schließt er sich.
   const IH = Object.getOwnPropertyDescriptor(Element.prototype, 'innerHTML');
+  function inlineAnchor(root) {
+    const sels = [];
+    if (meshInline.nk) sels.push(`.mesh-nn[data-nk="${CSS.escape(meshInline.nk)}"]`);
+    if (meshInline.nn) sels.push(`.mesh-nn[data-nn="${CSS.escape(meshInline.nn)}"]`);
+    return sels.length ? root.querySelector(sels.join(', ')) : null;
+  }
   function guardRows(tb) {
     if (tb._rowsGuard) return; tb._rowsGuard = true;
     Object.defineProperty(tb, 'innerHTML', {
@@ -4032,9 +4047,12 @@
           else tb.appendChild(neu[i]);
         }
         old.slice(neu.length).forEach(r => r.remove());
-        const sel = meshInline.nk ? `.mesh-nn[data-nk="${CSS.escape(meshInline.nk)}"]` : `.mesh-nn[data-nn="${CSS.escape(meshInline.nn)}"]`;
-        const a = tb.querySelector(sel), tr = a && a.closest('tr');
-        if (!tr) inlineClose(); else if (meshInline.row.previousElementSibling !== tr) tr.after(meshInline.row);
+        // Zeile des Nodes suchen – über Schlüssel oder Namen (Namen aus Nachrichten tragen den Schlüssel erst nach der
+        // Namensprüfung). Ist sie nicht mehr da (anders sortiert, andere Seite), bleibt der Steckbrief an seiner Stelle
+        // offen – zu geht er nur mit ✕, erneutem Klick oder Reiterwechsel (1.8.163)
+        const a = inlineAnchor(tb), tr = a && a.closest('tr');
+        if (tr) { if (meshInline.row.previousElementSibling !== tr) tr.after(meshInline.row); }
+        else if (!meshInline.row.isConnected) { const at = tb.children[Math.min(meshInline.idx || 0, tb.children.length - 1)]; if (at) at.after(meshInline.row); else tb.appendChild(meshInline.row); }
         if (Math.abs(window.scrollY - y) > 1) window.scrollTo(window.scrollX, y);
       }
     });
@@ -4054,7 +4072,7 @@
     row.innerHTML = `<td colspan="${cols}"><button type="button" class="btn btn-small node-inline-x" aria-label="${EN ? 'close' : 'schließen'}">✕</button><div class="node-inline-box"></div></td>`;
     tr.after(row);
     row.querySelector('.node-inline-x').addEventListener('click', inlineClose);
-    meshInline = { row, key: k, nk: el.dataset.nk || '', nn: el.dataset.nn || '', tb: tr.parentElement };
+    meshInline = { row, key: k, nk: el.dataset.nk || '', nn: el.dataset.nn || el.textContent.trim(), tb: tr.parentElement, idx: [...tr.parentElement.children].indexOf(tr) };
     guardRows(tr.parentElement);
     await nodePanel(row.querySelector('.node-inline-box'), k);
     row.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
@@ -4084,10 +4102,13 @@
   new MutationObserver(() => {
     if (meshInline && !meshInline.row.isConnected) {
       const tb = meshInline.tb, y = meshLastY;
-      const sel = meshInline.nk ? `.mesh-nn[data-nk="${CSS.escape(meshInline.nk)}"]` : `.mesh-nn[data-nn="${CSS.escape(meshInline.nn)}"]`;
-      const el = tb && tb.isConnected ? tb.querySelector(sel) : null;
+      const el = tb && tb.isConnected ? inlineAnchor(tb) : null;
       if (el && el.closest('tr')) {
         el.closest('tr').after(meshInline.row);
+        if (Math.abs(window.scrollY - y) > 1) window.scrollTo(window.scrollX, y);
+      } else if (tb && tb.isConnected) {                         // Zeile weg: an der alten Stelle offen lassen
+        const at = tb.children[Math.min(meshInline.idx || 0, tb.children.length - 1)];
+        if (at) at.after(meshInline.row); else tb.appendChild(meshInline.row);
         if (Math.abs(window.scrollY - y) > 1) window.scrollTo(window.scrollX, y);
       } else meshInline = null;
     }
