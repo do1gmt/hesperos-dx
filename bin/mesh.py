@@ -1022,6 +1022,8 @@ def store_nodes(nodes):
         for n in nodes:
             r = db.execute("SELECT name, type, lat, lon, last_advert FROM mesh_node WHERE key=?", (n["key"],)).fetchone()
             new = (n["name"], n["type"], n["lat"], n["lon"], n["last_advert"])
+            if r is not None and r[4] and n["last_advert"] and r[4] > n["last_advert"]:
+                new = (n["name"], n["type"], r[2], r[3], r[4])  # Advert ist neuer als die Kontaktliste: dessen Position bleibt
             if r is None:
                 db.execute("INSERT INTO mesh_node VALUES (?,?,?,?,?,?,?,?)", (n["key"], *new, now, now))
                 changed = True
@@ -1134,6 +1136,12 @@ def store_advert(a):
                             VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
                          (_iso(), a["key"], a["adv_ts"], a["name"], a["type"], a["lat"], a["lon"], a["snr"], a["rssi"],
                           a["hops"], " ".join(a["path"])))
+        if cur.rowcount > 0 and a.get("lat") is not None and a.get("lon") is not None and a.get("adv_ts"):
+            # neue Position aus dem Advert gleich in die Node-Liste (1.8.169): bisher kam sie dort nur über die
+            # Kontaktliste des Companions an – ein Node, der umgezogen ist, stand auf den Karten noch am alten Ort
+            db.execute("""UPDATE mesh_node SET lat=?, lon=?, last_advert=? WHERE key=? AND (last_advert IS NULL OR last_advert <= ?)
+                          AND (lat IS NULL OR lat != ? OR lon != ?)""",
+                       (a["lat"], a["lon"], a["adv_ts"], a["key"], a["adv_ts"], a["lat"], a["lon"]))
         db.commit()
         return cur.rowcount > 0
     finally:

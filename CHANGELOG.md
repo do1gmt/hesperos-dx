@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.8.169 – 2026-12-08
+
+- MeshCore: a node that moved showed its old place on the maps although its new advert had been received. The
+  position from an advert now goes straight into the node list (maps, node card, distance) – until now it only got
+  there through the companion's contact list. An older contact list or a late copy of an older advert no longer
+  sets the old position back.
+- Scan: new card **"Decodes from the scan"** – watch what the scans decode, much like the decoder list in Live: the
+  plausible decoder results of the hits of the last 24 h (FT8/FT4, CW, RTTY, packet, POCSAG, SSTV with picture …),
+  newest first, refreshed every 20 s while the card is open. It only reads results that exist anyway (no stick, no
+  extra computing); while a scan runs a hint with the turning VFO knob says that entries arrive after each window
+  has been analysed. A click opens the hit.
+- Self-tests 220, 221.
+
 ## 1.8.168 – 2026-12-08
 
 - Diagnostics, step 1 of bundling database writes: `db_writes.txt` counts the writing SQL commands and commits per

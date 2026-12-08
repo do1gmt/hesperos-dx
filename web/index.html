@@ -228,6 +228,12 @@ window.addEventListener('load', function () { setTimeout(function () { try { ses
         <div class="actions"><label class="check"><input type="checkbox" id="seFetch"> Termine einmal am Tag aus dem Netz holen</label><button type="button" class="btn btn-small" id="seRefresh">Jetzt neu holen</button></div>
         <label class="field se-alert" title="Meldung per Mail/Push (Einstellungen → Benachrichtigungen → „SSTV-Termin“): vorher und zu Beginn eines Termins, je Termin einmal."><span>Meldung aufs Handy</span><select id="seAlert"><option value="0">nur zu Beginn</option><option value="15">15 min vorher und zu Beginn</option><option value="30">30 min vorher und zu Beginn</option><option value="60">1 h vorher und zu Beginn</option><option value="120">2 h vorher und zu Beginn</option></select></label>
       </section>
+      <section class="panel" id="panel-scandec" data-sub="scan">
+        <h2>Dekodierungen aus dem Scan <small class="muted" id="scanDecCount"></small></h2>
+        <p class="hint" id="scanDecWait" hidden></p>
+        <div class="live-dec-list scan-dec-list" id="scanDecList"><div class="muted">Noch nichts dekodiert.</div></div>
+        <p class="hint">Nur zum Zuschauen: was die Scans der letzten 24 h dekodiert haben, neueste oben. Neue Einträge kommen nach jedem Scan-Fenster, sobald dessen Aufnahmen ausgewertet sind – nicht sekundengenau wie in Live. Ein Klick öffnet den Treffer.</p>
+      </section>
       <section class="panel" id="panel-eibiscan" data-sub="scan">
         <h2>Kurzwellen-Rundfunk im Scan <small class="muted">EiBi</small> <small class="muted" id="esSum"></small></h2>
         <p class="hint" id="esHint"></p>

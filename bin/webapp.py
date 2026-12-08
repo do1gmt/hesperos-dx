@@ -875,6 +875,32 @@ def _decode_summary(recording_path, p):
     return out
 
 
+def scan_decodes(limit=60, hours=24):
+    """Was die Scans zuletzt dekodiert haben (1.8.169) – für den Block „Dekodierungen aus dem Scan“: die neuesten
+    Treffer mit Aufnahme der letzten 24 h, je plausibles Dekoderergebnis ein Eintrag, neueste zuerst. Nur lesen
+    (die Ergebnisse liegen ohnehin als *_decode.json neben den Treffern) – braucht weder Stick noch Rechenzeit."""
+    since = (datetime.now(timezone.utc) - timedelta(hours=hours)).isoformat(timespec="seconds")
+    db = db_connect()
+    try:
+        rows = db.execute("""SELECT p.id, p.rf_hz, p.snr_db, p.recording_path, s.time, s.band FROM peak p JOIN scan s ON s.id = p.scan_id
+                             WHERE s.time >= ? AND p.recording_path IS NOT NULL AND p.recording_path != ''
+                             ORDER BY p.id DESC LIMIT 400""", (since,)).fetchall()
+    finally:
+        db.close()
+    out = []
+    for r in rows:
+        for d in decode_summary(r["recording_path"]):
+            if not d.get("plausible") or not (d.get("text") or d.get("ps")):
+                continue
+            stem = Path(r["recording_path"]).stem
+            out.append({"peak_id": r["id"], "time": r["time"], "band": r["band"], "freq_hz": r["rf_hz"], "type": d.get("type"),
+                        "text": (d.get("ps") or d.get("text") or "")[:400], "detail": (d.get("detail") or "")[:120],
+                        "img": f"/files/{stem}_sstv.png" if d.get("type") == "SSTV" and (REPORTS / f"{stem}_sstv.png").exists() else None})
+            if len(out) >= limit:
+                return out
+    return out
+
+
 def last_run_window():
     """Zeitfenster des letzten abgeschlossenen Scanlaufs – egal ob er etwas gefunden hat, ob er normal endete, für
     einen Überflug unterbrochen oder abgebrochen wurde (nur ein gerade laufender zählt noch nicht).
@@ -3920,6 +3946,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json({"bands": bandplan(), "modes": MODE_LABELS})
             if path == "/api/hit/sat":
                 return self.send_json(hit_sat_info(qs.get("peak_id", 0)))
+            if path == "/api/scan/decodes":                  # Dekodierungen aus dem Scan (1.8.169)
+                return self.send_json({"items": scan_decodes()})
             if path == "/api/hits":
                 lf, lt, lr = last_run_window()
                 hits, total = list_hits(qs, with_total=True)

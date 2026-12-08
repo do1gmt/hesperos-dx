@@ -8936,5 +8936,53 @@ assert 'add("db_writes.txt", dbwatch.report())' in src and 'add("ui_prefs_change
 assert 'dbwatch.install("webapp")' in Path("webapp.py").read_text() and '_DBW.save_ram("scheduler")' in Path("scheduler.py").read_text()
 PY
 
+echo "== 220 Neue Position aus dem Advert gleich auf den Karten (1.8.169)"
+(cd bin && python3 - <<'PY') && ok "Advert mit neuer Position aktualisiert die Node-Liste (Karten, Steckbrief, Entfernung); ältere Kontaktliste des Companions überschreibt sie nicht; älteres Advert ändert nichts" || bad "Position aus Advert"
+import tempfile, time
+from pathlib import Path
+import mesh as M
+M.DB = Path(tempfile.mkdtemp()) / "t.db"
+db = M._db(); M.ensure_tables(db); now = time.time()
+k = "a1b2c3d4e5f0" + "99" * 26
+db.execute("INSERT INTO mesh_node VALUES (?,?,?,?,?,?,?,?)", (k, "Umzug", 1, 49.30, 10.58, int(now) - 7200, M._iso(now), M._iso(now)))
+db.commit(); db.close()
+adv = lambda ts, la, lo: {"key": k, "adv_ts": ts, "name": "Umzug", "type": 1, "lat": la, "lon": lo, "snr": 5.0, "rssi": -80, "hops": 0, "path": []}
+assert M.store_advert(adv(int(now) - 60, 49.45, 10.71))
+assert M.node_pos("a1b2c3d4") == (49.45, 10.71) and M.node_detail("a1b2c3d4e5f0")["lat"] == 49.45
+M.store_advert(adv(int(now) - 3600, 48.0, 9.0))                       # älteres Advert (anderer Weg, spät): nichts ändern
+assert M.node_pos("a1b2c3d4") == (49.45, 10.71)
+M.store_nodes([{"key": k, "name": "Umzug", "type": 1, "lat": 49.30, "lon": 10.58, "last_advert": int(now) - 7200}])   # alte Kontaktliste
+assert M.node_pos("a1b2c3d4") == (49.45, 10.71)
+M.store_nodes([{"key": k, "name": "Umzug", "type": 1, "lat": 49.50, "lon": 10.80, "last_advert": int(now)}])           # neuere Kontaktliste
+assert M.node_pos("a1b2c3d4") == (49.50, 10.80)
+PY
+
+echo "== 221 Dekodierungen aus dem Scan als eigener Block (1.8.169)"
+(cd bin && python3 - <<'PY') && ok "Block „Dekodierungen aus dem Scan“: plausible Dekoderergebnisse der Treffer der letzten 24 h, neueste zuerst, nur gelesen (kein Stick, keine Auswertung); Müll fällt weg" || bad "Scan-Dekodierungen"
+import json, sqlite3, tempfile, datetime
+from pathlib import Path
+import webapp as W
+W.DB = Path(tempfile.mkdtemp()) / "s.db"; W.REPORTS = Path(tempfile.mkdtemp())
+db = W.db_connect(); W.ensure_db(db) if hasattr(W, "ensure_db") else None
+db.execute("CREATE TABLE IF NOT EXISTS scan (id INTEGER PRIMARY KEY, time TEXT NOT NULL, band TEXT NOT NULL, center_hz INTEGER, noise_db REAL, rms_i REAL, rms_q REAL)")
+db.execute("CREATE TABLE IF NOT EXISTS peak (id INTEGER PRIMARY KEY, scan_id INTEGER NOT NULL, rf_hz REAL NOT NULL, offset_hz REAL, level_db REAL, snr_db REAL, recording_path TEXT)")
+now = datetime.datetime.now(datetime.timezone.utc)
+old = (now - datetime.timedelta(hours=30)).isoformat(timespec="seconds")
+db.execute("INSERT INTO scan VALUES (1, ?, '20m', 14074000, -100, 0, 0)", (now.isoformat(timespec="seconds"),))
+db.execute("INSERT INTO scan VALUES (2, ?, '40m', 7074000, -100, 0, 0)", (old,))
+for i, (sid, t, txt) in enumerate([(1, "FT8", "CQ DL1ABC JO31"), (1, "RTTY", "EEEEEEEEEEEEEEEE"), (1, "CW", "CQ DE OK1XYZ"), (2, "FT8", "alt")]):
+    db.execute("INSERT INTO peak VALUES (?, ?, ?, 0, -60, 20, ?)", (i + 1, sid, 14074000 + i, f"/x/r{i}.u8"))
+    (W.REPORTS / f"r{i}_decode.json").write_text(json.dumps({"decoders": [{"type": t, "confidence": 90, "text": txt}]}))
+db.commit(); db.close()
+it = W.scan_decodes()
+assert [(x["peak_id"], x["type"]) for x in it] == [(3, "CW"), (1, "FT8")], it
+assert 'if path == "/api/scan/decodes":' in Path("webapp.py").read_text()
+PY
+(node - "$SRC/web/app.js" "$SRC/web/index.html" <<'JS') && ok "Dashboard: Block unter Scan, alle 20 s solange offen und sichtbar, Hinweis mit VFO-Rad während eines Scans, Klick öffnet den Treffer" || bad "Dashboard Scan-Dekodierungen"
+const fs = require('fs'); const [js, html] = [2, 3].map(i => fs.readFileSync(process.argv[i], 'utf8'));
+if (!html.includes('id="panel-scandec" data-sub="scan"') || !html.includes('id="scanDecList"')) throw new Error('html');
+for (const s of ["async function loadScanDecodes()", "setInterval(scanDecTick, 20000);", "neue Dekodierungen erscheinen, sobald ein Fenster ausgewertet ist …", "filter.id = x.dataset.peak; $('hits').innerHTML = ''; showView('hits'); loadHits();"]) if (!js.includes(s)) throw new Error(s);
+JS
+
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

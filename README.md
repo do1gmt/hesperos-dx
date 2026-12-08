@@ -61,6 +61,8 @@ shortwave.
   duration) using the German location table – live, on hit cards and as watchlist alerts ("A9").
 - Profiles in *Bands & modes* (since 1.8.145): save a selection of bands and modes under a name (e.g. "HF day",
   "SSTV marathon") and set it again with one choice; the profile matching the current selection is shown.
+- *Decodes from the scan* (since 1.8.169): a card under Scan that lists what the scans decoded in the last 24 h,
+  newest first – just to watch, like the decoder list in Live; a click opens the hit.
 - Band schedules: another profile from *Bands & modes* (bands and modes) by time of day and weekday – e.g. an
   "SSTV marathon" profile by day and "HF night" at night; changing the profile changes the schedule with it, and a
   profile in use by a schedule cannot be deleted. An optional period (valid from/until a date) switches a schedule on

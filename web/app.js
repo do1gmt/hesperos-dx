@@ -866,6 +866,31 @@
     toast(EN ? `New version ${v} – reloading the page` : `Neue Version ${v} – die Seite wird neu geladen`, 3000);
     setTimeout(() => location.reload(), 2500);
   }
+  // Dekodierungen aus dem Scan (1.8.169): nur lesen, was die Auswertung der Scans gefunden hat – alle 20 s, solange
+  // die Karte offen und sichtbar ist; während eines Scans ein Hinweis mit dem VFO-Rad (Einträge kommen verzögert)
+  let scanDecSig = '';
+  async function loadScanDecodes() {
+    let d; try { d = await api('/api/scan/decodes'); } catch (e) { return; }
+    const it = d.items || [], busy = lastStatus && (lastStatus.state === 'running' || lastStatus.state === 'queued');
+    const w = $('scanDecWait'); w.hidden = !busy;
+    if (busy) w.textContent = EN ? 'Scan running – new decodes appear after each window has been analysed …' : 'Scan läuft – neue Dekodierungen erscheinen, sobald ein Fenster ausgewertet ist …';
+    $('scanDecCount').textContent = it.length ? String(it.length) : '';
+    const sig = it.map(x => x.peak_id + x.type).join(',');
+    if (sig === scanDecSig) return; scanDecSig = sig;
+    $('scanDecList').innerHTML = it.length ? it.map(e => `<div class="live-dec-ev scan-dec-ev" data-peak="${e.peak_id}" role="button" tabindex="0"><small class="muted">${esc(tfmt(e.time, { date: 'auto' }))}</small>`
+      + ` <span class="badge badge-band px" title="${fmtMHz(e.freq_hz)} MHz">${esc(e.band || fmtMHz(e.freq_hz) + ' MHz')}</span> <b class="px">${esc(e.type || '')}</b>`
+      + ` <span class="no-i18n scan-dec-text">${esc(e.text)}</span>${e.detail ? ` <small class="muted">${esc(e.detail)}</small>` : ''}`
+      + (e.img ? `<br><img class="live-sstv" src="${esc(e.img)}" alt="SSTV-Bild" loading="lazy">` : '') + '</div>').join('')
+      : `<div class="muted">${EN ? 'Nothing decoded in the last 24 h.' : 'In den letzten 24 h nichts dekodiert.'}</div>`;
+    cardStatus('panel-scandec', it.length ? (EN ? `${it.length} in 24 h` : `${it.length} in 24 h`) : (EN ? 'none' : 'keine'));
+  }
+  const scanDecTick = () => { const v = document.querySelector('.view[data-view="scan"]'); if (v && !v.hidden && !document.hidden && panelOpen('panel-scandec')) loadScanDecodes(); };
+  setInterval(scanDecTick, 20000);
+  setTimeout(scanDecTick, 1500);
+  document.addEventListener('layoutchange', () => setTimeout(scanDecTick, 50));                 // aufgeklappt
+  document.addEventListener('click', e => { if (e.target.closest && e.target.closest('[data-main], #subTabs [data-sview]')) setTimeout(scanDecTick, 300); });
+  $('scanDecList').addEventListener('click', e => { const x = e.target.closest('[data-peak]'); if (!x) return;   // zum Treffer
+    filter.id = x.dataset.peak; $('hits').innerHTML = ''; showView('hits'); loadHits(); });
   async function pollStatus() {
     let s;
     try { s = await api('/api/status'); } catch (e) { setPill('Server nicht erreichbar', 'error'); return; }

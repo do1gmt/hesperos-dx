@@ -1394,3 +1394,9 @@ tr.sat-never td b { text-decoration: line-through; text-decoration-thickness: 1p
 .node-sec-t { font-weight: 600; color: var(--text); font-size: .9rem; margin-left: .4rem; }
 p.node-telem { background: none; border-left-color: var(--line); padding: .2rem .7rem; }
 .node-trace p { margin: .2rem 0; }
+
+/* Dekodierungen aus dem Scan (1.8.170) */
+.scan-dec-ev { cursor: pointer; }
+.scan-dec-ev:hover { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.scan-dec-text { white-space: pre-line; }
+.scan-dec-list { max-height: 28rem; overflow-y: auto; }
