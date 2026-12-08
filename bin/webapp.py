@@ -4095,7 +4095,7 @@ class Handler(BaseHTTPRequestHandler):
                     tail = re.sub(r"\x1b\[[0-9;]*m", "", tail)            # Farbcodes der Konsole
                 except OSError:
                     tail = ""
-                up = HK.update_check(force=qs.get("check") == "1", cached_only=qs.get("check") != "1")
+                up = HK.update_check(force=qs.get("check") == "1", cached_only=qs.get("check") != "1", by_hand=qs.get("check") == "1")
                 cur = (BASE / "VERSION").read_text().strip() if (BASE / "VERSION").exists() else "?"
                 import health as _H
                 return self.send_json({"version": cur, "latest": up.get("latest"), "checked": up.get("checked"),

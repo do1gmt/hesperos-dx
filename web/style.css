@@ -1326,6 +1326,9 @@ tr.sat-never td b { text-decoration: line-through; text-decoration-thickness: 1p
   background: var(--panel); color: var(--text); border: 1px solid var(--line); box-shadow: 0 4px 14px #0004; font-size: .85rem; pointer-events: none; }
 .mesh-finder .mf-list { margin: .4rem 0; }
 .node-inline > td { padding: .2rem 0 .6rem; position: relative; }
+.node-actions { align-items: flex-start; }
+.telem-grp { display: inline-flex; flex-direction: column; align-items: flex-start; gap: .3rem; }
+.node-telem-pw { font-size: .85rem; }
 .node-inline .node-card { margin-top: 0; position: sticky; left: 0; max-width: calc(100vw - 4rem); box-sizing: border-box; }
 .node-inline .kv tbody tr:nth-child(n) > td, .node-inline .kv tbody tr:nth-child(n) > th { background: none; box-shadow: none; }
 .node-inline td { white-space: normal; }

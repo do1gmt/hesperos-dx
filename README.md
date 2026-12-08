@@ -545,7 +545,7 @@ in a temporary copy – your installation is not touched. Everything it needs is
 wait until no scan and no satellite pass is running, pull the new version (`git pull`), run `bin/setup_system.sh`
 (new packages, services, rules, configuration) and restart the services; the output is shown in the dashboard and
 kept in `log/update.log`. Settings, data and recordings stay. The dashboard checks GitHub once a day and shows
-when a new version is out. Changes are listed in [CHANGELOG.md](CHANGELOG.md).
+when a new version is out (with mail/push per the notification rules – not when you found it yourself with "Check for a new version"). Changes are listed in [CHANGELOG.md](CHANGELOG.md).
 
 **System updates (Raspberry Pi OS)** without SSH: *System → System updates*. Once a week Hesperos DX fetches the
 package lists and shows what is pending (with a quiet notice); *Check now* does it at once. Nothing is installed
@@ -892,7 +892,7 @@ note), saved as a contact on the companion node, messaged directly, put on the w
 optionally with its radio route (the path of its last or last 5 adverts via the repeaters; hops whose short key
 fits several repeaters are resolved geographically and drawn dashed). Node names in the lists
 show a short info on mouse-over; a click or tap opens the card right below that row (since 1.8.159 – no jump to the
-search; click again or ✕ to close; it stays open while the list refreshes). Names the Pi only knows from messages
+search; click again or ✕ to close; it stays open while the list refreshes without the page jumping, and closes when you switch tabs). Names the Pi only knows from messages
 (no advert, nothing known) are not clickable. Requesting telemetry only refreshes the telemetry part of the card.
 
 **Answer bot** (since 1.8.100): *Answer bot* in the MeshCore card lets the node answer short commands – `!ping`

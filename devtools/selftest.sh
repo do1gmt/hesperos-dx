@@ -8566,7 +8566,7 @@ PY
 const fs = require('fs'); const [js, html, i18n] = [2, 3, 4].map(i => fs.readFileSync(process.argv[i], 'utf8'));
 for (const s of ["async function nodePanel(box, key, onChange)", "row.className = 'node-inline'", "tr.after(row)", "function meshNameCheck()", "x.classList.add('mesh-nn-none')",
   "const t = box.querySelector('.node-telem'); if (t) t.outerHTML = nodeTelem(nd.telemetry);", "nodePanel(meshContactCard, b.dataset.key, meshContactsLoad)",
-  "ns.find(n => String(n.name).toLowerCase() === lc)", "if (el) el.closest('tr').after(meshInline.row); else meshInline = null;"]) if (!js.includes(s)) throw new Error(s);
+  "ns.find(n => String(n.name).toLowerCase() === lc)", "el.closest('tr').after(meshInline.row);"]) if (!js.includes(s)) throw new Error(s);
 for (const s of ["(d.nodes || [])[0]", "host._unknown", "meshTab('find')); $('meshFinder')._open"]) if (js.includes(s)) throw new Error('noch da: ' + s);
 if (!html.includes('id="meshContactCard"')) throw new Error('meshContactCard');
 if (!i18n.includes('"RTTY: fortlaufend – Tonpaar und Baudrate (45,45/50/75 Bd) werden beim ersten Signal vermessen"')) throw new Error('i18n RTTY');
@@ -8640,5 +8640,40 @@ const fs = require('fs'); const [js, i18n] = [2, 3].map(i => fs.readFileSync(pro
 for (const s of ["q.addEventListener('input', () => { clearTimeout(timer); card.innerHTML = ''; card._key = null;", "${row('Route', route ? `<span class=\"no-i18n\">${route}</span>` : '')}", "const telemPwBox = k =>", "telemPw.set(cur, false); b.insertAdjacentHTML('afterend', telemPwBox(cur));", "post('/api/mesh/telemetry', { key: cur, login })", "Rot: dein QTH (${qs})."]) if (!js.includes(s)) throw new Error(s);
 if (!i18n.includes('"Standardpasswort abgelehnt – der Node hat ein eigenes Passwort"')) throw new Error('i18n');
 JS
+echo "== 212 Update von Hand gefunden: keine Mail/Push; Steckbrief hält die Bildlaufposition, Reiterwechsel schließt ihn, Fokus im Suchfeld, Standardpasswort-Haken (1.8.161)"
+(cd bin && python3 - <<'PY') && ok "„Auf neue Version prüfen“: gefundene Version als selbst gesehen vermerkt – Hinweis im Dashboard ja, Mail/Push nein; die automatische Prüfung meldet wie bisher" || bad "Update-Meldung nach Prüfung von Hand"
+import json, tempfile, time
+from pathlib import Path
+import housekeeping as HK, health as H
+HK.UPDATE_CACHE = Path(tempfile.mkdtemp()) / "u.json"
+class R:
+    def __init__(s, v): s.v = v
+    def read(s, n): return s.v
+    def __enter__(s): return s
+    def __exit__(s, *a): return False
+import urllib.request
+urllib.request.urlopen = lambda req, timeout=10: R(b"9.9.9")
+c = HK.update_check(force=True, by_hand=True); assert c["latest"] == "9.9.9" and c["seen_by_hand"] == "9.9.9", c
+c = HK.update_check(force=True); assert c.get("seen_by_hand") == "9.9.9"           # gleiche Version: bleibt vermerkt
+urllib.request.urlopen = lambda req, timeout=10: R(b"9.9.10")
+c = HK.update_check(force=True); assert "seen_by_hand" not in c                     # neuere Version, automatisch: melden
+calls = []
+H.NT.raise_ = lambda nid, *a, **k: calls.append((nid, k.get("notify", True)))
+H.NT.clear = lambda *a, **k: None
+H.update_days = lambda st=None: 0
+if not (H.BASE / "VERSION").exists():
+    (H.BASE / "VERSION").write_text("1.8.161\n")
+HK.UPDATE_CACHE.write_text(json.dumps({"latest": "9.9.9", "checked": time.time(), "seen_by_hand": "9.9.9"}))
+H.check_update({}); assert calls[-1] == ("update_available", False), calls
+HK.UPDATE_CACHE.write_text(json.dumps({"latest": "9.9.9", "checked": time.time()}))
+H.check_update({}); assert calls[-1] == ("update_available", True), calls
+assert 'by_hand=qs.get("check") == "1")' in Path("webapp.py").read_text()
+PY
+(node - "$SRC/web/app.js" <<'JS') && ok "Steckbrief unter der Zeile: beim Neuaufbau sofort wieder eingehängt, Bildlaufposition bleibt (kein Hochhüpfen); Reiterwechsel schließt offene Steckbriefe; Suche-Reiter setzt den Fokus ins Suchfeld; Standardpasswort-Haken unter dem Knopf mit „hello“" || bad "Steckbrief: Hüpfen/Reiterwechsel"
+const js = require('fs').readFileSync(process.argv[2], 'utf8');
+for (const s of ["<span class=\"telem-grp\"><button type=\"button\" class=\"btn btn-small\" data-nc=\"telem\">", "Telemetrie mit Standardpasswort <code>hello</code> abfragen", "if (tab === 'find') setTimeout(() => { const q = document.querySelector('#meshFinder .mf-q');", "if (t === 'find') setTimeout(() => { const q = el.querySelector('.mf-q');", "if (Math.abs(window.scrollY - y) > 1) window.scrollTo(window.scrollX, y);", "tb: tr.parentElement };", "e.target.closest('[data-meshtab], [data-svtab]')) return;\n    inlineClose();"]) if (!js.includes(s)) throw new Error(s);
+if (js.includes("x.closest('tr') && x.offsetParent !== null")) throw new Error('alte Suche über die ganze Seite');
+JS
+
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

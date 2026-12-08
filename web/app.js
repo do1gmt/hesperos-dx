@@ -3770,6 +3770,7 @@
     $('panel-mesh').classList.toggle('mesh-set-mode', tab === 'set');
     if (tab === 'set') setTimeout(() => { wpMeshLoad(); meshBotLoad(); }, 0);
     if (tab === 'contacts') setTimeout(() => meshContactsLoad(), 0);
+    if (tab === 'find') setTimeout(() => { const q = document.querySelector('#meshFinder .mf-q'); if (q && q.offsetParent) q.focus(); }, 0);   // gleich tippen (1.8.161)
     document.querySelectorAll('#meshTabs [data-meshtab]').forEach(b => { const on = b.dataset.meshtab === tab; b.classList.toggle('on', on); b.setAttribute('aria-selected', on ? 'true' : 'false'); });
     document.querySelectorAll('#panel-mesh [data-meshpane]').forEach(p => { p.hidden = p.dataset.meshpane !== tab; });
     return tab;
@@ -3823,7 +3824,8 @@
   }
   // „Telemetrie mit Standardpasswort abfragen“ (1.8.160): erscheint, sobald eine Abfrage ohne Anmeldung nichts brachte
   const telemPw = new Map();                                   // Schlüssel -> Haken gesetzt?
-  const telemPwBox = k => telemPw.has(k) ? `<label class="check node-telem-pw"><input type="checkbox" class="nt-pw"${telemPw.get(k) ? ' checked' : ''}> <span>${EN ? 'Request telemetry with the default password' : 'Telemetrie mit Standardpasswort abfragen'}</span></label>` : '';
+  // Haken direkt unter dem Knopf, mit dem Passwort dazu (1.8.161) – „hello“ ist das Standard-Gastpasswort von MeshCore
+  const telemPwBox = k => telemPw.has(k) ? `<label class="check node-telem-pw"><input type="checkbox" class="nt-pw"${telemPw.get(k) ? ' checked' : ''}> <span>${EN ? 'Request telemetry with the default password <code>hello</code>' : 'Telemetrie mit Standardpasswort <code>hello</code> abfragen'}</span></label>` : '';
   function nodeCard(d) {
     const a = d.adverts || {}, m = d.messages || {}, c = d.contact;
     const row = (k, v) => v === '' || v == null ? '' : `<tr><th>${k}</th><td>${v}</td></tr>`;
@@ -3851,7 +3853,7 @@
         <button type="button" class="btn btn-small${c ? '' : ' btn-primary'}" data-nc="${c ? 'remove' : 'add'}">${c ? (EN ? '★ Remove from my contacts' : '★ Aus meinen Kontakten entfernen') : (EN ? '☆ Add to my contacts' : '☆ Zu meinen Kontakten')}</button>
         ${meshCanSend ? `<button type="button" class="btn btn-small" data-nc="node">${EN ? 'Save as contact on the node' : 'Als Kontakt am Node speichern'}</button>` : ''}
         ${meshCanSend && d.type === 'Companion' ? `<button type="button" class="btn btn-small" data-nc="dm">✉ ${EN ? 'Direct message' : 'Direktnachricht'}</button>` : ''}
-        ${meshCanSend ? `<button type="button" class="btn btn-small" data-nc="telem">📡 ${EN ? 'Request telemetry' : 'Telemetrie abfragen'}</button>${telemPwBox(d.key)}` : ''}
+        ${meshCanSend ? `<span class="telem-grp"><button type="button" class="btn btn-small" data-nc="telem">📡 ${EN ? 'Request telemetry' : 'Telemetrie abfragen'}</button>${telemPwBox(d.key)}</span>` : ''}
         ${d.has_pos ? `<button type="button" class="btn btn-small" data-nc="map">🗺 ${EN ? 'Map' : 'Karte'}</button>` : ''}
         ${d.watched ? `<span class="muted">${EN ? '✓ on the watchlist' : '✓ in der Beobachtungsliste'}</span>` : `<button type="button" class="btn btn-small" data-nc="watch">${EN ? 'Report when he is heard' : 'Melden, wenn er sich meldet'}</button>`}
       </div>
@@ -4023,7 +4025,7 @@
     row.innerHTML = `<td colspan="${cols}"><button type="button" class="btn btn-small node-inline-x" aria-label="${EN ? 'close' : 'schließen'}">✕</button><div class="node-inline-box"></div></td>`;
     tr.after(row);
     row.querySelector('.node-inline-x').addEventListener('click', inlineClose);
-    meshInline = { row, key: k, nk: el.dataset.nk || '', nn: el.dataset.nn || '' };
+    meshInline = { row, key: k, nk: el.dataset.nk || '', nn: el.dataset.nn || '', tb: tr.parentElement };
     await nodePanel(row.querySelector('.node-inline-box'), k);
     row.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   });
@@ -4045,18 +4047,32 @@
     } finally { meshNameBusy = false; }
   }
   // Tabellen werden neu aufgebaut: aufgeklappten Steckbrief wieder unter dieselbe Zeile hängen, Namen prüfen
-  let meshMoQueued = false;
+  // Die Liste wird alle 15 s neu aufgebaut. Den aufgeklappten Steckbrief sofort (noch vor dem nächsten Zeichnen)
+  // wieder unter dieselbe Zeile hängen und die Bildlaufposition halten – sonst „hüpfte“ die Seite hoch (1.8.161).
+  let meshMoQueued = false, meshLastY = window.scrollY;
+  window.addEventListener('scroll', () => { meshLastY = window.scrollY; }, { passive: true });
   new MutationObserver(() => {
+    if (meshInline && !meshInline.row.isConnected) {
+      const tb = meshInline.tb, y = meshLastY;
+      const sel = meshInline.nk ? `.mesh-nn[data-nk="${CSS.escape(meshInline.nk)}"]` : `.mesh-nn[data-nn="${CSS.escape(meshInline.nn)}"]`;
+      const el = tb && tb.isConnected ? tb.querySelector(sel) : null;
+      if (el && el.closest('tr')) {
+        el.closest('tr').after(meshInline.row);
+        if (Math.abs(window.scrollY - y) > 1) window.scrollTo(window.scrollX, y);
+      } else meshInline = null;
+    }
     if (meshMoQueued) return; meshMoQueued = true;
     requestAnimationFrame(() => {
       meshMoQueued = false;
       if (document.querySelector('.mesh-nn[data-nn]:not([data-nk])')) meshNameCheck();
-      if (!meshInline || meshInline.row.isConnected && meshInline.row.previousElementSibling) return;
-      const sel = meshInline.nk ? `.mesh-nn[data-nk="${CSS.escape(meshInline.nk)}"]` : `.mesh-nn[data-nn="${CSS.escape(meshInline.nn)}"]`;
-      const el = [...document.querySelectorAll(sel)].find(x => x.closest('tr') && x.offsetParent !== null);
-      if (el) el.closest('tr').after(meshInline.row); else meshInline = null;
     });
   }).observe(document.body, { childList: true, subtree: true });
+  // Reiter gewechselt (Companion- oder Room-Server-Block): offene Steckbriefe schließen (1.8.161)
+  document.addEventListener('click', e => {
+    if (!e.target.closest || !e.target.closest('[data-meshtab], [data-svtab]')) return;
+    inlineClose();
+    if (meshContactOpen) { meshContactOpen = null; meshContactCard.innerHTML = ''; $('meshContacts').after(meshContactCard); }
+  });
 
   $('meshTabs').addEventListener('click', e => { const b = e.target.closest('[data-meshtab]'); if (b) localStorage.setItem('mesh.tab', meshTab(b.dataset.meshtab)); });
   const meshAdvPage = { offset: 0, per: [5, 10, 25, 50, 100, 250].includes(Number(localStorage.getItem('meshadv.per'))) ? Number(localStorage.getItem('meshadv.per')) : 25 };
@@ -4129,7 +4145,9 @@
           const tkey = 'f.mesh.srvtab.' + el.dataset.key;
           const svTab = el._svTab = t => { t = ['set', 'find'].includes(t) ? t : 'board';
             el.querySelectorAll('[data-svtab]').forEach(b => { const on = b.dataset.svtab === t; b.classList.toggle('on', on); b.setAttribute('aria-selected', on ? 'true' : 'false'); });
-            el.querySelectorAll('[data-svpane]').forEach(p => { p.hidden = p.dataset.svpane !== t; }); return t; };
+            el.querySelectorAll('[data-svpane]').forEach(p => { p.hidden = p.dataset.svpane !== t; });
+            if (t === 'find') setTimeout(() => { const q = el.querySelector('.mf-q'); if (q && q.offsetParent) q.focus(); }, 0);
+            return t; };
           let t0 = null; try { t0 = localStorage.getItem(tkey); } catch (e) { /* ohne Speicher */ }
           svTab(t0); mountFinder(el.querySelector('.mesh-finder'));
           el._svReset = () => { svTab('board'); try { localStorage.setItem(tkey, 'board'); } catch (x) { /* egal */ } };

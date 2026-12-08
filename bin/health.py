@@ -648,7 +648,7 @@ def check_update(st):
         NT.raise_("update_available", "info", "software", f"Neue Version {latest} verfügbar",
                   f"Installiert ist {cur}. Die Änderungen stehen im CHANGELOG auf GitHub.",
                   fix="System → Version · Update → „Jetzt aktualisieren“ (wartet, bis kein Scan und kein Überflug läuft)",
-                  key="update_available")
+                  key="update_available", notify=c.get("seen_by_hand") != latest)   # von Hand gefunden: keine Mail/Push
     elif latest:
         NT.clear("update_available")
     fs = c.get("fail_since")

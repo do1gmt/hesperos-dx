@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.8.161 – 2026-12-08
+
+- "Check for a new version" by hand no longer sends a mail/push when it finds one – whoever clicks is looking at
+  it. The notice in the dashboard still appears. The automatic (unattended) check reports as before.
+- MeshCore: with a node card open below a row (e.g. with its map), the page no longer jumps up when the list
+  refreshes (every 15 s); the card is put back at once and the scroll position kept.
+- MeshCore: switching tabs in the companion or room server block closes an open node card.
+- MeshCore: opening the "🔍 Search" tab puts the cursor into the search field.
+- Node card: the tick for the default password sits directly below "Request telemetry" and names the password
+  (`hello`, the MeshCore default guest password). "No answer to the login" now says what it usually means: the
+  default password does not apply on that node (repeaters usually do not answer a wrong password at all).
+- Self-test 212.
+
 ## 1.8.160 – 2026-12-08
 
 - Overview, next passes: "not selected" and "preview only" are gone – only "recorded" is still shown; the other two

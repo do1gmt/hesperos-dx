@@ -542,7 +542,9 @@ class Session:
                         break
                     self.handle(f)
                 if res is None:
-                    return {"ok": False, "error": "Keine Antwort auf die Anmeldung"}
+                    # Repeater antworten auf ein falsches Passwort meist gar nicht – „keine Antwort“ heißt also meist:
+                    # das Standardpasswort gilt dort nicht (oder der Node war nicht erreichbar)
+                    return {"ok": False, "error": "Keine Antwort auf die Anmeldung – das Standardpasswort gilt dort vermutlich nicht (oder der Node war gerade nicht erreichbar)"}
                 if res == 0x86:
                     return {"ok": False, "error": "Standardpasswort abgelehnt – der Node hat ein eigenes Passwort", "login": "refused"}
                 out = self._telemetry(n)

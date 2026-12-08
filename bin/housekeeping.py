@@ -61,12 +61,14 @@ def _latest_via_git():
     return max(tags, key=_vtuple)
 
 
-def update_check(force=False, max_age=86400, cached_only=False):
+def update_check(force=False, max_age=86400, cached_only=False, by_hand=False):
     """Neueste Version auf GitHub. Abgefragt wird höchstens alle max_age Sekunden (force: sofort; cached_only:
     nie, nur den letzten Stand lesen – die regelmäßige Prüfung macht der Zeitplaner nach der Einstellung).
     Ging die letzte Prüfung schief, wird stündlich neu versucht; eine Prüfzeit in der Zukunft (Uhr ging vor) zählt
     nicht. Erst die Rohdatei VERSION, sonst die Versionsmarken per git. Bei einem Fehler bleibt die zuletzt bekannte
-    Version stehen, dazu error und fail_since. Rückgabe dict(latest, checked, ok_at, error, fail_since, via, url) oder {}."""
+    Version stehen, dazu error und fail_since. Rückgabe dict(latest, checked, ok_at, error, fail_since, via, url) oder {}.
+    by_hand (1.8.161): „Auf neue Version prüfen“ im Dashboard – die gefundene Version wird als „selbst gesehen“
+    vermerkt (seen_by_hand), dann geht für sie keine Mail/Push raus: wer klickt, sitzt davor."""
     try:
         c = json.loads(UPDATE_CACHE.read_text(encoding="utf-8"))
     except Exception:
@@ -100,6 +102,10 @@ def update_check(force=False, max_age=86400, cached_only=False):
             n.update(latest=_latest_via_git(), via="git")
         except Exception as e2:
             n.update(error=f"{e1} · git: {e2}"[:300], latest=c.get("latest"), fail_since=c.get("fail_since") or now)
+    if by_hand and n.get("latest"):
+        n["seen_by_hand"] = n["latest"]
+    elif c.get("seen_by_hand") and c.get("seen_by_hand") == n.get("latest"):
+        n["seen_by_hand"] = c["seen_by_hand"]                # bleibt, solange es dieselbe Version ist
     if not n.get("error"):
         n["ok_at"] = now
     elif c.get("ok_at"):
