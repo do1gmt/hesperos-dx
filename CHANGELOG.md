@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.8.178 – 2026-12-08
+
+- MeshCore distances to the metre in the dashboard (lists, node card, mouse-over): below 1 km in metres, otherwise
+  km with three decimals. The `!ping` answer keeps whole km (short message).
+- Self-test 229.
+
 ## 1.8.177 – 2026-12-08
 
 - Notices: *acknowledge all* set the "resolved" time anew on every event, even long-resolved ones, so an event could

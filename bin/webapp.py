@@ -1749,7 +1749,8 @@ def _bot_dist(key, st, ms=None, name=None):
     la, lo = home[0], home[1]
     r = math.pi / 180
     c = math.sin(la * r) * math.sin(pos[0] * r) + math.cos(la * r) * math.cos(pos[0] * r) * math.cos((pos[1] - lo) * r)
-    return {"km": round(6371 * math.acos(max(-1.0, min(1.0, c)))), "from": home[2]}
+    km = 6371 * math.acos(max(-1.0, min(1.0, c)))
+    return {"km": round(km), "km_exact": round(km, 3), "from": home[2]}     # genau auf den Meter fürs Dashboard (1.8.178)
 
 
 MESH_CONTACTS_MAX = 200
@@ -1777,7 +1778,7 @@ def mesh_node_info(key, st=None):
         dist = _bot_dist(d["key"], st)
     except Exception:
         dist = None
-    d["km"] = (dist or {}).get("km")
+    d["km"] = (dist or {}).get("km_exact")                       # auf den Meter (1.8.178)
     c = next((x for x in mesh_contacts(st) if x["key"] == d["key"]), None)
     d["contact"] = c
     try:

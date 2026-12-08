@@ -8358,7 +8358,7 @@ st = {"my_locator": "JN59nk", "mesh_contacts": [{"key": "a1b2c3d4e5f0", "name": 
       "watchlist": [{"type": "mesh_node", "value": "do1xyz*"}]}
 M.STATUS["self"] = {}; M.STATUS["servers"] = []
 info = W.mesh_node_info("a1b2c3d4e5f0", st)
-assert info["lat"] is not None and info["has_pos"] is True and isinstance(info["km"], int)          # Koordinaten seit 1.8.163 im Steckbrief
+assert info["lat"] is not None and info["has_pos"] is True and isinstance(info["km"], (int, float))          # Koordinaten seit 1.8.163 im Steckbrief; km auf den Meter seit 1.8.178
 assert info["contact"]["note"] == "Tom unterwegs" and info["watched"] is True and len(W.mesh_contacts(st)) == 1
 src = Path("webapp.py").read_text()
 for x in ('if path == "/api/mesh/search":', 'if path == "/api/mesh/node":', 'if path == "/api/mesh/contacts":', '"mesh_contact_added"', '"mesh_contact_node"'):
@@ -9192,7 +9192,7 @@ db.commit(); db.close()
 assert M.node_pos_by_name("Anna") == (49.5, 10.6) and M.node_pos_by_name("Doppelt") is None and M.node_pos_by_name("Ohne") == "nopos"
 assert M.node_pos_by_name("Fremd") is None and M.node_pos_by_name("") is None and M.node_pos_by_name("NurAdvert") == (49.4, 10.6)
 st, ms = {}, {"self": {"lat": 49.3, "lon": 10.6}, "servers": []}
-assert W._bot_dist(None, st, ms, "Anna") == {"km": 22, "from": "node"}, W._bot_dist(None, st, ms, "Anna")
+_d = W._bot_dist(None, st, ms, "Anna"); assert _d["km"] == 22 and _d["from"] == "node" and abs(_d["km_exact"] - 22.239) < 0.01, _d
 assert W._bot_dist(None, st, ms, "Doppelt") is None and W._bot_dist(None, st, ms, "Ohne") == {"missing": True} and W._bot_dist(None, st, ms, "Fremd") is None
 assert W._bot_dist("a1a1a1a1a1a1", st, ms)["km"] == 22
 p = {"dist": lambda k, name=None: W._bot_dist(k, st, ms, name), "grid": ""}
@@ -9241,6 +9241,24 @@ assert 'h = _bot_home(read_json(SETTINGS, {}), out["status"])' in src and 'out["
 import webapp as W
 assert W._bot_home({"my_locator": "JN59nh"}, {"self": {"lat": 49.3005, "lon": 10.5861}, "servers": []})[:2] == (49.3005, 10.5861)
 PY
+
+echo "== 229 MeshCore-Entfernungen auf den Meter (1.8.178)"
+(cd bin && python3 - <<'PY') && ok "Steckbrief: km auf den Meter (km_exact), !ping weiter ganze km" || bad "Entfernung genau"
+import webapp as W
+d = W._bot_dist(None, {}, {"self": {"lat": 49.3, "lon": 10.6}, "servers": []}, None)
+assert d is None
+import mesh as M
+M.node_pos = lambda k: (49.3095, 10.6)
+d = W._bot_dist("ab", {}, {"self": {"lat": 49.3, "lon": 10.6}, "servers": []})
+assert d["km"] == 1 and abs(d["km_exact"] - 1.056) < 0.002, d
+assert 'd["km"] = (dist or {}).get("km_exact")' in open("webapp.py").read()
+PY
+(node - "$SRC/web/app.js" <<'JS') && ok "Dashboard: unter 1 km in Metern, sonst km mit drei Nachkommastellen – Listen und Steckbrief" || bad "Dashboard Entfernung genau"
+const js = require('fs').readFileSync(process.argv[2], 'utf8');
+for (const s of ["function meshDistT(km)", "km < 1 ? `${Math.round(km * 1000)} m` : `${Number(km).toFixed(3).replace('.', DS)} km`", "d.km != null ? meshDistT(d.km) :", "return meshDistT(6371 * Math.acos("]) if (!js.includes(s)) throw new Error(s);
+const DS = ','; const f = new Function('DS', js.match(/function meshDistT\(km\) \{[\s\S]*?\n  \}/)[0] + '; return meshDistT;')(DS);
+if (f(0.8504) !== '850 m' || f(3.21449) !== '3,214 km' || f(null) !== '–') throw new Error([f(0.8504), f(3.21449)].join('|'));
+JS
 
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

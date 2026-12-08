@@ -3846,7 +3846,7 @@
   const meshTypeT = t => meshType(t);
   function nodeShort(d) {
     const a = d.adverts || {};
-    return [meshTypeT(d.type), d.km != null ? `${d.km} km` : '', d.last_seen ? (EN ? 'last heard ' : 'zuletzt gehört ') + tfmt(d.last_seen, { date: true }) : '',
+    return [meshTypeT(d.type), d.km != null ? meshDistT(d.km) : '', d.last_seen ? (EN ? 'last heard ' : 'zuletzt gehört ') + tfmt(d.last_seen, { date: true }) : '',
       a.last_snr != null ? `SNR ${meshSnr(a.last_snr)}` : ''].filter(Boolean).join(' · ');
   }
   // Telemetrie (1.8.157): auf Knopfdruck vom Node abgefragt, die letzte Antwort bleibt gespeichert
@@ -3973,7 +3973,7 @@
     const route = (d.route || []).length ? [esc(d.name), ...d.route.map(h => h.name ? `${esc(h.name)}${h.sure ? '' : '?'}` : `${esc(h.h)} <small class="muted">(${EN ? 'unknown' : 'unbekannt'})</small>`), EN ? 'me' : 'ich'].join(' › ') : '';
     return `<div class="node-card"><h4 class="sub"><span class="no-i18n">${esc(d.name)}</span> <small class="muted">${esc(meshTypeT(d.type))} · <span class="mono-num">${esc(d.key)}</span></small></h4>
       <table class="kv"><tbody>
-      ${row(EN ? 'Distance' : 'Entfernung', d.km != null ? `${d.km} km` : (!d.has_pos ? (EN ? 'announces no position' : 'kündigt keine Position an') : ''))}
+      ${row(EN ? 'Distance' : 'Entfernung', d.km != null ? meshDistT(d.km) : (!d.has_pos ? (EN ? 'announces no position' : 'kündigt keine Position an') : ''))}
       ${row(EN ? 'Position' : 'Position', d.has_pos ? `<span class="mono-num">${dn(d.lat, 5)}, ${dn(d.lon, 5)}</span>` : '')}
       ${row(EN ? 'First / last heard' : 'Zuerst / zuletzt gehört', `${tfmt(d.first_seen, { date: true, year: true })} / ${tfmt(d.last_seen, { date: true, year: true })}`)}
       ${row(EN ? 'Last advert sent' : 'Letztes Advert gesendet', d.last_advert ? tfmt(d.last_advert, { date: true, year: true }) : '')}
@@ -4895,11 +4895,16 @@
   // Entfernung zum eigenen Standort (Companion-Position bzw. Locator, wie in /api/mesh „home“) – Nodes, Adverts,
   // Nachrichten (1.8.171)
   let meshHome = null;
+  // Entfernung auf den Meter (1.8.178): unter 1 km in m, sonst km mit drei Nachkommastellen
+  function meshDistT(km) {
+    if (km == null || isNaN(km)) return '–';
+    return km < 1 ? `${Math.round(km * 1000)} m` : `${Number(km).toFixed(3).replace('.', DS)} km`;
+  }
   function meshKm(n) {
     const home = meshHome, rad = Math.PI / 180;
     if (!home || !n || n.lat == null) return '–';
     const p1 = home[0] * rad, p2 = n.lat * rad, dl = (n.lon - home[1]) * rad;
-    return Math.round(6371 * Math.acos(Math.max(-1, Math.min(1, Math.sin(p1) * Math.sin(p2) + Math.cos(p1) * Math.cos(p2) * Math.cos(dl))))) + ' km';
+    return meshDistT(6371 * Math.acos(Math.max(-1, Math.min(1, Math.sin(p1) * Math.sin(p2) + Math.cos(p1) * Math.cos(p2) * Math.cos(dl)))));
   }
   function renderMeshMsgs() {
     const rows = meshPage.rows, total = meshPage.total;
