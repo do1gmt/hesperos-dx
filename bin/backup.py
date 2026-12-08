@@ -365,6 +365,52 @@ def strip_private(db):
         pass
 
 
+def _mem_available():
+    try:
+        for line in open("/proc/meminfo", encoding="ascii"):
+            if line.startswith("MemAvailable:"):
+                return int(line.split()[1]) * 1024
+    except (OSError, ValueError):
+        pass
+    return 0
+
+
+def snapshot_dir(parts=None):
+    """Wohin die Kopien der Datenbanken für die Sicherung kommen (1.8.188) – bisher immer auf die Speicherkarte
+    (data/), bei jeder Sicherung so groß wie die Datenbanken. Jetzt:
+      1. Arbeitsspeicher (/dev/shm), wenn die Kopien höchstens 40 % des freien Speichers brauchen und der RAM-Ordner
+         Platz hat (dann bleibt genug für den Rest),
+      2. sonst der Sicherungs-Stick, wenn er eingehängt ist und Platz hat,
+      3. sonst wie bisher die Speicherkarte.
+    Rückgabe (Ordner, Kurzname für das Protokoll)."""
+    need = 0
+    if parts is None or "data" in parts:
+        for name in DATABASES:
+            for suf in ("", "-wal"):
+                try:
+                    need += (BASE / "data" / (name + suf)).stat().st_size
+                except OSError:
+                    pass
+    need = int(need * 1.1) + 8 * 1024 * 1024
+    shm = Path("/dev/shm")
+    try:
+        if shm.is_dir() and os.access(shm, os.W_OK) and need <= 0.4 * _mem_available() \
+                and shutil.disk_usage(shm).free >= need + 64 * 1024 * 1024:
+            return shm, "RAM"
+    except OSError:
+        pass
+    try:
+        import storage as STO
+        if STO.mounted(STO.USB_MP):
+            d = Path(STO.USB_MP) / ".hesperosdx-tmp"
+            d.mkdir(exist_ok=True)
+            if shutil.disk_usage(d).free >= need + 64 * 1024 * 1024:
+                return d, "USB-Stick"
+    except Exception:
+        pass
+    return BASE / "data", "Speicherkarte"
+
+
 # Fortschritt des laufenden Sicherungslaufs (1.8.118) – fürs Dashboard („Jetzt sichern“), nur im Arbeitsspeicher.
 # phase: pack (Dateien packen) · upload (Server/Cloud: hochladen) · done. raw_*: Rohdaten (vor dem Packen),
 # out: geschriebene Bytes (gepackt), sent/total/rate/eta: Hochladen laut rclone.
@@ -390,7 +436,8 @@ def write(fileobj, scope="data", secrets="none", stream=False, parts=None):
     st = _settings()
     files = _config_files()
     files += [(f"data/{f}", BASE / "data" / f) for f in DATA_SMALL if (BASE / "data" / f).exists()]
-    with tempfile.TemporaryDirectory(dir=BASE / "data") as td:
+    snap_dir, PROGRESS["snap_where"] = snapshot_dir(parts)
+    with tempfile.TemporaryDirectory(dir=snap_dir) as td:
         if "data" in parts:
             for name in DATABASES:
                 snap = _db_snapshot(name, td)
@@ -428,6 +475,8 @@ def write(fileobj, scope="data", secrets="none", stream=False, parts=None):
                     try:
                         tar.add(str(src), arcname=arc, recursive=False)
                     except FileNotFoundError:
+                        if str(src).startswith(str(td)):         # Datenbank-Kopie weg (RAM-Ordner geleert?): abbrechen
+                            raise RuntimeError("Datenbank-Kopie für die Sicherung verschwunden – Sicherung abgebrochen")
                         pass                                   # zwischendurch gelöscht (Aufräumen)
                 PROGRESS["raw_done"] = PROGRESS.get("raw_done", 0) + _size(src)
                 PROGRESS["files_done"] = PROGRESS.get("files_done", 0) + 1
@@ -717,7 +766,8 @@ def run_auto(cfg=None, log=print):
         except OSError:
             pass
     AUTO_STATE.write_text(json.dumps(st), encoding="utf-8")
-    log(f"Sicherung: {out} ({out.stat().st_size / 1e6:.1f} MB, {man['files']} Dateien, {len(old)} alte gelöscht)")
+    log(f"Sicherung: {out} ({out.stat().st_size / 1e6:.1f} MB, {man['files']} Dateien, {len(old)} alte gelöscht, "
+        f"Datenbank-Kopie: {PROGRESS.get('snap_where') or '–'})")
     return st
 
 
@@ -761,7 +811,7 @@ def _run_remote(cfg, parts, log):
     st = {"last": time.time(), "file": f"{where}: {RM.host_dir(t)}/{name}", "size": size, "files": man["files"], "error": None}
     AUTO_STATE.write_text(json.dumps(st), encoding="utf-8")
     log(f"Sicherung: {RM.TYPES[t['rtype']][0].split(' ')[0]} {name} ({size / 1e6:.1f} MB, {man['files']} Dateien, "
-        f"{gone} alte gelöscht)")                       # ohne Adresse im Protokoll
+        f"{gone} alte gelöscht, Datenbank-Kopie: {PROGRESS.get('snap_where') or '–'})")   # ohne Adresse im Protokoll
     return st
 
 

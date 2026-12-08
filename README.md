@@ -664,7 +664,8 @@ always included; ticks add the rest, each with its current size:
 Left out on purpose: lock and pending files, the stop after a power cut, afu.tools caches (fetched again) and the
 line-of-sight result (it reveals your exact location). The automatic backup has the same ticks; the former choice
 (*settings / + data / + recordings*) is taken over. The databases are copied consistently even while a scan is
-writing.
+writing. Since 1.8.188 that copy goes into RAM if it needs at most 40 % of the free memory, otherwise onto the backup
+USB stick if it is mounted, and only then onto the SD card as before – the log line of every backup says where.
 **Credentials** (mail password, Telegram/ntfy token, website application password, dashboard password) are
 never stored in plain text. By default they are left out; on request they go in **encrypted** (`secrets.enc`,
 AES-256 via openssl with PBKDF2) with a password of your own, set under *Credentials in the backup* – at your own

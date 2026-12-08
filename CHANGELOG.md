@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.8.188 – 2026-12-08
+
+- Backup: the consistent copy of the databases (needed for every backup, and private MeshCore messages are removed
+  from it) no longer goes onto the SD card each time. It goes into RAM (`/dev/shm`) if it needs at most 40 % of the
+  free memory, otherwise onto the backup USB stick if mounted, only then onto the SD card. The log line of the backup
+  says where ("Datenbank-Kopie: RAM"). If the copy disappears during the backup, the backup stops with an error
+  instead of silently leaving the database out.
+- Self-test 238.
+
 ## 1.8.187 – 2026-12-08
 
 - Room server on USB: *Region (scope)* in its settings – its default region for its own flood packets (console

@@ -9467,5 +9467,43 @@ const js = require('fs').readFileSync(process.argv[2], 'utf8');
 for (const s of ["async function svScopeRender(el, x)", "box.hidden = x.scope == null;", "scope: { cmd: 'scope', name: val || '' }", "meshServerAction(el, 'scope', e.target.value)"]) if (!js.includes(s)) throw new Error(s);
 JS
 
+echo "== 238 Datenbank-Kopie der Sicherung im Arbeitsspeicher statt auf der Karte (1.8.188)"
+(cd bin && timeout 120 python3 - <<'PY') && ok "Ort der Datenbank-Kopie: RAM bei genug Speicher, sonst eingehängter Stick, sonst Karte; Sicherung mit Kopie im RAM vollständig; verschwundene Kopie bricht ab statt still zu fehlen" || bad "Datenbank-Kopie im RAM"
+import io, os, shutil, sqlite3, tarfile, tempfile
+from pathlib import Path
+import backup as BK, storage as STO
+db = sqlite3.connect(str(BK.BASE / "data" / "scanner.db")); db.execute("CREATE TABLE IF NOT EXISTS t (x)"); db.execute("INSERT INTO t VALUES (42)"); db.commit(); db.close()
+mem = [8 * 1024 ** 3]
+BK._mem_available = lambda: mem[0]
+d, w = BK.snapshot_dir()
+assert w == "RAM" and str(d) == "/dev/shm", (d, w)
+mem[0] = 1000
+stick = Path(tempfile.mkdtemp())
+STO.mounted = lambda mp: True; STO.USB_MP = stick
+d, w = BK.snapshot_dir()
+assert w == "USB-Stick" and d == stick / ".hesperosdx-tmp", (d, w)
+STO.mounted = lambda mp: False
+assert BK.snapshot_dir()[1] == "Speicherkarte"
+assert BK.snapshot_dir(parts=())[1] in ("RAM", "Speicherkarte")
+mem[0] = 8 * 1024 ** 3
+buf = io.BytesIO(); man = BK.write(buf, parts=["data"])
+assert BK.PROGRESS["snap_where"] == "RAM"
+with tarfile.open(fileobj=io.BytesIO(buf.getvalue()), mode="r:gz") as t:
+    raw = t.extractfile("data/scanner.db").read()
+p = Path(tempfile.mkdtemp()) / "x.db"; p.write_bytes(raw)
+assert sqlite3.connect(str(p)).execute("SELECT x FROM t").fetchone() == (42,)
+_orig = BK._db_snapshot
+def gone(name, tmpdir):
+    q = _orig(name, tmpdir)
+    if q: os.unlink(q)
+    return q
+BK._db_snapshot = gone
+try:
+    BK.write(io.BytesIO(), parts=["data"]); raise SystemExit("hätte abbrechen müssen")
+except RuntimeError as e:
+    assert "verschwunden" in str(e)
+shutil.rmtree(stick, ignore_errors=True)
+PY
+
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi
