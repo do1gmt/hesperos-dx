@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.8.173 – 2026-12-08
+
+- MeshCore: *📶 Ping* also for companions (and every other node type). Companions forward nothing, so a trace never
+  comes back from them; instead Hesperos uses MeshCore's path discovery (command 52): the node answers itself and
+  reports the path there and back, shown in the node card with the round trip time. A node that gives its telemetry
+  to nobody does not answer – the card says so.
+- Self-test 225.
+
 ## 1.8.172 – 2026-12-08
 
 - MeshCore node card: owner info of repeaters and room servers (owner's text, firmware, name on the node; binary

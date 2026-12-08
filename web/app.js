@@ -3891,8 +3891,16 @@
   }
   function nodeTrace(t) {                                   // „Ping“ per Trace (1.8.167)
     if (!t) return '<div class="node-trace"></div>';
-    if (!t.ok) return `<div class="node-trace"><h5 class="node-sec-h">📶 Ping <span class="node-sec-t">${tfmt(t.time, { date: true, year: true })}</span></h5><p class="warn-text">${EN ? 'No answer – not reachable over the known path just now.' : 'Keine Antwort – über den bekannten Weg gerade nicht erreichbar.'}</p></div>`;
+    if (!t.ok) return `<div class="node-trace"><h5 class="node-sec-h">📶 Ping <span class="node-sec-t">${tfmt(t.time, { date: true, year: true })}</span></h5><p class="warn-text">${t.kind === 'discover'
+      ? (EN ? 'No answer – not reachable just now, or the node gives its telemetry to nobody (then it never answers a ping).' : 'Keine Antwort – gerade nicht erreichbar, oder der Node gibt seine Telemetrie an niemanden heraus (dann antwortet er nie auf einen Ping).')
+      : (EN ? 'No answer – not reachable over the known path just now.' : 'Keine Antwort – über den bekannten Weg gerade nicht erreichbar.')}</p></div>`;
     const hop = h => `${h.name ? `<b>${esc(h.name)}</b>` : `<span class="mono-num">${esc(h.h)}</span>`}${h.snr != null ? ` <small class="muted">${dn(h.snr, 1)} dB</small>` : ''}`;
+    if (t.kind === 'discover') {                                // Companion: Wegsuche (1.8.173) – Weg hin und zurück
+      const way = w => (w || []).length ? w.map(hop).join(' › ') : (EN ? 'direct' : 'direkt');
+      return `<div class="node-trace"><h5 class="node-sec-h">📶 Ping <span class="node-sec-t">${tfmt(t.time, { date: true, year: true })}</span></h5>
+        <p><span class="ok-text">✓ ${EN ? 'reachable' : 'erreichbar'}</span> · ${EN ? 'round trip' : 'hin und zurück'} ${dn(t.rtt_s, 1)} s</p>
+        <table class="kv"><tbody><tr><th>${EN ? 'There' : 'Hin'}</th><td class="no-i18n">${way(t.out)}</td></tr><tr><th>${EN ? 'Back' : 'Zurück'}</th><td class="no-i18n">${way(t.back)}</td></tr></tbody></table></div>`;
+    }
     return `<div class="node-trace"><h5 class="node-sec-h">📶 Ping <span class="node-sec-t">${tfmt(t.time, { date: true, year: true })}</span></h5>
       <p><span class="ok-text">✓ ${EN ? 'reachable' : 'erreichbar'}</span> · ${EN ? 'round trip' : 'hin und zurück'} ${dn(t.rtt_s, 1)} s</p>
       <p class="no-i18n">${(t.path || []).map(hop).join(' › ')} › ${EN ? 'me' : 'ich'}${t.final_snr != null ? ` <small class="muted">${dn(t.final_snr, 1)} dB</small>` : ''}</p></div>`;
@@ -3993,7 +4001,7 @@
         <button type="button" class="btn btn-small${c ? '' : ' btn-primary'}" data-nc="${c ? 'remove' : 'add'}">${c ? (EN ? '★ Remove from my contacts' : '★ Aus meinen Kontakten entfernen') : (EN ? '☆ Add to my contacts' : '☆ Zu meinen Kontakten')}</button>
         ${meshCanSend ? `<button type="button" class="btn btn-small" data-nc="node">${EN ? 'Save as contact on the node' : 'Als Kontakt am Node speichern'}</button>` : ''}
         ${meshCanSend && d.type === 'Companion' ? `<button type="button" class="btn btn-small" data-nc="dm">✉ ${EN ? 'Direct message' : 'Direktnachricht'}</button>` : ''}
-        ${meshCanSend ? `<span class="telem-grp"><span class="telem-btns"><button type="button" class="btn btn-small" data-nc="telem" data-q="telemetry">📡 ${EN ? 'Request telemetry' : 'Telemetrie abfragen'}</button>${d.type !== 'Companion' ? `<button type="button" class="btn btn-small" data-nc="telem" data-q="status">📊 ${EN ? 'Status' : 'Status abfragen'}</button><button type="button" class="btn btn-small" data-nc="telem" data-q="neighbours">🕸 ${EN ? 'Neighbours' : 'Nachbarn abfragen'}</button><button type="button" class="btn btn-small" data-nc="telem" data-q="owner">👤 ${EN ? 'Owner' : 'Eigentümer'}</button><button type="button" class="btn btn-small" data-nc="telem" data-q="all">⬇ ${EN ? 'Request everything' : 'Alles abfragen'}</button><button type="button" class="btn btn-small" data-nc="ping">📶 Ping</button>` : ''}</span>${telemPwBox(d.key, d.telem_login)}</span>` : ''}
+        ${meshCanSend ? `<span class="telem-grp"><span class="telem-btns"><button type="button" class="btn btn-small" data-nc="telem" data-q="telemetry">📡 ${EN ? 'Request telemetry' : 'Telemetrie abfragen'}</button>${d.type !== 'Companion' ? `<button type="button" class="btn btn-small" data-nc="telem" data-q="status">📊 ${EN ? 'Status' : 'Status abfragen'}</button><button type="button" class="btn btn-small" data-nc="telem" data-q="neighbours">🕸 ${EN ? 'Neighbours' : 'Nachbarn abfragen'}</button><button type="button" class="btn btn-small" data-nc="telem" data-q="owner">👤 ${EN ? 'Owner' : 'Eigentümer'}</button><button type="button" class="btn btn-small" data-nc="telem" data-q="all">⬇ ${EN ? 'Request everything' : 'Alles abfragen'}</button>` : ''}<button type="button" class="btn btn-small" data-nc="ping">📶 Ping</button></span>${telemPwBox(d.key, d.telem_login)}</span>` : ''}
         ${d.has_pos ? `<button type="button" class="btn btn-small" data-nc="map">🗺 ${EN ? 'Map' : 'Karte'}</button>` : ''}
         ${d.watched ? `<span class="muted">${EN ? '✓ on the watchlist' : '✓ in der Beobachtungsliste'}</span>` : `<button type="button" class="btn btn-small" data-nc="watch">${EN ? 'Report when he is heard' : 'Melden, wenn er sich meldet'}</button>`}
       </div>

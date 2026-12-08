@@ -4656,7 +4656,7 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/mesh/trace":                     # „Ping“ eines Repeaters/Room-Servers (1.8.167)
                 key = str(data.get("key") or "").lower()[:12]
                 r = MESH.command("trace", timeout=80, key=key)
-                APPLOG.log("INFO" if r.get("ok") else "WARN", "webapp", "mesh_trace", key=key[:8], reached=r.get("reached"),
+                APPLOG.log("INFO" if r.get("ok") else "WARN", "webapp", "mesh_trace", key=key[:8], reached=r.get("reached"), kind=r.get("kind") or "trace",
                            rtt_s=r.get("rtt_s"), error=r.get("error"))
                 return self.send_json(r, 200 if r.get("ok") else 400)
             if path in ("/api/mesh/telemetry", "/api/mesh/status", "/api/mesh/neighbours", "/api/mesh/owner", "/api/mesh/all"):   # Abfragen (1.8.157, 1.8.165, 1.8.172)

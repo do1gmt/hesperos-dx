@@ -8898,13 +8898,13 @@ r = M.Session.run_command(s, "trace", {"key": "a1b2c3d4e5f0"})
 assert r["ok"] and r["reached"] and s.sent[0][9] == 0 and s.sent[0][10:].hex() == "f61ca11cf6", (r, s.sent[0].hex())
 assert [(h["name"], h["snr"]) for h in r["path"]] == [("Rpt Pi", 6.0), ("Rpt Nah", -5.0), ("Ziel", 3.0), ("Rpt Nah", 10.0), ("Rpt Pi", 5.0)] and r["final_snr"] == 8.0, r
 d = M.node_detail("a1b2c3d4e5f0"); assert d["trace"]["ok"] and len(d["trace"]["path"]) == 5
-assert not M.Session.run_command(sess([]), "trace", {"key": "c0" + "11" * 5})["ok"]               # Companion
+# Companion: seit 1.8.173 Wegsuche statt Trace (Abschnitt 225)
 assert M.parse_trace(bytes([0x89, 0, 4, 1]) + bytes(8) + bytes.fromhex("1c00f600") + bytes([8, 4]) + bytes([2]))["path"][1]["snr"] == 1.0
 assert ntpsync.synced() in (True, False, None)
 for f in ("health.py", "housekeeping.py", "sysmon.py"):
     assert '"timedatectl", "show"' not in Path(f).read_text(), f
 PY
-(node - "$SRC/web/app.js" <<'JS') && ok "Dashboard: Knopf „📶 Ping“ bei Repeatern/Room-Servern, Ergebnis als Abschnitt (erreichbar, Laufzeit, SNR je Sprung)" || bad "Dashboard Ping"
+(node - "$SRC/web/app.js" <<'JS') && ok "Dashboard: Knopf „📶 Ping“ (seit 1.8.173 bei allen Nodes), Ergebnis als Abschnitt (erreichbar, Laufzeit, SNR je Sprung)" || bad "Dashboard Ping"
 const js = require('fs').readFileSync(process.argv[2], 'utf8');
 for (const s of ["data-nc=\"ping\">📶 Ping</button>", "function nodeTrace(t)", "await post('/api/mesh/trace', { key: cur })", "'mesh_trace': 'Mesh: Ping (Trace)'"]) if (!js.includes(s)) throw new Error(s);
 JS
@@ -9124,6 +9124,58 @@ for (const s of ['data-q="owner"', 'data-q="all"', "function nodeOwner(o)", "${n
   "box._pw = { key: cur, pw: password, role: r.role || 'guest' };", "data-nc=\"logout\"", "'mesh_owner': 'Mesh: Eigentümerinfos abgefragt'", "'mesh_all': 'Mesh: alles abgefragt'"]) if (!js.includes(s)) throw new Error(s);
 if (/localStorage[^\n]*_pw|sessionStorage[^\n]*_pw/.test(js)) throw new Error('Kennwort im Speicher');
 if (!i18n.includes("'Mesh: Eigentümerinfos abgefragt': 'Mesh: owner info requested'") || !css.includes('.node-owner-t')) throw new Error('i18n/css');
+JS
+
+echo "== 225 Ping für Companions per Wegsuche (1.8.173)"
+(cd bin && timeout 60 python3 - <<'PY') && ok "Companion: Wegsuche (Befehl 52, Antwort 0x8D mit Weg hin und zurück, 1- und 2-Byte-Kennungen, Namen), kurz als Kontakt eingetragen und wieder entfernt; keine Antwort gemerkt; Repeater weiter per Trace" || bad "Ping Companion"
+import tempfile, time
+from pathlib import Path
+import mesh as M
+M.DB = Path(tempfile.mkdtemp()) / "t.db"
+db = M._db(); M.ensure_tables(db); now = time.time()
+kc = "c0c0c0c0c0c0" + "22" * 26
+db.execute("INSERT INTO mesh_node VALUES (?,?,?,?,?,?,?,?)", (kc, "Handy Ott", 1, None, None, 0, M._iso(now), M._iso(now)))
+db.execute("INSERT INTO mesh_node VALUES (?,?,?,?,?,?,?,?)", ("f6f6" + "00" * 30, "Rpt Berg", 2, 49.3, 10.6, 0, M._iso(now), M._iso(now)))
+db.commit(); db.close()
+pre = bytes.fromhex("c0c0c0c0c0c0")
+resp = bytes([0x8D, 0]) + pre + bytes([1]) + bytes.fromhex("f6") + bytes([(1 << 6) | 2]) + bytes.fromhex("f6f61c1c")
+assert M.parse_discovery(resp) == {"out": [{"h": "F6", "name": "Rpt Berg"}], "back": [{"h": "F6F6", "name": "Rpt Berg"}, {"h": "1C1C", "name": None}]}, M.parse_discovery(resp)
+assert M.parse_discovery(bytes([0x8D, 0]) + pre + bytes([0, 0])) == {"out": [], "back": []}
+class S: pass
+def sess(answer, have=False):
+    s = S(); s.sent = []; s.handle = lambda f: None; s.contact_keys = lambda: {kc} if have else set()
+    class L:
+        q = []
+        def frame(l, t): return L.q.pop(0) if L.q else None
+    s.l = L()
+    def req(p, want, timeout=4):
+        s.sent.append(p)
+        if p[0] == 0x34:
+            L.q.extend(answer)
+            return b"\x06\x01" + b"\x01\x02\x03\x04" + (3000).to_bytes(4, "little")
+        return b"\x00"
+    s.request = req
+    for m in ("_await", "_trace", "_discover"):
+        setattr(s, m, getattr(M.Session, m).__get__(s))
+    return s
+s = sess([resp])
+r = M.Session.run_command(s, "trace", {"key": "c0c0c0c0c0c0"})
+assert r["ok"] and r["reached"] and r["kind"] == "discover" and len(r["back"]) == 2, r
+assert [p[0] for p in s.sent] == [9, 0x34, 15] and s.sent[1] == b"\x34\x00" + bytes.fromhex(kc), [p.hex() for p in s.sent]
+d = M.node_detail("c0c0c0c0c0c0")
+assert d["trace"]["ok"] and d["trace"]["kind"] == "discover" and d["trace"]["out"][0]["name"] == "Rpt Berg"
+s = sess([], have=True)
+_t = time.time; base = [_t()]; time.time = lambda: base[0]
+_fr = s.l.frame; s.l.frame = lambda t: (base.__setitem__(0, base[0] + 70), _fr(t))[1]
+r = M.Session.run_command(s, "trace", {"key": "c0c0c0c0c0c0"})
+time.time = _t
+assert r["ok"] and not r["reached"] and [p[0] for p in s.sent] == [0x34], (r, s.sent)
+assert M.node_detail("c0c0c0c0c0c0")["trace"] == dict(M.node_detail("c0c0c0c0c0c0")["trace"], ok=False, kind="discover")
+assert 'kind=r.get("kind") or "trace"' in open("webapp.py").read()
+PY
+(node - "$SRC/web/app.js" <<'JS') && ok "Dashboard: Ping-Knopf bei allen Nodes, Ergebnis der Wegsuche mit Weg hin und zurück, Hinweis bei keiner Antwort" || bad "Dashboard Ping Companion"
+const js = require('fs').readFileSync(process.argv[2], 'utf8');
+for (const s of ["if (t.kind === 'discover') {", "<th>${EN ? 'There' : 'Hin'}</th>", "` : ''}<button type=\"button\" class=\"btn btn-small\" data-nc=\"ping\">📶 Ping</button></span>", "oder der Node gibt seine Telemetrie an niemanden heraus"]) if (!js.includes(s)) throw new Error(s);
 JS
 
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt

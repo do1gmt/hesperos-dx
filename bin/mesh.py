@@ -557,8 +557,8 @@ class Session:
         Room-Server; ein Companion lässt sich so nicht anpingen. Befehl 36: Kennung (4), Prüfcode (4, hier 0),
         Flags (Bit 0–1: Kennungsgröße 1 << n Bytes), Weg. Antwort 0x89 mit derselben Kennung."""
         import os as _os
-        if n.get("type") not in (2, 3):
-            return {"ok": False, "error": "Ping geht nur zu Repeatern und Room-Servern – ein Companion leitet nichts weiter"}
+        if n.get("type") not in (2, 3):                       # Companion & Co. leiten nichts weiter: Wegsuche (1.8.173)
+            return self._discover(n)
         hops = last_path(n["key"][:12])
         if hops is None:
             return {"ok": False, "error": "Kein Weg zu diesem Node bekannt (noch kein Advert empfangen)"}
@@ -580,6 +580,37 @@ class Session:
         res = parse_trace(f)
         res.update(ok=True, reached=True, rtt_s=rtt)
         store_query(n["key"][:12], "trace", {"ok": True, "rtt_s": rtt, "path": res["path"], "final_snr": res["final_snr"]})
+        return res
+
+    def _discover(self, n):
+        """„Ping“ für Companions (1.8.173): MeshCore-Wegsuche (Befehl 52) – eine Telemetrie-Anfrage als Flood, der Node
+        antwortet selbst und schickt beide Wege mit (0x8D: Kennungsanfang, Weg hin, Weg zurück; Weglänge je wie im
+        Paketkopf: Bit 0–5 Anzahl, Bit 6–7 Kennungsgröße − 1). Geht nur an Kontakte des Companions – fehlt der Node,
+        wird er dafür kurz eingetragen und danach wieder entfernt. Gibt der Node Telemetrie an niemanden heraus,
+        kommt keine Antwort, obwohl er erreichbar wäre."""
+        added = False
+        try:
+            if n["key"] not in self.contact_keys():
+                r = self.request(contact_frame(n), (0, 1))
+                if not r or r[0] != 0:
+                    return {"ok": False, "error": "Node ließ sich nicht als Kontakt eintragen (Liste voll?)"}
+                added = True
+            t0 = time.time()
+            r = self.request(b"\x34\x00" + bytes.fromhex(n["key"]), (6, 1))
+            if not r or r[0] != 6:
+                return {"ok": False, "error": "Node hat den Ping abgelehnt"}
+            want = n["key"][:12]
+            f = self._await(r, lambda f: f[0] == 0x8D and len(f) >= 9 and f[2:8].hex() == want, lo=15.0, hi=60.0)
+            rtt = round(time.time() - t0, 1)
+        finally:
+            if added:
+                self.request(b"\x0f" + bytes.fromhex(n["key"]), (0, 1))
+        if f is None:
+            store_query(want, "trace", {"ok": False, "kind": "discover"})
+            return {"ok": True, "reached": False, "kind": "discover"}
+        res = parse_discovery(f)
+        res.update(ok=True, reached=True, rtt_s=rtt, kind="discover")
+        store_query(want, "trace", {"ok": True, "kind": "discover", "rtt_s": rtt, "out": res["out"], "back": res["back"]})
         return res
 
     def refresh_self(self):
@@ -1743,6 +1774,21 @@ def parse_trace(f):
         path.append({"h": h.upper(), "name": _hop_guess(h),
                      "snr": int.from_bytes(snrs[i:i + 1], "little", signed=True) / 4 if i < len(snrs) else None})
     return {"path": path, "final_snr": int.from_bytes(fin, "little", signed=True) / 4 if fin else None}
+
+
+def parse_discovery(f):
+    """Antwort 0x8D der Wegsuche (1.8.173): reserviert, Kennungsanfang (6), Weg hin, Weg zurück – je ein Längenbyte
+    (Bit 0–5 Anzahl, Bit 6–7 Kennungsgröße − 1) und die Kennungen. Namen aus der Node-Liste."""
+    i, ways = 8, []
+    for _ in (0, 1):
+        if i >= len(f):
+            ways.append([])
+            continue
+        cnt, size = f[i] & 0x3F, (f[i] >> 6) + 1
+        hs = f[i + 1:i + 1 + cnt * size]
+        ways.append([{"h": hs[k:k + size].hex().upper(), "name": _hop_guess(hs[k:k + size].hex())} for k in range(0, len(hs) - size + 1, size)])
+        i += 1 + cnt * size
+    return {"out": ways[0], "back": ways[1]}
 
 
 def _hop_guess(h):
