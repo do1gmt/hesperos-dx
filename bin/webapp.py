@@ -1729,13 +1729,20 @@ def _bot_home(st, ms=None):
     return None
 
 
-def _bot_dist(key, st, ms=None):
+def _bot_dist(key, st, ms=None, name=None):
     """Entfernung zum Absender (1.8.151): {"km": n} wenn sein Node eine Position angekündigt hat, {"missing": True}
-    wenn nicht (die Antwort sagt dann, dass seine Position fehlt), None ohne eigenen Standort."""
+    wenn nicht (die Antwort sagt dann, dass seine Position fehlt), None ohne eigenen Standort. Ohne Schlüssel (Kanal,
+    1.8.174) über den Namen – nur wenn genau ein Node so heißt, sonst None (keine Entfernung statt einer falschen)."""
     home = _bot_home(st, ms)
     if not home:
         return None
-    pos = MESH.node_pos(key)
+    if key:
+        pos = MESH.node_pos(key)
+    else:
+        pos = MESH.node_pos_by_name(name)
+        if pos is None:
+            return None
+        pos = None if pos == "nopos" else pos
     if not pos or not (pos[0] or pos[1]):
         return {"missing": True}
     import math
@@ -1823,7 +1830,7 @@ def mesh_bot(data):
             ms = MESH.status()
             MB.handle(data, st, ms.get("channels") or {},
                       {"status": _bot_status, "passes": lambda n: next_passes(n), "wx": AFT.wx, "dx": _bot_dx, "span": lambda: heard_span(1.0),
-                       "via": MESH.via_names, "grid": _bot_grid(st), "dist": lambda k: _bot_dist(k, st, ms),
+                       "via": MESH.via_names, "grid": _bot_grid(st), "dist": lambda k, name=None: _bot_dist(k, st, ms, name),
                        "local": lambda t: __import__("timefmt").fmt(t, "%H:%M", st, m="local"),
                        "node": lambda: ms.get("self") or {}},
                       lambda kw: MESH.command("send", timeout=20, **kw), log=APPLOG.log,

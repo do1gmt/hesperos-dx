@@ -424,11 +424,13 @@ def answer(cmd, msg, c, p, en=False):
         return help_text(c, p, en)
     if cmd == "ping":
         km = None
-        if p.get("dist") and msg.get("sender_key"):
-            try:
+        try:
+            if p.get("dist") and msg.get("sender_key"):
                 km = p["dist"](msg["sender_key"])
-            except Exception:
-                km = None
+            elif p.get("dist") and msg.get("kind") == "chan" and msg.get("sender"):   # Kanal: nur der Name (1.8.174)
+                km = p["dist"](None, name=msg["sender"])
+        except Exception:
+            km = None
         return ping_text(msg, p, en, grid=p.get("grid") or "", km=km)
     if cmd == "status":
         s = p["status"]() or {}

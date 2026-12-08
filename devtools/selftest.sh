@@ -9178,5 +9178,31 @@ const js = require('fs').readFileSync(process.argv[2], 'utf8');
 for (const s of ["if (t.kind === 'discover') {", "<th>${EN ? 'There' : 'Hin'}</th>", "` : ''}<button type=\"button\" class=\"btn btn-small\" data-nc=\"ping\">📶 Ping</button></span>", "oder der Node gibt seine Telemetrie an niemanden heraus"]) if (!js.includes(s)) throw new Error(s);
 JS
 
+echo "== 226 !ping im Kanal mit Entfernung über den Namen (1.8.174)"
+(cd bin && timeout 60 python3 - <<'PY') && ok "Kanal: Absender über den Namen (genau ein Node → km, ohne Position → „Position fehlt“, mehrere gleichnamige oder unbekannt → keine Entfernung); Direktnachricht weiter über den Schlüssel" || bad "!ping Kanal Entfernung"
+import tempfile, time
+from pathlib import Path
+import mesh as M, meshbot as B, webapp as W
+M.DB = Path(tempfile.mkdtemp()) / "t.db"
+db = M._db(); M.ensure_tables(db); now = time.time()
+for k, nm, la, lo in (("a1" * 32, "Anna", 49.5, 10.6), ("b2" * 32, "Doppelt", 49.6, 10.6), ("c3" * 32, "Doppelt", 48.0, 11.0), ("d4" * 32, "Ohne", None, None)):
+    db.execute("INSERT INTO mesh_node VALUES (?,?,?,?,?,?,?,?)", (k, nm, 1, la, lo, 0, M._iso(now), M._iso(now)))
+db.execute("INSERT INTO mesh_advert (time,key,adv_ts,name,type,lat,lon,snr,rssi,hops,path) VALUES (?,?,?,?,?,?,?,?,?,?,?)", (M._iso(now), "e5" * 32, 1, "NurAdvert", 1, 49.4, 10.6, 1, -90, 0, ""))
+db.commit(); db.close()
+assert M.node_pos_by_name("Anna") == (49.5, 10.6) and M.node_pos_by_name("Doppelt") is None and M.node_pos_by_name("Ohne") == "nopos"
+assert M.node_pos_by_name("Fremd") is None and M.node_pos_by_name("") is None and M.node_pos_by_name("NurAdvert") == (49.4, 10.6)
+st, ms = {}, {"self": {"lat": 49.3, "lon": 10.6}, "servers": []}
+assert W._bot_dist(None, st, ms, "Anna") == {"km": 22, "from": "node"}, W._bot_dist(None, st, ms, "Anna")
+assert W._bot_dist(None, st, ms, "Doppelt") is None and W._bot_dist(None, st, ms, "Ohne") == {"missing": True} and W._bot_dist(None, st, ms, "Fremd") is None
+assert W._bot_dist("a1a1a1a1a1a1", st, ms)["km"] == 22
+p = {"dist": lambda k, name=None: W._bot_dist(k, st, ms, name), "grid": ""}
+t = B.answer("ping", {"kind": "chan", "sender": "Anna", "snr": 5.0, "hops": 1, "time": now}, {}, p)
+assert "22 km entfernt" in t, t
+t = B.answer("ping", {"kind": "chan", "sender": "Doppelt", "snr": 5.0, "hops": 1, "time": now}, {}, p)
+assert "km" not in t, t
+t = B.answer("ping", {"kind": "dm", "sender": "Anna", "sender_key": "a1a1a1a1a1a1", "snr": 5.0, "time": now}, {}, p)
+assert "22 km entfernt" in t, t
+PY
+
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

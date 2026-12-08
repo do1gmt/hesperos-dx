@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.8.174 – 2026-12-08
+
+- Answer bot: `!ping` in a channel now gives the distance too. Channel messages carry only the sender's name, so the
+  node is looked up by its name – only if exactly one node has that name; with several of the same name the distance
+  is left out rather than guessed.
+- Self-test 226.
+
 ## 1.8.173 – 2026-12-08
 
 - MeshCore: *📶 Ping* also for companions (and every other node type). Companions forward nothing, so a trace never

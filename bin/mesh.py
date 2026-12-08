@@ -1317,6 +1317,25 @@ def node_pos(prefix):
     return (r[0], r[1]) if r and (r[0] or r[1]) else None
 
 
+def node_pos_by_name(name):
+    """Position eines Nodes über seinen Namen (1.8.174, !ping im Kanal – dort kommt nur der Name mit).
+    Rückgabe: (Breite, Länge); "nopos", wenn es genau einen Node mit dem Namen gibt, der keine Position ankündigt;
+    None, wenn der Name unbekannt ist oder mehrere Nodes so heißen (dann lieber keine Entfernung als eine falsche)."""
+    name = str(name or "").strip()
+    if not name:
+        return None
+    db = _db()
+    try:
+        ensure_tables(db)
+        keys = {k for (k,) in db.execute("SELECT key FROM mesh_node WHERE name = ?", (name,))}
+        keys |= {k for (k,) in db.execute("SELECT DISTINCT key FROM mesh_advert WHERE name = ?", (name,))}
+    finally:
+        db.close()
+    if len(keys) != 1:
+        return None
+    return node_pos(next(iter(keys))) or "nopos"
+
+
 def _node_by_prefix(prefix):
     """Node aus der Liste über die ersten Byte seines Schlüssels (6 bei Direktnachrichten, 4 bei Room-Beiträgen)."""
     if not prefix:
