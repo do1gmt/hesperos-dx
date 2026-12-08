@@ -695,8 +695,11 @@ when moving to a new one) can be checked and restored directly from the list.
 (installed by the update). Choose the type, enter address, port (fixed list), user, password and folder; *Check and
 use* creates the folder, writes a small test file and deletes it again – only then is the target taken. *Check
 connection* repeats this test later. The backup is streamed straight to the server (`rclone rcat`, first as
-`….uploading`, renamed when complete; Nextcloud forbids `.part` names) – nothing is written to the SD card. Exception Nextcloud: rclone cannot stream to
-WebDAV without knowing the size and keeps the whole backup in a temporary file first. That file goes onto the
+`….uploading`, renamed when complete; Nextcloud forbids `.part` names) – nothing is written to the SD card. Nextcloud
+(since 1.8.189) is streamed too: rclone talks to it as ownCloud WebDAV, which needs no size in advance. If the server
+refuses that (some limit a single upload), the same backup is made again right away the old way, and streaming is
+not tried for 7 days (`data/backup_stream.json`; the log says so). The old way: with the Nextcloud setting rclone
+cannot stream to WebDAV without knowing the size and keeps the whole backup in a temporary file first. That file goes onto the
 backup USB stick if there is one (since 1.8.183 also when the target is Server / Cloud: the stick chosen earlier is
 mounted for the backup and unmounted afterwards, unless it was ejected), otherwise onto the SD card (`data/.rclone-spool`, deleted after the
 upload) – never into `/tmp`, which lives in RAM on the Pi. If there is not enough room for the backup plus 200 MB,

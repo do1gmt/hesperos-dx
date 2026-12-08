@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.8.189 – 2026-12-08
+
+- Backup to Nextcloud as a stream, without the temporary file: rclone talks to the same address as ownCloud WebDAV
+  (`--webdav-vendor owncloud`), which needs no size in advance. If the server refuses the stream, the backup is made
+  again at once with the temporary file as before, and streaming is not tried again for 7 days. The log line says
+  which way it went ("als Datenstrom" / "mit Zwischenspeicher").
+- Self-test 239.
+
 ## 1.8.188 – 2026-12-08
 
 - Backup: the consistent copy of the databases (needed for every backup, and private MeshCore messages are removed

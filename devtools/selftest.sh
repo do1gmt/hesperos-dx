@@ -6000,7 +6000,7 @@ FTPServer(('127.0.0.1', {p3}), FTPHandler).serve_forever()"""], stdout=subproces
         files = sorted(x.name for x in (d / "Sich/HDX" / host).iterdir())
         assert files == ["hesperosdx-backup-20260102-0300-custom.tar.gz", "hesperosdx-backup-20260103-0300-custom.tar.gz"], (rtype, files)
         after = sorted(x.name for x in (tmp / "data").iterdir())
-        assert set(after) - set(before) <= {"backup_state.json"}, (rtype, after)            # nichts auf der Karte zwischengelagert
+        assert set(after) - set(before) <= {"backup_state.json", "backup_stream.json"}, (rtype, after)   # nichts zwischengelagert (1.8.189: Merker Datenstrom)
         lst = RM.list_backups(t, STO.BACKUP_RE)
         assert len(lst) == 2 and all(x["host"] == host and x["path"].startswith("remote:") for x in lst)
         RM.download(t, lst[0]["path"], tmp / "dl.tgz")
@@ -9504,6 +9504,54 @@ except RuntimeError as e:
     assert "verschwunden" in str(e)
 shutil.rmtree(stick, ignore_errors=True)
 PY
+
+echo "== 239 Nextcloud als Datenstrom, sonst Zwischenspeicher (1.8.189)"
+mkdir -p /tmp/hsp_fakerc && cat > /tmp/hsp_fakerc/rclone <<'SH'
+#!/bin/sh
+echo "$*" >> /tmp/hsp_fakerc/calls
+case " $* " in
+  *" rcat "*) cat > /tmp/hsp_fakerc/data
+     case " $* " in *"--webdav-vendor owncloud"*) [ -f /tmp/hsp_fakerc/fail ] && { echo "ERROR : 413 Request Entity Too Large" >&2; exit 1; } ;; esac ;;
+esac
+exit 0
+SH
+chmod +x /tmp/hsp_fakerc/rclone
+(cd bin && PATH="/tmp/hsp_fakerc:$PATH" timeout 120 python3 - <<'PY') && ok "Nextcloud: erst Datenstrom (als ownCloud, ohne Zwischenspeicher); lehnt der Server ab, sofort mit Zwischenspeicher, Datenstrom 7 Tage gesperrt; andere Arten unverändert" || bad "Nextcloud Datenstrom"
+import json, os, tempfile, time
+from pathlib import Path
+import remote as RM
+d = Path(tempfile.mkdtemp())
+RM.CONF = d / "rclone.conf"; RM.CONF.write_text("[hsp]\ntype = webdav\n")
+RM.STREAM_STATE = d / "backup_stream.json"
+RM.USB_MP = d / "keinstick"
+calls = Path("/tmp/hsp_fakerc/calls")
+t = {"rtype": "nextcloud", "folder": "Sich", "host": "x", "user": "u"}
+def w(f):
+    f.write(b"A" * 5000); return {"files": 1}
+log = []
+prog = {}
+size, res = RM.upload(w, "s.tar.gz", t, need=10000, progress=prog, log=log.append)
+rc = [l for l in calls.read_text().splitlines() if " rcat " in l]
+assert size == 5000 and prog["mode"] == "stream" and len(rc) == 1 and "--webdav-vendor owncloud" in rc[0], (prog, rc)
+assert json.loads(RM.STREAM_STATE.read_text())["ok"] is True and not log
+calls.unlink(); Path("/tmp/hsp_fakerc/fail").write_text("1")
+prog = {}
+size, res = RM.upload(w, "s.tar.gz", t, need=10000, progress=prog, log=log.append)
+rc = [l for l in calls.read_text().splitlines() if " rcat " in l]
+assert size == 5000 and prog["mode"] == "spool" and len(rc) == 2 and "owncloud" not in rc[1], (prog, rc)
+st = json.loads(RM.STREAM_STATE.read_text())
+assert st["ok"] is False and "413" in st["error"] and log and "Zwischenspeicher" in log[0], (st, log)
+calls.unlink()
+assert not RM.stream_allowed(t)                         # 7 Tage gesperrt …
+st["time"] = time.time() - 8 * 86400; RM.STREAM_STATE.write_text(json.dumps(st))
+assert RM.stream_allowed(t)                             # … danach neuer Versuch
+assert not RM.stream_allowed({"rtype": "sftp"})
+prog = {}; RM.upload(w, "s.tar.gz", {"rtype": "sftp", "folder": "x", "host": "h", "user": "u"}, progress=prog)
+assert prog["mode"] == "direct" and "owncloud" not in calls.read_text()
+src = open("backup.py").read()
+assert "need=need, progress=PROGRESS, log=log)" in src and "als Datenstrom" in src
+PY
+rm -rf /tmp/hsp_fakerc
 
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

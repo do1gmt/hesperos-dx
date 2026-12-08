@@ -18,6 +18,7 @@ import shutil
 import socket
 import subprocess
 import threading
+import time
 from pathlib import Path
 
 BASE = Path(os.environ.get("HSP_BASE", Path(__file__).resolve().parent.parent))
@@ -281,15 +282,69 @@ def parse_stats(line):
             "rate": _bytes(m.group(4).replace("/s", "")), "eta": _eta_s(m.group(5))}
 
 
-def upload(write, name, t, timeout=6 * 3600, need=0, progress=None):
+# Nextcloud als Datenstrom (1.8.189): Mit „vendor = nextcloud“ will rclone die Größe vorher wissen und speichert die
+# ganze Sicherung erst zwischen. Als „owncloud“ kann es dieselbe Adresse (/remote.php/dav/files/USER) ohne Größe
+# beschicken (chunked transfer) – laut rclone nimmt Nextcloud das an. Manche Server begrenzen aber einen einzelnen
+# Upload: Scheitert der Datenstrom, folgt sofort ein zweiter Versuch mit Zwischenspeicher wie bisher, und der
+# Datenstrom wird 7 Tage nicht mehr versucht (gemerkt in data/backup_stream.json, ohne Adresse oder Zugangsdaten).
+STREAM_STATE = BASE / "data" / "backup_stream.json"
+STREAM_RETRY_S = 7 * 86400
+
+
+def stream_allowed(t):
+    if t.get("rtype") not in SPOOLING:
+        return False
+    try:
+        st = json.loads(STREAM_STATE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return True
+    return st.get("ok") is not False or time.time() - float(st.get("time") or 0) > STREAM_RETRY_S
+
+
+def _stream_note(ok, err=""):
+    try:
+        tmp = STREAM_STATE.with_suffix(".tmp")
+        tmp.write_text(json.dumps({"ok": ok, "time": time.time(), "error": err[:200]}), encoding="utf-8")
+        os.replace(tmp, STREAM_STATE)
+    except OSError:
+        pass
+
+
+def upload(write, name, t, timeout=6 * 3600, need=0, progress=None, log=None):
+    """Sicherung hochladen (siehe _upload). Nextcloud: erst als Datenstrom, bei einem Fehler noch einmal mit
+    Zwischenspeicher (1.8.189). Rückgabe (Größe in Bytes, Rückgabe von write); progress["mode"] = stream/spool."""
+    progress = progress if progress is not None else {}
+    if stream_allowed(t):
+        try:
+            progress["mode"] = "stream"
+            r = _upload(write, name, t, timeout, need, progress, stream=True)
+            _stream_note(True)
+            return r
+        except RuntimeError as e:
+            _stream_note(False, str(e))
+            if log:
+                log(f"Sicherung: Nextcloud nimmt den Datenstrom nicht an ({str(e)[:120]}) – noch einmal mit Zwischenspeicher, "
+                    f"Datenstrom erst in 7 Tagen wieder")
+            progress.update(phase="pack", out=0, raw_done=0, files_done=0, sent=0, total=0, pct=0)
+    progress["mode"] = "spool" if t.get("rtype") in SPOOLING else "direct"
+    return _upload(write, name, t, timeout, need, progress, stream=False)
+
+
+def _upload(write, name, t, timeout=6 * 3600, need=0, progress=None, stream=False):
     """Sicherung direkt hochladen: write(fileobj) schreibt das tar.gz in die Leitung zu rclone. Erst „.uploading“, dann
     umbenennen. need: ungefähre Größe (für den Zwischenspeicher bei Nextcloud). progress: dict, das hier während des
-    Laufs ergänzt wird (out, phase „upload“, sent/total/pct/rate/eta laut rclone – 1.8.118). Rückgabe (Größe in
-    Bytes, Rückgabe von write)."""
+    Laufs ergänzt wird (out, phase „upload“, sent/total/pct/rate/eta laut rclone – 1.8.118). stream: Nextcloud ohne
+    Zwischenspeicher (als ownCloud-WebDAV). Rückgabe (Größe in Bytes, Rückgabe von write)."""
     progress = progress if progress is not None else {}
     d = host_dir(t)
     env = None
-    if t.get("rtype") in SPOOLING:
+    extra = []
+    if t.get("rtype") in SPOOLING and stream:
+        extra = ["--webdav-vendor", "owncloud"]
+        # nur zur Sicherheit: sollte rclone doch zwischenspeichern, dann nie in /tmp (RAM) – sonst wie unten
+        sd, _why0 = spool_dir(int(need or 0))
+        env = dict(os.environ, TMPDIR=str(sd or (BASE / "data" / ".rclone-spool")))
+    elif t.get("rtype") in SPOOLING:
         sd, why = spool_dir(int(need or 0))
         if not sd:
             raise RuntimeError(why)
@@ -299,8 +354,8 @@ def upload(write, name, t, timeout=6 * 3600, need=0, progress=None):
     part = f"{REMOTE}:{d}/{name}{PART_SUFFIX}"
     # Statistik alle 5 s auf stderr (eine Zeile) – in einem eigenen Faden gelesen, sonst liefe die Leitung voll
     p = subprocess.Popen(["rclone", "--config", str(CONF), "--contimeout", "15s", "--timeout", "120s",
-                          "--log-level", "NOTICE", "--stats", "5s", "--stats-one-line", "--stats-log-level", "NOTICE",
-                          "rcat", part], stdin=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
+                          "--log-level", "NOTICE", "--stats", "5s", "--stats-one-line", "--stats-log-level", "NOTICE"]
+                         + extra + ["rcat", part], stdin=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
     count = [0]
     errlines = []
 
@@ -309,7 +364,7 @@ def upload(write, name, t, timeout=6 * 3600, need=0, progress=None):
             ln = raw.decode("utf-8", "replace").rstrip()
             st = parse_stats(ln)
             if st:
-                if env:
+                if env and not stream:
                     # Zwischenspeicher (Nextcloud): rclone zählt das Schreiben in den Zwischenspeicher und das Hochladen
                     # zusammen – Gesamtgröße doppelt (1.8.125: „800 MB“ angehakt, „1,4 GB“ angezeigt). Erst nach dem Packen
                     # rechnen: Größe = gepackte Bytes, hochgeladen = rclone-Zähler minus Gepacktes.

@@ -801,7 +801,7 @@ def _run_remote(cfg, parts, log):
     mounted_here = _spool_stick(cfg, log) if t.get("rtype") in RM.SPOOLING else False
     try:
         size, man = RM.upload(lambda f: write(f, secrets=secrets_mode(cfg.get("secrets")), stream=True, parts=parts), name, t,
-                              need=need, progress=PROGRESS)
+                              need=need, progress=PROGRESS, log=log)
     finally:
         if mounted_here:                                # nur wieder aushängen, was diese Sicherung eingehängt hat
             STO.helper("umount-usb")
@@ -811,7 +811,8 @@ def _run_remote(cfg, parts, log):
     st = {"last": time.time(), "file": f"{where}: {RM.host_dir(t)}/{name}", "size": size, "files": man["files"], "error": None}
     AUTO_STATE.write_text(json.dumps(st), encoding="utf-8")
     log(f"Sicherung: {RM.TYPES[t['rtype']][0].split(' ')[0]} {name} ({size / 1e6:.1f} MB, {man['files']} Dateien, "
-        f"{gone} alte gelöscht, Datenbank-Kopie: {PROGRESS.get('snap_where') or '–'})")   # ohne Adresse im Protokoll
+        f"{gone} alte gelöscht, Datenbank-Kopie: {PROGRESS.get('snap_where') or '–'}"
+        f"{', als Datenstrom' if PROGRESS.get('mode') == 'stream' else ', mit Zwischenspeicher' if PROGRESS.get('mode') == 'spool' else ''})")   # ohne Adresse
     return st
 
 
