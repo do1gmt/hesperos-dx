@@ -1410,3 +1410,9 @@ p.node-telem { background: none; border-left-color: var(--line); padding: .2rem 
 #ovPassBox:not([hidden]) { display: flex; flex-direction: column; flex: 1; }
 .ov-dec-list { max-height: 22rem; overflow-y: auto; font-size: .8rem; }
 .ov-dec-list .live-sstv { max-width: 100%; max-height: 10rem; }
+
+/* „Alles abfragen“: Fortschritt je Schritt (1.8.184) */
+.node-allprog { list-style: none; margin: .3rem 0 0; padding: 0; font-size: .85rem; display: grid; gap: .1rem; }
+.node-allprog li.ok { color: var(--ok, #3fb950); } .node-allprog li.err { color: var(--bad, #f85149); }
+.node-allprog li.run, .node-allprog li.wait, .node-allprog li.skip { color: var(--muted); }
+.node-allprog small { color: var(--muted); }

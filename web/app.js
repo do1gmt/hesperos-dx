@@ -3968,6 +3968,44 @@
       ${r(EN ? 'Name on the node' : 'Name am Node', o.name ? `<span class="no-i18n">${esc(o.name)}</span>` : '')}
       </tbody></table></div>`;
   }
+  // „Alles abfragen“ (1.8.184): nacheinander wie von Hand – Status, Nachbarn, Telemetrie, Eigentümer, je 4 s Pause
+  // dazwischen (der Node und das Mesh brauchen etwas Luft; alles in einem Auftrag ging meist schief). Jeder Schritt
+  // steht mit seinem Ergebnis in einer Liste unter den Knöpfen – was geklappt hat, was nicht und warum.
+  // Scheitert die Anmeldung, wird abgebrochen (die übrigen Schritte brächten ohnehin nichts).
+  const ASK_STEPS = ['status', 'neighbours', 'telemetry', 'owner'];
+  const ASK_T = { telemetry: ['Telemetrie', 'Telemetry'], status: ['Status', 'Status'], neighbours: ['Nachbarn', 'Neighbours'], owner: ['Eigentümer', 'Owner'] };
+  async function nodeAskAll(box, cur, password, msg, pwIn) {
+    let pg = box.querySelector('.node-allprog');
+    if (!pg) { pg = document.createElement('ul'); pg.className = 'node-allprog'; (box.querySelector('.node-actions') || msg).after(pg); }
+    const rows = ASK_STEPS.map(q => ({ q, st: 'wait', txt: '' }));
+    const draw = () => { pg.innerHTML = rows.map((r, i) => `<li class="${r.st}">${r.st === 'ok' ? '✓' : r.st === 'err' ? '✗' : r.st === 'run' ? '⏳' : r.st === 'skip' ? '–' : '·'} ${i + 1}/${rows.length} ${esc(ASK_T[r.q][EN ? 1 : 0])}${r.txt ? ` <small class="muted">${esc(r.txt)}</small>` : ''}</li>`).join(''); };
+    note(msg, EN ? 'requesting step by step …' : 'frage Schritt für Schritt ab …');
+    let pw = password, okN = 0;
+    for (let i = 0; i < rows.length; i++) {
+      const r = rows[i];
+      if (i) { r.st = 'wait'; r.txt = EN ? 'short pause …' : 'kurze Pause …'; draw(); await new Promise(z => setTimeout(z, 4000)); }
+      if (box._key !== cur) return;                                 // anderer Node geöffnet: aufhören
+      r.st = 'run'; r.txt = EN ? 'asking …' : 'frage an …'; draw();
+      try {
+        const res = await post('/api/mesh/' + r.q, { key: cur, password: pw });
+        if (pw && res.login === 'ok') { box._pw = { key: cur, pw, role: res.role || 'guest' }; if (pwIn) pwIn.value = ''; pwState(box); }
+        r.st = 'ok'; r.txt = r.q === 'neighbours' ? `${(res.neighbours || []).length} ${EN ? 'found' : 'gefunden'}` : r.q === 'telemetry' ? `${(res.values || []).length} ${EN ? 'values' : 'Werte'}` : ''; okN++;
+        nodeInfoCache.delete(cur); const nd = await nodeInfo(cur);
+        const part = { telemetry: ['.node-telem', nodeTelem(nd.telemetry)], status: ['.node-status', nodeStatus(nd.status)], neighbours: ['.node-nb', nodeNb(nd.neighbours)], owner: ['.node-owner', nodeOwner(nd.owner)] }[r.q];
+        const t = box.querySelector(part[0]); if (t) t.outerHTML = part[1];
+      } catch (err) {
+        r.st = 'err'; r.txt = I18N.t(err.message);
+        if (/Kennwort|Anmeldung/.test(err.message)) {   // Anmeldung gescheitert: Rest überspringen
+          if (box._pw && box._pw.key === cur && /Kennwort abgelehnt/.test(err.message)) box._pw = null;
+          rows.slice(i + 1).forEach(x => { x.st = 'skip'; x.txt = EN ? 'skipped – login failed' : 'ausgelassen – Anmeldung fehlgeschlagen'; });
+          draw(); telemPw.add(cur); pwState(box);
+          note(msg, EN ? 'Stopped: the login did not work.' : 'Abgebrochen: die Anmeldung hat nicht geklappt.', true); return;
+        }
+      }
+      draw();
+    }
+    note(msg, okN === rows.length ? (EN ? '✓ everything received' : '✓ alles empfangen') : (EN ? `${okN} of ${rows.length} received – see the list` : `${okN} von ${rows.length} empfangen – siehe Liste`), okN < rows.length);
+  }
   // Anmeldung im Steckbrief (1.8.172): das Kennwort bleibt nur im Browser, solange diese Karte offen ist (box._pw),
   // damit Status, Nachbarn, Telemetrie und Eigentümer ohne neue Eingabe gehen. Auf dem Pi wird es nie gespeichert.
   const ROLE_T = { guest: ['Gast', 'guest'], read_only: ['Gast (nur lesen)', 'guest (read only)'], read_write: ['lesen und schreiben', 'read and write'], admin: ['Admin', 'admin'] };
@@ -4138,6 +4176,11 @@
           const password = (pwIn && pwIn.value) || kept;
           if (b.dataset.nc === 'telempw' && !password) { pwIn.focus(); note(msg, EN ? 'Enter the password first.' : 'Erst das Kennwort eingeben.', true); return; }
           const btns = [...box.querySelectorAll('[data-nc="telem"], [data-nc="telempw"], [data-nc="logout"]')]; btns.forEach(x => { x.disabled = true; }); msg.classList.add('wait');
+          if (q === 'all') {                                     // 1.8.184: Schritt für Schritt mit Pause und Anzeige
+            try { await nodeAskAll(box, cur, password, msg, pwIn); }
+            finally { box.querySelectorAll('[data-nc="telem"], [data-nc="telempw"], [data-nc="logout"]').forEach(x => { x.disabled = false; }); msg.classList.remove('wait'); }
+            return;
+          }
           note(msg, q === 'all' ? (EN ? 'asking status, neighbours, telemetry and owner one after the other – up to 5 min …' : 'frage Status, Nachbarn, Telemetrie und Eigentümer nacheinander ab – bis zu 5 min …')
             : password && !kept ? (EN ? 'logging in, then asking – up to 2 min …' : 'melde an, dann Abfrage – bis zu 2 min …')
             : q === 'neighbours' ? (EN ? 'asking the node – up to 2 min …' : 'frage den Node an – bis zu 2 min …') : (EN ? 'asking the node – up to 40 s …' : 'frage den Node an – bis zu 40 s …'));

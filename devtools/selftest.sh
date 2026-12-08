@@ -9323,5 +9323,13 @@ assert TI._name(threading.Thread(target=wr)) == "wr"
 assert "io_threads.txt" in open("diag.py").read() and "threadio.install()" in open("webapp.py").read()
 PY
 
+echo "== 234 „Alles abfragen“ Schritt für Schritt mit Anzeige (1.8.184)"
+(node - "$SRC/web/app.js" "$SRC/web/style.css" <<'JS') && ok "Dashboard: Status, Nachbarn, Telemetrie, Eigentümer nacheinander mit 4 s Pause, Liste je Schritt (läuft/empfangen/Grund), bei gescheiterter Anmeldung Rest ausgelassen" || bad "Alles abfragen schrittweise"
+const fs = require('fs'); const [js, css] = [2, 3].map(i => fs.readFileSync(process.argv[i], 'utf8'));
+for (const s of ["const ASK_STEPS = ['status', 'neighbours', 'telemetry', 'owner'];", "async function nodeAskAll(box, cur, password, msg, pwIn)", "await new Promise(z => setTimeout(z, 4000));",
+  "const res = await post('/api/mesh/' + r.q, { key: cur, password: pw });", "if (/Kennwort|Anmeldung/.test(err.message)) {", "ausgelassen – Anmeldung fehlgeschlagen", "try { await nodeAskAll(box, cur, password, msg, pwIn); }"]) if (!js.includes(s)) throw new Error(s);
+if (!css.includes('.node-allprog')) throw new Error('css');
+JS
+
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

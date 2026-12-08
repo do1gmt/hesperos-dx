@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.8.184 – 2026-12-08
+
+- MeshCore node card, *⬇ Request everything*: asked step by step like by hand – status, neighbours, telemetry, owner
+  with a 4 s pause in between – instead of one long job that mostly ended in an error without saying how far it got.
+  A list below the buttons shows each step: asking, received (with the number of neighbours or values), or the
+  reason why not. If the login fails, the remaining steps are skipped and marked.
+- Self-test 234.
+
 ## 1.8.183 – 2026-12-08
 
 - Backup to Nextcloud: the temporary file rclone needs goes onto the backup USB stick again. With Server / Cloud as
