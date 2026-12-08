@@ -1719,6 +1719,49 @@ def _bot_dist(key, st, ms=None):
     return {"km": round(6371 * math.acos(max(-1.0, min(1.0, c)))), "from": home[2]}
 
 
+MESH_CONTACTS_MAX = 200
+
+
+def mesh_contacts(st=None):
+    """Eigene Kontaktliste in Hesperos (1.8.154): [{key (12 Hex), name, note}] – belegt am Node nichts."""
+    st = read_json(SETTINGS, {}) if st is None else st
+    out = []
+    for c in st.get("mesh_contacts") or []:
+        k = str((c or {}).get("key") or "").lower()[:12]
+        if len(k) == 12 and all(x in "0123456789abcdef" for x in k):
+            out.append({"key": k, "name": str(c.get("name") or "")[:32], "note": str(c.get("note") or "")[:120]})
+    return out[:MESH_CONTACTS_MAX]
+
+
+def mesh_node_info(key, st=None):
+    """Steckbrief für das Dashboard: alles aus mesh.node_detail, dazu Entfernung (ab Companion-Position, Room-Server
+    oder Locator – wie beim !ping), eigene Kontaktliste, Sperre beim Antwortbot, Regel in der Beobachtungsliste."""
+    st = read_json(SETTINGS, {}) if st is None else st
+    d = MESH.node_detail(key)
+    if not d:
+        return None
+    try:
+        dist = _bot_dist(d["key"], st)
+    except Exception:
+        dist = None
+    d["km"] = (dist or {}).get("km")
+    c = next((x for x in mesh_contacts(st) if x["key"] == d["key"]), None)
+    d["contact"] = c
+    try:
+        import meshbot as MB
+        b = MB.blocked(d["key"]) or MB.blocked(d["key_full"][:12])
+    except Exception:
+        b = None
+    d["bot_blocked"] = {"level": b.get("level"), "until": b.get("until")} if b else None
+    import fnmatch
+    d["watched"] = any(r.get("type") == "mesh_node" and fnmatch.fnmatch((d["name"] or "").lower(), str(r.get("value") or "").lower())
+                       for r in st.get("watchlist") or [])
+    d.pop("key_full", None)
+    d["has_pos"] = d.pop("lat", None) is not None                 # nur die Entfernung zeigen, keine Koordinaten
+    d.pop("lon", None)
+    return d
+
+
 def mesh_bot(data):
     """Antwortbot (1.8.100): im eigenen Faden – der Lesefaden des Nodes wartet nie, das Senden wartet auf den Node."""
     import meshbot as MB
@@ -3887,6 +3930,15 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/station":
                 return self.send_json(station_detail(qs.get("call", ""), max(1, min(int(qs.get("limit", 200)), 1000)),
                                                      max(0, int(qs.get("offset", 0)))))
+            if path == "/api/mesh/search":                       # Node-Suche (1.8.154): Name oder Schlüsselanfang
+                st = read_json(SETTINGS, {})
+                mine = {c["key"] for c in mesh_contacts(st)}
+                q = parse_qs(urlparse(self.path).query).get("q", [""])[0]
+                return self.send_json({"nodes": [dict(n, contact=n["key"] in mine) for n in MESH.node_search(q)],
+                                       "contacts": mesh_contacts(st)})
+            if path == "/api/mesh/node":                         # Steckbrief eines Nodes (1.8.154)
+                d = mesh_node_info(parse_qs(urlparse(self.path).query).get("key", [""])[0])
+                return self.send_json(d or {"error": "Node unbekannt"}, 200 if d else 404)
             if path == "/api/mesh/bot":                          # Antwortbot: Einstellung, Testbetrieb, Sperren (1.8.152)
                 import meshbot as MB
                 return self.send_json({"mesh_bot": MB.cfg(read_json(SETTINGS, {})), "blocks": MB.blocks_list(),
@@ -4521,6 +4573,37 @@ class Handler(BaseHTTPRequestHandler):
                 c = SIO.update(SETTINGS, _set)
                 APPLOG.log("INFO", "webapp", "wp_mesh_set", enabled=c["enabled"], what=",".join(c["what"]) or None)
                 return self.send_json({"ok": True, "config": c, "state": WPM.status(), "site": bool(WPM.site(read_json(SETTINGS, {})))})
+            if path == "/api/mesh/contacts":                  # eigene Kontaktliste / Kontakt am Node (1.8.154)
+                act, key = str(data.get("action") or ""), str(data.get("key") or "").lower()[:12]
+                n = MESH.node_detail(key) if len(key) == 12 else None
+                if not n:
+                    return self.send_json({"ok": False, "error": "Node unbekannt"}, 400)
+                if act == "node":                             # am Companion-Node speichern
+                    r = MESH.command("contact_add", timeout=25, key=n["key"])
+                    if r.get("ok"):
+                        APPLOG.log("INFO", "webapp", "mesh_contact_node", name=n["name"], already=bool(r.get("already")))
+                    return self.send_json(r, 200 if r.get("ok") else 400)
+                if act not in ("add", "remove", "note"):
+                    return self.send_json({"ok": False, "error": "Aktion: add, remove, note oder node"}, 400)
+                note = str(data.get("note") or "").strip()[:120]
+
+                def _set(st):
+                    lst = mesh_contacts(st)
+                    lst = [c for c in lst if c["key"] != key]
+                    if act in ("add", "note"):
+                        if act == "add" and len(lst) >= MESH_CONTACTS_MAX:
+                            raise ValueError(f"Höchstens {MESH_CONTACTS_MAX} Kontakte")
+                        old = next((c for c in mesh_contacts(st) if c["key"] == key), {})
+                        lst.insert(0, {"key": key, "name": n["name"], "note": note if act == "note" else old.get("note", "")})
+                    st["mesh_contacts"] = lst
+                    return lst
+                try:
+                    lst = SIO.update(SETTINGS, _set)
+                except ValueError as e:
+                    return self.send_json({"ok": False, "error": str(e)}, 400)
+                if act != "note":
+                    APPLOG.log("INFO", "webapp", "mesh_contact_added" if act == "add" else "mesh_contact_removed", name=n["name"])
+                return self.send_json({"ok": True, "contacts": lst})
             if path == "/api/mesh/bot":                       # Antwortbot einstellen (1.8.100) – feste Auswahl
                 import meshbot as MB
                 if "unblock" in data:                         # gesperrten Absender freischalten (1.8.152)

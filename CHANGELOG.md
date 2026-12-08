@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.8.154 – 2026-12-08
+
+- MeshCore: new tab "🔍 Search" in the companion block and in the room server block. Search a node by part of its
+  name or the start of its key; the card shows everything the Pi knows about it: type, distance (from the companion
+  position, else room server, else locator – coordinates are not shown), first and last heard, last advert, adverts
+  (all and last 30 days), SNR and RSSI (last, best, average), hops (last, usual, fewest), the repeater it usually
+  comes through, earlier names, messages from it (count and the last five), and whether the answer bot has blocked
+  it. Buttons: "☆ Add to my contacts" (own list in Hesperos with a note, up to 200, nothing used on the node), "Save
+  as contact on the node" (MeshCore contact on the companion – only sent if it is not there yet), "✉ Direct
+  message", "Report when he is heard" (watchlist). With an empty search field the tab lists my contacts.
+- Node names in the lists (messages, heard nodes, adverts) show a short info on mouse-over (type, km, last heard,
+  SNR); a click – on the phone a tap – opens the card.
+- Self-test 205.
+
 ## 1.8.153 – 2026-12-07
 
 - Answer bot `!ping`: no repeater chain any more, only the number of hops – with 9 hops the chain filled the

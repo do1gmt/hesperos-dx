@@ -491,6 +491,15 @@ class Session:
             r = self.request(b"\x20" + bytes([idx]) + bytes(32) + bytes(16), (0, 1))
             self.read_channels()
             return {"ok": ok(r)}
+        if name == "contact_add":                            # Kontakt am Node speichern (1.8.154)
+            n = node_row(kw.get("key"))
+            if not n or len(n["key"]) != 64:
+                return {"ok": False, "error": "Node unbekannt oder Schlüssel unvollständig"}
+            have = self.contact_keys()
+            if n["key"] in have:
+                return {"ok": True, "already": True}
+            r = self.request(contact_frame(n), (0, 1))
+            return {"ok": ok(r), **({} if ok(r) else {"error": "Node hat den Kontakt abgelehnt (Liste voll?)"})}
         if name == "send":                                   # Nachricht ins Mesh (1.8.60)
             return self.send_text(kw)
         if name == "other":                                  # Verhalten (1.8.132): eine Einstellung, die übrigen wie sie sind
@@ -583,6 +592,20 @@ class Session:
         _emit("sent", {"kind": "chan", "channel": ch, "channel_name": STATUS["channels"][ch], "sender": me, "text": text,
                        "sender_ts": ts, "private": priv})
         return {"ok": True}
+
+    def contact_keys(self):
+        """Alle Kontakte am Node (volle Liste, nicht nur Änderungen): Menge der Schlüssel."""
+        self.l.send(b"\x04")
+        keys, end = set(), time.time() + 15
+        while time.time() < end:
+            f = self.l.frame(end - time.time())
+            if f is None or f[0] in (1, 4):
+                break
+            if f[0] == 3:
+                keys.add(f[1:33].hex())
+            elif f[0] != 2:
+                self.handle(f)
+        return keys
 
     def contacts(self):
         self.l.send(b"\x04" + (self.contacts_mod.to_bytes(4, "little") if self.contacts_mod else b""))
@@ -1125,6 +1148,103 @@ def nodes(limit=1000, offset=0, total=None):
     return [{"key": k[:12], "name": n, "type": NODE_TYPES.get(t, str(t)), "lat": la, "lon": lo,
              "last_advert": _iso(adv) if adv else None, "first_seen": fs, "last_seen": ls, "adverts": st.get(k[:12])}
             for k, n, t, la, lo, adv, fs, ls in rows]
+
+
+def node_search(q, limit=20):
+    """Suche nach Nodes (1.8.154): Teil des Namens (Groß/klein egal) oder Anfang des Schlüssels (Hex). Zuletzt gehörte
+    zuerst. Rückgabe [{key (12 Zeichen), name, type, last_seen}]."""
+    q = str(q or "").strip()
+    if len(q) < 2:
+        return []
+    db = _db()
+    try:
+        ensure_tables(db)
+        hexq = q.lower() if all(c in "0123456789abcdef" for c in q.lower()) else None
+        rows = db.execute("""SELECT key, name, type, last_seen FROM mesh_node
+                             WHERE lower(name) LIKE ? ESCAPE '\\' OR (? IS NOT NULL AND key LIKE ?)
+                             ORDER BY last_seen DESC LIMIT ?""",
+                          ("%" + q.lower().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%",
+                           hexq, (hexq or "") + "%", int(limit))).fetchall()
+    finally:
+        db.close()
+    return [{"key": k[:12], "name": n or k[:8], "type": NODE_TYPES.get(t, str(t)), "last_seen": ls} for k, n, t, ls in rows]
+
+
+def node_detail(prefix):
+    """Steckbrief eines Nodes (1.8.154): alles, was der Pi über ihn weiß – Liste der Nodes, Ankündigungen (Anzahl,
+    erste/letzte, SNR/RSSI, Sprünge, häufigste Repeater, frühere Namen) und Nachrichten von ihm. None, wenn unbekannt."""
+    prefix = str(prefix or "").lower()
+    if len(prefix) < 8 or any(c not in "0123456789abcdef" for c in prefix):
+        return None
+    db = _db()
+    try:
+        ensure_tables(db)
+        r = db.execute("""SELECT key, name, type, lat, lon, last_advert, first_seen, last_seen FROM mesh_node
+                          WHERE key LIKE ? LIMIT 1""", (prefix + "%",)).fetchone()
+        if not r:
+            return None
+        key, name, typ, lat, lon, adv, fs, ls = r
+        rng = (key[:12], key[:12] + "g")
+        a = db.execute("""SELECT COUNT(*), MIN(time), MAX(time), MAX(snr), AVG(snr), MAX(rssi), MIN(hops)
+                          FROM mesh_advert WHERE key >= ? AND key < ?""", rng).fetchone()
+        last = db.execute("""SELECT time, snr, rssi, hops, path FROM mesh_advert WHERE key >= ? AND key < ?
+                             ORDER BY id DESC LIMIT 1""", rng).fetchone()
+        a30 = db.execute("SELECT COUNT(*) FROM mesh_advert WHERE key >= ? AND key < ? AND time >= ?",
+                         rng + (_iso(time.time() - 30 * 86400),)).fetchone()[0]
+        hops = {}
+        rep = {}
+        for h, pth in db.execute("SELECT hops, path FROM mesh_advert WHERE key >= ? AND key < ? ORDER BY id DESC LIMIT 200", rng):
+            if h is not None:
+                hops[h] = hops.get(h, 0) + 1
+            pp = (pth or "").split()
+            if pp:                                           # letzter Repeater vor dem Pi
+                rep[pp[-1]] = rep.get(pp[-1], 0) + 1
+        top = sorted(rep.items(), key=lambda x: -x[1])[:3]
+        via = [{"name": (_via(db, h) or [h.upper()])[0], "count": n} for h, n in top]
+        names = [x[0] for x in db.execute("""SELECT name FROM mesh_advert WHERE key >= ? AND key < ? AND name IS NOT NULL
+                                              AND name != '' GROUP BY name ORDER BY MAX(id) DESC LIMIT 6""", rng)]
+        who = [x for x in {name, key[:12]} if x]
+        q = ",".join("?" * len(who))
+        mt = db.execute(f"SELECT COUNT(*), MAX(time) FROM mesh_msg WHERE outgoing = 0 AND sender IN ({q})", who).fetchone()
+        msgs = [{"time": t, "kind": k, "channel_name": ch, "text": tx, "snr": sn, "hops": hp, "private": bool(pv)}
+                for t, k, ch, tx, sn, hp, pv in db.execute(
+                    f"""SELECT time, kind, channel_name, text, snr, hops, private FROM mesh_msg WHERE outgoing = 0
+                        AND sender IN ({q}) ORDER BY id DESC LIMIT 5""", who)]
+    finally:
+        db.close()
+    return {"key": key[:12], "key_full": key, "name": name or key[:8], "type": NODE_TYPES.get(typ, str(typ)),
+            "lat": lat, "lon": lon, "last_advert": _iso(adv) if adv else None, "first_seen": fs, "last_seen": ls,
+            "adverts": {"count": a[0], "count_30d": a30, "first": a[1], "last": a[2], "best_snr": a[3],
+                        "avg_snr": round(a[4], 1) if a[4] is not None else None, "best_rssi": a[5], "min_hops": a[6],
+                        "last_snr": last[1] if last else None, "last_rssi": last[2] if last else None,
+                        "last_hops": last[3] if last else None,
+                        "usual_hops": max(hops, key=hops.get) if hops else None, "via": via},
+            "names": names, "messages": {"count": mt[0], "last": mt[1], "recent": msgs}}
+
+
+def contact_frame(n):
+    """Rahmen für CMD_ADD_UPDATE_CONTACT (9) aus einem Eintrag der Node-Liste (1.8.154): Schlüssel (32 Byte), Typ,
+    Merker 0, Weg unbekannt (0xFF = Flood, der Node lernt ihn selbst), Name, letzte Ankündigung, Position."""
+    k = bytes.fromhex(n["key"])
+    if len(k) != 32:
+        raise ValueError("Schlüssel unvollständig")
+    name = str(n.get("name") or "").encode("utf-8")[:31]
+    la, lo = n.get("lat") or 0.0, n.get("lon") or 0.0
+    return (b"\x09" + k + bytes([int(n.get("type") or 1), 0, 0xFF]) + bytes(64) + name + bytes(32 - len(name))
+            + int(n.get("last_advert") or 0).to_bytes(4, "little")
+            + int(round(la * 1e6)).to_bytes(4, "little", signed=True) + int(round(lo * 1e6)).to_bytes(4, "little", signed=True))
+
+
+def node_row(prefix):
+    """Vollständiger Eintrag aus der Node-Liste (Schlüssel 64 Hex) – für contact_frame."""
+    db = _db()
+    try:
+        ensure_tables(db)
+        r = db.execute("SELECT key, name, type, lat, lon, last_advert FROM mesh_node WHERE key LIKE ? LIMIT 1",
+                       (str(prefix).lower() + "%",)).fetchone()
+    finally:
+        db.close()
+    return dict(zip(("key", "name", "type", "lat", "lon", "last_advert"), r)) if r else None
 
 
 def map_nodes(days=30, limit=2000):

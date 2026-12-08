@@ -456,6 +456,7 @@ window.addEventListener('load', function () { setTimeout(function () { try { ses
       <button type="button" class="chip" role="tab" aria-selected="false" data-meshtab="send" id="meshTabSendBtn" hidden>✎ Senden</button>
       <button type="button" class="chip" role="tab" aria-selected="false" data-meshtab="nodes">Gehörte Nodes <span class="n no-i18n" id="meshTabNodes"></span></button>
       <button type="button" class="chip" role="tab" aria-selected="false" data-meshtab="adv">Adverts <span class="n no-i18n" id="meshTabAdv"></span></button>
+      <button type="button" class="chip" role="tab" aria-selected="false" data-meshtab="find">🔍 Suche</button>
       <button type="button" class="chip chip-set" role="tab" aria-selected="false" data-meshtab="set">⚙ Einstellungen</button>
     </div>
     <div class="mesh-pane" data-meshpane="send" hidden>
@@ -471,6 +472,9 @@ window.addEventListener('load', function () { setTimeout(function () { try { ses
           <span class="save-note" id="meshSendNote" aria-live="polite"></span>
         </div>
       </div>
+    </div>
+    <div class="mesh-pane" data-meshpane="find" hidden>
+      <div class="mesh-finder" id="meshFinder"></div>
     </div>
     <div class="mesh-pane" data-meshpane="msgs">
       <div class="row filter-row">

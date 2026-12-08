@@ -4975,7 +4975,7 @@ from pathlib import Path
 src = Path(sys.argv[1])
 html, js, prefs, head = ((src / f).read_text() for f in ("web/index.html", "web/app.js", "web/prefs.js", "devtools/publish_head.sh"))
 mesh = html[html.index('id="panel-mesh"'):html.index('<section class="view" data-view="live"')]   # letzte Karte der Ansicht MeshCore (1.8.137)
-assert mesh.count("data-meshtab=") == 5 and mesh.count("data-meshpane=") == 5      # 1.8.126: + ⚙ Einstellungen, 1.8.150: + ✎ Senden
+assert mesh.count("data-meshtab=") == 6 and mesh.count("data-meshpane=") == 6      # 1.8.126: + ⚙ Einstellungen, 1.8.150: + ✎ Senden, 1.8.154: + 🔍 Suche
 assert '<h3 class="sub">Gehörte Nodes</h3>' not in mesh and '<h3 class="sub">Empfangene Adverts</h3>' not in mesh
 for pane, ids in (("msgs", ("meshChan", "meshMsgs", "meshMsgsPer")), ("nodes", ("meshNodes", "meshNodesPer")), ("adv", ("meshAdverts", "meshAdvPer"))):
     p = mesh[mesh.index(f'data-meshpane="{pane}"'):]
@@ -7255,7 +7255,7 @@ for i in ("meshPort", "meshSetup", "meshChannels", "meshBotBox", "wpMeshBox", "w
     assert f'id="{i}"' in pane, i
 assert panel.count("<details") == 1 and '<details class="sv-advbox" id="meshAdvBox">' in pane   # nur „Erweitert“ im Reiter (1.8.132)
 assert panel.index('data-meshtab="set"') < panel.index('data-meshpane="msgs"')
-assert "['msgs', 'send', 'nodes', 'adv', 'set'].includes(tab)" in js and "classList.toggle('mesh-set-mode', tab === 'set')" in js
+assert "['msgs', 'send', 'nodes', 'adv', 'find', 'set'].includes(tab)" in js and "classList.toggle('mesh-set-mode', tab === 'set')" in js
 assert "#panel-mesh.mesh-set-mode #meshCompose { display: none; }" in css
 assert "addEventListener('toggle'" not in js[js.index("function wpMeshRender"):js.index("function wpMeshRender") + 6000]
 srv = js[js.index("function renderMeshServers"):js.index("async function meshServerAction")]
@@ -8323,6 +8323,61 @@ const fs = require('fs'); const [js, html, i18n] = [2, 3, 4].map(i => fs.readFil
 for (const s of ['id="meshBotCap"', '<option value="20">20 (Vorgabe)</option>', 'id="meshBotTest"', 'id="meshBotBlocks"', 'dreimal über seiner Grenze']) if (!html.includes(s)) throw new Error(s);
 for (const s of ["cap: Number($('meshBotCap').value)", "function meshBotLive(d)", "data-mbub=", "{ unblock: b.dataset.mbub }", "{ test: !meshBotTestOn }", "'mesh_bot_blocked': 'Antwortbot: Absender gesperrt'", "'mesh_bot_unblocked'", "'mesh_bot_test'"]) if (!js.includes(s)) throw new Error(s);
 for (const s of ["'Antwortbot: Absender gesperrt': 'Answer bot: sender blocked'", '"Gesperrte Absender": "Blocked senders"']) if (!i18n.includes(s)) throw new Error(s);
+JS
+
+echo "== 205 MeshCore: Node-Suche mit Steckbrief, eigene Kontaktliste, Kontakt am Node, Kurzinfo beim Darüberfahren (1.8.154)"
+(cd bin && timeout 60 python3 - <<'PY') && ok "Suche nach Name und Schlüsselanfang; Steckbrief mit Adverts, SNR/RSSI, Sprüngen, häufigstem Repeater, früheren Namen, Nachrichten, Entfernung (ohne Koordinaten); Kontaktliste in Hesperos; Kontakt am Node nur wenn noch nicht dort (Rahmen wie die Kontaktliste des Nodes)" || bad "Node-Suche"
+import tempfile, time
+from pathlib import Path
+import mesh as M, webapp as W
+M.DB = Path(tempfile.mkdtemp()) / "t.db"
+db = M._db(); M.ensure_tables(db); now = time.time()
+k1, rp = "a1b2c3d4e5f0" + "11" * 26, "f5" + "33" * 31
+db.execute("INSERT INTO mesh_node VALUES (?,?,?,?,?,?,?,?)", (k1, "DO1XYZ-Mobil", 1, 49.4, 10.7, int(now), M._iso(now - 864000), M._iso(now)))
+db.execute("INSERT INTO mesh_node VALUES (?,?,?,?,?,?,?,?)", (rp, "Rep 100%_x", 2, None, None, 0, M._iso(now), M._iso(now)))
+for i in range(5):
+    db.execute("INSERT INTO mesh_advert (time,key,adv_ts,name,type,lat,lon,snr,rssi,hops,path) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+               (M._iso(now - (5 - i) * 60), k1, i, "Alt-Name" if i == 0 else "DO1XYZ-Mobil", 1, 49.4, 10.7, float(i), -90 + i, 3 if i < 4 else 2, "7d f5"))
+db.execute("INSERT INTO mesh_msg (time,sender_ts,kind,channel,channel_name,sender,text,snr,hops,outgoing,private) VALUES (?,?,?,?,?,?,?,?,?,0,0)",
+           (M._iso(now), 1, "chan", 1, "#franken", "DO1XYZ-Mobil", "Moin", 3.0, 2))
+db.execute("INSERT INTO mesh_msg (time,sender_ts,kind,channel,channel_name,sender,text,snr,hops,outgoing,private) VALUES (?,?,?,?,?,?,?,?,?,0,0)",
+           (M._iso(now), 2, "dm", -1, "", "a1b2c3d4e5f0", "Hallo direkt", 3.0, 0))
+db.commit(); db.close()
+assert [n["name"] for n in M.node_search("xyz")] == ["DO1XYZ-Mobil"] and M.node_search("a1b2c3")[0]["key"] == "a1b2c3d4e5f0"
+assert [n["name"] for n in M.node_search("100%")] == ["Rep 100%_x"] and M.node_search("%") == [] and M.node_search("1%x") == [] and M.node_search("p_1") == []
+d = M.node_detail("a1b2c3d4e5f0")
+a = d["adverts"]
+assert a["count"] == 5 and a["best_snr"] == 4.0 and a["last_snr"] == 4.0 and a["last_hops"] == 2 and a["usual_hops"] == 3 and a["min_hops"] == 2
+assert a["via"] == [{"name": "Rep 100%_x", "count": 5}] and d["names"][0] == "DO1XYZ-Mobil" and "Alt-Name" in d["names"]
+assert d["messages"]["count"] == 2 and {m["kind"] for m in d["messages"]["recent"]} == {"chan", "dm"}
+assert M.node_detail("zz") is None and M.node_detail("deadbeef00") is None
+f = M.contact_frame(M.node_row("a1b2c3d4e5f0"))
+assert f[0] == 9 and len(f) == 144 and M.parse_contact(b"\x03" + f[1:])["name"] == "DO1XYZ-Mobil" and f[35] == 0xFF
+# Befehl am Node: schon da → nichts senden; neu → Rahmen 9
+class S: pass
+s = S(); sent = []
+s.contact_keys = lambda: {k1}; s.request = lambda p, want, timeout=4: (sent.append(p), b"\x00")[1]
+assert M.Session.run_command(s, "contact_add", {"key": "a1b2c3d4e5f0"}) == {"ok": True, "already": True} and not sent
+s.contact_keys = lambda: set()
+assert M.Session.run_command(s, "contact_add", {"key": "a1b2c3d4e5f0"}) == {"ok": True} and sent[0][0] == 9
+# Webserver: Steckbrief ohne Koordinaten, Kontaktliste
+W.MESH = M
+st = {"my_locator": "JN59nk", "mesh_contacts": [{"key": "a1b2c3d4e5f0", "name": "DO1XYZ-Mobil", "note": "Tom unterwegs"}, {"key": "x", "name": "kaputt"}],
+      "watchlist": [{"type": "mesh_node", "value": "do1xyz*"}]}
+M.STATUS["self"] = {}; M.STATUS["servers"] = []
+info = W.mesh_node_info("a1b2c3d4e5f0", st)
+assert "lat" not in info and "lon" not in info and info["has_pos"] is True and isinstance(info["km"], int)
+assert info["contact"]["note"] == "Tom unterwegs" and info["watched"] is True and len(W.mesh_contacts(st)) == 1
+src = Path("webapp.py").read_text()
+for x in ('if path == "/api/mesh/search":', 'if path == "/api/mesh/node":', 'if path == "/api/mesh/contacts":', '"mesh_contact_added"', '"mesh_contact_node"'):
+    assert x in src, x
+PY
+(node - "$SRC/web/app.js" "$SRC/web/index.html" "$SRC/web/i18n.js" <<'JS') && ok "Dashboard: Reiter „🔍 Suche“ im Companion- und Room-Server-Block, Steckbrief mit Kontakt-Knöpfen, Namen in den Listen mit Kurzinfo und Klick zum Steckbrief" || bad "Node-Suche (Dashboard)"
+const fs = require('fs'); const [js, html, i18n] = [2, 3, 4].map(i => fs.readFileSync(process.argv[i], 'utf8'));
+for (const s of ['data-meshtab="find"', 'data-meshpane="find"', 'id="meshFinder"']) if (!html.includes(s)) throw new Error(s);
+for (const s of ["function mountFinder(host)", "function nodeCard(d)", "data-svtab=\"find\"", "mountFinder(el.querySelector('.mesh-finder'))", "class=\"no-i18n mesh-nn\" data-nk=", "data-nn=", "'/api/mesh/contacts'", "matchMedia('(pointer: fine)')", "['msgs', 'send', 'nodes', 'adv', 'find', 'set']"]) if (!js.includes(s)) throw new Error(s);
+if (/toFixed\(4\)/.test(js.slice(js.indexOf('function nodeCard'), js.indexOf('function mountFinder')))) throw new Error('Koordinaten im Steckbrief');
+if (!i18n.includes('"🔍 Suche": "🔍 Search"')) throw new Error('i18n');
 JS
 
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt

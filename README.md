@@ -873,6 +873,12 @@ the button right below the status lines of the server) changes name, position, o
 "read-only guests", sends an advert (*Send advert*), shows the access list (who may read/write, "this Pi")
 and restarts the server.
 
+**Node search** (since 1.8.154): the tab *🔍 Search* in the companion and room server blocks finds a node by name or
+key and shows everything the Pi knows about it (distance, first/last heard, adverts, SNR/RSSI, hops, usual repeater,
+earlier names, its messages, a block by the answer bot). It can be added to *my contacts* (a list in Hesperos with a
+note), saved as a contact on the companion node, messaged directly or put on the watchlist. Node names in the lists
+show a short info on mouse-over and open the card on a click or tap.
+
 **Answer bot** (since 1.8.100): *Answer bot* in the MeshCore card lets the node answer short commands – `!ping`
 / `!test` (a signal report: SNR and RSSI as the Pi heard it, hops with the names of the repeaters in between, the Pi's
 locator from *Settings → Station* (6 characters) and the distance if the sender's node announces a position, flood
