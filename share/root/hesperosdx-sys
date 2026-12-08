@@ -6,6 +6,7 @@
 #   hesperosdx-sys check     Paketlisten holen, anstehende Updates ausgeben: PAKET<TAB>ALT<TAB>NEU (je Zeile)
 #   hesperosdx-sys upgrade   Update als eigener systemd-Lauf starten (übersteht einen Neustart des Dashboards)
 #   hesperosdx-sys run       (vom systemd-Lauf) Platz prüfen, dpkg reparieren, full-upgrade, autoremove, clean
+#   hesperosdx-sys iowho [s] (Diagnose, nur lesen) wer schreibt auf die Karte – alle Prozesse, nur Name und PID
 #
 # Zustand für das Dashboard (für alle lesbar): /run/hesperosdx-sysupgrade.json, Ablauf: /var/log/hesperosdx-sysupgrade.log
 # Nie automatisch: gestartet wird nur auf Knopfdruck im Dashboard. Konfigurationsdateien, die man selbst geändert
@@ -97,7 +98,59 @@ case "${1:-}" in
     log "=== fertig: $N Pakete, Neustart nötig: $RB"
     state done finished="$(date +%s)" packages="$N" reboot="$RB" step=
     ;;
+  iowho)
+    # Wer schreibt auf die Speicherkarte? (1.8.159, nur lesen) – alle Prozesse, auch die des Systems, die der
+    # Benutzer nicht sehen darf: geschriebene Bytes je Prozess über N Sekunden und seit Prozessstart (≈ je Tag).
+    # Ausgegeben werden nur PID und Programmname, keine Befehlszeilen (könnten Pfade oder Namen enthalten).
+    SECS="${2:-20}"; case "$SECS" in ''|*[!0-9]*) SECS=20;; esac; [ "$SECS" -gt 60 ] && SECS=60
+    python3 - "$SECS" <<'PY'
+import os, sys, time
+secs = int(sys.argv[1])
+hz = os.sysconf("SC_CLK_TCK")
+up = float(open("/proc/uptime").read().split()[0])
+
+def snap():
+    out = {}
+    for pid in os.listdir("/proc"):
+        if not pid.isdigit():
+            continue
+        try:
+            io = dict(l.split(": ") for l in open(f"/proc/{pid}/io").read().split("\n") if ": " in l)
+            st = open(f"/proc/{pid}/stat").read()
+            comm = st[st.index("(") + 1:st.rindex(")")]
+            start = int(st[st.rindex(")") + 2:].split()[19]) / hz
+            out[pid] = (comm, int(io.get("write_bytes", 0)), int(io.get("cancelled_write_bytes", 0)), start)
+        except (OSError, ValueError, IndexError):
+            pass
+    return out
+
+def disk():
+    for l in open("/proc/diskstats"):
+        f = l.split()
+        if f[2] in ("mmcblk0", "sda", "nvme0n1"):
+            return f[2], int(f[9]) * 512
+    return "?", 0
+
+d0, a = disk(), snap()
+time.sleep(secs)
+d1, b = disk(), snap()
+print(f"Laufwerk {d1[0]}: {(d1[1] - d0[1]) / 1048576:.2f} MB in {secs} s (≈ {(d1[1] - d0[1]) / secs * 86400 / 2**30:.2f} GB/Tag)")
+print("\nIn diesen Sekunden (KB · Programm · PID):")
+rows = sorted(((b[k][1] - a[k][1], b[k][0], k) for k in b if k in a), reverse=True)
+for dlt, comm, pid in rows[:20]:
+    if dlt > 0:
+        print(f"{dlt / 1024:10.0f}  {comm:<18} {pid}")
+print("\nSeit Prozessstart (MB · ≈ MB/Tag · läuft seit h · Programm · PID):")
+rows = []
+for pid, (comm, wb, cw, start) in b.items():
+    age = max(1.0, up - start)
+    if wb - cw > 0:
+        rows.append(((wb - cw) / age * 86400, wb - cw, age, comm, pid))
+for perday, tot, age, comm, pid in sorted(rows, reverse=True)[:25]:
+    print(f"{tot / 1048576:10.1f} {perday / 1048576:9.1f} {age / 3600:9.1f}  {comm:<18} {pid}")
+PY
+    ;;
   *)
-    echo "Aufruf: hesperosdx-sys check|upgrade" >&2; exit 2
+    echo "Aufruf: hesperosdx-sys check|upgrade|iowho [Sekunden]" >&2; exit 2
     ;;
 esac

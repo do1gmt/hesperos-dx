@@ -1325,6 +1325,12 @@ tr.sat-never td b { text-decoration: line-through; text-decoration-thickness: 1p
 .mesh-tip { position: absolute; z-index: 60; max-width: min(28rem, calc(100vw - 8px)); padding: .35rem .6rem; border-radius: 8px;
   background: var(--panel); color: var(--text); border: 1px solid var(--line); box-shadow: 0 4px 14px #0004; font-size: .85rem; pointer-events: none; }
 .mesh-finder .mf-list { margin: .4rem 0; }
+.node-inline > td { padding: .2rem 0 .6rem; position: relative; }
+.node-inline .node-card { margin-top: 0; position: sticky; left: 0; max-width: calc(100vw - 4rem); box-sizing: border-box; }
+.node-inline .kv tbody tr:nth-child(n) > td, .node-inline .kv tbody tr:nth-child(n) > th { background: none; box-shadow: none; }
+.node-inline td { white-space: normal; }
+.node-inline-x { position: absolute; right: .5rem; top: .6rem; z-index: 1; }
+.mesh-nn-none { font-weight: 600; }
 .node-card { margin-top: .6rem; padding: .6rem .8rem; border: 1px solid var(--line); border-radius: 10px; background: var(--panel-2); }
 .node-card .kv { width: 100%; border-collapse: collapse; }
 .node-card .kv th { text-align: left; font-weight: 600; color: var(--muted); padding: .15rem .8rem .15rem 0; white-space: nowrap; vertical-align: top; width: 1%; }

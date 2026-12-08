@@ -8409,10 +8409,10 @@ src = Path("webapp.py").read_text()
 assert 'if path == "/api/mesh/route":' in src and "MESH.node_routes(qq.get(\"key\", [\"\"])[0], home, nn)" in src
 PY
 grep -q "timeout-minutes: 40" "$SRC/.github/workflows/selftest.yml" && ok "GitHub-Testlauf darf 40 min dauern" || bad "Testlauf-Grenze"
-(node - "$SRC/web/app.js" "$SRC/web/index.html" <<'JS') && ok "Dashboard: „Auf Karte anzeigen“ im Steckbrief, Node auf der Karte wählbar, Funkroute (letztes/letzte 5 Adverts, unsicher gestrichelt), Namen am schwarzen Brett öffnen den Steckbrief in der Room-Server-Suche" || bad "Karte/Funkroute (Dashboard)"
+(node - "$SRC/web/app.js" "$SRC/web/index.html" <<'JS') && ok "Dashboard: „Auf Karte anzeigen“ im Steckbrief, Node auf der Karte wählbar, Funkroute (letztes/letzte 5 Adverts, unsicher gestrichelt), Namen am schwarzen Brett öffnen den Steckbrief (seit 1.8.159 unter der Zeile)" || bad "Karte/Funkroute (Dashboard)"
 const fs = require('fs'); const [js, html] = [2, 3].map(i => fs.readFileSync(process.argv[i], 'utf8'));
 for (const s of ['id="mapMeshFocus"', 'id="mapRoute"', '<option value="5">letzte 5 Adverts</option>', 'id="mapMeshClear"']) if (!html.includes(s)) throw new Error(s);
-for (const s of ["function drawMeshRoutes(", "data-nc=\"map\"", "/api/mesh/route?key=", "dashArray: gap || !q.sure || !last.sure", "meshMapFocus = { key: n.key }", "srv._svTab('find')", "class=\"no-i18n mesh-nn\" data-nn=\"${esc(m.sender)}\">${esc(m.sender)}</b>` : '<b>?</b>'}</td><td class=\"wrap no-i18n\">"]) if (!js.includes(s)) throw new Error(s);
+for (const s of ["function drawMeshRoutes(", "data-nc=\"map\"", "/api/mesh/route?key=", "dashArray: gap || !q.sure || !last.sure", "meshMapFocus = { key: n.key }", "tr.after(row)", "class=\"no-i18n mesh-nn\" data-nn=\"${esc(m.sender)}\">${esc(m.sender)}</b>` : '<b>?</b>'}</td><td class=\"wrap no-i18n\">"]) if (!js.includes(s)) throw new Error(s);
 JS
 
 echo "== 207 Steckbrief auch für Nodes nur aus Adverts, Jahr, erster Reiter beim Aufklappen, Datumsfeld per Klick, Wetterfax schärfer (1.8.156)"
@@ -8498,16 +8498,79 @@ if (/me\.freq_mhz\.toFixed\(3\)|x\.freq_mhz\.toFixed\(3\)/.test(js)) throw new E
 JS
 
 echo "== 209 Browser-Zurück in Hesperos, ★ Kontakte als Reiter, Karte im Steckbrief, Namen nur aus Nachrichten, Favorit bleibt stehen, Ladeanzeige Sicherungen (1.8.158)"
-(node - "$SRC/web/app.js" "$SRC/web/index.html" <<'JS') && ok "Zurück-Pfeil: Ansichten im Verlauf, Starteintrag mit Hinweis; ★ Kontakte als eigener Reiter; Karte mit Funkroute im Steckbrief statt Sprung zur Stationskarte; Name ohne Node öffnet die Suche mit Hinweis; gewählter Live-Favorit bleibt angezeigt; großer VFO-Knopf beim Laden der Sicherungen" || bad "Dashboard 1.8.158"
+(node - "$SRC/web/app.js" "$SRC/web/index.html" <<'JS') && ok "Zurück-Pfeil: Ansichten im Verlauf, Starteintrag mit Hinweis; ★ Kontakte als eigener Reiter; Karte mit Funkroute im Steckbrief statt Sprung zur Stationskarte; Name ohne Node nicht anklickbar; gewählter Live-Favorit bleibt angezeigt; großer VFO-Knopf beim Laden der Sicherungen" || bad "Dashboard 1.8.158"
 const fs = require('fs'); const [js, html] = [2, 3].map(i => fs.readFileSync(process.argv[i], 'utf8'));
 for (const s of ['data-meshtab="contacts"', 'id="meshContacts"', 'id="stoLoading" hidden', 'class="hint wait wait-big"']) if (!html.includes(s)) throw new Error(s);
 for (const s of ["function histPush(name, sub, fromHist)", "history.replaceState(Object.assign({ base: 1 }, st), '')", "window.addEventListener('popstate'", "showView(s.view, s.sub, true)",
   "async function meshContactsLoad()", "mountFinder($('meshFinder'), { noContacts: true })", "async function nodeMap(box, key, routeN)", "function drawMeshRoutes(layer, fp, home, routes, rend, tip)",
-  "host._unknown = async name =>", "if (k) host._open(k); else host._unknown(", "$('liveFav').value = i >= 0 ? String(i) : ''", "$('stoLoading').hidden = false;"]) if (!js.includes(s)) throw new Error(s);
+  "if (!k) { el.classList.remove('mesh-nn'); return; }", "$('liveFav').value = i >= 0 ? String(i) : ''", "$('stoLoading').hidden = false;"]) if (!js.includes(s)) throw new Error(s);
 if (js.includes("showView('stations', 'stationen'); $('mapBox').open = true")) throw new Error('Sprung zur Stationskarte noch da');
 if (/const x = liveFavs\[Number\(e\.target\.value\)\]; if \(!x\) return;\s*e\.target\.value = ''/.test(js)) throw new Error('Favorit wird zurückgesetzt');
 JS
 grep -q '"qth": qth, "routes": MESH.node_routes(' "$SRC/bin/webapp.py" && ok "Funkwege-Abfrage liefert das QTH (Mitte des Locator-Felds) für die Karte im Steckbrief" || bad "QTH für die Karte"
+
+echo "== 210 RTTY fortlaufend, Schreiblast aller Prozesse, Node-Steckbrief unter der Zeile (1.8.159)"
+(cd bin && timeout 300 python3 - <<'PY') && ok "RTTY mit Gedächtnis: ganze Berichte in einem Eintrag, neuer Eintrag nach Pause, 45,45/50/75 Bd vermessen, kein Zeichensalat aus Rauschen" || bad "RTTY fortlaufend"
+import time
+import numpy as np
+from scipy.signal import resample_poly
+import decode_recordings as DR, rtty_stream as RS, live_decode as LD
+R = 8000
+inv = {v: k for k, v in DR.ITA2_LETTERS.items() if v}
+finv = {v: k for k, v in DR.ITA2_FIGURES.items() if v}
+def fsk(text, baud, fm, fs):
+    bits, figs, ph, out = [1] * 40, False, 0.0, []
+    for ch in text:
+        if ch == " ": cs = [inv[ch]]
+        elif ch in inv: cs = ([31] if figs else []) + [inv[ch]]; figs = False
+        else: cs = ([] if figs else [27]) + [finv[ch]]; figs = True
+        for c in cs: bits += [0] + [(c >> b) & 1 for b in range(5)] + [1, 1]
+    bits += [1] * 20
+    sp = R / baud
+    for k, b in enumerate(bits):
+        n = int(round((k + 1) * sp)) - int(round(k * sp))
+        w = ph + 2 * np.pi * (fm if b else fs) / R * np.arange(1, n + 1); ph = w[-1]; out.append(np.sin(w) * 0.4)
+    return np.concatenate(out)
+rng = np.random.default_rng(7)
+msg = "RYRY DWD SEEWETTERBERICHT DEUTSCHE BUCHT WEST 5 BIS 6 SEEGANG 2 METER "
+a = np.concatenate([rng.standard_normal(R * 30) * 0.3, fsk(msg * 2, 50, 1725, 1275), np.zeros(R * 12),
+                    fsk("RYRY ZWEITE MELDUNG ENDE QUICK BROWN FOX ", 45.45, 1415, 1585), np.zeros(R * 10)])
+a = a + 0.05 * rng.standard_normal(len(a))
+s, evs = RS.Stream(), []
+for i in range(0, len(a), 800):
+    evs += s.feed(a[i:i + 800])
+starts = [v for k, v in evs if k == "start"]
+assert len(starts) == 2 and starts[0].startswith("50 Bd") and starts[1].startswith("45.45 Bd"), starts
+parts, cur = [], None
+for k, v in evs:
+    if k == "start": cur = ""; parts.append(cur)
+    if k == "text": parts[-1] += v
+assert parts[0].strip() == (msg * 2).strip() and parts[1].strip() == "RYRY ZWEITE MELDUNG ENDE QUICK BROWN FOX", parts
+s = RS.Stream()                                                 # nur Rauschen: nie ein Start
+assert not [e for i in range(0, R * 40, 800) for e in s.feed(rng.standard_normal(800) * 0.4) if e[0] == "start"]
+d = LD.LiveDecoders(); d.running = False; d._switch("rtty"); d.freq_hz = 10_099_300
+b = resample_poly(a, 3, 1)
+tt = 1.8e9
+for i in range(0, len(b), 2400):
+    tt += 0.1; d._block_feed(tt, b[i:i + 2400].astype(np.float32))
+ev = [e for e in reversed(d.status()["events"]) if e["type"] == "RTTY"]
+assert len(ev) == 2 and "SEEWETTERBERICHT DEUTSCHE BUCHT WEST 5 BIS 6 SEEGANG 2 METER RYRY" in ev[0]["text"] and ev[0]["detail"].startswith("50 Bd"), ev
+assert ev[1]["text"].strip() == "RYRY ZWEITE MELDUNG ENDE QUICK BROWN FOX", ev
+assert "rtty_stream" in open("live_decode.py").read() and "self._rtty_feed(t, x)" in open("live_decode.py").read()
+PY
+(bash -n "$SRC/share/root/hesperosdx-sys" && bash "$SRC/share/root/hesperosdx-sys" iowho 1 | grep -q "^Seit Prozessstart" \
+  && grep -q 'iowho)' "$SRC/share/root/hesperosdx-sys" && ! grep -q 'cmdline' "$SRC/share/root/hesperosdx-sys" \
+  && (cd bin && python3 -c "import diag; t = diag.io_all(1); assert 'Root-Helfer' in t or 'Seit Prozessstart' in t, t") \
+  && grep -q 'ioa.update(t=io_all(10))' "$SRC/bin/diag.py") && ok "Diagnose: Schreiblast aller Prozesse über den Root-Helfer (nur Name und PID), ohne Helfer ein Hinweis" || bad "Schreiblast aller Prozesse"
+(node - "$SRC/web/app.js" "$SRC/web/index.html" "$SRC/web/i18n.js" <<'JS') && ok "Klick auf einen Namen klappt den Steckbrief unter der Zeile auf (kein Sprung in die Suche), wandert beim Neuaufbau mit; Name ohne Daten nicht anklickbar; Telemetrie frischt nur ihren Teil auf" || bad "Node-Steckbrief unter der Zeile"
+const fs = require('fs'); const [js, html, i18n] = [2, 3, 4].map(i => fs.readFileSync(process.argv[i], 'utf8'));
+for (const s of ["async function nodePanel(box, key, onChange)", "row.className = 'node-inline'", "tr.after(row)", "function meshNameCheck()", "x.classList.add('mesh-nn-none')",
+  "const t = box.querySelector('.node-telem'); if (t) t.outerHTML = nodeTelem(nd.telemetry);", "nodePanel($('meshContactCard'), b.dataset.key, meshContactsLoad)",
+  "ns.find(n => String(n.name).toLowerCase() === lc)", "if (el) el.closest('tr').after(meshInline.row); else meshInline = null;"]) if (!js.includes(s)) throw new Error(s);
+for (const s of ["(d.nodes || [])[0]", "host._unknown", "meshTab('find')); $('meshFinder')._open"]) if (js.includes(s)) throw new Error('noch da: ' + s);
+if (!html.includes('id="meshContactCard"')) throw new Error('meshContactCard');
+if (!i18n.includes('"RTTY: fortlaufend – Tonpaar und Baudrate (45,45/50/75 Bd) werden beim ersten Signal vermessen"')) throw new Error('i18n RTTY');
+JS
 
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

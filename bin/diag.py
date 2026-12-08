@@ -81,6 +81,22 @@ def io_sample(secs=10):
     return "\n".join(lines) + "\n"
 
 
+def io_all(secs=20):
+    """Schreiblast aller Prozesse, auch der des Systems (journald, NetworkManager …), über den Root-Helfer
+    hesperosdx-sys iowho (1.8.159). Nur Programmname und PID, keine Befehlszeilen."""
+    helper = "/usr/local/sbin/hesperosdx-sys"
+    if not os.path.exists(helper):
+        return "Root-Helfer fehlt – einmal „Jetzt aktualisieren“ (System → Update), dann geht es.\n"
+    try:
+        r = subprocess.run(["sudo", "-n", helper, "iowho", str(secs)], capture_output=True, text=True, timeout=secs + 30)
+    except Exception as e:
+        return f"{type(e).__name__}: {e}\n"
+    if r.returncode != 0:
+        return ("Root-Helfer: " + (r.stderr or r.stdout or "verweigert").strip()[:300]
+                + "\n(Ein älterer Helfer kennt „iowho“ noch nicht – nach dem nächsten Update geht es.)\n")
+    return r.stdout
+
+
 def mem_report():
     """Was hält der Webserver im Speicher? (diag läuft im Webserver selbst.) Speicherbereiche nach Herkunft
     (Bibliotheken wie numpy/scipy, Heap), große geladene Module, häufigste Python-Objekte."""
@@ -239,7 +255,12 @@ def write(fileobj, stream=True):
             + "\n" + _run(["swapon", "--show"]) + "\n" + _run(["vcgencmd", "get_throttled"])
             + "\n" + _run(["vcgencmd", "measure_temp"]) + "\n" + _run(["python3", str(BASE / "bin" / "lockinfo.py")]) + "\n" + _run(["journalctl", "--list-boots", "--no-pager"])[-3000:]
             + "\n" + _run(["ps", "aux", "--sort=-rss"])[:20000])
+        ioa = {}                                                                      # alle Prozesse (1.8.159), gleichzeitig
+        th = threading.Thread(target=lambda: ioa.update(t=io_all(10)), daemon=True)   # mit der eigenen Messung: +0 s
+        th.start()
         add("io.txt", io_sample())                                                    # Schreiblast
+        th.join(45)
+        add("io_all.txt", ioa.get("t") or "keine Antwort vom Root-Helfer\n")
         try:                                                                          # je Datei, seit Start des Webservers
             import writewatch
             add("io_files.txt", writewatch.report())

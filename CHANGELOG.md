@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.8.159 – 2026-12-08
+
+- Live RTTY decodes continuously: tone pair and baud rate are measured once, then a decoder with memory runs on
+  instead of re-decoding an 8-second chunk every 8 s (characters at the chunk edges were lost and one report fell
+  apart into many entries). A transmission flows into one entry; after a pause in the signal (or a minute without
+  new characters) a new entry begins. Noise gives no text salad.
+- Diagnostics: `io_all.txt` lists the SD writes of all processes on the Pi (not only Hesperos DX) – in 10 seconds
+  and since each process started – through the root helper (new command `hesperosdx-sys iowho`, read-only, only
+  program name and PID). This should show who writes the remaining ~1.4 GB per day.
+- MeshCore: a click on a node name opens its card right below the row in the same list instead of jumping to the
+  search tab; click again or ✕ closes it, and it stays in place while the list refreshes. The contacts tab shows the
+  card below the list.
+- MeshCore: names only known from messages (nothing else known about the node) are no longer clickable. Looking up a
+  name now only accepts that exact name – before, the first search hit was taken, so a click could open a
+  different node.
+- Requesting telemetry only refreshes the telemetry part of the card – the card no longer rebuilds (and an open
+  map stays open).
+- Self-test 210.
+
 ## 1.8.158 – 2026-12-08
 
 - Browser back button: every change of tab and sub-tab is in the browser history, so "Back" returns to the previous

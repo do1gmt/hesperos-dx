@@ -5,8 +5,10 @@
               der Dial-Frequenz hören (z. B. 7,074 MHz USB).
   APRS/Packet multimon-ng läuft dauerhaft mit (AFSK1200, APRS-Format mit „*“ für weitergesendete Pakete);
   POCSAG      dasselbe multimon-ng mit POCSAG 512/1200/2400 – in FM hören.
-  CW / RTTY   alle 8 s der letzte Abschnitt mit den Dekodern der Trefferauswertung (decode_recordings) –
-              laufender Text; CW: stärkster Ton 300–1200 Hz, RTTY: Tonpaar im Durchlass.
+  CW          alle 8 s der letzte Abschnitt mit dem Dekoder der Trefferauswertung (decode_recordings) –
+              laufender Text, stärkster Ton 300–1200 Hz.
+  RTTY        fortlaufend mit Gedächtnis (rtty_stream, 1.8.159): Tonpaar und Baudrate beim ersten Signal vermessen,
+              der Text läuft in einen Eintrag, nach einer Pause beginnt ein neuer.
   SSTV        der Ton der letzten 150 s; ist das Band 1100–2400 Hz belegt, wird alle 15 s dekodiert – das Bild
               wächst mit (reports/live_sstv_*.png), ein neues Bild ab dem nächsten VIS-Kopf.
   Stationen   FT8/FT4- und APRS-Absender kommen in die Stationsliste (Tabelle heard) und damit – wenn
@@ -461,7 +463,9 @@ class LiveDecoders:
         if kind == "cw":
             self.note = "CW: alle 8 s wird der letzte Abschnitt dekodiert (stärkster Ton 300–1200 Hz)"
         elif kind == "rtty":
-            self.note = "RTTY: alle 8 s wird der letzte Abschnitt dekodiert (45,45/50/75 Bd)"
+            self.note = "RTTY: fortlaufend – Tonpaar und Baudrate (45,45/50/75 Bd) werden beim ersten Signal vermessen"
+            import rtty_stream as RS
+            self._rt = {"dec": RS.Stream(), "down": RS.Down3(), "acc": [], "seq": None, "last": 0.0}
         elif kind == "sstv":
             self.note = "SSTV: wartet auf ein Bild – es baut sich alle 15 s weiter auf"
         elif kind == "navtex":
@@ -593,6 +597,8 @@ class LiveDecoders:
                 self._busy = True
                 threading.Thread(target=self._navtex_run, args=(np.concatenate(self._blk), t), daemon=True).start()
             return
+        if self.active == "rtty":
+            return self._rtty_feed(t, x)
         if self.active == "sstv":
             while self._blk_n > RATE * 150 and len(self._blk) > 1:
                 self._blk_n -= len(self._blk.pop(0))
@@ -633,6 +639,43 @@ class LiveDecoders:
         self._blk, self._blk_n = ([rest], len(rest)) if len(rest) else ([], 0)
         self._busy = True
         threading.Thread(target=self._text_run, args=(a[:cut], self.active), daemon=True).start()
+
+    def _rtty_feed(self, t, x):
+        """RTTY fortlaufend (1.8.159): 0,5-s-Stücke in den Dekoder mit Gedächtnis (bin/rtty_stream.py). Der Text
+        läuft in einen Eintrag; ein neuer beginnt nach einer Pause im Signal, nach 60 s ohne neue Zeichen
+        (Dauerträger zwischen zwei Berichten) oder wenn der Eintrag zu lang wird."""
+        R = self._rt
+        self._blk = []
+        self._blk_n = 0
+        R["acc"].append(x)
+        if sum(len(v) for v in R["acc"]) < RATE // 2:
+            return
+        a = np.concatenate(R["acc"]).astype(np.float64)
+        R["acc"] = []
+        try:
+            evs = R["dec"].feed(R["down"].feed(a))
+        except Exception as e:
+            self.note = f"RTTY-Dekoder: {type(e).__name__}: {e}"
+            return
+        for kind, val in evs:
+            if kind == "start":
+                R["seq"], R["detail"] = None, val
+            elif kind == "end":
+                R["seq"] = None
+            elif kind == "text":
+                if R["seq"] is not None and t - R["last"] > 60:
+                    R["seq"] = None
+                R["last"] = t
+                done = False
+                with self.lock:
+                    ev = next((e for e in self.events if e["seq"] == R["seq"]), None) if R["seq"] is not None else None
+                    if ev and len(ev["text"]) < 4000:
+                        ev.update(text=ev["text"] + val, t=time.time())
+                        self.seq += 1
+                        done = True
+                if not done:
+                    self._add("RTTY", val.lstrip("\n"), detail=R.get("detail") or "")
+                    R["seq"] = self.seq
 
     def _text_run(self, a, kind):
         try:

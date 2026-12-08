@@ -270,7 +270,11 @@ in AM. Works with the PMSDR or the stick (direct sampling up to 28.8 MHz).
 (SITOR-B, 518/490/4209.5 kHz: CCIR 476 with the FEC repetition, complete messages `ZCZC … NNNN` with station,
 subject and number appear as their own entries), **weather fax** (HF fax 120 lpm/IOC 576, e.g. DWD Pinneberg
 3855/7880/13882.5 kHz; start tone, phasing and stop tone are detected, the chart grows in the list and is saved as
-PNG in full width, 1809 pixels per line) and **weather RTTY** with 450/850 Hz shift (DWD 50 Bd). For weather fax,
+PNG in full width, 1809 pixels per line) and **weather RTTY** with 450/850 Hz shift (DWD 50 Bd). Since 1.8.159 RTTY is decoded **continuously**: tone pair and
+baud rate (45.45/50/75 Bd) are measured once from the first seconds of signal, then a decoder with memory runs on
+(no characters lost between chunks); the text of a transmission flows into one entry, a new entry starts after a
+pause in the signal or after a minute without new characters. Noise produces no text (the share of the two tones in
+the passband decides whether there is a signal, independent of volume). For weather fax,
 RTTY and NAVTEX tune USB *below* the listed (centre) frequency – RTTY/NAVTEX 1.5 kHz, weather fax 1.9 kHz (e.g. DWD
 RTTY 7646 kHz → 7644.5 kHz) – otherwise half of the signal lies below the dial frequency and nothing readable comes
 out. Since 1.8.157 Live does this by itself when such a centre frequency is entered or chosen (with a hint). In "automatic" the decoder is chosen by frequency
@@ -603,7 +607,10 @@ the card (evaluated and deleted afterwards). Since 1.7.95 these files are 16-bit
 the amount – and the level meter and heartbeat files that change every second live in RAM (`/dev/shm`). Many
 passes per day (every satellite enabled) still add up; switch off satellites you do not need under *Settings →
 Satellites*. The diagnostics download (*System → Services*) contains `io.txt`: what was written in 10 seconds,
-per Hesperos DX process, and whether `/tmp` lives in RAM or on the card.
+per Hesperos DX process, and whether `/tmp` lives in RAM or on the card. Since 1.8.159 `io_all.txt` adds the
+same for **all** processes of the system (journald, NetworkManager, …) via the root helper – what they wrote in
+10 seconds (measured at the same time as `io.txt`) and since they started (≈ per day); only program name and PID, no command lines. It needs the helper
+from 1.8.159 (installed by the update).
 
 ### Swap
 
@@ -884,7 +891,9 @@ earlier names, its messages, a block by the answer bot); its telemetry can be re
 note), saved as a contact on the companion node, messaged directly, put on the watchlist or shown on a map inside the card –
 optionally with its radio route (the path of its last or last 5 adverts via the repeaters; hops whose short key
 fits several repeaters are resolved geographically and drawn dashed). Node names in the lists
-show a short info on mouse-over and open the card on a click or tap.
+show a short info on mouse-over; a click or tap opens the card right below that row (since 1.8.159 – no jump to the
+search; click again or ✕ to close; it stays open while the list refreshes). Names the Pi only knows from messages
+(no advert, nothing known) are not clickable. Requesting telemetry only refreshes the telemetry part of the card.
 
 **Answer bot** (since 1.8.100): *Answer bot* in the MeshCore card lets the node answer short commands – `!ping`
 / `!test` (a signal report: SNR and RSSI as the Pi heard it, hops with the names of the repeaters in between, the Pi's

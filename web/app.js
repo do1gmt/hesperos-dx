@@ -3793,7 +3793,8 @@
   }
   async function nodeKeyByName(name) {
     const d = await api('/api/mesh/search?q=' + encodeURIComponent(name));
-    const hit = (d.nodes || []).find(n => n.name === name) || (d.nodes || [])[0];
+    const ns = d.nodes || [], lc = String(name).toLowerCase();   // nur genau dieser Name – nie „der erste Treffer“ (1.8.159)
+    const hit = ns.find(n => n.name === name) || ns.find(n => String(n.name).toLowerCase() === lc);
     return hit ? hit.key : null;
   }
   const meshTypeT = t => meshType(t);
@@ -3850,7 +3851,7 @@
         <select class="nm-n" aria-label="${EN ? 'Which routes' : 'Welche Routen'}"><option value="1">${EN ? 'last advert' : 'letztes Advert'}</option><option value="5">${EN ? 'last 5 adverts' : 'letzte 5 Adverts'}</option></select>
         <button type="button" class="btn btn-small" data-nc="mapclose">✕ ${EN ? 'Close map' : 'Karte schließen'}</button></div><div class="node-map"></div></div></div>`;
   }
-  // ★ Kontakte als eigener Reiter (1.8.158): eigene Liste mit Notiz; Klick öffnet den Steckbrief unter „🔍 Suche“
+  // ★ Kontakte als eigener Reiter (1.8.158): eigene Liste mit Notiz; Klick öffnet den Steckbrief darunter (1.8.159)
   async function meshContactsLoad() {
     let d; try { d = await api('/api/mesh/search?q='); } catch (e) { return; }
     const cs = d.contacts || [];
@@ -3861,8 +3862,68 @@
   }
   $('meshContacts').addEventListener('click', e => {
     const b = e.target.closest('.mesh-contact'); if (!b) return;
-    localStorage.setItem('mesh.tab', meshTab('find')); $('meshFinder')._open(b.dataset.key);
+    nodePanel($('meshContactCard'), b.dataset.key, meshContactsLoad);     // Steckbrief gleich hier, kein Sprung (1.8.159)
   });
+  // Steckbrief eines Nodes in einem Kasten (1.8.159): unter „🔍 Suche“ und aufgeklappt unter dem angeklickten Namen.
+  // Telemetrie und Notiz ändern nur ihren Teil – kein Neuaufbau des Kastens (die Karte bleibt offen).
+  async function nodePanel(box, key, onChange) {
+    box._key = key;
+    box.innerHTML = `<p class="muted wait">${EN ? 'loading …' : 'lade …'}</p>`;
+    try { nodeInfoCache.delete(key); const d = await nodeInfo(key); if (box._key === key) box.innerHTML = nodeCard(d); }
+    catch (e) { box.innerHTML = `<p class="muted">${EN ? 'Node unknown.' : 'Node unbekannt.'}</p>`; }
+    box._onChange = onChange;
+    if (box.dataset.bound) return;
+    box.dataset.bound = '1';
+    box.addEventListener('change', async e => {
+      const cur = box._key;
+      if (e.target.matches('.nm-route, .nm-n')) {                  // Funkroute in der Karte im Steckbrief
+        const w = box.querySelector('.node-mapwrap');
+        nodeMap(w.querySelector('.node-map'), cur, w.querySelector('.nm-route').checked ? Number(w.querySelector('.nm-n').value) : 0); return;
+      }
+      if (!e.target.classList.contains('node-note')) return;
+      try { await post('/api/mesh/contacts', { action: 'note', key: cur, note: e.target.value }); note(box.querySelector('.node-msg'), EN ? '✓ note saved' : '✓ Notiz gespeichert'); }
+      catch (err) { note(box.querySelector('.node-msg'), 'Fehler: ' + I18N.t(err.message), true); }
+    });
+    box.addEventListener('click', async e => {
+      const b = e.target.closest('[data-nc]'), cur = box._key; if (!b || !cur) return;
+      const msg = box.querySelector('.node-msg'), d = nodeInfoCache.get(cur) && nodeInfoCache.get(cur).d;
+      try {
+        if (b.dataset.nc === 'dm') { meshStartDm(cur, d ? d.name : cur); return; }
+        if (b.dataset.nc === 'map' || b.dataset.nc === 'mapclose') {
+          const w = box.querySelector('.node-mapwrap'); w.hidden = b.dataset.nc === 'mapclose';
+          if (!w.hidden) { await nodeMap(w.querySelector('.node-map'), cur, w.querySelector('.nm-route').checked ? Number(w.querySelector('.nm-n').value) : 0); w.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
+          return;
+        }
+        if (b.dataset.nc === 'telem') {                            // nur den Telemetrie-Teil auffrischen
+          b.disabled = true; msg.classList.add('wait');
+          note(msg, EN ? 'asking the node – up to 40 s …' : 'frage den Node an – bis zu 40 s …');
+          try {
+            await post('/api/mesh/telemetry', { key: cur });
+            nodeInfoCache.delete(cur); const nd = await nodeInfo(cur);
+            const t = box.querySelector('.node-telem'); if (t) t.outerHTML = nodeTelem(nd.telemetry);
+            b.disabled = false; msg.classList.remove('wait'); note(msg, EN ? '✓ telemetry received' : '✓ Telemetrie empfangen');
+          } catch (err) { b.disabled = false; msg.classList.remove('wait'); note(msg, I18N.t(err.message), true); }
+          return;
+        }
+        if (b.dataset.nc === 'watch') {
+          const list2 = [...(settings.watchlist || []), { type: 'mesh_node', value: d.name }];
+          const r = await post('/api/settings', { watchlist: list2 }); settings.watchlist = r.settings.watchlist;
+          if (typeof renderWatch === 'function') renderWatch();
+          b.outerHTML = `<span class="muted">${EN ? '✓ on the watchlist' : '✓ in der Beobachtungsliste'}</span>`;
+          note(msg, EN ? '✓ added to the watchlist' : '✓ in die Beobachtungsliste eingetragen'); return;
+        }
+        if (b.dataset.nc === 'node') {
+          note(msg, EN ? 'saving on the node …' : 'wird am Node gespeichert …'); b.disabled = true;
+          const r = await post('/api/mesh/contacts', { action: 'node', key: cur });
+          note(msg, r.already ? (EN ? '✓ already a contact on the node' : '✓ ist schon Kontakt am Node') : (EN ? '✓ saved as contact on the node' : '✓ als Kontakt am Node gespeichert')); b.disabled = false; return;
+        }
+        await post('/api/mesh/contacts', { action: b.dataset.nc, key: cur });
+        await nodePanel(box, cur, box._onChange); if (box._onChange) box._onChange();
+        if (typeof meshContactsLoad === 'function') meshContactsLoad();
+        note(box.querySelector('.node-msg'), b.dataset.nc === 'add' ? (EN ? '✓ added to my contacts' : '✓ zu meinen Kontakten hinzugefügt') : (EN ? '✓ removed' : '✓ entfernt'));
+      } catch (err) { b.disabled = false; note(msg, 'Fehler: ' + I18N.t(err.message), true); }
+    });
+  }
   function mountFinder(host, opt = {}) {
     if (!host || host.dataset.mounted) return;
     host.dataset.mounted = '1';
@@ -3870,7 +3931,7 @@
       <input type="search" class="mf-q" maxlength="32" autocomplete="off" placeholder="${EN ? 'e.g. DB0' : 'z. B. DB0'}"></label></div>
       <div class="mf-list"></div><div class="mf-card"></div>`;
     const q = host.querySelector('.mf-q'), list = host.querySelector('.mf-list'), card = host.querySelector('.mf-card');
-    let timer = null, cur = null;
+    let timer = null;
     const item = n => `<button type="button" class="chip mf-hit" data-key="${esc(n.key)}">${n.contact ? '★ ' : ''}<span class="no-i18n">${esc(n.name)}</span> <span class="n">${esc(meshTypeT(n.type))}</span></button>`;
     async function search() {
       const v = q.value.trim();
@@ -3888,62 +3949,10 @@
       const ns = d.nodes || [];
       list.innerHTML = ns.length ? `<div class="chips">${ns.map(item).join('')}</div>` : `<p class="muted">${EN ? 'No node found.' : 'Kein Node gefunden.'}</p>`;
     }
-    async function open(key) {
-      cur = key;
-      card.innerHTML = `<p class="muted wait">${EN ? 'loading …' : 'lade …'}</p>`;
-      try { nodeInfoCache.delete(key); card.innerHTML = nodeCard(await nodeInfo(key)); }
-      catch (e) { card.innerHTML = `<p class="muted">${EN ? 'Node unknown.' : 'Node unbekannt.'}</p>`; }
-    }
+    const open = key => nodePanel(card, key, search);
     host._open = open;
-    host._unknown = async name => {                              // Name nur aus Nachrichten: Suche damit, klarer Hinweis
-      q.value = name; await search(); cur = null;
-      card.innerHTML = `<p class="muted">${EN ? `No node named “${esc(name)}” has been heard – the name is only known from messages (no advert received yet). Nodes with a similar name are listed above, if any.`
-        : `Kein Node mit dem Namen „${esc(name)}“ gehört – der Name ist nur aus Nachrichten bekannt (noch kein Advert empfangen). Nodes mit ähnlichem Namen stehen oben, falls es welche gibt.`}</p>`;
-    };
     q.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(search, 350); });
     list.addEventListener('click', e => { const b = e.target.closest('.mf-hit'); if (b) open(b.dataset.key); });
-    card.addEventListener('change', async e => {
-      if (e.target.matches('.nm-route, .nm-n')) {                  // Funkroute in der Karte im Steckbrief
-        const w = card.querySelector('.node-mapwrap');
-        nodeMap(w.querySelector('.node-map'), cur, w.querySelector('.nm-route').checked ? Number(w.querySelector('.nm-n').value) : 0); return;
-      }
-      if (!e.target.classList.contains('node-note')) return;
-      try { await post('/api/mesh/contacts', { action: 'note', key: cur, note: e.target.value }); note(card.querySelector('.node-msg'), EN ? '✓ note saved' : '✓ Notiz gespeichert'); }
-      catch (err) { note(card.querySelector('.node-msg'), 'Fehler: ' + I18N.t(err.message), true); }
-    });
-    card.addEventListener('click', async e => {
-      const b = e.target.closest('[data-nc]'); if (!b || !cur) return;
-      const msg = card.querySelector('.node-msg'), d = nodeInfoCache.get(cur) && nodeInfoCache.get(cur).d;
-      try {
-        if (b.dataset.nc === 'dm') { meshStartDm(cur, d ? d.name : cur); return; }
-        if (b.dataset.nc === 'map' || b.dataset.nc === 'mapclose') {
-          const w = card.querySelector('.node-mapwrap'); w.hidden = b.dataset.nc === 'mapclose';
-          if (!w.hidden) { await nodeMap(w.querySelector('.node-map'), cur, w.querySelector('.nm-route').checked ? Number(w.querySelector('.nm-n').value) : 0); w.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
-          return;
-        }
-        if (b.dataset.nc === 'telem') {
-          b.disabled = true; msg.classList.add('wait');
-          note(msg, EN ? 'asking the node – up to 40 s …' : 'frage den Node an – bis zu 40 s …');
-          try { await post('/api/mesh/telemetry', { key: cur }); await open(cur); note(card.querySelector('.node-msg'), EN ? '✓ telemetry received' : '✓ Telemetrie empfangen'); }
-          catch (err) { b.disabled = false; msg.classList.remove('wait'); note(msg, I18N.t(err.message), true); }
-          return;
-        }
-        if (b.dataset.nc === 'watch') {
-          const list2 = [...(settings.watchlist || []), { type: 'mesh_node', value: d.name }];
-          const r = await post('/api/settings', { watchlist: list2 }); settings.watchlist = r.settings.watchlist;
-          if (typeof renderWatch === 'function') renderWatch();
-          await open(cur); note(card.querySelector('.node-msg'), EN ? '✓ added to the watchlist' : '✓ in die Beobachtungsliste eingetragen'); return;
-        }
-        if (b.dataset.nc === 'node') {
-          note(msg, EN ? 'saving on the node …' : 'wird am Node gespeichert …'); b.disabled = true;
-          const r = await post('/api/mesh/contacts', { action: 'node', key: cur });
-          note(msg, r.already ? (EN ? '✓ already a contact on the node' : '✓ ist schon Kontakt am Node') : (EN ? '✓ saved as contact on the node' : '✓ als Kontakt am Node gespeichert')); b.disabled = false; return;
-        }
-        await post('/api/mesh/contacts', { action: b.dataset.nc, key: cur });
-        await open(cur); search();
-        note(card.querySelector('.node-msg'), b.dataset.nc === 'add' ? (EN ? '✓ added to my contacts' : '✓ zu meinen Kontakten hinzugefügt') : (EN ? '✓ removed' : '✓ entfernt'));
-      } catch (err) { b.disabled = false; note(msg, 'Fehler: ' + I18N.t(err.message), true); }
-    });
     search();
   }
   mountFinder($('meshFinder'), { noContacts: true });
@@ -3964,18 +3973,59 @@
     }, 350);
   });
   document.addEventListener('mouseout', e => { const el = e.target.closest && e.target.closest('.mesh-nn'); if (el) { tipFor = null; clearTimeout(tipTimer); meshTip.hidden = true; } });
+  // Klick auf einen Namen (1.8.159): der Steckbrief klappt direkt unter der Zeile auf, kein Sprung in die Suche.
+  // Noch einmal klicken schließt ihn. Baut sich die Tabelle neu auf (alle paar Sekunden), wandert er mit.
+  let meshInline = null;                                       // { row, key, nk, nn }
+  function inlineClose() { if (meshInline) { meshInline.row.remove(); meshInline = null; } }
   document.addEventListener('click', async e => {
     const el = e.target.closest && e.target.closest('.mesh-nn'); if (!el) return;
-    const srv = el.closest('.mesh-server');                    // Room-Server: Steckbrief in dessen eigener Suche (1.8.155)
-    if (!srv && !el.closest('#panel-mesh')) return;
+    if (!el.closest('.mesh-server') && !el.closest('#panel-mesh')) return;
     meshTip.hidden = true;
+    const tr = el.closest('tr'); if (!tr) return;
     const k = await nodeKeyOf(el);
-    const host = srv ? srv.querySelector('.mesh-finder') : $('meshFinder');
-    if (!host || !host._open) return;
-    if (srv) srv._svTab('find'); else localStorage.setItem('mesh.tab', meshTab('find'));
-    if (k) host._open(k); else host._unknown(el.dataset.nn || el.textContent);   // nur aus Nachrichten bekannt (1.8.158)
-    host.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    if (!k) { el.classList.remove('mesh-nn'); return; }         // nichts über ihn bekannt: nicht anklickbar
+    const same = meshInline && meshInline.key === k && meshInline.row.previousElementSibling === tr;
+    inlineClose();
+    if (same) return;
+    const row = document.createElement('tr'); row.className = 'node-inline';
+    const cols = [...tr.children].reduce((n, c) => n + (c.colSpan || 1), 0);
+    row.innerHTML = `<td colspan="${cols}"><button type="button" class="btn btn-small node-inline-x" aria-label="${EN ? 'close' : 'schließen'}">✕</button><div class="node-inline-box"></div></td>`;
+    tr.after(row);
+    row.querySelector('.node-inline-x').addEventListener('click', inlineClose);
+    meshInline = { row, key: k, nk: el.dataset.nk || '', nn: el.dataset.nn || '' };
+    await nodePanel(row.querySelector('.node-inline-box'), k);
+    row.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   });
+  // Namen ohne Daten (nur aus Nachrichten bekannt, nie ein Advert) nicht anklickbar machen; Ergebnis je Name merken
+  const meshNameKey = new Map();                               // Name -> Schlüssel oder '' (unbekannt), 10 min
+  let meshNameBusy = false;
+  async function meshNameCheck() {
+    if (meshNameBusy) return; meshNameBusy = true;
+    try {
+      for (const el of document.querySelectorAll('.mesh-nn[data-nn]:not([data-nk])')) {
+        const n = el.dataset.nn, c = meshNameKey.get(n);
+        let k = c && Date.now() - c.t < 600000 ? c.k : null;
+        if (k == null) { try { k = await nodeKeyByName(n) || ''; } catch (err) { continue; } meshNameKey.set(n, { k, t: Date.now() }); }
+        document.querySelectorAll('.mesh-nn[data-nn]:not([data-nk])').forEach(x => {
+          if (x.dataset.nn !== n) return;
+          if (k) x.dataset.nk = k; else { x.classList.remove('mesh-nn'); x.classList.add('mesh-nn-none'); }
+        });
+      }
+    } finally { meshNameBusy = false; }
+  }
+  // Tabellen werden neu aufgebaut: aufgeklappten Steckbrief wieder unter dieselbe Zeile hängen, Namen prüfen
+  let meshMoQueued = false;
+  new MutationObserver(() => {
+    if (meshMoQueued) return; meshMoQueued = true;
+    requestAnimationFrame(() => {
+      meshMoQueued = false;
+      if (document.querySelector('.mesh-nn[data-nn]:not([data-nk])')) meshNameCheck();
+      if (!meshInline || meshInline.row.isConnected && meshInline.row.previousElementSibling) return;
+      const sel = meshInline.nk ? `.mesh-nn[data-nk="${CSS.escape(meshInline.nk)}"]` : `.mesh-nn[data-nn="${CSS.escape(meshInline.nn)}"]`;
+      const el = [...document.querySelectorAll(sel)].find(x => x.closest('tr') && x.offsetParent !== null);
+      if (el) el.closest('tr').after(meshInline.row); else meshInline = null;
+    });
+  }).observe(document.body, { childList: true, subtree: true });
 
   $('meshTabs').addEventListener('click', e => { const b = e.target.closest('[data-meshtab]'); if (b) localStorage.setItem('mesh.tab', meshTab(b.dataset.meshtab)); });
   const meshAdvPage = { offset: 0, per: [5, 10, 25, 50, 100, 250].includes(Number(localStorage.getItem('meshadv.per'))) ? Number(localStorage.getItem('meshadv.per')) : 25 };
