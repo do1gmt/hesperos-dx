@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.8.186 – 2026-12-08
+
+- MeshCore companion settings: *Region (scope)* – the region the node tags its own flood packets with (messages,
+  answer bot, adverts), chosen from the regions the repeaters nearby pass on. *🔍 Search the mesh for regions* asks
+  up to 15 nearby repeaters one after the other (anonymous request, direct over the path of their last advert) and
+  lists each region with its repeaters. Set with command 63 (key = SHA-256 of `#name`), read with command 64.
+- Red messages at the top: a press anywhere on the message confirms it (already on pressing, not only on releasing;
+  text cannot be selected by accident).
+- Self-test 236.
+
 ## 1.8.185 – 2026-12-08
 
 - Satellite passes decoded while they run: APRS packets appear at once (multimon-ng runs along, as in Live), SSTV as a

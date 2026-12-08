@@ -557,6 +557,11 @@ window.addEventListener('load', function () { setTimeout(function () { try { ses
         <h4 class="sub">Verhalten</h4>
         <div class="sv-beh" id="meshBeh"></div>
         <details class="sv-advbox" id="meshAdvBox"><summary>Erweitert</summary><div class="sv-adv" id="meshAdv"></div></details>
+        <h4 class="sub">Region (Scope)</h4>
+        <div class="mesh-set-row"><label class="field"><span>Region für eigene Flood-Pakete (Nachrichten, Antwortbot, Adverts)</span><select id="meshScope"><option value="">keine Region – ohne Markierung senden</option></select></label>
+          <button type="button" class="btn" id="meshScopeScan">🔍 Mesh nach Regionen absuchen</button></div>
+        <p class="hint" id="meshScopeHint"></p>
+        <div id="meshScopeList"></div>
         <h4 class="sub">Kanäle</h4>
         <div id="meshChannels"></div>
         <div class="mesh-set-row">

@@ -837,6 +837,14 @@ in the card switches detection off or picks a port.
   acknowledgements twice. All via `CMD_SET_OTHER_PARAMS`, one setting changed, the others kept.
   *ID size in the path* (since 1.8.165): 1, 2 or 3 bytes for your own messages (command 61, firmware 1.14+; all
   repeaters on the way need 1.14+). The companion does not report it back – the value last set here is shown.
+- *Region (scope)* (since 1.8.186): the region the companion tags its own flood packets with – messages, answer bot
+  replies, adverts (companion firmware 1.12+; there is no separate scope for the answer bot alone). Repeaters with a
+  region filter only pass on packets of their regions. Chosen from a fixed list: *🔍 Search the mesh for regions*
+  asks the nearest repeaters (heard in the last 72 h, at most 3 hops, up to 15) one after the other which regions they
+  pass on – an anonymous request (command 57, type 1) that only works directly, so over the path of their last advert;
+  a repeater that is not a contact is added for it and removed again, an existing contact is written back exactly
+  as it was. The list shows each region with its repeaters, and per repeater what it answered. *No region* sends
+  without a tag. Public regions only (key = SHA-256 of `#name`, as in the firmware).
 - *Channels* as before, *Maintenance*: restart.
 
 **Notice board clean-up** (since 1.8.130): press *🧹 Tidy up* above the list, then click posts (the whole row

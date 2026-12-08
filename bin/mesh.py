@@ -18,6 +18,7 @@ Gespeichert wird in scanner.db (mesh_node, mesh_msg) – nur bei neuen Nachricht
 import glob
 import hashlib
 import os
+import re
 import queue
 import select
 import sqlite3
@@ -613,6 +614,69 @@ class Session:
         store_query(want, "trace", {"ok": True, "kind": "discover", "rtt_s": rtt, "out": res["out"], "back": res["back"]})
         return res
 
+    # ------------------------------------------------ Region (Scope) des Companions (1.8.186)
+    def _scope_get(self):
+        """Standard-Region, mit der der Companion Flood-Pakete markiert (Befehl 64 → 28 [Name 31][Schlüssel 16]).
+        Rückgabe {"ok", "name"} – name "" = keine Region; ok False bei Firmware ohne Region."""
+        f = self.request(bytes([64]), (28, 1), timeout=5)
+        if not f or f[0] != 28:
+            return {"ok": False, "error": "Der Node kennt keine Regionen (Companion-Firmware ab 1.12 nötig)"}
+        name = f[1:32].split(b"\0", 1)[0].decode("utf-8", "replace") if len(f) >= 32 else ""
+        return {"ok": True, "name": name}
+
+    def _scope_set(self, name):
+        """Standard-Region setzen (Befehl 63): Name und Schlüssel = SHA-256 von „#name“ (öffentliche Region, wie in
+        der Firmware). Leer = keine Region (ohne Markierung senden)."""
+        if not name:
+            r = self.request(bytes([63]), (0, 1), timeout=5)
+        else:
+            nb = name.encode("utf-8")
+            key = hashlib.sha256(b"#" + nb).digest()[:16]
+            r = self.request(bytes([63]) + nb + bytes(31 - len(nb)) + key, (0, 1), timeout=5)
+        if not r or r[0] != 0:
+            return {"ok": False, "error": "Der Node hat die Region abgelehnt (Companion-Firmware ab 1.12 nötig)"}
+        return {"ok": True, "name": name}
+
+    def _regions(self, n, hops):
+        """Welche Regionen leitet ein Repeater weiter? (1.8.186) Anonyme Anfrage (Befehl 57, Typ 1) – geht nur
+        direkt, also über den Weg seines letzten Adverts (hin: rückwärts, zurück: wie gehört). Antwort 0x8C mit
+        derselben Kennung: Uhr (4 Byte), dann die Namen durch Kommas („*“ = auch ohne Region). Fehlt der Repeater in
+        den Kontakten, wird er dafür mit diesem Weg eingetragen und danach wieder entfernt."""
+        size = len(hops[0]) // 2 if hops else 1
+        if size not in (1, 2, 3) or any(len(h) != size * 2 for h in hops):
+            return {"ok": False, "error": "Weg nicht lesbar"}
+        plen = len(hops) | ((size - 1) << 6)
+        out = bytes.fromhex("".join(reversed(hops)))
+        back = bytes.fromhex("".join(hops))
+        added, old = False, None
+        try:
+            have = self.contact_frames()
+            old = have.get(n["key"])                             # schon Kontakt: danach genau so zurückschreiben
+            fr = bytearray(b"\x09" + old) if old and len(old) == 143 else bytearray(contact_frame(n))
+            fr[35] = plen                                        # Weg statt „unbekannt“: die Anfrage muss direkt gehen
+            fr[36:100] = out + bytes(64 - len(out))
+            r = self.request(bytes(fr), (0, 1))
+            if not r or r[0] != 0:
+                old = None
+                return {"ok": False, "error": "Repeater ließ sich nicht als Kontakt eintragen (Liste voll?)"}
+            added = not old
+            r = self.request(b"\x39" + bytes.fromhex(n["key"]) + bytes([1, plen]) + back, (6, 1))
+            if not r or r[0] != 6:
+                return {"ok": False, "error": "Anfrage abgelehnt"}
+            tag = r[2:6]
+            f = self._await(r, lambda f: f[0] == 0x8C and len(f) >= 10 and f[2:6] == tag, lo=8.0, hi=25.0)
+        finally:
+            if added:
+                self.request(b"\x0f" + bytes.fromhex(n["key"]), (0, 1))
+            elif old and len(old) == 143:
+                self.request(b"\x09" + old, (0, 1))             # Kontakt wie vorher (auch sein Weg)
+        if f is None:
+            return {"ok": True, "answered": False}
+        txt = f[10:].split(b"\0", 1)[0].decode("utf-8", "replace")
+        names = [x.strip() for x in txt.split(",") if x.strip()]
+        return {"ok": True, "answered": True, "regions": [x for x in names if x != "*" and not x.startswith("$")],
+                "unscoped": "*" in names}
+
     def refresh_self(self):
         f = self.request(b"\x01\x03      hesperos", (5,), timeout=5)
         if f:
@@ -736,6 +800,25 @@ class Session:
             if login:
                 res.update(login=login, role=role)
             return res
+        if name == "scope_get":                              # Region (Scope) des Companions (1.8.186)
+            return self._scope_get()
+        if name == "scope_set":
+            nm = str(kw.get("name") or "").strip().lstrip("#")
+            if nm and not REGION_RE.fullmatch(nm):
+                return {"ok": False, "error": "Region: 1 bis 29 Zeichen, nur Buchstaben, Ziffern, - _ ."}
+            return self._scope_set(nm)
+        if name == "regions":                                # welche Regionen leitet ein Repeater weiter?
+            n = node_row(kw.get("key"))
+            if not n or len(n["key"]) != 64:
+                return {"ok": False, "error": "Node unbekannt oder Schlüssel unvollständig"}
+            hops = last_path(n["key"][:12])
+            if hops is None:
+                return {"ok": False, "error": "Kein Weg bekannt"}
+            res = self._regions(n, hops)
+            if res.get("ok"):
+                store_query(n["key"][:12], "regions", {"answered": res.get("answered"), "regions": res.get("regions") or [],
+                                                       "unscoped": res.get("unscoped"), "name": n.get("name")})
+            return res
         if name == "trace":                                  # „Ping“ (1.8.167): Trace den Weg hin und zurück
             n = node_row(kw.get("key"))
             if not n or len(n["key"]) != 64:
@@ -856,17 +939,22 @@ class Session:
 
     def contact_keys(self):
         """Alle Kontakte am Node (volle Liste, nicht nur Änderungen): Menge der Schlüssel."""
+        return set(self.contact_frames())
+
+    def contact_frames(self):
+        """Alle Kontakte am Node: {Schlüssel: Rahmen} – der Rahmen (ohne Code) passt als Inhalt für
+        CMD_ADD_UPDATE_CONTACT, damit lässt sich ein Kontakt genau so wiederherstellen (1.8.186)."""
         self.l.send(b"\x04")
-        keys, end = set(), time.time() + 15
+        out, end = {}, time.time() + 15
         while time.time() < end:
             f = self.l.frame(end - time.time())
             if f is None or f[0] in (1, 4):
                 break
             if f[0] == 3:
-                keys.add(f[1:33].hex())
+                out[f[1:33].hex()] = bytes(f[1:144])
             elif f[0] != 2:
                 self.handle(f)
-        return keys
+        return out
 
     def contacts(self):
         self.l.send(b"\x04" + (self.contacts_mod.to_bytes(4, "little") if self.contacts_mod else b""))
@@ -1764,6 +1852,53 @@ def parse_neighbours(d, plen=6):
         nr = node_row(pre)
         items.append({"key": pre, "name": nr["name"] if nr else None, "ago_s": int.from_bytes(e[plen:plen + 4], "little"), "snr": snr})
     return {"total": total, "items": items}
+
+
+REGION_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,28}")
+
+
+def region_candidates(max_n=15, max_hops=3, hours=72):
+    """Repeater für die Suche nach Regionen (1.8.186): in den letzten 72 h gehört, Weg bekannt, höchstens 3 Sprünge
+    – die nächsten zuerst, je Weglänge die zuletzt gehörten. [(Schlüssel 12, Name, Sprünge)]"""
+    since = _iso(time.time() - hours * 3600)
+    db = _db()
+    try:
+        ensure_tables(db)
+        rows = db.execute("""SELECT substr(a.key,1,12), a.name, a.path, MAX(a.time) FROM mesh_advert a
+                             WHERE a.type = 2 AND a.time >= ? GROUP BY a.key""", (since,)).fetchall()
+    finally:
+        db.close()
+    out = []
+    for k, nm, path, t in rows:
+        hops = [h for h in (path or "").split() if h]
+        if len(hops) <= max_hops:
+            out.append((k, nm or k[:8], len(hops), t))
+    out.sort(key=lambda x: x[3] or "", reverse=True)       # zuletzt gehörte zuerst …
+    out.sort(key=lambda x: x[2])                             # … innerhalb derselben Weglänge
+    return [(k, nm, h) for k, nm, h, _ in out[:max_n]]
+
+
+def region_summary(days=14):
+    """Gefundene Regionen aus den Abfragen der letzten Tage: {Name: [Repeater …]}, dazu wer geantwortet hat."""
+    import json
+    since = _iso(time.time() - days * 86400)
+    db = _db()
+    try:
+        ensure_tables(db)
+        rows = db.execute("SELECT key, time, data FROM mesh_query WHERE kind = 'regions' AND time >= ?", (since,)).fetchall()
+    finally:
+        db.close()
+    regions, asked = {}, []
+    for k, t, d in rows:
+        try:
+            d = json.loads(d)
+        except ValueError:
+            continue
+        asked.append({"key": k, "name": d.get("name") or k[:8], "time": t, "answered": bool(d.get("answered")),
+                      "regions": d.get("regions") or [], "unscoped": d.get("unscoped")})
+        for r in d.get("regions") or []:
+            regions.setdefault(r, []).append(d.get("name") or k[:8])
+    return {"regions": dict(sorted(regions.items(), key=lambda x: (-len(x[1]), x[0].lower()))), "asked": asked}
 
 
 def last_path(key12):

@@ -9366,5 +9366,69 @@ for (const s of ["function ovPassLive(L)", "passOn = ovPassLive((await api('/api
 if (!html.includes('id="ovPassLive"')) throw new Error('html');
 JS
 
+echo "== 236 Region (Scope) des Companions, Repeater nach Regionen fragen (1.8.186)"
+(cd bin && timeout 60 python3 - <<'PY') && ok "Region setzen (Befehl 63, Schlüssel = SHA-256 von #name), lesen (64), Repeater fragen (57 Typ 1, direkt über den Advert-Weg, Kontakt danach genau wie vorher), Kandidaten und Zusammenfassung" || bad "Region/Scope"
+import hashlib, json, tempfile, time
+from pathlib import Path
+import mesh as M
+M.DB = Path(tempfile.mkdtemp()) / "t.db"
+db = M._db(); M.ensure_tables(db); now = time.time()
+ka = "aa11aa11aa11" + "22" * 26; kb = "bb22bb22bb22" + "33" * 26; kc = "cc33cc33cc33" + "44" * 26
+for k, nm in ((ka, "Rpt Nah"), (kb, "Rpt Weit"), (kc, "Rpt Fern")):
+    db.execute("INSERT INTO mesh_node VALUES (?,?,?,?,?,?,?,?)", (k, nm, 2, 49.3, 10.6, 0, M._iso(now), M._iso(now)))
+for k, nm, path in ((ka, "Rpt Nah", ""), (kb, "Rpt Weit", "f6 1c"), (kc, "Rpt Fern", "01 02 03 04")):
+    db.execute("INSERT INTO mesh_advert (time,key,adv_ts,name,type,lat,lon,snr,rssi,hops,path) VALUES (?,?,?,?,?,?,?,?,?,?,?)", (M._iso(now), k, 1, nm, 2, 49.3, 10.6, 1, -90, len(path.split()), path))
+db.commit(); db.close()
+assert [c[1] for c in M.region_candidates()] == ["Rpt Nah", "Rpt Weit"]          # 4 Sprünge: zu weit
+class S: pass
+def sess(have, answer):
+    s = S(); s.sent = []; s.handle = lambda f: None
+    class L:
+        q = []
+        def frame(l, t): return L.q.pop(0) if L.q else None
+    s.l = L()
+    def req(p, want, timeout=4):
+        s.sent.append(bytes(p))
+        if p[0] == 0x39:
+            L.q.extend(answer); return b"\x06\x00" + b"\x07\x07\x07\x07" + (1000).to_bytes(4, "little")
+        if p[0] == 64: return bytes([28]) + b"de-by" + bytes(26) + bytes(16)
+        return b"\x00"
+    s.request = req
+    s.contact_frames = lambda: have
+    for m in ("_await", "_regions", "_scope_get", "_scope_set"):
+        setattr(s, m, getattr(M.Session, m).__get__(s))
+    return s
+resp = bytes([0x8C, 0]) + b"\x07\x07\x07\x07" + b"\x00\x00\x00\x00" + b"de-by,de,*,$geheim,\x00"
+s = sess({}, [resp])
+r = M.Session.run_command(s, "regions", {"key": "bb22bb22bb22"})
+assert r["ok"] and r["answered"] and r["regions"] == ["de-by", "de"] and r["unscoped"], r
+add, q, rm = s.sent[0], s.sent[1], s.sent[2]
+assert add[0] == 9 and add[35] == 2 and add[36:38] == bytes.fromhex("1cf6"), add[:40].hex()    # hin: rückwärts
+assert q == b"\x39" + bytes.fromhex(kb) + bytes([1, 2]) + bytes.fromhex("f61c"), q.hex()        # zurück: wie gehört
+assert rm == b"\x0f" + bytes.fromhex(kb)
+old = bytes.fromhex(ka) + bytes([2, 0, 0xFF]) + bytes(64) + b"Rpt Nah".ljust(32, b"\0") + bytes(12)
+s = sess({ka: old}, [])
+s._await = lambda r, match, lo=8.0, hi=25.0: None
+r = M.Session.run_command(s, "regions", {"key": "aa11aa11aa11"})
+assert r["ok"] and not r["answered"] and s.sent[0][35] == 0 and s.sent[-1] == b"\x09" + old, [x[:3].hex() for x in s.sent]
+sm = M.region_summary()
+assert sm["regions"] == {"de-by": ["Rpt Weit"], "de": ["Rpt Weit"]} and len(sm["asked"]) == 2, sm
+s = sess({}, [])
+assert M.Session.run_command(s, "scope_get", {}) == {"ok": True, "name": "de-by"}
+r = M.Session.run_command(s, "scope_set", {"name": "#de-by"})
+assert r == {"ok": True, "name": "de-by"} and s.sent[-1] == bytes([63]) + b"de-by" + bytes(26) + hashlib.sha256(b"#de-by").digest()[:16]
+assert M.Session.run_command(s, "scope_set", {"name": ""})["ok"] and s.sent[-1] == bytes([63])
+assert not M.Session.run_command(s, "scope_set", {"name": "de by!"})["ok"]
+src = open("webapp.py").read()
+for x in ('if path == "/api/mesh/scope":', 'if path == "/api/mesh/regions/scan":', "def region_scan_start():", 'r = MESH.command("regions", timeout=45, key=k)'):
+    assert x in src, x
+PY
+(node - "$SRC/web/app.js" "$SRC/web/index.html" "$SRC/web/i18n.js" <<'JS') && ok "Dashboard: Auswahl Region aus den gefundenen (mit Repeatern), „keine Region“, Suche mit Fortschritt, Liste je Repeater" || bad "Dashboard Region"
+const fs = require('fs'); const [js, html, i18n] = [2, 3, 4].map(i => fs.readFileSync(process.argv[i], 'utf8'));
+for (const s of ["$('toast').addEventListener('pointerdown', toastOff);", "async function meshScopeLoad()", "await post('/api/mesh/scope', { name: v });", "await post('/api/mesh/regions/scan', {});", "meshScopeLoad(); }, 0);", "'mesh_scope_set': 'Mesh: Region (Scope) gesetzt'"]) if (!js.includes(s)) throw new Error(s);
+for (const s of ['id="meshScope"', 'id="meshScopeScan"', 'id="meshScopeList"']) if (!html.includes(s)) throw new Error(s);
+if (!i18n.includes("'Region (Scope)': 'Region (scope)'")) throw new Error('i18n');
+JS
+
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

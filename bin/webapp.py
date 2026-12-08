@@ -1756,6 +1756,41 @@ def _bot_dist(key, st, ms=None, name=None):
 MESH_CONTACTS_MAX = 200
 
 
+# Suche nach Regionen (1.8.186): die nächsten Repeater nacheinander fragen, welche Regionen sie weiterleiten – je
+# Repeater ein eigener Auftrag, damit dazwischen anderes (Nachrichten, Abfragen) drankommt. Nur einer zur Zeit.
+REGION_SCAN = {"running": False, "done": 0, "total": 0, "current": "", "answered": 0, "started": None, "ended": None}
+_REGION_LOCK = threading.Lock()
+
+
+def region_scan_start():
+    with _REGION_LOCK:
+        if REGION_SCAN["running"]:
+            return {"ok": True, "already": True, "scan": dict(REGION_SCAN)}
+        if MESH.status().get("state") != "connected":
+            return {"ok": False, "error": "Kein Node verbunden"}
+        cands = MESH.region_candidates()
+        if not cands:
+            return {"ok": False, "error": "Keine Repeater mit bekanntem Weg (höchstens 3 Sprünge, letzte 72 h) gehört"}
+        REGION_SCAN.update(running=True, done=0, total=len(cands), current="", answered=0, started=time.time(), ended=None)
+
+    def run():
+        try:
+            for i, (k, nm, hops) in enumerate(cands):
+                REGION_SCAN["current"] = nm
+                r = MESH.command("regions", timeout=45, key=k)
+                if r.get("answered"):
+                    REGION_SCAN["answered"] += 1
+                REGION_SCAN["done"] = i + 1
+                time.sleep(3)                                    # dem Mesh Luft lassen
+        finally:
+            REGION_SCAN.update(running=False, current="", ended=time.time())
+            s = MESH.region_summary()
+            APPLOG.log("INFO", "webapp", "mesh_regions_scan", asked=REGION_SCAN["total"], answered=REGION_SCAN["answered"],
+                       regions=", ".join(s["regions"]) or "–")
+    threading.Thread(target=run, daemon=True, name="regionscan").start()
+    return {"ok": True, "scan": dict(REGION_SCAN)}
+
+
 def mesh_contacts(st=None):
     """Eigene Kontaktliste in Hesperos (1.8.154): [{key (12 Hex), name, note}] – belegt am Node nichts."""
     st = read_json(SETTINGS, {}) if st is None else st
@@ -3957,6 +3992,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(hit_sat_info(qs.get("peak_id", 0)))
             if path == "/api/scan/decodes":                  # Dekodierungen aus dem Scan (1.8.169)
                 return self.send_json({"items": scan_decodes()})
+            if path == "/api/mesh/scope":                     # Region (Scope): aktuell, gefunden, Suche (1.8.186)
+                cur = MESH.command("scope_get", timeout=10) if MESH.status().get("state") == "connected" else {"ok": False}
+                return self.send_json({"ok": True, "current": cur.get("name") if cur.get("ok") else None,
+                                       "supported": bool(cur.get("ok")), "error": cur.get("error"),
+                                       "scan": dict(REGION_SCAN), **MESH.region_summary()})
             if path == "/api/sat/live":                       # Dekodieren während des Überflugs (1.8.185), RAM
                 import pass_live as PL
                 st = PL.read() or {}
@@ -4678,6 +4718,13 @@ class Handler(BaseHTTPRequestHandler):
                 c = SIO.update(SETTINGS, _set)
                 APPLOG.log("INFO", "webapp", "wp_mesh_set", enabled=c["enabled"], what=",".join(c["what"]) or None)
                 return self.send_json({"ok": True, "config": c, "state": WPM.status(), "site": bool(WPM.site(read_json(SETTINGS, {})))})
+            if path == "/api/mesh/scope":                     # Region (Scope) des Companions setzen (1.8.186)
+                nm = str(data.get("name") or "")[:40]
+                r = MESH.command("scope_set", timeout=15, name=nm)
+                APPLOG.log("INFO" if r.get("ok") else "WARN", "webapp", "mesh_scope_set", region=r.get("name", nm) or "–", error=r.get("error"))
+                return self.send_json(r, 200 if r.get("ok") else 400)
+            if path == "/api/mesh/regions/scan":              # Repeater nach ihren Regionen fragen (1.8.186)
+                return self.send_json(region_scan_start())
             if path == "/api/mesh/trace":                     # „Ping“ eines Repeaters/Room-Servers (1.8.167)
                 key = str(data.get("key") or "").lower()[:12]
                 r = MESH.command("trace", timeout=80, key=key)

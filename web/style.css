@@ -766,7 +766,7 @@ input[type=time] { color-scheme: dark; min-width: 7.5rem; }
 /* Speichern: Einblendung unten (grün = gespeichert, rot = Fehler, bleibt länger) und das geänderte Feld */
 /* gespeichert: kräftig grün; Fehler: kräftig rot, bleibt bis zum Antippen */
 .toast.ok { background: var(--green); border-color: var(--green); color: #04170b; }
-.toast.err { background: var(--red); border-color: var(--red); color: #1f0303; pointer-events: auto; cursor: pointer; padding-right: 2.4rem; }
+.toast.err { background: var(--red); border-color: var(--red); color: #1f0303; pointer-events: auto; cursor: pointer; padding-right: 2.4rem; user-select: none; -webkit-user-select: none; touch-action: manipulation; }
 .toast.err::after { content: "✕"; position: absolute; right: .9rem; top: 50%; transform: translateY(-50%); font-size: .95rem; opacity: .8; }
 .save-err { outline: 2px solid var(--red); outline-offset: 2px; }
 
