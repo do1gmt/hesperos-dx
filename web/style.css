@@ -1388,10 +1388,10 @@ tr.sat-never td b { text-decoration: line-through; text-decoration-thickness: 1p
 /* Status/Nachbarn eines Repeaters (1.8.165) */
 .telem-btns { display: flex; flex-wrap: wrap; gap: .4rem; }
 .node-status, .node-nb { margin-top: .5rem; }
-.node-status:empty, .node-nb:empty, .node-trace:empty { display: none; }
+.node-status:empty, .node-nb:empty, .node-trace:empty, .node-owner:empty { display: none; }
 
 /* Abschnitte im Steckbrief (Telemetrie, Status, Nachbarn) deutlich abgesetzt (1.8.166) */
-.node-telem, .node-status, .node-nb, .node-trace { margin-top: .7rem; padding: .5rem .7rem; border-left: 3px solid var(--accent); background: color-mix(in srgb, var(--accent) 7%, transparent); border-radius: 0 8px 8px 0; }
+.node-telem, .node-status, .node-nb, .node-owner, .node-trace { margin-top: .7rem; padding: .5rem .7rem; border-left: 3px solid var(--accent); background: color-mix(in srgb, var(--accent) 7%, transparent); border-radius: 0 8px 8px 0; }
 .node-sec-h { margin: 0 0 .35rem; font-size: 1rem; font-weight: 700; color: var(--accent); }
 .node-sec-t { font-weight: 600; color: var(--text); font-size: .9rem; margin-left: .4rem; }
 p.node-telem { background: none; border-left-color: var(--line); padding: .2rem .7rem; }

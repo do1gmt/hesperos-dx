@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.8.176 – 2026-12-08
+
+- MeshCore node card: the section *Owner info* gets the same highlighted box as telemetry, status, neighbours and ping.
+- Self-test 227.
+
 ## 1.8.175 – 2026-12-08
 
 - README: screenshot of the MeshCore node card (repeater with telemetry, status, owner info and ping).

@@ -9204,5 +9204,11 @@ t = B.answer("ping", {"kind": "dm", "sender": "Anna", "sender_key": "a1a1a1a1a1a
 assert "22 km entfernt" in t, t
 PY
 
+echo "== 227 Eigentümer-Abschnitt im Steckbrief mit Kasten wie die anderen (1.8.176)"
+(node - "$SRC/web/style.css" <<'JS') && ok "Stil: .node-owner im selben Kasten wie Telemetrie/Status/Nachbarn/Ping, leer ausgeblendet" || bad "Stil Eigentümer"
+const css = require('fs').readFileSync(process.argv[2], 'utf8');
+for (const s of [".node-telem, .node-status, .node-nb, .node-owner, .node-trace { margin-top", ".node-trace:empty, .node-owner:empty { display: none; }"]) if (!css.includes(s)) throw new Error(s);
+JS
+
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi
