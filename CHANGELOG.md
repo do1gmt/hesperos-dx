@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.8.180 – 2026-12-08
+
+- README: new screenshots of the scan page and of the MeshCore room server.
+
 ## 1.8.179 – 2026-12-08
 
 - MeshCore telemetry: if a node sends more than one temperature on the same channel, they are labelled – the last one

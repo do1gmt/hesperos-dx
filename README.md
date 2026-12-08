@@ -22,7 +22,7 @@ shortwave.
 `git clone https://github.com/do1gmt/hesperos-dx.git HesperosDX && cd HesperosDX && ./install.sh`, re-plug the stick and open
 `http://hesperosdx.local:8080/` – details under [Installation](#installation).
 
-![Scan page: bands, satellite passes and scan status](docs/screenshots/scan.png)
+![Scan page: scan status with device and antenna, decodes from the scan, scan history and schedules](docs/screenshots/scan.png)
 
 > **Status:** works daily on the author's station (Raspberry Pi, RTL-SDR, PMSDR).
 > The dashboard speaks **English and German** – switch under *Settings → Access & view → Operation & view* (or search for "language"). Missing
@@ -877,7 +877,7 @@ found as well – its firmware speaks a text console instead of the companion pr
 board, radio settings, battery, uptime, noise floor, airtime and packet counters (every minute), and the Pi sets
 its clock when it is slow (these devices lose the time on every restart).
 
-![MeshCore room server on USB: firmware, radio, statistics and the notice board, live](docs/screenshots/mesh-room.png)
+![MeshCore room server on USB: firmware, radio, statistics, the notice board with posting and the tabs Search and Settings](docs/screenshots/mesh-room.png)
 
 **Room server: notice board and administration.** Note the special case: the notice board cannot be read over the
 server's USB console – a room server only pushes its posts to nodes that are logged in to it over the air. So the
