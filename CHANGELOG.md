@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.8.165 – 2026-12-08
+
+- MeshCore node card of a repeater or room server: two new buttons.
+  - **Status:** battery, running time, noise floor, last RSSI/SNR, packets received and sent (flood/direct),
+    duplicates, airtime (with share of the running time), receive time and send queue.
+  - **Neighbours:** which repeaters it hears directly, with SNR and how long ago (up to 40, fetched page by page).
+  - The last result of each is kept and shown when the card opens. If a node does not answer without a password,
+    the password field appears; "Log in and request again" repeats the last request with it.
+- Companion settings, "Behaviour": **ID size in the path** – 1, 2 or 3 bytes for your own messages (companion
+  command 61, firmware 1.14 or newer; all repeaters on the way need 1.14 or newer). The companion does not report
+  the value back, so the dashboard shows the one last set here ("unknown" until then).
+- Paths with 2- or 3-byte IDs are read and resolved to repeater names like 1-byte ones (checked).
+- Log: `mesh_status` and `mesh_neighbours` (with result and, after a login, its outcome).
+- Self-test 216.
+
 ## 1.8.164 – 2026-12-08
 
 - MeshCore node card, new lines:

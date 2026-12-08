@@ -1908,6 +1908,8 @@ def mesh_overview(limit=100, before=None, nlimit=25, noffset=0, offset=0, chan="
            "radio_profiles": MESH.RADIO_PROFILES,
            "protected": AUTH.enabled(),                                   # private Kanäle möglich (1.8.124)
            "board": MESH.messages(50, kind="room")["messages"]}          # schwarzes Brett (Room-Server)
+    ph = read_json(SETTINGS, {}).get("mesh_path_hash")                      # Kennung im Weg, zuletzt hier gesetzt (1.8.165)
+    out["path_hash"] = ph if ph in (0, 1, 2) else None
     adv = MESH.adverts(alimit, aoffset)                                    # empfangene Ankündigungen (1.8.58)
     out["adverts"], out["adverts_total"], out["adverts_offset"] = adv["adverts"], adv["total"], aoffset
     if chan == "dm":
@@ -4621,11 +4623,12 @@ class Handler(BaseHTTPRequestHandler):
                 c = SIO.update(SETTINGS, _set)
                 APPLOG.log("INFO", "webapp", "wp_mesh_set", enabled=c["enabled"], what=",".join(c["what"]) or None)
                 return self.send_json({"ok": True, "config": c, "state": WPM.status(), "site": bool(WPM.site(read_json(SETTINGS, {})))})
-            if path == "/api/mesh/telemetry":                 # Telemetrie eines Nodes abfragen (1.8.157)
+            if path in ("/api/mesh/telemetry", "/api/mesh/status", "/api/mesh/neighbours"):   # Abfragen (1.8.157, 1.8.165)
+                what = path.rsplit("/", 1)[1]
                 key = str(data.get("key") or "").lower()[:12]
                 pw = str(data.get("password") or "")[:32]     # vorher anmelden (1.8.162) – Kennwort nie gespeichert/protokolliert
                 lg = bool(pw)
-                r = MESH.command("telemetry", timeout=200 if lg else 50, key=key, password=pw)
+                r = MESH.command(what, timeout=(250 if what == "neighbours" else 50) + (150 if lg else 0), key=key, password=pw)
                 try:                                          # merken, ob der Node ein Kennwort will (1.8.163)
                     if lg and r.get("login") in ("ok", "refused"):
                         MESH.set_telem_login(key, True)
@@ -4635,8 +4638,10 @@ class Handler(BaseHTTPRequestHandler):
                         MESH.set_telem_login(key, False)
                 except Exception:
                     pass
-                APPLOG.log("INFO" if r.get("ok") else "WARN", "webapp", "mesh_telemetry", key=key[:8], ok=bool(r.get("ok")),
-                           values=len(r.get("values") or []), error=r.get("error"), **({"login": r.get("login") or "no", "seen": r.get("seen")} if lg else {}))
+                APPLOG.log("INFO" if r.get("ok") else "WARN", "webapp", "mesh_" + what, key=key[:8], ok=bool(r.get("ok")),
+                           **({"values": len(r.get("values") or [])} if what == "telemetry" else {}),
+                           **({"count": len(r.get("neighbours") or [])} if what == "neighbours" else {}),
+                           error=r.get("error"), **({"login": r.get("login") or "no", "seen": r.get("seen")} if lg else {}))
                 return self.send_json(r, 200 if r.get("ok") else 400)
             if path == "/api/mesh/contacts":                  # eigene Kontaktliste / Kontakt am Node (1.8.154)
                 act, key = str(data.get("action") or ""), str(data.get("key") or "").lower()[:12]
@@ -4718,6 +4723,13 @@ class Handler(BaseHTTPRequestHandler):
                 elif cmd == "other":                             # Verhalten des Companion (1.8.132)
                     res = MESH.command("other", setting=str(data.get("setting", "")), value=data.get("value"))
                     data = {"setting": data.get("setting"), "value": data.get("value")}
+                elif cmd == "path_hash":                         # Kennung im Weg 1/2/3 Byte (1.8.165)
+                    res = MESH.command("path_hash", mode=data.get("mode"))
+                    if res.get("ok"):                            # der Companion meldet den Wert nicht zurück: merken
+                        def _ph(st):
+                            st["mesh_path_hash"] = res["mode"]
+                        SIO.update(SETTINGS, _ph)
+                    data = {"mode": data.get("mode")}
                 elif cmd == "radio_profile":                     # Funk: nur mit Dashboard-Passwort (kritisch)
                     if not AUTH.enabled():
                         return self.send_json({"ok": False, "error": "Funkprofil nur mit Passwort fürs Dashboard (System → Zugang)"}, 403)
@@ -4892,6 +4904,13 @@ class Handler(BaseHTTPRequestHandler):
                     kw = {"on": bool(data.get("on"))}
                 elif cmd == "set":                               # Verhalten/Erweitert (1.8.129)
                     kw = {"setting": str(data.get("key_name", "")), "value": str(data.get("value", ""))}
+                elif cmd == "path_hash":                         # Kennung im Weg 1/2/3 Byte (1.8.165)
+                    res = MESH.command("path_hash", mode=data.get("mode"))
+                    if res.get("ok"):                            # der Companion meldet den Wert nicht zurück: merken
+                        def _ph(st):
+                            st["mesh_path_hash"] = res["mode"]
+                        SIO.update(SETTINGS, _ph)
+                    data = {"mode": data.get("mode")}
                 elif cmd == "radio_profile":                     # Funk: nur mit Dashboard-Passwort (kritisch)
                     if not AUTH.enabled():
                         return self.send_json({"ok": False, "error": "Funkprofil nur mit Passwort fürs Dashboard (System → Zugang)"}, 403)

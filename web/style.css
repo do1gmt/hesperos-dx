@@ -1382,3 +1382,8 @@ tr.sat-never td b { text-decoration: line-through; text-decoration-thickness: 1p
 .node-spark .spark-zero { stroke: var(--line); stroke-dasharray: 3 3; }
 .node-bars rect { fill: var(--accent); opacity: .75; }
 .node-paths > div + div { margin-top: .15rem; }
+
+/* Status/Nachbarn eines Repeaters (1.8.165) */
+.telem-btns { display: flex; flex-wrap: wrap; gap: .4rem; }
+.node-status, .node-nb { margin-top: .5rem; }
+.node-status:empty, .node-nb:empty { display: none; }

@@ -118,6 +118,7 @@ def ensure_tables(db):
     # Telemetrie auf Anfrage (1.8.157): je Abfrage eine Zeile, nur von Hand ausgelöst – kaum Schreiblast
     db.execute("CREATE TABLE IF NOT EXISTS mesh_telem (id INTEGER PRIMARY KEY, time TEXT, key TEXT, data TEXT)")
     db.execute("CREATE TABLE IF NOT EXISTS mesh_telem_login (key TEXT PRIMARY KEY, time TEXT)")   # Telemetrie braucht Kennwort (1.8.163)
+    db.execute("CREATE TABLE IF NOT EXISTS mesh_query (key TEXT, kind TEXT, time TEXT, data TEXT, PRIMARY KEY (key, kind))")   # Status/Nachbarn (1.8.165)
     if not _MIGRATED:                                    # 1.8.60: eigene Nachrichten (Richtung, Bestätigung)
         cols = {r[1] for r in db.execute("PRAGMA table_info(mesh_msg)")}
         for c, t in (("outgoing", "INTEGER DEFAULT 0"), ("ack", "TEXT"), ("delivered", "TEXT"),
@@ -440,6 +441,62 @@ class Session:
             self.handle(f)
         return {"ok": False, "error": "Keine Antwort – der Node erlaubt Telemetrie vielleicht nur angemeldeten Nutzern", "no_answer": True}
 
+    def _await(self, r, match, lo=8.0, hi=40.0):
+        """Nach RESP_CODE_SENT (6, geschätzte Zeit in Byte 6–10) auf die passende Antwort warten; andere Rahmen
+        werden normal verarbeitet. Rückgabe: Rahmen oder None."""
+        est = int.from_bytes(r[6:10], "little") / 1000 if len(r) >= 10 else 10.0
+        end = time.time() + max(lo, min(hi, est + 5))
+        while time.time() < end:
+            f = self.l.frame(end - time.time())
+            if f is None:
+                break
+            if match(f):
+                return f
+            self.handle(f)
+        return None
+
+    def _status(self, n):
+        """Status eines Repeaters/Room-Servers (1.8.165): Befehl 27 + Schlüssel, Antwort 0x87 (Kürzel in Byte 2–8)."""
+        r = self.request(b"\x1b" + bytes.fromhex(n["key"]), (6, 1))
+        if not r or r[0] != 6:
+            return {"ok": False, "error": "Node hat die Anfrage abgelehnt"}
+        want = n["key"][:12]
+        f = self._await(r, lambda f: f[0] == 0x87 and len(f) >= 8 and f[2:8].hex() == want)
+        if f is None:
+            return {"ok": False, "error": "Keine Antwort – der Node gibt seinen Status vielleicht nur angemeldeten Nutzern", "no_answer": True}
+        st = parse_status(f[8:])
+        if not st:
+            return {"ok": False, "error": "Antwort unvollständig"}
+        store_query(want, "status", st)
+        return {"ok": True, "status": st}
+
+    def _neighbours(self, n):
+        """Nachbarn eines Repeaters (1.8.165): binäre Anfrage (Befehl 50) Typ 6, Seiten zu 8, bis 40 Nachbarn.
+        Antwort 0x8C mit derselben Kennung (tag) wie in RESP_CODE_SENT."""
+        import os as _os
+        out, total, off = [], None, 0
+        while off < 40:
+            req = bytes([6, 0, 8]) + off.to_bytes(2, "little") + bytes([0, 6]) + _os.urandom(4)
+            r = self.request(b"\x32" + bytes.fromhex(n["key"]) + req, (6, 1))
+            if not r or r[0] != 6:
+                return {"ok": False, "error": "Node hat die Anfrage abgelehnt"} if not out else {"ok": True, "neighbours": out, "total": total}
+            tag = r[2:6]
+            f = self._await(r, lambda f: f[0] == 0x8C and len(f) >= 6 and f[2:6] == tag)
+            if f is None:
+                if out:
+                    break
+                return {"ok": False, "error": "Keine Antwort – der Node zeigt seine Nachbarn vielleicht nur angemeldeten Nutzern (oder seine Firmware kennt die Abfrage nicht)", "no_answer": True}
+            page = parse_neighbours(f[6:], 6)
+            if page is None:
+                return {"ok": False, "error": "Antwort unvollständig"}
+            total = page["total"]
+            out += page["items"]
+            off += len(page["items"])
+            if not page["items"] or off >= total:
+                break
+        store_query(n["key"][:12], "neighbours", {"total": total, "items": out})
+        return {"ok": True, "neighbours": out, "total": total}
+
     def refresh_self(self):
         f = self.request(b"\x01\x03      hesperos", (5,), timeout=5)
         if f:
@@ -512,13 +569,14 @@ class Session:
             r = self.request(b"\x20" + bytes([idx]) + bytes(32) + bytes(16), (0, 1))
             self.read_channels()
             return {"ok": ok(r)}
-        if name == "telemetry":                              # Telemetrie eines Nodes abfragen (1.8.157)
+        if name in ("telemetry", "status", "neighbours"):    # Abfragen bei einem Node (1.8.157, 1.8.165)
             n = node_row(kw.get("key"))
             if not n or len(n["key"]) != 64:
                 return {"ok": False, "error": "Node unbekannt oder Schlüssel unvollständig"}
+            fn = getattr(self, "_" + name)
             pw = str(kw.get("password") or "")
             if not pw:
-                return self._telemetry(n)
+                return fn(n)
             if len(pw.encode("utf-8")) > 15:
                 return {"ok": False, "error": "Kennwort: höchstens 15 Zeichen"}
             # 1.8.162: mit dem Kennwort anmelden, das im Steckbrief eingegeben wurde (Repeater geben Telemetrie oft nur
@@ -557,12 +615,23 @@ class Session:
                             "login": "no_answer", "seen": " ".join(sorted(set(seen)))[:60]}
                 if res == 0x86:
                     return {"ok": False, "error": "Kennwort abgelehnt", "login": "refused"}
-                out = self._telemetry(n)
+                out = fn(n)
                 out["login"] = "ok"
                 return out
             finally:
                 if added:
                     self.request(b"\x0f" + bytes.fromhex(n["key"]), (0, 1))
+        if name == "path_hash":                              # Kennung im Weg 1/2/3 Byte (1.8.165): Befehl 61, [61, 0, Modus]
+            try:
+                mode = int(kw.get("mode"))
+            except (TypeError, ValueError):
+                mode = -1
+            if mode not in (0, 1, 2):
+                return {"ok": False, "error": "Wert nicht erlaubt"}
+            r = self.request(bytes([61, 0, mode]), (0, 1))
+            if not r or r[0] != 0:
+                return {"ok": False, "error": "Node hat die Einstellung abgelehnt (Firmware ab 1.14 nötig)"}
+            return {"ok": True, "mode": mode}
         if name == "contact_add":                            # Kontakt am Node speichern (1.8.154)
             n = node_row(kw.get("key"))
             if not n or len(n["key"]) != 64:
@@ -1328,7 +1397,8 @@ def node_detail(prefix):
                         "usual_hops": max(hops, key=hops.get) if hops else None, "via": via},
             "names": names, "messages": {"count": mt[0], "last": mt[1], "recent": msgs},
             "telemetry": last_telemetry(key[:12]), "telem_login": telem_login(key[:12]),
-            "clock": clock, "history": hist, "per_day": [[d, per_day.get(d, 0)] for d in days]}
+            "clock": clock, "history": hist, "per_day": [[d, per_day.get(d, 0)] for d in days],
+            "status": last_query(key[:12], "status"), "neighbours": last_query(key[:12], "neighbours")}
 
 
 def _reps(db):
@@ -1478,6 +1548,65 @@ def store_telemetry(key12, vals):
         db.commit()
     finally:
         db.close()
+
+
+def parse_status(d):
+    """Status eines Repeaters (Little Endian): Akku mV, Warteschlange, Grundrauschen, letztes RSSI, Pakete empfangen/
+    gesendet, Sendezeit s, Laufzeit s, gesendet Flood/direkt, empfangen Flood/direkt, volle Warteschlange, letztes SNR
+    (·4), doppelte direkt/Flood, Empfangszeit s (neuere Firmware). Felder, die fehlen, bleiben weg."""
+    import struct
+    if len(d) < 48:
+        return None
+    v = struct.unpack_from("<HHhhIIIIIIIIHhHH", d, 0)
+    keys = ("battery_mv", "tx_queue", "noise_floor", "last_rssi", "recv", "sent", "airtime_s", "uptime_s",
+            "sent_flood", "sent_direct", "recv_flood", "recv_direct", "queue_full", "last_snr", "dup_direct", "dup_flood")
+    st = dict(zip(keys, v))
+    st["last_snr"] = round(st["last_snr"] / 4, 2)
+    if len(d) >= 52:
+        st["rx_airtime_s"] = struct.unpack_from("<I", d, 48)[0]
+    return st
+
+
+def parse_neighbours(d, plen=6):
+    """Antwort auf die Nachbarn-Abfrage: Gesamtzahl (u16), Anzahl hier (u16), je Eintrag Schlüssel-Anfang (plen
+    Bytes), vor wie vielen Sekunden gehört (u32), SNR (int8 ·4). Namen aus der Node-Liste dazu."""
+    if len(d) < 4:
+        return None
+    total, cnt = int.from_bytes(d[0:2], "little"), int.from_bytes(d[2:4], "little")
+    rec = plen + 5
+    if cnt > 64 or len(d) < 4 + cnt * rec:
+        return None
+    items = []
+    for i in range(cnt):
+        e = d[4 + i * rec:4 + (i + 1) * rec]
+        pre = e[:plen].hex()
+        snr = int.from_bytes(e[plen + 4:plen + 5], "little", signed=True) / 4
+        nr = node_row(pre)
+        items.append({"key": pre, "name": nr["name"] if nr else None, "ago_s": int.from_bytes(e[plen:plen + 4], "little"), "snr": snr})
+    return {"total": total, "items": items}
+
+
+def store_query(key12, kind, data):
+    """Letztes Ergebnis einer Abfrage (Status, Nachbarn) je Node merken (1.8.165)."""
+    import json
+    db = _db()
+    try:
+        ensure_tables(db)
+        db.execute("INSERT OR REPLACE INTO mesh_query (key, kind, time, data) VALUES (?,?,?,?)", (key12, kind, _iso(), json.dumps(data)))
+        db.commit()
+    finally:
+        db.close()
+
+
+def last_query(key12, kind):
+    import json
+    db = _db()
+    try:
+        ensure_tables(db)
+        r = db.execute("SELECT time, data FROM mesh_query WHERE key = ? AND kind = ?", (key12, kind)).fetchone()
+    finally:
+        db.close()
+    return dict(json.loads(r[1]), time=r[0]) if r else None
 
 
 def set_telem_login(key12, on):

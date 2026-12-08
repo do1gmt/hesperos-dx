@@ -8487,13 +8487,13 @@ assert LD.utility_dial(7_878_100, "usb") is None
 f = W.clean_live_favorites([{"name": "DWD RTTY", "freq_hz": 7646000, "mode": "usb", "dec": "rtty"}, {"name": "x", "freq_hz": 7644500, "mode": "usb"}])
 assert [x["freq_hz"] for x in f] == [7644500, 7644500]
 src = Path("webapp.py").read_text()
-for x in ('if path == "/api/mesh/telemetry":', 'fix = LDK.utility_dial(freq, mode, _live_dec_kind[0])', 'if data.get("freq_hz") and data.get("direct"):', '"live_retuned"'):
+for x in ('if path in ("/api/mesh/telemetry", "/api/mesh/status", "/api/mesh/neighbours"):', 'fix = LDK.utility_dial(freq, mode, _live_dec_kind[0])', 'if data.get("freq_hz") and data.get("direct"):', '"live_retuned"'):
     assert x in src, x
 assert "_LD.utility_dial(" in Path("migrate_config.py").read_text()
 PY
 (node - "$SRC/web/app.js" <<'JS') && ok "Dashboard: Telemetrie-Knopf und -Tabelle im Steckbrief, Zeitplan-Details (Profil, Bänder mit Betriebsarten, Antenne, Zeiten), MeshCore-Zahlen mit einheitlichem Dezimalzeichen, Hinweis beim Umstellen der Frequenz" || bad "Dashboard 1.8.157"
 const js = require('fs').readFileSync(process.argv[2], 'utf8');
-for (const s of ["data-nc=\"telem\"", "function nodeTelem(t)", "'/api/mesh/telemetry'", "function schedDetail(r, sh, days)", "data-sdet=", "<summary class=\"btn btn-small\">", "const dn = (v, d) =>", "`${dn(me.freq_mhz, 3)} MHz · SF${me.sf} · ${dn(me.bw_khz)} kHz`", "`Position: ${dn(me.lat, 3)} / ${dn(me.lon, 3)}`", "function liveRetuned(r)", "() => liveRetune(true)", "d.live && d.live.retuned"]) if (!js.includes(s)) throw new Error(s);
+for (const s of ["data-nc=\"telem\"", "function nodeTelem(t)", "await post('/api/mesh/' + q, { key: cur, password });", "function schedDetail(r, sh, days)", "data-sdet=", "<summary class=\"btn btn-small\">", "const dn = (v, d) =>", "`${dn(me.freq_mhz, 3)} MHz · SF${me.sf} · ${dn(me.bw_khz)} kHz`", "`Position: ${dn(me.lat, 3)} / ${dn(me.lon, 3)}`", "function liveRetuned(r)", "() => liveRetune(true)", "d.live && d.live.retuned"]) if (!js.includes(s)) throw new Error(s);
 if (/me\.freq_mhz\.toFixed\(3\)|x\.freq_mhz\.toFixed\(3\)/.test(js)) throw new Error('Punkt statt Komma');
 JS
 
@@ -8565,7 +8565,7 @@ PY
 (node - "$SRC/web/app.js" "$SRC/web/index.html" "$SRC/web/i18n.js" <<'JS') && ok "Klick auf einen Namen klappt den Steckbrief unter der Zeile auf (kein Sprung in die Suche), wandert beim Neuaufbau mit; Name ohne Daten nicht anklickbar; Telemetrie frischt nur ihren Teil auf" || bad "Node-Steckbrief unter der Zeile"
 const fs = require('fs'); const [js, html, i18n] = [2, 3, 4].map(i => fs.readFileSync(process.argv[i], 'utf8'));
 for (const s of ["async function nodePanel(box, key, onChange)", "row.className = 'node-inline'", "tr.after(row)", "function meshNameCheck()", "x.classList.add('mesh-nn-none')",
-  "const t = box.querySelector('.node-telem'); if (t) t.outerHTML = nodeTelem(nd.telemetry);", "nodePanel(meshContactCard, b.dataset.key, meshContactsLoad)",
+  "telemetry: ['.node-telem', nodeTelem(nd.telemetry)]", "nodePanel(meshContactCard, b.dataset.key, meshContactsLoad)",
   "ns.find(n => String(n.name).toLowerCase() === lc)", "el.closest('tr').after(meshInline.row);"]) if (!js.includes(s)) throw new Error(s);
 for (const s of ["(d.nodes || [])[0]", "host._unknown", "meshTab('find')); $('meshFinder')._open"]) if (js.includes(s)) throw new Error('noch da: ' + s);
 if (!html.includes('id="meshContactCard"')) throw new Error('meshContactCard');
@@ -8638,7 +8638,7 @@ s = sess(0x85); s.contact_keys = lambda: {k}                     # schon Kontakt
 r = M.Session.run_command(s, "telemetry", {"key": "a1b2c3d4e5f0", "password": "hello"})
 assert r["ok"] and [p[0] for p in s.sent] == [0x1a, 0x27]
 src = open("webapp.py").read()
-assert 'r = MESH.command("telemetry", timeout=200 if lg else 50, key=key, password=pw)' in src and '"qth": qth, "qth_src": home[2] if home else None' in src
+assert 'r = MESH.command(what, timeout=(250 if what == "neighbours" else 50) + (150 if lg else 0), key=key, password=pw)' in src and '"qth": qth, "qth_src": home[2] if home else None' in src
 ms = {"self": {"lat": 49.30071, "lon": 10.58963}, "servers": []}
 assert W._bot_home({"my_locator": "JN59nh"}, ms)[2] == "node" and W._bot_home({"my_locator": "JN59nh"}, {"self": {"lat": 0, "lon": 0}})[2] == "grid"
 # „Kommt meist über“ mit Namen (Kürzel F6 passt zu zwei Repeatern: der nähere zum Pi), Route des letzten Adverts
@@ -8659,7 +8659,7 @@ assert "lat" not in str(info["route"])
 PY
 (node - "$SRC/web/app.js" "$SRC/web/i18n.js" <<'JS') && ok "Dashboard: Kennwortfeld unter „Telemetrie abfragen“ erscheint nach einer erfolglosen Abfrage; QTH-Hinweis nennt die Quelle" || bad "Dashboard Standardpasswort"
 const fs = require('fs'); const [js, i18n] = [2, 3].map(i => fs.readFileSync(process.argv[i], 'utf8'));
-for (const s of ["q.addEventListener('input', () => { clearTimeout(timer); card.innerHTML = ''; card._key = null;", "${row('Route', route ? `<span class=\"no-i18n\">${route}</span>` : '')}", "const telemPwBox = (k, need) =>", "telemPw.add(cur); b.insertAdjacentHTML('afterend', telemPwBox(cur));", "post('/api/mesh/telemetry', { key: cur, password })", "data-nc=\"telempw\"", "Rot: dein QTH (${qs})."]) if (!js.includes(s)) throw new Error(s);
+for (const s of ["q.addEventListener('input', () => { clearTimeout(timer); card.innerHTML = ''; card._key = null;", "${row('Route', route ? `<span class=\"no-i18n\">${route}</span>` : '')}", "const telemPwBox = (k, need) =>", "telemPw.add(cur); box.querySelector('.telem-btns').insertAdjacentHTML('afterend', telemPwBox(cur));", "await post('/api/mesh/' + q, { key: cur, password });", "data-nc=\"telempw\"", "Rot: dein QTH (${qs})."]) if (!js.includes(s)) throw new Error(s);
 if (!i18n.includes('"Kennwort abgelehnt": "Password refused"')) throw new Error('i18n');
 JS
 echo "== 212 Update von Hand gefunden: keine Mail/Push; Steckbrief hält die Bildlaufposition, Reiterwechsel schließt ihn, Fokus im Suchfeld, Standardpasswort-Haken (1.8.161)"
@@ -8693,7 +8693,7 @@ assert 'by_hand=qs.get("check") == "1")' in Path("webapp.py").read_text()
 PY
 (node - "$SRC/web/app.js" <<'JS') && ok "Steckbrief unter der Zeile: beim Neuaufbau sofort wieder eingehängt, Bildlaufposition bleibt (kein Hochhüpfen); Reiterwechsel schließt offene Steckbriefe; Suche-Reiter setzt den Fokus ins Suchfeld; Platz unter dem Knopf für das Kennwortfeld" || bad "Steckbrief: Hüpfen/Reiterwechsel"
 const js = require('fs').readFileSync(process.argv[2], 'utf8');
-for (const s of ["<span class=\"telem-grp\"><button type=\"button\" class=\"btn btn-small\" data-nc=\"telem\">", "if (tab === 'find') setTimeout(() => { const q = document.querySelector('#meshFinder .mf-q');", "if (t === 'find') setTimeout(() => { const q = el.querySelector('.mf-q');", "if (Math.abs(window.scrollY - y) > 1) window.scrollTo(window.scrollX, y);", "tb: tr.parentElement, idx: [...tr.parentElement.children].indexOf(tr) };", "e.target.closest('[data-meshtab], [data-svtab]')) return;\n    inlineClose();"]) if (!js.includes(s)) throw new Error(s);
+for (const s of ["<span class=\"telem-grp\"><span class=\"telem-btns\"><button type=\"button\" class=\"btn btn-small\" data-nc=\"telem\" data-q=\"telemetry\">", "if (tab === 'find') setTimeout(() => { const q = document.querySelector('#meshFinder .mf-q');", "if (t === 'find') setTimeout(() => { const q = el.querySelector('.mf-q');", "if (Math.abs(window.scrollY - y) > 1) window.scrollTo(window.scrollX, y);", "tb: tr.parentElement, idx: [...tr.parentElement.children].indexOf(tr) };", "e.target.closest('[data-meshtab], [data-svtab]')) return;\n    inlineClose();"]) if (!js.includes(s)) throw new Error(s);
 if (js.includes("x.closest('tr') && x.offsetParent !== null")) throw new Error('alte Suche über die ganze Seite');
 JS
 
@@ -8787,6 +8787,64 @@ for (const s of ["function nodeClock(c)", "function nodeHist(d)", "function node
 const f = new Function('EN', 'dn', js.slice(js.indexOf('function nodeClock(c)'), js.indexOf('function nodeHist(d)')) + '; return nodeClock;')(false, (v, d) => Number(v).toFixed(d).replace('.', ','));
 const r = [f({ offset_s: 30 }), f({ offset_s: 600 }), f({ offset_s: -7200 }), f({ offset_s: -3 * 86400 }), f({ offset_s: -2e9 })];
 if (r.join('|') !== 'stimmt (±1 min)|geht 10 min vor|geht 2,0 h nach|geht 3 Tage nach|nicht gestellt (zeigt ein Datum Jahre daneben)') throw new Error(r.join('|'));
+JS
+
+echo "== 216 Status und Nachbarn eines Repeaters, Kennung im Weg 1/2/3 Byte (1.8.165)"
+(cd bin && timeout 60 python3 - <<'PY') && ok "Status (Befehl 27 → 0x87: Akku, Laufzeit, Pakete, Sendezeit …) und Nachbarn (Befehl 50 Typ 6 → 0x8C, seitenweise, Namen aus der Node-Liste) gespeichert und im Steckbrief; Kennung im Weg per Befehl 61; Wege mit 2- und 3-Byte-Kennungen werden richtig gelesen und aufgelöst" || bad "Status/Nachbarn/Kennung"
+import struct, tempfile, time
+from pathlib import Path
+import mesh as M, webapp as W
+M.DB = Path(tempfile.mkdtemp()) / "t.db"
+db = M._db(); M.ensure_tables(db); now = time.time()
+k = "a1b2c3d4e5f0" + "66" * 26
+db.execute("INSERT INTO mesh_node VALUES (?,?,?,?,?,?,?,?)", (k, "Rpt Status", 2, 49.4, 10.6, 0, M._iso(now), M._iso(now)))
+db.execute("INSERT INTO mesh_node VALUES (?,?,?,?,?,?,?,?)", ("b0b0b0b0b0b0" + "77" * 26, "Nachbar Eins", 2, 49.5, 10.7, 0, M._iso(now), M._iso(now)))
+db.commit(); db.close()
+pre = bytes.fromhex("a1b2c3d4e5f0")
+stat = struct.pack("<HHhhIIIIIIIIHhHH", 4150, 0, -118, -92, 5000, 1200, 360, 86400, 700, 500, 3000, 2000, 3, 26, 10, 40) + struct.pack("<I", 7200)
+class S: pass
+def sess(frames, resp):
+    s = S(); s.sent = []; s.handle = lambda f: None
+    class L:
+        def __init__(l): l.q = list(frames)
+        def frame(l, t): return l.q.pop(0) if l.q else None
+    s.l = L()
+    s.request = lambda p, want, timeout=4: (s.sent.append(p), resp(p))[1]
+    for m in ("_await", "_status", "_neighbours", "_telemetry"):
+        setattr(s, m, getattr(M.Session, m).__get__(s))
+    return s
+sent6 = lambda tag=b"\x01\x02\x03\x04": b"\x06\x01" + tag + (2000).to_bytes(4, "little")
+s = sess([bytes([0x87, 0]) + pre + stat], lambda p: sent6())
+r = M.Session.run_command(s, "status", {"key": "a1b2c3d4e5f0"})
+assert r["ok"] and s.sent[0] == b"\x1b" + bytes.fromhex(k), r
+st = r["status"]
+assert (st["battery_mv"], st["uptime_s"], st["noise_floor"], st["last_snr"], st["rx_airtime_s"], st["dup_flood"]) == (4150, 86400, -118, 6.5, 7200, 40), st
+nb = struct.pack("<HH", 2, 2) + bytes.fromhex("b0b0b0b0b0b0") + struct.pack("<I", 120) + struct.pack("<b", -22) + bytes.fromhex("cccccccccccc") + struct.pack("<I", 3600) + struct.pack("<b", 40)
+tag = b"\x09\x08\x07\x06"
+s = sess([bytes([0x8C, 0]) + tag + nb], lambda p: sent6(tag))
+r = M.Session.run_command(s, "neighbours", {"key": "a1b2c3d4e5f0"})
+assert r["ok"] and r["total"] == 2 and s.sent[0][:33] == b"\x32" + bytes.fromhex(k) and s.sent[0][33:40] == bytes([6, 0, 8, 0, 0, 0, 6]), (r, s.sent[0][:40])
+assert [(x["name"], x["snr"], x["ago_s"]) for x in r["neighbours"]] == [("Nachbar Eins", -5.5, 120), (None, 10.0, 3600)], r
+s = sess([], lambda p: sent6())
+assert not M.Session.run_command(s, "status", {"key": "a1b2c3d4e5f0"}).get("ok")
+d = M.node_detail("a1b2c3d4e5f0")
+assert d["status"]["battery_mv"] == 4150 and d["neighbours"]["total"] == 2 and d["status"]["time"]
+s = sess([], lambda p: b"\x00")
+assert M.Session.run_command(s, "path_hash", {"mode": 2}) == {"ok": True, "mode": 2} and s.sent == [bytes([61, 0, 2])]
+assert not M.Session.run_command(s, "path_hash", {"mode": 3})["ok"]
+# Wege mit 2-/3-Byte-Kennungen: Kopf lesen und auflösen
+h = M.parse_header(bytes([0x11, (1 << 6) | 2]) + bytes.fromhex("b0b0a1b2") + b"x")
+assert h and h["path"] == ["b0b0", "a1b2"], h
+h = M.parse_header(bytes([0x11, (2 << 6) | 1]) + bytes.fromhex("b0b0b0") + b"x")
+assert h and h["path"] == ["b0b0b0"], h
+assert M.hop_name("b0b0", (49.3, 10.6)) == ("Nachbar Eins", True) and M.hop_name("a1b2c3", None) == ("Rpt Status", True)
+src = Path("webapp.py").read_text()
+assert 'if path in ("/api/mesh/telemetry", "/api/mesh/status", "/api/mesh/neighbours"):' in src and 'elif cmd == "path_hash":' in src and 'st["mesh_path_hash"] = res["mode"]' in src
+PY
+(node - "$SRC/web/app.js" "$SRC/web/i18n.js" <<'JS') && ok "Dashboard: Knöpfe Status/Nachbarn (nicht beim Companion), gemeinsames Kennwortfeld wiederholt die letzte Abfrage, Status-Tabelle und Nachbarn-Liste im Steckbrief; Auswahl „Kennung im Weg“ mit 1/2/3 Byte" || bad "Dashboard 1.8.165"
+const fs = require('fs'); const [js, i18n] = [2, 3].map(i => fs.readFileSync(process.argv[i], 'utf8'));
+for (const s of ["data-q=\"status\"", "data-q=\"neighbours\"", "await post('/api/mesh/' + q, { key: cur, password });", "function nodeStatus(st)", "function nodeNb(nb)", "['path_hash', 'beh',", "meshCmd({ cmd: 'path_hash', mode: Number(sel.value) }", "meshRenderSettings(Object.assign({}, st, { path_hash: d.path_hash }));", "'mesh_status': 'Mesh: Status abgefragt'"]) if (!js.includes(s)) throw new Error(s);
+if (!i18n.includes("'Mesh: Nachbarn abgefragt': 'Mesh: neighbours requested'")) throw new Error('i18n');
 JS
 
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt

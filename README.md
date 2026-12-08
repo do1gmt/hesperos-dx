@@ -821,6 +821,8 @@ in the card switches detection off or picks a port.
 - *Behaviour*: new contacts (automatically or by hand only), position in the advert, and who may ask for device
   values, position and environment sensors (nobody / permitted contacts / everyone). *Advanced*: send
   acknowledgements twice. All via `CMD_SET_OTHER_PARAMS`, one setting changed, the others kept.
+  *ID size in the path* (since 1.8.165): 1, 2 or 3 bytes for your own messages (command 61, firmware 1.14+; all
+  repeaters on the way need 1.14+). The companion does not report it back – the value last set here is shown.
 - *Channels* as before, *Maintenance*: restart.
 
 **Notice board clean-up** (since 1.8.130): press *🧹 Tidy up* above the list, then click posts (the whole row
@@ -889,7 +891,7 @@ and restarts the server.
 
 **Node search** (since 1.8.154): the tab *🔍 Search* in the companion and room server blocks finds a node by name or
 key and shows everything the Pi knows about it (distance, position, public key, the node's clock, an SNR curve and adverts per day, all paths of the last 30 days, first/last heard, adverts, SNR/RSSI, hops, usual repeater,
-earlier names, its messages, a block by the answer bot); its telemetry can be requested on demand – if that brings nothing, a password field appears below the button: Hesperos logs in to the node with it first and then asks (since 1.8.162; a node that is not a contact of the companion is added for the login and removed again; if the login went out over a stored route and got no answer, the route is forgotten and the login repeated as flood; the password is never stored or logged; the Pi only remembers *that* a node wants one and then shows the field right away). "Heard via" names the repeater (a short key that fits several repeaters is resolved to the one nearest the Pi, marked "?"), and "Route" shows the whole path of the last advert. The map in the card shows your QTH at the position your companion node announces (or a room server on the Pi), the locator centre only if no position is set. It can be added to *my contacts* (a list in Hesperos with a
+earlier names, its messages, a block by the answer bot); its telemetry – and for repeaters and room servers their status (battery, uptime, packets, airtime, noise floor …) and their neighbours (since 1.8.165) – can be requested on demand – if that brings nothing, a password field appears below the button: Hesperos logs in to the node with it first and then asks (since 1.8.162; a node that is not a contact of the companion is added for the login and removed again; if the login went out over a stored route and got no answer, the route is forgotten and the login repeated as flood; the password is never stored or logged; the Pi only remembers *that* a node wants one and then shows the field right away). "Heard via" names the repeater (a short key that fits several repeaters is resolved to the one nearest the Pi, marked "?"), and "Route" shows the whole path of the last advert. The map in the card shows your QTH at the position your companion node announces (or a room server on the Pi), the locator centre only if no position is set. It can be added to *my contacts* (a list in Hesperos with a
 note), saved as a contact on the companion node, messaged directly, put on the watchlist or shown on a map inside the card –
 optionally with its radio route (the path of its last or last 5 adverts via the repeaters; hops whose short key
 fits several repeaters are resolved geographically and drawn dashed). Node names in the lists
