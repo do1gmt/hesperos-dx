@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.8.171 – 2026-12-08
+
+- MeshCore: messages show the distance of the sender (new column), and adverts without a position of their own take
+  the known position of the node – so the distance is there in both lists. Based on the node list or, if needed, the
+  node's last advert with a position; for channel messages via the sender's name.
+- README, hardware: power supply (at least 3 A, better 5 A), active USB hub, data cables, Pi 5 as recommendation,
+  MeshCore node and SSD.
+- Self-test 223.
+
 ## 1.8.170 – 2026-12-08
 
 - FM/AM audio on demand: the scan analysis no longer writes an FM/AM audio file for every VHF/UHF hit and every

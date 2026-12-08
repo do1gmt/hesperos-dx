@@ -236,10 +236,15 @@ same daily for hits older than the chosen age.
 
 | Part | Notes |
 |---|---|
-| Raspberry Pi 4 or 5 | 2 GB RAM or more. A Pi 3 works for scanning, satellite recording with several channels may be too slow. |
-| RTL-SDR stick | any RTL2832U stick (RTL-SDR Blog V3/V4, Nooelec NESDR, …) – VHF/UHF and satellites |
-| Antenna | a discone or a vertical works for strong passes; a turnstile or QFH is better for satellites |
+| Raspberry Pi 5 (recommended) or Pi 4 | 2 GB RAM or more; the Pi 5 has clearly more reserve for Live, satellite passes and MeshCore at the same time. A Pi 3 works for scanning, satellite recording with several channels may be too slow. |
+| Power supply | a **good** supply directly at the Pi: **at least 3 A, better 5 A** (the official 27 W supply for the Pi 5). Weak or cheap supplies cause undervoltage – sticks drop out, recordings break off, the SD card can suffer. |
+| Active USB hub (recommended) | a USB hub **with its own power supply** for the SDR stick, the MeshCore node and – if used – the PMSDR with its sound card. Together they draw more current than the Pi's USB ports should deliver. |
+| USB cables | real **data cables**, as short as possible – a pure charging cable powers a MeshCore node but it is never found. |
+| RTL-SDR stick | any RTL2832U stick (RTL-SDR Blog V3/V4, Nooelec NESDR, …) – VHF/UHF and satellites; with direct sampling also shortwave |
+| Antenna | a discone or a vertical works for strong passes; a turnstile or QFH is better for satellites; a separate HF antenna for shortwave |
 | PMSDR (optional) | shortwave 160–10 m, needs a USB sound card for I/Q and its control program – see [docs/pmsdr.md](docs/pmsdr.md) |
+| MeshCore node (optional) | e.g. Heltec V3/V4 or a RAK board with the firmware **"Companion Radio (USB)"** – messages, nodes, adverts, answer bot (see *Mesh (MeshCore)*); optionally a second board as room server or repeater on the Pi |
+| SSD (optional) | instead of the SD card for long-term operation – see *SD card or SSD* |
 
 **Stations:** every heard callsign is kept (FT8/FT4, APRS, CW, RTTY – scan and Live), nothing is deleted. The full
 record (`heard`, one row per reception) stays for ADIF and details; a summary per callsign (`station`) is kept up

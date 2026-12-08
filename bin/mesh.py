@@ -1165,8 +1165,15 @@ def adverts(limit=25, offset=0):
         rows = db.execute("""SELECT time, key, name, type, lat, lon, snr, rssi, hops, path FROM mesh_advert
                              ORDER BY id DESC LIMIT ? OFFSET ?""", (int(limit), int(offset))).fetchall()
         total = db.execute("SELECT COUNT(*) FROM mesh_advert").fetchone()[0]
-        out = [{"time": t, "key": k[:12], "name": n or k[:8], "type": NODE_TYPES.get(ty, str(ty)), "lat": la, "lon": lo,
-                "snr": sn, "rssi": rs, "hops": h, "via": _via(db, p)} for t, k, n, ty, la, lo, sn, rs, h, p in rows]
+        # ohne Position im Advert: die bekannte aus der Node-Liste (für die Entfernung, 1.8.171)
+        npos = {k: (la, lo) for k, la, lo in db.execute(
+            "SELECT key, lat, lon FROM mesh_node WHERE lat IS NOT NULL AND (lat != 0 OR lon != 0)")}
+        out = []
+        for t, k, n, ty, la, lo, sn, rs, h, p in rows:
+            if la is None and k in npos:
+                la, lo = npos[k]
+            out.append({"time": t, "key": k[:12], "name": n or k[:8], "type": NODE_TYPES.get(ty, str(ty)), "lat": la, "lon": lo,
+                        "snr": sn, "rssi": rs, "hops": h, "via": _via(db, p)})
     finally:
         db.close()
     return {"adverts": out, "total": total}
@@ -1315,6 +1322,25 @@ def messages(limit=100, before=None, kind=None, not_kind=None, offset=0, channel
             a = a + [int(before)]
         rows = db.execute(q + where + " ORDER BY id DESC LIMIT ? OFFSET ?", a + [int(limit), int(offset)]).fetchall()
         names = dict(db.execute("SELECT substr(key,1,12), name FROM mesh_node"))
+        # Position des Absenders für die Entfernung (1.8.171): Node-Liste, sonst sein letztes Advert mit Position;
+        # Kanalnachrichten tragen nur den Namen – dann über den Namen
+        pos_k, pos_n = {}, {}
+        for k, nm, la, lo in db.execute("SELECT substr(key,1,12), name, lat, lon FROM mesh_node WHERE lat IS NOT NULL AND (lat != 0 OR lon != 0)"):
+            pos_k[k] = (la, lo)
+            if nm:
+                pos_n[nm] = (la, lo)
+        for r in rows:                                      # nur aus Adverts bekannt: je Absender der Seite einmal nachsehen
+            snd, dm = r[5], r[2] == "dm"
+            if not snd or r[9] or (dm and any(k.startswith(snd) for k in pos_k)) or (not dm and snd in pos_n):
+                continue
+            x = db.execute("""SELECT lat, lon FROM mesh_advert WHERE """ + ("key >= ? AND key < ?" if dm else "name = ? AND ? IS NOT NULL")
+                           + " AND lat IS NOT NULL AND (lat != 0 OR lon != 0) ORDER BY id DESC LIMIT 1",
+                           (snd, snd + "g") if dm else (snd, 1)).fetchone()
+            if x:
+                if dm:
+                    pos_k[snd] = (x[0], x[1])
+                else:
+                    pos_n[snd] = (x[0], x[1])
     finally:
         db.close()
     out = []
@@ -1322,9 +1348,11 @@ def messages(limit=100, before=None, kind=None, not_kind=None, offset=0, channel
         key = sender if kind == "dm" else None                 # Direktnachricht: Schlüsselanfang zum Antworten
         if kind == "dm" and sender:
             sender = names.get(sender, sender)               # Direktnachricht: Name aus der Node-Liste
+        pos = None if outg else (next((v for kk, v in pos_k.items() if key and kk.startswith(key)), None) if key else pos_n.get(sender))
         out.append({"id": i, "time": t, "kind": kind, "channel": ch, "channel_name": chn, "sender": sender, "key": key,
                     "text": text, "snr": snr, "hops": hops, "outgoing": bool(outg), "delivered": dlv,
-                    "unreadable": _unreadable(text), "private": bool(prv)})
+                    "unreadable": _unreadable(text), "private": bool(prv),
+                    "lat": pos[0] if pos else None, "lon": pos[1] if pos else None})
     return {"messages": out, "total": total}
 
 

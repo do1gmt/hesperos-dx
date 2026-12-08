@@ -4802,12 +4802,10 @@
         + `<option value="dm">${EN ? 'direct messages' : 'Direktnachrichten'}</option>`;
       chSel.value = want.includes(cur) ? cur : '';
     }
-    meshPage.rows = d.messages; meshPage.total = d.total;
+    meshPage.rows = d.messages; meshPage.total = d.total; meshHome = d.home;
     renderMeshMsgs();
     // Knoten
-    const rad = Math.PI / 180, home = d.home;
-    const km = n => { if (!home || n.lat == null) return '–'; const p1 = home[0] * rad, p2 = n.lat * rad, dl = (n.lon - home[1]) * rad;
-      return Math.round(6371 * Math.acos(Math.max(-1, Math.min(1, Math.sin(p1) * Math.sin(p2) + Math.cos(p1) * Math.cos(p2) * Math.cos(dl))))) + ' km'; };
+    const km = meshKm;
     $('meshNodes').innerHTML = d.nodes.map(n => `<tr><td><b class="no-i18n mesh-nn" data-nk="${esc(n.key)}">${esc(n.name || n.key)}</b>${on && n.type === 'Companion' ? ` <button type="button" class="btn btn-small mesh-reply" data-dm="${esc(n.key)}" data-name="${esc(n.name || n.key)}" title="${EN ? 'direct message' : 'Direktnachricht'}">✉</button>` : ''}</td><td>${esc(meshType(n.type))}</td><td class="mono-num">${km(n)}</td>`
       + `<td class="mono-num">${n.last_advert ? fmtTime(n.last_advert) : '–'}</td><td class="mono-num">${fmtTime(n.last_seen)}</td>`
       + (n.adverts ? `<td class="mono-num">${n.adverts.count}</td><td class="mono-num">${meshSnr(n.adverts.best_snr)} / ${meshSnr(n.adverts.last_snr)}</td><td>${meshWay(n.adverts.hops, n.adverts.via)}</td>`
@@ -4853,14 +4851,23 @@
       : `<span class="warn-text" title="${EN ? 'no confirmation – the recipient may not have got it' : 'keine Bestätigung – vielleicht nicht angekommen'}">✗</span>`;
     return `${me} → <b class="no-i18n">${esc(m.sender || '?')}</b> ${st}`;
   }
+  // Entfernung zum eigenen Standort (Companion-Position bzw. Locator, wie in /api/mesh „home“) – Nodes, Adverts,
+  // Nachrichten (1.8.171)
+  let meshHome = null;
+  function meshKm(n) {
+    const home = meshHome, rad = Math.PI / 180;
+    if (!home || !n || n.lat == null) return '–';
+    const p1 = home[0] * rad, p2 = n.lat * rad, dl = (n.lon - home[1]) * rad;
+    return Math.round(6371 * Math.acos(Math.max(-1, Math.min(1, Math.sin(p1) * Math.sin(p2) + Math.cos(p1) * Math.cos(p2) * Math.cos(dl))))) + ' km';
+  }
   function renderMeshMsgs() {
     const rows = meshPage.rows, total = meshPage.total;
     $('meshMsgs').innerHTML = rows.map(m => `<tr class="${m.kind === 'dm' ? 'mesh-dm' : ''}${m.outgoing ? ' mesh-out' : ''}" style="--ch:${m.kind === 'dm' ? 280 : chanHue(m.channel_name || m.channel)}"><td class="mono-num">${fmtTime(m.time)}</td>`
       + `<td>${chanTag(m)}</td><td>${meshFrom(m)}</td>`
       + `<td class="wrap no-i18n">${chanTag(m).replace('chan-tag', 'chan-tag chan-m')}${m.unreadable ? `<i class="muted" title="${esc(m.text)}">${EN ? '(not readable – probably another key or binary data)' : '(nicht lesbar – vermutlich anderer Schlüssel oder Binärdaten)'}</i>` : esc(m.text)}`
       + `${!m.outgoing && !m.unreadable && meshCanSend ? ` <button type="button" class="btn btn-small mesh-reply" data-reply="${m.id}" title="${EN ? 'reply' : 'antworten'}">↩</button>` : ''}</td>`
-      + `<td class="mono-num">${meshSnr(m.snr)}</td><td class="mono-num">${m.hops ?? '–'}</td></tr>`).join('')
-      || `<tr><td colspan="6" class="muted">${EN ? 'No messages yet.' : 'Noch keine Nachrichten.'}</td></tr>`;
+      + `<td class="mono-num">${meshSnr(m.snr)}</td><td class="mono-num">${m.hops ?? '–'}</td><td class="mono-num">${m.outgoing ? '' : meshKm(m)}</td></tr>`).join('')
+      || `<tr><td colspan="7" class="muted">${EN ? 'No messages yet.' : 'Noch keine Nachrichten.'}</td></tr>`;
     const a = total ? meshPage.offset + 1 : 0, b = Math.min(total, meshPage.offset + meshPage.per);
     $('meshPos').textContent = EN ? `${a}–${b} of ${total} messages` : `${a}–${b} von ${total} Nachrichten`;
     $('meshMsgsPrev').disabled = meshPage.offset === 0; $('meshMsgsNext').disabled = b >= total;

@@ -9010,5 +9010,32 @@ cyc = Path("run_cycle.sh").read_text()
 assert '"$BASE/bin/analyze_fm.py"' not in cyc and '"$BASE/bin/analyze_vhf.py"' in cyc
 PY
 
+echo "== 223 Entfernung bei Nachrichten und Adverts (1.8.171)"
+(cd bin && python3 - <<'PY') && ok "Nachrichten bekommen die Position des Absenders (Node-Liste, sonst letztes Advert; Kanal über den Namen, direkt über den Schlüssel; eigene ohne), Adverts ohne eigene Position die des Nodes" || bad "Entfernung Nachrichten/Adverts"
+import tempfile, time
+from pathlib import Path
+import mesh as M
+M.DB = Path(tempfile.mkdtemp()) / "t.db"
+M.SHOW_PRIVATE[0] = lambda: True
+db = M._db(); M.ensure_tables(db); now = time.time()
+ka = "a1a1a1a1a1a1" + "00" * 26; kb = "b2b2b2b2b2b2" + "00" * 26
+db.execute("INSERT INTO mesh_node VALUES (?,?,?,?,?,?,?,?)", (ka, "Anna", 1, 49.5, 10.8, 0, M._iso(now), M._iso(now)))
+db.execute("INSERT INTO mesh_advert (time,key,adv_ts,name,type,lat,lon,snr,rssi,hops,path) VALUES (?,?,?,?,?,?,?,?,?,?,?)", (M._iso(now), kb, 1, "Berta", 1, 48.1, 11.5, 1, -90, 0, ""))
+db.execute("INSERT INTO mesh_advert (time,key,adv_ts,name,type,lat,lon,snr,rssi,hops,path) VALUES (?,?,?,?,?,?,?,?,?,?,?)", (M._iso(now), ka, 2, "Anna", 1, None, None, 1, -90, 0, ""))
+for i, (kind, snd, outg) in enumerate([("chan", "Anna", 0), ("dm", "b2b2b2b2b2b2", 0), ("chan", "Unbekannt", 0), ("chan", "Ich", 1)]):
+    db.execute("INSERT INTO mesh_msg (time, sender_ts, kind, channel, channel_name, sender, text, snr, hops, outgoing) VALUES (?,?,?,?,?,?,?,?,?,?)",
+               (M._iso(now), i, kind, 0, "Public", snd, f"t{i}", 1.0, 1, outg))
+db.commit(); db.close()
+ms = {m["text"]: (m["lat"], m["lon"]) for m in M.messages(10)["messages"]}
+assert ms == {"t0": (49.5, 10.8), "t1": (48.1, 11.5), "t2": (None, None), "t3": (None, None)}, ms
+ad = M.adverts(10)["adverts"]
+assert [(a["name"], a["lat"]) for a in ad] == [("Anna", 49.5), ("Berta", 48.1)], ad
+PY
+(node - "$SRC/web/app.js" "$SRC/web/index.html" <<'JS') && ok "Dashboard: Spalte Entfernung bei den Nachrichten, gemeinsame Berechnung meshKm für Nodes, Adverts und Nachrichten" || bad "Dashboard Entfernung"
+const fs = require('fs'); const [js, html] = [2, 3].map(i => fs.readFileSync(process.argv[i], 'utf8'));
+for (const s of ["function meshKm(n)", "${m.outgoing ? '' : meshKm(m)}", "meshHome = d.home;", "const km = meshKm;"]) if (!js.includes(s)) throw new Error(s);
+if (!html.includes('<th title="Weiterleitungen über Repeater">Hops</th><th>Entfernung</th></tr></thead>\n        <tbody id="meshMsgs">')) throw new Error('html');
+JS
+
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi
