@@ -3992,6 +3992,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(hit_sat_info(qs.get("peak_id", 0)))
             if path == "/api/scan/decodes":                  # Dekodierungen aus dem Scan (1.8.169)
                 return self.send_json({"items": scan_decodes()})
+            if path == "/api/mesh/regions":                   # gefundene Regionen (nur Datenbank, für den Room-Server)
+                return self.send_json({"ok": True, **MESH.region_summary()})
             if path == "/api/mesh/scope":                     # Region (Scope): aktuell, gefunden, Suche (1.8.186)
                 cur = MESH.command("scope_get", timeout=10) if MESH.status().get("state") == "connected" else {"ok": False}
                 return self.send_json({"ok": True, "current": cur.get("name") if cur.get("ok") else None,
@@ -5024,6 +5026,8 @@ class Handler(BaseHTTPRequestHandler):
                     if not AUTH.enabled():
                         return self.send_json({"ok": False, "error": "Funkprofil nur mit Passwort fürs Dashboard (System → Zugang)"}, 403)
                     kw = {"profile": str(data.get("profile", ""))}
+                elif cmd == "scope":                             # Standard-Region (1.8.186)
+                    kw = {"name": str(data.get("name") or "")[:40]}
                 elif cmd not in ("advert", "acl", "reboot", "clear_stats"):
                     return self.send_json({"ok": False, "error": "unbekannter Befehl"}, 400)
                 res = MESH.server_command(key, cmd, timeout=40 if cmd == "set" else 15, **kw)
@@ -5031,6 +5035,7 @@ class Handler(BaseHTTPRequestHandler):
                     APPLOG.log("INFO" if res.get("ok") else "WARN", "mesh", "mesh_server_set" if res.get("ok") else "mesh_server_set_failed",
                                what=cmd, **({"setting": kw["setting"], "value": kw["value"]} if cmd == "set" else {}),
                                **({"profile": kw["profile"]} if cmd == "radio_profile" else {}),
+                               **({"region": kw["name"] or "–"} if cmd == "scope" else {}),
                                **({"error": res.get("error")} if not res.get("ok") else {}))
                 return self.send_json(dict(res, status=MESH.status()), 200 if res.get("ok") else 400)
             if path == "/api/mesh/port":

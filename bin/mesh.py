@@ -2246,6 +2246,13 @@ class CliSession:
         st["guest_password_set"] = bool(pw)
         st["read_only"] = (self.get("allow.read.only") or "") == "on"
         st["owner_info"] = (self.get("owner.info") or "").replace("|", "\n")
+        # Standard-Region (1.8.186): „region default“ → „default scope is de-by“ / „<null>“; ältere Firmware: fehlt
+        rd = self.cmd("region default") or ""
+        if rd.startswith("default scope is"):
+            v = rd[len("default scope is"):].strip()
+            st["scope"] = "" if v in ("<null>", "") else v.lstrip("#")
+        else:
+            st.pop("scope", None)
         st["name"] = self.get("name") or st.get("name", "")
         try:
             la, lo = float(self.get("lat") or 0), float(self.get("lon") or 0)
@@ -2320,6 +2327,16 @@ class CliSession:
                 return {"ok": False, "error": "Diese Firmware kann noch keine Beiträge vom Server (room.post) – MeshCore aktualisieren"}
         elif name == "acl":
             return {"ok": True, "acl": self.acl()}
+        elif name == "scope":                                # Standard-Region des Servers (1.8.186)
+            nm = str(kw.get("name") or "").strip().lstrip("#")
+            if nm and not REGION_RE.fullmatch(nm):
+                return {"ok": False, "error": "Region: 1 bis 29 Zeichen, nur Buchstaben, Ziffern, - _ ."}
+            if "scope" not in SERVERS[self.port]:
+                return {"ok": False, "error": "Diese Firmware kennt keine Regionen (MeshCore aktualisieren)"}
+            r = self.cmd("region default " + (nm or "<null>"))
+            self.read_admin()
+            if r and r.startswith("default scope is now"):
+                r = "OK"
         elif name == "set":                                  # Verhalten/Erweitert (1.8.129): nur aus der Auswahl
             k, v = str(kw.get("setting", "")), _norm(kw.get("value"))
             if k not in SRV_SETTINGS or v not in SRV_SETTINGS[k]:

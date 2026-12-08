@@ -845,6 +845,8 @@ in the card switches detection off or picks a port.
   a repeater that is not a contact is added for it and removed again, an existing contact is written back exactly
   as it was. The list shows each region with its repeaters, and per repeater what it answered. *No region* sends
   without a tag. Public regions only (key = SHA-256 of `#name`, as in the firmware).
+  The room server on USB gets the same choice in its settings (its *default region*, console command
+  `region default`; only shown if its firmware knows it) – its region table itself is left alone.
 - *Channels* as before, *Maintenance*: restart.
 
 **Notice board clean-up** (since 1.8.130): press *🧹 Tidy up* above the list, then click posts (the whole row

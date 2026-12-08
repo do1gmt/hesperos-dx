@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.8.187 – 2026-12-08
+
+- Room server on USB: *Region (scope)* in its settings – its default region for its own flood packets (console
+  `region default`), chosen from the regions found by the search in the companion settings, or *no region*. Only
+  shown if the firmware knows the command; the region table itself is not touched.
+- Self-test 237.
+
 ## 1.8.186 – 2026-12-08
 
 - MeshCore companion settings: *Region (scope)* – the region the node tags its own flood packets with (messages,

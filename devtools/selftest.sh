@@ -9430,5 +9430,42 @@ for (const s of ['id="meshScope"', 'id="meshScopeScan"', 'id="meshScopeList"']) 
 if (!i18n.includes("'Region (Scope)': 'Region (scope)'")) throw new Error('i18n');
 JS
 
+echo "== 237 Standard-Region des Room-Servers (1.8.187)"
+(cd bin && timeout 60 python3 - <<'PY') && ok "Room-Server: „region default“ gelesen (Name, <null> = keine, unbekannt = Zeile fehlt), gesetzt mit Prüfung des Namens; keine Region = <null>" || bad "Room-Server Region"
+import mesh as M
+class C: pass
+def mk(reply_default):
+    c = C(); c.port = "/dev/x"; c.sent = []
+    M.SERVERS["/dev/x"] = {"port": "/dev/x"}
+    def cmd(t, timeout=3.0):
+        c.sent.append(t)
+        if t == "region default":
+            return reply_default[0]
+        if t.startswith("region default "):
+            v = t.split(" ", 2)[2]; reply_default[0] = f"default scope is {v}"
+            return f"default scope is now {v}"
+        return None
+    c.cmd = cmd; c.get = lambda k: None
+    for m in ("read_admin", "run_command"):
+        setattr(c, m, getattr(M.CliSession, m).__get__(c))
+    return c
+rd = ["default scope is de-by"]
+c = mk(rd); c.read_admin()
+assert M.SERVERS["/dev/x"]["scope"] == "de-by"
+r = c.run_command("scope", {"name": "#de"})
+assert r["ok"] and "region default de" in c.sent and M.SERVERS["/dev/x"]["scope"] == "de", (r, c.sent)
+r = c.run_command("scope", {"name": ""})
+assert r["ok"] and "region default <null>" in c.sent and M.SERVERS["/dev/x"]["scope"] == "", r
+assert not c.run_command("scope", {"name": "de by"})["ok"]
+c = mk(["Unknown command"]); c.read_admin()
+assert "scope" not in M.SERVERS["/dev/x"] and not c.run_command("scope", {"name": "de"})["ok"]
+src = open("webapp.py").read()
+assert 'elif cmd == "scope":' in src and 'if path == "/api/mesh/regions":' in src
+PY
+(node - "$SRC/web/app.js" <<'JS') && ok "Dashboard: Auswahl Region beim Room-Server nur mit unterstützender Firmware, aus den gefundenen Regionen" || bad "Dashboard Room-Server Region"
+const js = require('fs').readFileSync(process.argv[2], 'utf8');
+for (const s of ["async function svScopeRender(el, x)", "box.hidden = x.scope == null;", "scope: { cmd: 'scope', name: val || '' }", "meshServerAction(el, 'scope', e.target.value)"]) if (!js.includes(s)) throw new Error(s);
+JS
+
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

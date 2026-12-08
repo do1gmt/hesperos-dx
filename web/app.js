@@ -4453,6 +4453,9 @@
               <option value="eu_old">EU ${EN ? 'old' : 'alt'} · 869,525 MHz · 250 kHz · SF11 · CR5</option>
               <option value="" disabled>${EN ? 'set differently (display only)' : 'anders eingestellt (nur Anzeige)'}</option></select></label></div>
             <p class="hint sv-radio-check"></p>
+            <div class="sv-scopebox" hidden><h4 class="sub">${EN ? 'Region (scope)' : 'Region (Scope)'}</h4>
+              <div class="mesh-set-row"><label class="field"><span>${EN ? 'Default region for the server’s own flood packets' : 'Standard-Region für die eigenen Flood-Pakete des Servers'}</span><select class="sv-scope"></select></label></div>
+              <p class="hint">${EN ? 'Choice from the regions the repeaters nearby pass on – search them in the companion settings (“🔍 Search the mesh for regions”).' : 'Auswahl aus den Regionen, die die Repeater in der Nähe weiterleiten – gesucht wird in den Companion-Einstellungen („🔍 Mesh nach Regionen absuchen“).'}</p></div>
             <h4 class="sub">${EN ? 'Behaviour' : 'Verhalten'}</h4>
             <div class="sv-beh"></div>
             <details class="sv-advbox"><summary>${EN ? 'Advanced' : 'Erweitert'}</summary><div class="sv-adv"></div></details>
@@ -4489,6 +4492,7 @@
         el.querySelectorAll('[data-sv]').forEach(b => b.addEventListener('click', () => meshServerAction(el, b.dataset.sv)));
         el.querySelector('.sv-ro') && el.querySelector('.sv-ro').addEventListener('change', e => meshServerAction(el, 'ro', e.target.checked));
         el.querySelector('.sv-prof').addEventListener('change', e => meshServerAction(el, 'profile', e.target.value));
+        el.querySelector('.sv-scope').addEventListener('change', e => meshServerAction(el, 'scope', e.target.value));
         el.addEventListener('change', e => { const sel = e.target.closest('[data-svset]'); if (sel) meshServerAction(el, 'set', { key: sel.dataset.svset, value: sel.value }); });
         el.querySelector('.sv-notify') && el.querySelector('.sv-notify').addEventListener('change', e => boardNotify(e.target.checked, el.querySelector('.sv-note')));
         if (room) {                                        // Auswahl zum Löschen (1.8.130), übersteht das Neuzeichnen
@@ -4532,6 +4536,7 @@
       const ow = el.querySelector('.sv-owner'); if (document.activeElement !== ow) ow.value = x.owner_info || '';
       el.querySelector('.sv-pos').textContent = x.lat != null ? `Position: ${dn(x.lat, 3)} / ${dn(x.lon, 3)}` : (EN ? 'Position: none' : 'Position: keine');
       svRenderSettings(el, x);
+      svScopeRender(el, x);
       if (!room) continue;
       el.querySelector('.sv-pw').placeholder = x.guest_password_set ? (EN ? 'set – empty = no password' : 'gesetzt – leer = kein Passwort') : (EN ? 'none set' : 'keins gesetzt');
       el.querySelector('.sv-ro').checked = !!x.read_only;
@@ -4714,6 +4719,24 @@
       ? `“Send advert” goes across the whole mesh and costs airtime on every repeater – only needed after a change (name, position)${fi && fi !== '0' ? `; otherwise the node announces itself every ${fi} h by itself` : ''}.`
       : `„Advert versenden“ geht übers ganze Mesh und kostet bei jedem Repeater Sendezeit – nur nach einer Änderung nötig (Name, Position)${fi && fi !== '0' ? `, sonst meldet sich der Node alle ${fi} h von selbst` : ''}.`;
   }
+  // Standard-Region des Room-Servers (1.8.186): nur wenn seine Firmware „region default“ kennt (x.scope vorhanden).
+  // Auswahl aus den gefundenen Regionen (Suche in den Companion-Einstellungen), dazu „keine“ und der aktuelle Wert.
+  let meshRegionsCache = { t: 0, regs: {} };
+  async function svScopeRender(el, x) {
+    const box = el.querySelector('.sv-scopebox');
+    box.hidden = x.scope == null;
+    if (x.scope == null) return;
+    if (Date.now() - meshRegionsCache.t > 60000) {
+      meshRegionsCache.t = Date.now();
+      try { meshRegionsCache.regs = (await api('/api/mesh/regions')).regions || {}; } catch (e) { /* bleibt leer */ }
+    }
+    const sel = el.querySelector('.sv-scope'), regs = meshRegionsCache.regs;
+    const opts = [['', EN ? 'no region' : 'keine Region']].concat(Object.entries(regs).map(([r, rp]) => [r, `${r} – ${rp.length} Repeater`]));
+    if (x.scope && !regs[x.scope]) opts.push([x.scope, `${x.scope} – ${EN ? 'set now' : 'eingestellt'}`]);
+    const sig = JSON.stringify(opts);
+    if (sel.dataset.sig !== sig && document.activeElement !== sel) { sel.dataset.sig = sig; sel.innerHTML = opts.map(([v, t]) => `<option value="${esc(v)}" class="no-i18n">${esc(t)}</option>`).join(''); }
+    if (document.activeElement !== sel) sel.value = x.scope || '';
+  }
   // Position auf der Karte wählen (1.8.129): Klick setzt die Markierung, Genauigkeit wählbar
   // Karte zum Wählen der Position (Room-Server 1.8.129, Companion 1.8.132): Klick setzt die Markierung
   async function mapPick(holder, box, mapEl, lat, lon, setBtn, n) {
@@ -4739,7 +4762,7 @@
       'pos-none': { cmd: 'position', where: 'none' }, owner: { cmd: 'owner_info', text: el.querySelector('.sv-owner').value },
       pw: { cmd: 'guest_password', password: (el.querySelector('.sv-pw') || {}).value || '' }, ro: { cmd: 'read_only', on: !!val },
       advert: { cmd: 'advert' }, acl: { cmd: 'acl' }, reboot: { cmd: 'reboot' }, clear_stats: { cmd: 'clear_stats' },
-      set: { cmd: 'set', key_name: (val || {}).key, value: (val || {}).value }, profile: { cmd: 'radio_profile', profile: val },
+      set: { cmd: 'set', key_name: (val || {}).key, value: (val || {}).value }, profile: { cmd: 'radio_profile', profile: val }, scope: { cmd: 'scope', name: val || '' },
       'pos-set': { cmd: 'position', where: 'map', lat: (el._pick || {}).lat, lon: (el._pick || {}).lng, precision: (el.querySelector('.sv-prec') || {}).value },
       post: { cmd: 'post', text: ((el.querySelector('.sv-post') || {}).value || '').trim() } }[what]) };
     if (what === 'pos-map') { svMapOpen(el); return; }
