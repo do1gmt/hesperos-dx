@@ -1851,6 +1851,8 @@ def mesh_alert(kind, data):
     wp_mesh_event(kind, data)                               # an die Webseite (1.8.115) – nur einsortieren
     if kind not in ("msg", "node"):                         # advert, sent, Werte: nur für die Webseite
         return
+    if kind == "msg" and data.get("backlog"):               # nachgeholt nach dem Verbinden (1.8.166): alt –
+        return                                              # kein Antwortbot, keine Meldung (steht trotzdem in der Liste)
     if data.get("private"):                                 # privater Kanal (1.8.124): nur der Antwortbot, keine Meldung
         if kind == "msg":
             mesh_bot(data)

@@ -88,6 +88,9 @@ def parse_secret(text):
     return bytes.fromhex(h), name
 
 
+_CONNECTED_AT = [0.0]                 # Zeitpunkt des letzten Verbindens (1.8.166)
+
+
 def _emit(kind, data):
     cb = ON_EVENT[0]
     if cb:
@@ -781,6 +784,10 @@ class Session:
                     m.update(kind="room", channel=-2, channel_name=room["name"] or m["sender"],
                              sender=(a["name"] if a and a["name"] else "?" + m["author"]))
             if store_msg(m):
+                # nach dem (Wieder-)Verbinden holt der Node aufgelaufene Nachrichten nach – die sind alt: kein Antwortbot,
+                # keine Meldung (1.8.166; sonst beantwortete der Bot nach einem Neustart alte Befehle auf einen Schlag)
+                now = time.time()
+                m["backlog"] = now - _CONNECTED_AT[0] < 120 and (not m.get("sender_ts") or now - m["sender_ts"] > 120)
                 _emit("msg", dict(m, sender=_dm_name(m["sender"]) if m["kind"] == "dm" else m["sender"],
                                   sender_key=m["sender"] if m["kind"] == "dm" else None,      # Antwortbot (1.8.100)
                                   rx=rx_meta(m["kind"]) if m["kind"] in ("dm", "chan") else None))  # Signal und Weg (1.8.103)
@@ -2072,6 +2079,7 @@ def _worker(p, log, notice, stop, failed):
                 kind = _ACTIVE[p] = "companion"
                 me, dev = STATUS["self"], STATUS["device"]
                 STATUS.update(state="connected", port=p, error="", since=_iso())
+                _CONNECTED_AT[0] = time.time()               # Nachholen nach dem Verbinden erkennen (1.8.166)
                 log("INFO", "mesh", "mesh_connected", port=p, node=me.get("name"), model=dev.get("model"),
                     version=dev.get("version"), freq_mhz=me.get("freq_mhz"), sf=me.get("sf"), bw_khz=me.get("bw_khz"))
                 if notice:

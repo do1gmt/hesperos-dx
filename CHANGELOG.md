@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.8.166 – 2026-12-08
+
+- MeshCore: messages the companion hands over after (re)connecting – queued while the Pi or the node was away, older
+  than 2 minutes – no longer trigger the answer bot or watchlist notifications. After a restart the bot answered old
+  commands all at once. They still appear in the message list.
+- Node card: telemetry, status and neighbours are set off as sections with a heading and the time of the request.
+- Node card: the public key shows only its first 15 characters (the whole key on mouse-over); "Copy" still copies
+  the whole key.
+- Self-test 217.
+
 ## 1.8.165 – 2026-12-08
 
 - MeshCore node card of a repeater or room server: two new buttons.

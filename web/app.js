@@ -3835,7 +3835,7 @@
     if (!t || !(t.values || []).length) return `<p class="muted node-telem">${EN ? 'Telemetry: not requested yet' : 'Telemetrie: noch nicht abgefragt'}</p>`;
     const val = v => v.type === 'gps' ? (v.value && v.lat != null ? `${dn(v.lat, 5)}, ${dn(v.lon, 5)}` : v.value ? (EN ? 'present' : 'vorhanden') : (EN ? 'no fix' : 'kein Fix'))
       : `${dn(v.value, v.unit === 'V' ? 2 : null)}${v.unit ? ' ' + v.unit : ''}`;
-    return `<div class="node-telem"><b>${EN ? 'Telemetry' : 'Telemetrie'}</b> <small class="muted">${tfmt(t.time, { date: true, year: true })}</small>
+    return `<div class="node-telem"><h5 class="node-sec-h">📡 ${EN ? 'Telemetry' : 'Telemetrie'} <span class="node-sec-t">${tfmt(t.time, { date: true, year: true })}</span></h5>
       <table class="kv"><tbody>${t.values.map(v => `<tr><th>${esc((TELEM[v.type] || [v.type, v.type])[EN ? 1 : 0])}${v.ch > 1 ? ` <small class="muted">(${EN ? 'ch.' : 'Kanal'} ${v.ch})</small>` : ''}</th><td>${esc(val(v))}</td></tr>`).join('')}</tbody></table></div>`;
   }
   // Kennwortfeld unter „Telemetrie abfragen“ (1.8.162): erscheint, sobald eine Abfrage ohne Anmeldung nichts brachte –
@@ -3851,7 +3851,7 @@
   function nodeStatus(st) {
     if (!st) return '<div class="node-status"></div>';
     const r = (k, v) => `<tr><th>${k}</th><td>${v}</td></tr>`;
-    return `<div class="node-status"><b>${EN ? 'Status' : 'Status'}</b> <small class="muted">${tfmt(st.time, { date: true, year: true })}</small><table class="kv"><tbody>
+    return `<div class="node-status"><h5 class="node-sec-h">📊 Status <span class="node-sec-t">${tfmt(st.time, { date: true, year: true })}</span></h5><table class="kv"><tbody>
       ${r(EN ? 'Battery' : 'Akku', st.battery_mv ? `${dn(st.battery_mv / 1000, 2)} V` : '–')}
       ${r(EN ? 'Running for' : 'Läuft seit', dur(st.uptime_s))}
       ${r(EN ? 'Noise floor' : 'Grundrauschen', `${st.noise_floor} dBm`)}
@@ -3867,7 +3867,7 @@
   function nodeNb(nb) {
     if (!nb) return '<div class="node-nb"></div>';
     const it = nb.items || [];
-    return `<div class="node-nb"><b>${EN ? 'Neighbours' : 'Nachbarn'}</b> <small class="muted">${it.length}${nb.total > it.length ? ` ${EN ? 'of' : 'von'} ${nb.total}` : ''} · ${tfmt(nb.time, { date: true, year: true })}</small>
+    return `<div class="node-nb"><h5 class="node-sec-h">🕸 ${EN ? 'Neighbours' : 'Nachbarn'} <span class="node-sec-t">${it.length}${nb.total > it.length ? ` ${EN ? 'of' : 'von'} ${nb.total}` : ''} · ${tfmt(nb.time, { date: true, year: true })}</span></h5>
       ${it.length ? `<table class="kv"><tbody>${it.map(x => `<tr><th class="no-i18n">${x.name ? `<b>${esc(x.name)}</b>` : `<span class="mono-num">${esc(x.key)}</span>`}</th>
         <td>SNR ${dn(x.snr, 1)} dB · ${EN ? 'heard' : 'gehört vor'} ${dur(x.ago_s)}${EN ? ' ago' : ''}</td></tr>`).join('')}</tbody></table>` : `<p class="muted">${EN ? 'No neighbours reported.' : 'Keine Nachbarn gemeldet.'}</p>`}</div>`;
   }
@@ -3924,7 +3924,7 @@
       ${row(EN ? 'Paths (30 days)' : 'Wege (30 Tage)', nodePaths(d))}
       ${row(EN ? 'Signal history' : 'Verlauf', nodeHist(d))}
       ${row(EN ? "Node's clock" : 'Uhr des Nodes', nodeClock(d.clock))}
-      ${row('Public Key', d.pubkey ? `<span class="mono-num node-pubkey no-i18n">${esc(d.pubkey)}</span> <button type="button" class="btn btn-small" data-nc="copykey">${EN ? 'Copy' : 'Kopieren'}</button>` : '')}
+      ${row('Public Key', d.pubkey ? `<span class="mono-num node-pubkey no-i18n" data-full="${esc(d.pubkey)}" title="${esc(d.pubkey)}">${esc(d.pubkey.slice(0, 15))}…</span> <button type="button" class="btn btn-small" data-nc="copykey">${EN ? 'Copy' : 'Kopieren'}</button>` : '')}
       ${row(EN ? 'Other names' : 'Frühere Namen', (d.names || []).filter(n => n !== d.name).map(esc).join(', '))}
       ${row(EN ? 'Messages from him' : 'Nachrichten von ihm', m.count ? `${m.count} · ${EN ? 'last' : 'zuletzt'} ${tfmt(m.last, { date: true })}` : '0')}
       ${row(EN ? 'Answer bot' : 'Antwortbot', d.bot_blocked ? (EN ? 'blocked' : 'gesperrt') + (d.bot_blocked.until ? ` ${EN ? 'until' : 'bis'} ${tfmt(d.bot_blocked.until, { date: true })}` : ` (${EN ? 'permanently' : 'dauerhaft'})`) : '')}
@@ -4000,7 +4000,7 @@
       const msg = box.querySelector('.node-msg'), d = nodeInfoCache.get(cur) && nodeInfoCache.get(cur).d;
       try {
         if (b.dataset.nc === 'dm') { meshStartDm(cur, d ? d.name : cur); return; }
-        if (b.dataset.nc === 'copykey') { const k = box.querySelector('.node-pubkey'), ok = !!(k && await copyText(k.textContent)); note(msg, ok ? (EN ? '✓ key copied' : '✓ Schlüssel kopiert') : (EN ? 'Copying not possible – select the key and copy it' : 'Kopieren nicht möglich – Schlüssel markieren und kopieren'), !ok); return; }
+        if (b.dataset.nc === 'copykey') { const k = box.querySelector('.node-pubkey'), ok = !!(k && await copyText(k.dataset.full)); note(msg, ok ? (EN ? '✓ key copied' : '✓ Schlüssel kopiert') : (EN ? 'Copying not possible – select the key and copy it' : 'Kopieren nicht möglich – Schlüssel markieren und kopieren'), !ok); return; }
         if (b.dataset.nc === 'map' || b.dataset.nc === 'mapclose') {
           const w = box.querySelector('.node-mapwrap'); w.hidden = b.dataset.nc === 'mapclose';
           if (!w.hidden) { await nodeMap(w.querySelector('.node-map'), cur, w.querySelector('.nm-route').checked ? Number(w.querySelector('.nm-n').value) : 0); w.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }

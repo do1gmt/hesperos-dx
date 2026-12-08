@@ -8847,5 +8847,23 @@ for (const s of ["data-q=\"status\"", "data-q=\"neighbours\"", "await post('/api
 if (!i18n.includes("'Mesh: Nachbarn abgefragt': 'Mesh: neighbours requested'")) throw new Error('i18n');
 JS
 
+echo "== 217 Nach dem Verbinden nachgeholte Nachrichten: kein Antwortbot, keine Meldung; Steckbrief-Abschnitte hervorgehoben (1.8.166)"
+(cd bin && python3 - <<'PY') && ok "Nachrichten, die der Node nach dem (Wieder-)Verbinden nachholt (älter als 2 min), lösen weder den Antwortbot noch eine Meldung aus; frische schon" || bad "Nachgeholte Nachrichten"
+import webapp as W
+calls = []
+W.mesh_bot = lambda d: calls.append(d["text"])
+W.wp_mesh_event = lambda k, d: None
+W.mesh_alert("msg", {"kind": "chan", "text": "!sat", "sender": "DO1GMT", "backlog": True})
+W.mesh_alert("msg", {"kind": "chan", "text": "!ping", "sender": "DO1GMT", "backlog": False})
+assert calls == ["!ping"], calls
+src = open("mesh.py").read()
+assert 'm["backlog"] = now - _CONNECTED_AT[0] < 120 and (not m.get("sender_ts") or now - m["sender_ts"] > 120)' in src and "_CONNECTED_AT[0] = time.time()" in src
+PY
+(node - "$SRC/web/app.js" "$SRC/web/style.css" <<'JS') && ok "Steckbrief: Telemetrie, Status und Nachbarn als abgesetzte Abschnitte mit Überschrift und Zeit; Public Key gekürzt (15 Zeichen), Kopieren nimmt den ganzen" || bad "Steckbrief-Abschnitte"
+const fs = require('fs'); const [js, css] = [2, 3].map(i => fs.readFileSync(process.argv[i], 'utf8'));
+for (const s of ["${esc(d.pubkey.slice(0, 15))}…</span>", "await copyText(k.dataset.full)", "<h5 class=\"node-sec-h\">📡 ${EN ? 'Telemetry' : 'Telemetrie'} <span class=\"node-sec-t\">", "<h5 class=\"node-sec-h\">📊 Status", "<h5 class=\"node-sec-h\">🕸 "]) if (!js.includes(s)) throw new Error(s);
+if (!css.includes('.node-sec-h {')) throw new Error('css');
+JS
+
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

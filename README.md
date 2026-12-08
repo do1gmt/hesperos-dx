@@ -922,7 +922,7 @@ hour and switches back by itself. Anyone asking over their limit three times wit
 3 h, 6 h, 12 h, 24 h, 1 week, then permanently; 30 days without a block reset the level. Blocked senders are listed
 under *Blocked senders* with *Release*; blocks survive a restart (`data/meshbot_blocks.json`). Blocked senders are
 ignored silently; the block itself is logged; own messages and notice board posts are never answered. It runs on the companion node that is
-already plugged in. In a channel the answer starts with `@[sender] ` (since 1.8.162) – the mention the MeshCore apps use for “reply” – and the signal report then leaves out “pong Name”.
+already plugged in. Messages the node hands over after (re)connecting (older than 2 minutes) are not answered (since 1.8.166). In a channel the answer starts with `@[sender] ` (since 1.8.162) – the mention the MeshCore apps use for “reply” – and the signal report then leaves out “pong Name”.
 
 **To the website** (since 1.8.115): *Send to the website* in the MeshCore card sends what the MeshCore devices
 on the Pi send and receive to the WordPress plugin "DO1GMT LoRa Monitor" (version 0.10.0 or later) – directly, no
