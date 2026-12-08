@@ -879,7 +879,7 @@
   // während eines Scans alle 15 s frisch, sonst alle 60 s; „Nächste Überflüge“ für die Satelliten. Gewählter Reiter
   // bleibt gemerkt. Abgefragt wird nur, solange die Übersicht sichtbar und der Reiter offen ist.
   let ovTab = (() => { try { return localStorage.getItem('ov.passtab') === 'pass' ? 'pass' : 'dec'; } catch (e) { return 'dec'; } })();
-  let ovDecSig = '', ovDecTimer = null, ovTabInit = false;
+  let ovDecSig = null, ovDecTimer = null, ovTabInit = false;      // null: erste Antwort immer zeichnen
   function ovTabSet(t) {
     ovTab = t; try { localStorage.setItem('ov.passtab', t); } catch (e) { /* ohne Speicher */ }
     document.querySelectorAll('#ovTPass [data-ovtab]').forEach(b => { const on = b.dataset.ovtab === t; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); });
@@ -893,7 +893,9 @@
     clearTimeout(ovDecTimer); ovDecTimer = null;
     if (curView !== 'overview' || ovTab !== 'dec') return;
     const busy = lastStatus && (lastStatus.state === 'running' || lastStatus.state === 'queued');
+    let passOn = false;
     if (!document.hidden) {
+      try { passOn = ovPassLive((await api('/api/sat/live')).live); } catch (e) { /* ältere Version oder nichts */ }
       let d; try { d = await api('/api/scan/decodes'); } catch (e) { d = null; }
       if (d) {
         const it = (d.items || []).slice(0, 12), w = $('ovDecWait');
@@ -903,7 +905,27 @@
         if (sig !== ovDecSig) { ovDecSig = sig; $('ovDecList').innerHTML = scanDecHtml(it); }
       }
     }
-    ovDecTimer = setTimeout(ovDecLoad, busy ? 15000 : 60000);
+    ovDecTimer = setTimeout(ovDecLoad, passOn ? 8000 : busy ? 15000 : 60000);
+  }
+  // Satelliten-Überflug (1.8.185): was schon während des Überflugs dekodiert wurde – APRS-Pakete sofort, SSTV als
+  // wachsende Vorschau. Steht oben in „Dekodierungen“, bis eine Stunde nach dem Überflug. Rückgabe: läuft gerade.
+  let ovPassSig = '';
+  function ovPassLive(L) {
+    const box = $('ovPassLive');
+    if (!L || !L.sat) { box.hidden = true; ovPassSig = ''; return false; }
+    const ims = Object.entries(L.images || {}), ev = L.events || [];
+    const sig = [L.active, L.seq, ev.length, ims.map(([, x]) => x.t).join()].join('|');
+    box.hidden = false;
+    if (sig === ovPassSig) return !!L.active;
+    ovPassSig = sig;
+    const when = L.active ? (EN ? 'pass running – decoding live' : 'Überflug läuft – wird live dekodiert')
+      : (EN ? `pass ended ${tfmt(new Date(L.ended * 1000).toISOString(), { date: false })} – the full evaluation follows` : `Überflug vorbei ${tfmt(new Date(L.ended * 1000).toISOString(), { date: false })} – die gründliche Auswertung folgt`);
+    box.innerHTML = `<div class="ovpl-head"><b class="no-i18n">🛰 ${esc(L.sat)}</b> <small class="${L.active ? 'teal' : 'muted'}">${esc(when)}</small></div>`
+      + ims.map(([, x]) => `<div class="ovpl-img"><img src="/api/sat/live/img?f=${encodeURIComponent(x.file)}&v=${Math.round(x.t)}" alt="SSTV" loading="lazy">`
+        + `<small class="muted no-i18n">SSTV ${esc(x.mode || '')} · ${Math.round((x.complete || 0) * 100)} % ${EN ? 'of the lines' : 'der Zeilen'} · ${esc(x.label || '')}</small></div>`).join('')
+      + (ev.length ? `<div class="live-dec-list ovpl-ev">${ev.slice(0, 12).map(e => `<div class="live-dec-ev"><small class="muted">${esc(tfmt(new Date(e.t * 1000).toISOString(), { date: false }))}</small> <b class="px">${esc(e.type)}</b> <span class="no-i18n">${esc(e.text)}</span></div>`).join('')}</div>`
+        : (!ims.length ? `<div class="muted">${EN ? 'Nothing decoded yet.' : 'Noch nichts dekodiert.'}</div>` : ''));
+    return !!L.active;
   }
   async function loadScanDecodes() {
     let d; try { d = await api('/api/scan/decodes'); } catch (e) { return; }

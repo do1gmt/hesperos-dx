@@ -15,6 +15,7 @@ erlaubt sind.
 
 Aufruf:  python3 sstv_decode.py ton.wav [ausgabe_präfix]
 """
+import os
 import sys
 from pathlib import Path
 
@@ -510,7 +511,28 @@ def save_png(img, path):
     Image.fromarray(img).save(str(path))
 
 
+def preview_main(wav, png):
+    """Vorschau während des Überflugs (1.8.185, pass_live): das jüngste Bild aus dem Ton dekodieren, als PNG
+    speichern, eine JSON-Zeile (mode, complete) ausgeben – oder nichts, wenn kein Bild drin ist."""
+    import json
+    import wave as _w
+    with _w.open(wav, "rb") as w:
+        r = w.getframerate()
+        a = np.frombuffer(w.readframes(w.getnframes()), dtype="<i2").astype(np.float32) / 32768.0
+    imgs = decode_all(a, r, min_lines=0.05, auto_offset=True)
+    if not imgs:
+        return
+    im = imgs[-1]
+    tmp = png + ".tmp.png"
+    save_png(im["image"], tmp)
+    os.replace(tmp, png)
+    print(json.dumps({"mode": im.get("mode"), "complete": round(float(im.get("complete") or 0), 3)}))
+
+
 if __name__ == "__main__":
+    if len(sys.argv) == 4 and sys.argv[1] == "--preview":
+        preview_main(sys.argv[2], sys.argv[3])
+        sys.exit(0)
     import soundfile as sf
     a, r = sf.read(sys.argv[1])
     if a.ndim > 1:

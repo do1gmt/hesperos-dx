@@ -39,6 +39,7 @@ from scipy.signal import butter, sosfilt, sosfilt_zi, resample_poly
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import satellites as SAT                                  # noqa: E402
+import pass_live as PL                                    # noqa: E402
 from applog import log as applog                          # noqa: E402
 
 BASE = Path(__file__).resolve().parent.parent
@@ -362,9 +363,13 @@ def signal_stats(pw, step_s=0.1):
 class Channel:
     """Ein Kanal in der gemeinsamen Aufnahme: Mischer mit Doppler, 48 kHz, Auswertung."""
 
-    def __init__(self, sat, tune_hz, tracker, tag):
+    def __init__(self, sat, tune_hz, tracker, tag, live=False):
         self.sat, self.tr = sat, tracker
         self.f0 = float(sat["center_hz"])
+        # 1.8.185: APRS sofort, SSTV als wachsende Vorschau – nur im RAM, die Auswertung danach bleibt wie bisher
+        self.live = PL.PassLive(sat["id"], f"{sat.get('name') or SAT.OBJECTS.get(sat.get('norad')) or sat['id']} {SAT.mhz(self.f0)} MHz",
+                                aprs=bool(sat.get("aprs")), sstv=bool(sat.get("sstv"))) \
+            if live and sat.get("kind") == "fm" and (sat.get("aprs") or sat.get("sstv")) else None
         self.base_off = self.f0 - tune_hz
         # Stufe 1 (960 kS/s): fester Mischer aus einer Tabelle (kein exp je Block), Tiefpass 32 kHz, ÷10
         # Stufe 2 (96 kS/s): Doppler-Mischer, Tiefpass 21 kHz, ÷2 -> 48 kHz. Spart am Pi rund die Hälfte.
@@ -462,6 +467,11 @@ class Channel:
         a24 = resample_poly(d, 1, 2).astype(np.float32)
         self.audf.write(to_i16(a24, AUD_SCALE).tobytes())
         self.aud_n += len(a24)
+        if self.live:
+            try:
+                self.live.feed(a24)
+            except Exception:
+                self.live = None                              # Vorschau darf die Aufnahme nie stören
         # Rauschabstand: Kanalleistung gegen das Rauschen 14–22 kHz daneben
         S_ = np.abs(np.fft.fft(bb[:4096] * np.hanning(4096))) ** 2
         fr = np.abs(np.fft.fftfreq(4096, 1.0 / OUT_RATE))
@@ -590,6 +600,9 @@ class Channel:
                   f"Aktivität ~{rf/1e6:.4f} MHz ({lvl:.0f} dB)")
 
     def close_recording(self):
+        if getattr(self, "live", None):
+            self.live.close()
+            self.live = None
         if self.kind == "linear" and len(self.chunk) >= 100:  # Rest ab 10 s auch auswerten
             self._linear_chunk()
         self.chunk = []
@@ -771,9 +784,13 @@ class ProbeChannel:
     kind = "probe"
     WF_BINS = 400
 
-    def __init__(self, sat, tune_hz, tracker, tag):
+    def __init__(self, sat, tune_hz, tracker, tag, live=False):
         self.sat, self.tr = sat, tracker
         self.f0 = float(sat["center_hz"])
+        # 1.8.185: APRS sofort, SSTV als wachsende Vorschau – nur im RAM, die Auswertung danach bleibt wie bisher
+        self.live = PL.PassLive(sat["id"], f"{sat.get('name') or SAT.OBJECTS.get(sat.get('norad')) or sat['id']} {SAT.mhz(self.f0)} MHz",
+                                aprs=bool(sat.get("aprs")), sstv=bool(sat.get("sstv"))) \
+            if live and sat.get("kind") == "fm" and (sat.get("aprs") or sat.get("sstv")) else None
         self.freqs = sorted({self.f0, *[float(f) for f in sat.get("alt_hz", [])]})
         self.offs = [f - tune_hz for f in self.freqs]
         fr = np.fft.fftshift(np.fft.fftfreq(PROBE_N, 1.0 / PROBE_RATE))
@@ -1055,7 +1072,10 @@ def main():
     RECDIR.mkdir(parents=True, exist_ok=True)
     REPORTS.mkdir(parents=True, exist_ok=True)
     tag = f"{os.getpid()}"
-    channels = [(ProbeChannel if probe else Channel)(c, tune, trackers[c["norad"]], tag) for c in chans]
+    live_on = not a.test or os.environ.get("HSP_PASS_LIVE") == "1"
+    if live_on:
+        PL.begin(name)                                        # Dekodieren schon während des Überflugs (1.8.185)
+    channels = [(ProbeChannel if probe else Channel)(c, tune, trackers[c["norad"]], tag, live=live_on) for c in chans]
     src = Source(tune, cfg, a.test, PROBE_RATE if probe else IN_RATE)
     if getattr(src, "gain", None):
         print(f"   Verstärkung {float(src.gain):g} dB")
@@ -1131,6 +1151,8 @@ def main():
         err = f"Stick {src.restarts}× neu gestartet, {max(0, nblk - nrec) / 10:.0f} s fehlen"
     if err:
         applog("WARN", "satellite", "pass_recording_problem", sat=name, error=err, seconds=round(secs))
+    if live_on:
+        PL.end()                                              # Vorschau: Überflug zu Ende (bleibt zum Anschauen stehen)
     status("running", f"Satellit {name}: Auswertung", 99)
     if not a.test:
         detach()                                              # ab hier ist der Stick frei

@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.8.185 – 2026-12-08
+
+- Satellite passes decoded while they run: APRS packets appear at once (multimon-ng runs along, as in Live), SSTV as a
+  preview that grows every 30 s (decoded in a separate low-priority process, so the recording never waits). Shown on
+  the overview in the tile *Next passes*, tab *Decodes*, at the top – until an hour after the pass. Everything stays in
+  the RAM folder (`pass_live.json`, preview images) – nothing on the SD card. The full evaluation after the pass (hits,
+  images, website) stays as before and gives the final result.
+- `sstv_decode.py --preview WAV PNG` for that preview.
+- Overview, tab *Decodes*: an empty list now shows "Nothing decoded in the last 24 h." instead of a dash.
+- Self-test 235.
+
 ## 1.8.184 – 2026-12-08
 
 - MeshCore node card, *⬇ Request everything*: asked step by step like by hand – status, neighbours, telemetry, owner

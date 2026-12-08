@@ -3957,6 +3957,22 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(hit_sat_info(qs.get("peak_id", 0)))
             if path == "/api/scan/decodes":                  # Dekodierungen aus dem Scan (1.8.169)
                 return self.send_json({"items": scan_decodes()})
+            if path == "/api/sat/live":                       # Dekodieren während des Überflugs (1.8.185), RAM
+                import pass_live as PL
+                st = PL.read() or {}
+                if not st.get("active") and (time.time() - float(st.get("ended") or 0)) > 3600:
+                    st = {}                                   # eine Stunde nach dem Überflug nicht mehr zeigen
+                return self.send_json({"live": st or None})
+            if path == "/api/sat/live/img":                   # Vorschaubild aus dem RAM-Ordner (nur pass_sstv_*.png)
+                import re as _re
+                import pass_live as PL
+                nm = str(qs.get("f", ""))
+                if not _re.fullmatch(r"pass_sstv_[A-Za-z0-9_]+\.png", nm):
+                    return self.send_json({"ok": False, "error": "Nicht gefunden"}, 404)
+                p = Path(PL.STATE).parent / nm
+                if not p.exists():
+                    return self.send_json({"ok": False, "error": "Nicht gefunden"}, 404)
+                return self.send_file(p, cache=False)
             if path == "/api/hits":
                 lf, lt, lr = last_run_window()
                 hits, total = list_hits(qs, with_total=True)

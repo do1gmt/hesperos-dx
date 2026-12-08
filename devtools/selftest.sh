@@ -9273,7 +9273,7 @@ JS
 echo "== 231 Übersicht: Kachel „Nächste Überflüge“ mit Reiter Dekodierungen (1.8.181)"
 (node - "$SRC/web/app.js" "$SRC/web/index.html" "$SRC/web/i18n.js" <<'JS') && ok "Dashboard: Reiter Dekodierungen (Standard) und Nächste Überflüge, gemerkt, Abfrage nur auf der Übersicht (15 s im Scan, sonst 60 s), Klick öffnet den Treffer, Kachel führt zur passenden Karte" || bad "Übersicht Dekodierungen"
 const fs = require('fs'); const [js, html, i18n] = [2, 3, 4].map(i => fs.readFileSync(process.argv[i], 'utf8'));
-for (const s of ["function ovTabSet(t)", "async function ovDecLoad()", "ovDecTimer = setTimeout(ovDecLoad, busy ? 15000 : 60000);", "if (curView !== 'overview' || ovTab !== 'dec') return;",
+for (const s of ["function ovTabSet(t)", "async function ovDecLoad()", "ovDecTimer = setTimeout(ovDecLoad, passOn ? 8000 : busy ? 15000 : 60000);", "if (curView !== 'overview' || ovTab !== 'dec') return;",
   "tile.dataset.ov = t === 'dec' ? 'scan:scan:panel-scandec' : 'scan:sat';", "localStorage.setItem('ov.passtab', t)", "const pk = e.target.closest('#ovDecList [data-peak]');", "$('scanDecList').innerHTML = scanDecHtml(it);"]) if (!js.includes(s)) throw new Error(s);
 for (const s of ['data-ovtab="dec">Dekodierungen</button>', 'data-ovtab="pass">Nächste Überflüge</button>', 'id="ovDecList"', 'id="ovPassBox"']) if (!html.includes(s)) throw new Error(s);
 if (!i18n.includes("'Dekodierungen': 'Decodes'")) throw new Error('i18n');
@@ -9329,6 +9329,41 @@ const fs = require('fs'); const [js, css] = [2, 3].map(i => fs.readFileSync(proc
 for (const s of ["const ASK_STEPS = ['status', 'neighbours', 'telemetry', 'owner'];", "async function nodeAskAll(box, cur, password, msg, pwIn)", "await new Promise(z => setTimeout(z, 4000));",
   "const res = await post('/api/mesh/' + r.q, { key: cur, password: pw });", "if (/Kennwort|Anmeldung/.test(err.message)) {", "ausgelassen – Anmeldung fehlgeschlagen", "try { await nodeAskAll(box, cur, password, msg, pwIn); }"]) if (!js.includes(s)) throw new Error(s);
 if (!css.includes('.node-allprog')) throw new Error('css');
+JS
+
+echo "== 235 Dekodieren während des Überflugs (1.8.185)"
+python3 devtools/sim_pass.py /tmp/hsp_iss.u8 $T0 75 437675000 437550000:sstv:0.3 437800000:tone:0.2 >/dev/null
+HSP_PASS_LIVE=1 HSP_PASS_LIVE_WAIT=120 python3 bin/sat_pass.py --sats iss_sstv70,iss_rpt --test /tmp/hsp_iss.u8 --start $T0 --until $((T0+75)) >/dev/null
+(cd bin && python3 - <<'PY') && ok "SSTV-Vorschau während des Überflugs im RAM-Ordner (Robot 36, vollständig), Überflug als beendet markiert, keine Ton-Zwischendatei übrig" || bad "SSTV-Vorschau beim Überflug"
+from pathlib import Path
+import pass_live as PL
+s = PL.read()
+assert s and s["sat"] == "ISS" and not s["active"] and s["ended"], s
+im = s["images"]["iss_sstv70"]
+assert im["mode"] == "Robot 36" and im["complete"] > 0.8 and im["file"] == "pass_sstv_iss_sstv70.png", im
+d = Path(PL.STATE).parent
+assert (d / im["file"]).stat().st_size > 1000 and not list(d.glob("pass_sstv_*.wav"))
+assert str(d).startswith("/dev/shm") or "data" in str(d)
+PY
+mkdir -p /tmp/hsp_fakemm && printf '#!/bin/sh\ncat > /dev/null &\necho "APRS: DL1ABC>APRS,ARISS:=4930.00N/01035.00E-Hallo"\nwait\n' > /tmp/hsp_fakemm/multimon-ng && chmod +x /tmp/hsp_fakemm/multimon-ng
+(cd bin && PATH="/tmp/hsp_fakemm:$PATH" python3 - <<'PY') && ok "APRS sofort: Paket von multimon-ng landet mit Kanal im Zustand; Bild-Abruf nur für pass_sstv_*.png" || bad "APRS beim Überflug"
+import time, numpy as np
+import pass_live as PL
+PL.begin("ISS")
+p = PL.PassLive("iss_aprs", "ISS 145,825 MHz", aprs=True)
+for _ in range(20):
+    p.feed(np.zeros(2400, np.float32)); time.sleep(0.05)
+time.sleep(0.5); p.close(); PL.end()
+s = PL.read()
+assert s["events"] and s["events"][0]["type"] == "APRS" and "DL1ABC" in s["events"][0]["text"] and s["events"][0]["ch"] == "ISS 145,825 MHz", s
+src = open("webapp.py").read()
+assert 'if path == "/api/sat/live":' in src and 'r"pass_sstv_[A-Za-z0-9_]+\\.png"' in src
+PY
+rm -rf /tmp/hsp_fakemm
+(node - "$SRC/web/app.js" "$SRC/web/index.html" <<'JS') && ok "Dashboard: Überflug oben in „Dekodierungen“ (Vorschaubild, APRS-Pakete), alle 8 s während des Überflugs" || bad "Dashboard Überflug live"
+const fs = require('fs'); const [js, html] = [2, 3].map(i => fs.readFileSync(process.argv[i], 'utf8'));
+for (const s of ["function ovPassLive(L)", "passOn = ovPassLive((await api('/api/sat/live')).live);", "ovDecTimer = setTimeout(ovDecLoad, passOn ? 8000 : busy ? 15000 : 60000);", "/api/sat/live/img?f="]) if (!js.includes(s)) throw new Error(s);
+if (!html.includes('id="ovPassLive"')) throw new Error('html');
 JS
 
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
