@@ -1330,6 +1330,8 @@ tr.sat-never td b { text-decoration: line-through; text-decoration-thickness: 1p
 .telem-grp { display: inline-flex; flex-direction: column; align-items: flex-start; gap: .3rem; }
 .node-telem-pw { display: flex; gap: .4rem; align-items: center; flex-wrap: wrap; }
 .node-telem-pw .nt-pw { width: 12rem; max-width: 100%; }
+.node-login { display: inline-flex; gap: .4rem; align-items: center; flex-wrap: wrap; }   /* angemeldet (1.8.172) */
+.node-owner-t { white-space: pre-wrap; overflow-wrap: anywhere; }
 .node-inline .node-card { margin-top: 0; position: sticky; left: 0; max-width: calc(100vw - 4rem); box-sizing: border-box; }
 .node-inline .kv tbody tr:nth-child(n) > td, .node-inline .kv tbody tr:nth-child(n) > th { background: none; box-shadow: none; }
 .node-inline td { white-space: normal; }

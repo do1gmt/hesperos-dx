@@ -8479,7 +8479,7 @@ assert LD.utility_dial(7_878_100, "usb") is None
 f = W.clean_live_favorites([{"name": "DWD RTTY", "freq_hz": 7646000, "mode": "usb", "dec": "rtty"}, {"name": "x", "freq_hz": 7644500, "mode": "usb"}])
 assert [x["freq_hz"] for x in f] == [7644500, 7644500]
 src = Path("webapp.py").read_text()
-for x in ('if path in ("/api/mesh/telemetry", "/api/mesh/status", "/api/mesh/neighbours"):', 'fix = LDK.utility_dial(freq, mode, _live_dec_kind[0])', 'if data.get("freq_hz") and data.get("direct"):', '"live_retuned"'):
+for x in ('if path in ("/api/mesh/telemetry", "/api/mesh/status", "/api/mesh/neighbours", "/api/mesh/owner", "/api/mesh/all"):', 'fix = LDK.utility_dial(freq, mode, _live_dec_kind[0])', 'if data.get("freq_hz") and data.get("direct"):', '"live_retuned"'):
     assert x in src, x
 assert "_LD.utility_dial(" in Path("migrate_config.py").read_text()
 PY
@@ -8591,6 +8591,7 @@ def sess(reply):
     class S: pass
     s = S(); s.l = L(); s.sent = []; s.handle = lambda f: None
     s._telemetry = lambda n: M.Session._telemetry(s, n); s.contact_keys = lambda: set()
+    s._login = lambda n, pw: M.Session._login(s, n, pw); M._LOGINS.clear()   # 1.8.172: Anmeldung eigene Funktion, gilt 15 min
     def req(p, want, timeout=4):
         s.sent.append(p)
         return b"\x00" if p[0] in (9, 15) else b"\x06\x01" + b"\x00" * 4 + (2000).to_bytes(4, "little")
@@ -8617,6 +8618,7 @@ def req2(p, want, timeout=4):
 s.request = req2
 _t = time.time; _base = [_t()]
 time.time = lambda: _base[0]
+M._LOGINS.clear()
 _fr = s.l.frame
 def fr(t):
     _base[0] += 25                                              # Wartezeit vorspulen
@@ -8626,11 +8628,11 @@ r = M.Session.run_command(s, "telemetry", {"key": "a1b2c3d4e5f0", "password": "g
 time.time = _t
 assert r["ok"] and [p[0] for p in s.sent] == [0x1a, 13, 0x1a, 0x27], (r, [p[0] for p in s.sent])
 assert not M.Session.run_command(s, "telemetry", {"key": "a1b2c3d4e5f0", "password": "x" * 16})["ok"]
-s = sess(0x85); s.contact_keys = lambda: {k}                     # schon Kontakt: nichts eintragen, nichts entfernen
+M._LOGINS.clear(); s = sess(0x85); s.contact_keys = lambda: {k}                     # schon Kontakt: nichts eintragen, nichts entfernen
 r = M.Session.run_command(s, "telemetry", {"key": "a1b2c3d4e5f0", "password": "hello"})
 assert r["ok"] and [p[0] for p in s.sent] == [0x1a, 0x27]
 src = open("webapp.py").read()
-assert 'r = MESH.command(what, timeout=(250 if what == "neighbours" else 50) + (150 if lg else 0), key=key, password=pw)' in src and '"qth": qth, "qth_src": home[2] if home else None' in src
+assert 'r = MESH.command(what, timeout={"neighbours": 250, "all": 400}.get(what, 50) + (150 if lg else 0), key=key, password=pw)' in src and '"qth": qth, "qth_src": home[2] if home else None' in src
 ms = {"self": {"lat": 49.30071, "lon": 10.58963}, "servers": []}
 assert W._bot_home({"my_locator": "JN59nh"}, ms)[2] == "node" and W._bot_home({"my_locator": "JN59nh"}, {"self": {"lat": 0, "lon": 0}})[2] == "grid"
 # „Kommt meist über“ mit Namen (Kürzel F6 passt zu zwei Repeatern: der nähere zum Pi), Route des letzten Adverts
@@ -8651,7 +8653,7 @@ assert "lat" not in str(info["route"])
 PY
 (node - "$SRC/web/app.js" "$SRC/web/i18n.js" <<'JS') && ok "Dashboard: Kennwortfeld unter „Telemetrie abfragen“ erscheint nach einer erfolglosen Abfrage; QTH-Hinweis nennt die Quelle" || bad "Dashboard Standardpasswort"
 const fs = require('fs'); const [js, i18n] = [2, 3].map(i => fs.readFileSync(process.argv[i], 'utf8'));
-for (const s of ["q.addEventListener('input', () => { clearTimeout(timer); card.innerHTML = ''; card._key = null;", "${row('Route', route ? `<span class=\"no-i18n\">${route}</span>` : '')}", "const telemPwBox = (k, need) =>", "telemPw.add(cur); box.querySelector('.telem-btns').insertAdjacentHTML('afterend', telemPwBox(cur));", "await post('/api/mesh/' + q, { key: cur, password });", "data-nc=\"telempw\"", "Rot: dein QTH (${qs})."]) if (!js.includes(s)) throw new Error(s);
+for (const s of ["q.addEventListener('input', () => { clearTimeout(timer); card.innerHTML = ''; card._key = null;", "${row('Route', route ? `<span class=\"no-i18n\">${route}</span>` : '')}", "const telemPwBox = (k, need) =>", "telemPw.add(cur); pwState(box);", "await post('/api/mesh/' + q, { key: cur, password });", "data-nc=\"telempw\"", "Rot: dein QTH (${qs})."]) if (!js.includes(s)) throw new Error(s);
 if (!i18n.includes('"Kennwort abgelehnt": "Password refused"')) throw new Error('i18n');
 JS
 echo "== 212 Update von Hand gefunden: keine Mail/Push; Steckbrief hält die Bildlaufposition, Reiterwechsel schließt ihn, Fokus im Suchfeld, Standardpasswort-Haken (1.8.161)"
@@ -8831,7 +8833,7 @@ h = M.parse_header(bytes([0x11, (2 << 6) | 1]) + bytes.fromhex("b0b0b0") + b"x")
 assert h and h["path"] == ["b0b0b0"], h
 assert M.hop_name("b0b0", (49.3, 10.6)) == ("Nachbar Eins", True) and M.hop_name("a1b2c3", None) == ("Rpt Status", True)
 src = Path("webapp.py").read_text()
-assert 'if path in ("/api/mesh/telemetry", "/api/mesh/status", "/api/mesh/neighbours"):' in src and 'elif cmd == "path_hash":' in src and 'st["mesh_path_hash"] = res["mode"]' in src
+assert 'if path in ("/api/mesh/telemetry", "/api/mesh/status", "/api/mesh/neighbours", "/api/mesh/owner", "/api/mesh/all"):' in src and 'elif cmd == "path_hash":' in src and 'st["mesh_path_hash"] = res["mode"]' in src
 PY
 (node - "$SRC/web/app.js" "$SRC/web/i18n.js" <<'JS') && ok "Dashboard: Knöpfe Status/Nachbarn (nicht beim Companion), gemeinsames Kennwortfeld wiederholt die letzte Abfrage, Status-Tabelle und Nachbarn-Liste im Steckbrief; Auswahl „Kennung im Weg“ mit 1/2/3 Byte" || bad "Dashboard 1.8.165"
 const fs = require('fs'); const [js, i18n] = [2, 3].map(i => fs.readFileSync(process.argv[i], 'utf8'));
@@ -9035,6 +9037,93 @@ PY
 const fs = require('fs'); const [js, html] = [2, 3].map(i => fs.readFileSync(process.argv[i], 'utf8'));
 for (const s of ["function meshKm(n)", "${m.outgoing ? '' : meshKm(m)}", "meshHome = d.home;", "const km = meshKm;"]) if (!js.includes(s)) throw new Error(s);
 if (!html.includes('<th title="Weiterleitungen über Repeater">Hops</th><th>Entfernung</th></tr></thead>\n        <tbody id="meshMsgs">')) throw new Error('html');
+JS
+
+echo "== 224 MeshCore: Eigentümerinfos, einmal anmelden für alle Abfragen, „Alles abfragen“, Rolle Gast/Admin (1.8.172)"
+(cd bin && timeout 60 python3 - <<'PY') && ok "Eigentümer per Befehl 50 Typ 7 (Firmware, Name, Text) gespeichert; Anmeldung gilt 15 min (zweite Abfrage ohne Anmelden), abgelaufen: neu anmelden und noch einmal fragen; „Alles“ mit einer Anmeldung; Rolle aus der Anmeldeantwort; Kennwort nirgends gespeichert" || bad "Eigentümer/Anmeldung"
+import tempfile, time, json, sqlite3
+from pathlib import Path
+import mesh as M
+M.DB = Path(tempfile.mkdtemp()) / "t.db"
+db = M._db(); M.ensure_tables(db); now = time.time()
+k = "c0ffee000001" + "11" * 26
+db.execute("INSERT INTO mesh_node VALUES (?,?,?,?,?,?,?,?)", (k, "Rpt Berg", 2, 49.4, 10.6, 0, M._iso(now), M._iso(now)))
+db.commit(); db.close()
+pre = bytes.fromhex("c0ffee000001"); tag = b"\x05\x06\x07\x08"
+assert M.parse_owner(b"v1.11.0\nRpt Berg\nMax\nTelegram @x\0junk") == {"firmware": "v1.11.0", "name": "Rpt Berg", "owner": "Max\nTelegram @x"}
+assert M.parse_owner(b"v1.9") == {"firmware": "v1.9", "name": "", "owner": ""}
+ok_v7 = bytes([0x85, 0]) + pre + b"\0" * 4 + bytes([0, 2])          # v7: Rechte 0 = Gast
+assert M.login_role(ok_v7) == "guest" and M.login_role(bytes([0x85, 1]) + pre) == "admin" and M.login_role(bytes([0x85, 0]) + pre) == "guest"
+assert M.login_role(bytes([0x85, 0]) + pre + b"\0" * 4 + bytes([3, 2])) == "admin"
+class S: pass
+def sess(script):
+    s = S(); s.sent = []; s.handle = lambda f: None; s.contact_keys = lambda: {k}
+    class L:
+        q = []
+        def frame(l, t): return L.q.pop(0) if L.q else None
+    s.l = L()
+    def req(p, want, timeout=4):
+        s.sent.append(p); L.q.extend(script(p))
+        return b"\x00" if p[0] in (9, 13, 15) else b"\x06\x01" + tag + (1000).to_bytes(4, "little")
+    s.request = req
+    for m in ("_await", "_status", "_neighbours", "_telemetry", "_owner", "_login"):
+        setattr(s, m, getattr(M.Session, m).__get__(s))
+    return s
+own = bytes([0x8C, 0]) + tag + b"v1.11.0\nRpt Berg\nMax Muster"
+def answers(p):
+    if p[0] == 0x1a: return [ok_v7]
+    if p[0] == 0x32 and p[33:34] == b"\x07": return [own]
+    if p[0] == 0x32: return [bytes([0x8C, 0]) + tag + (0).to_bytes(2, "little") + (0).to_bytes(2, "little")]
+    return []
+M._LOGINS.clear()
+s = sess(answers)
+r = M.Session.run_command(s, "owner", {"key": "c0ffee000001", "password": "gast"})
+assert r["ok"] and r["login"] == "ok" and r["role"] == "guest" and r["owner"]["owner"] == "Max Muster", r
+assert [p[0] for p in s.sent] == [0x1a, 0x32] and s.sent[1] == b"\x32" + bytes.fromhex(k) + b"\x07"
+s.sent.clear()                                                   # innerhalb von 15 min: ohne neues Anmelden
+r = M.Session.run_command(s, "owner", {"key": "c0ffee000001", "password": "gast"})
+assert r["ok"] and r["login"] == "ok" and [p[0] for p in s.sent] == [0x32], s.sent
+# abgelaufen gemerkt, Node antwortet nicht mehr: neu anmelden, noch einmal fragen
+M._LOGINS["c0ffee000001"]["time"] = time.time() - 60
+n = [0]
+def answers2(p):
+    if p[0] == 0x32:
+        n[0] += 1
+        return [] if n[0] == 1 else [own]
+    return answers(p)
+s2 = sess(answers2)
+_t = time.time; base = [_t()]; time.time = lambda: base[0]
+_fr = s2.l.frame
+def fr(t):
+    base[0] += 50
+    return _fr(t)
+s2.l.frame = fr
+r = M.Session.run_command(s2, "owner", {"key": "c0ffee000001", "password": "gast"})
+time.time = _t
+assert r["ok"] and [p[0] for p in s2.sent] == [0x32, 0x1a, 0x32], [p[0] for p in s2.sent]
+# alles auf einmal: eine Anmeldung, dann Status, Nachbarn, Telemetrie, Eigentümer
+M._LOGINS.clear()
+s3 = sess(answers)
+time.time = lambda: base[0]
+s3.l.frame = lambda t, f=s3.l.frame: (base.__setitem__(0, base[0] + 50), f(t))[1]
+r = M.Session.run_command(s3, "all", {"key": "c0ffee000001", "password": "gast"})
+time.time = _t
+ops = [(p[0], p[33] if p[0] == 0x32 else None) for p in s3.sent]
+assert ops[0] == (0x1a, None) and (0x1b, None) in ops and (0x27, None) in ops and (0x32, 7) in ops and (0x32, 6) in ops and [o for o in ops if o[0] == 0x1a] == [(0x1a, None)], ops
+assert r["ok"] and r["parts"]["owner"]["ok"] and r["parts"]["neighbours"]["ok"] and not r["parts"]["status"]["ok"] and r["role"] == "guest", r
+d = M.node_detail("c0ffee000001")
+assert d["owner"]["firmware"] == "v1.11.0" and d["owner"]["time"]
+dump = "\n".join(sqlite3.connect(str(M.DB)).iterdump())
+assert "gast" not in dump.replace("Gast", "")
+src = open("webapp.py").read()
+assert '"/api/mesh/owner", "/api/mesh/all"' in src and '"role": r.get("role")' in src
+PY
+(node - "$SRC/web/app.js" "$SRC/web/i18n.js" "$SRC/web/style.css" <<'JS') && ok "Dashboard: Knöpfe Eigentümer und Alles abfragen, Abschnitt Eigentümerinformationen, Kennwort nur in der offenen Karte (box._pw, anderer Node vergisst es), „angemeldet als Gast“ mit „Kennwort vergessen“" || bad "Dashboard 1.8.172"
+const fs = require('fs'); const [js, i18n, css] = [2, 3, 4].map(i => fs.readFileSync(process.argv[i], 'utf8'));
+for (const s of ['data-q="owner"', 'data-q="all"', "function nodeOwner(o)", "${nodeOwner(d.owner)}", "function pwState(box)", "if (box._key !== key) { box._pw = null; box._needPw = false; }",
+  "box._pw = { key: cur, pw: password, role: r.role || 'guest' };", "data-nc=\"logout\"", "'mesh_owner': 'Mesh: Eigentümerinfos abgefragt'", "'mesh_all': 'Mesh: alles abgefragt'"]) if (!js.includes(s)) throw new Error(s);
+if (/localStorage[^\n]*_pw|sessionStorage[^\n]*_pw/.test(js)) throw new Error('Kennwort im Speicher');
+if (!i18n.includes("'Mesh: Eigentümerinfos abgefragt': 'Mesh: owner info requested'") || !css.includes('.node-owner-t')) throw new Error('i18n/css');
 JS
 
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt

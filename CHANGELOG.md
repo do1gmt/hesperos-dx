@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.8.172 – 2026-12-08
+
+- MeshCore node card: owner info of repeaters and room servers (owner's text, firmware, name on the node; binary
+  request type 7, for logged-in users incl. guests) as its own section with the button *👤 Owner*.
+- *⬇ Request everything*: status, neighbours, telemetry and owner one after the other with one login.
+- One login for all requests: the password stays only in the browser while the card is open (never on the Pi);
+  the Pi remembers the login for 15 min in memory and asks without logging in again, logs in once more when the node
+  stops answering. The card shows "logged in as guest/admin" with *Forget password*.
+- Self-test 224.
+
 ## 1.8.171 – 2026-12-08
 
 - MeshCore: messages show the distance of the sender (new column), and adverts without a position of their own take

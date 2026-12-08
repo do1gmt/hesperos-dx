@@ -89,6 +89,9 @@ def parse_secret(text):
 
 
 _CONNECTED_AT = [0.0]                 # Zeitpunkt des letzten Verbindens (1.8.166)
+_LOGINS = {}       # Kennungsanfang → {"time", "role"}: zuletzt angemeldet (1.8.172) – nur im Speicher, nie das Kennwort
+LOGIN_FRESH_S = 900                   # so lange gilt eine Anmeldung am Repeater als noch gültig (dann ohne neues Anmelden fragen)
+LOGIN_ROLES = {0: "guest", 1: "read_only", 2: "read_write", 3: "admin"}
 
 
 def _emit(kind, data):
@@ -500,6 +503,53 @@ class Session:
         store_query(n["key"][:12], "neighbours", {"total": total, "items": out})
         return {"ok": True, "neighbours": out, "total": total}
 
+    def _owner(self, n):
+        """Eigentümerinformationen eines Repeaters/Room-Servers (1.8.172): binäre Anfrage (Befehl 50) Typ 7 – Antwort
+        0x8C mit Firmware-Version, Name und dem Eigentümer-Text (je eine Zeile). Nur für Angemeldete (auch Gäste)
+        und erst ab neuerer Firmware."""
+        r = self.request(b"\x32" + bytes.fromhex(n["key"]) + bytes([7]), (6, 1))
+        if not r or r[0] != 6:
+            return {"ok": False, "error": "Node hat die Anfrage abgelehnt"}
+        tag = r[2:6]
+        f = self._await(r, lambda f: f[0] == 0x8C and len(f) >= 6 and f[2:6] == tag)
+        if f is None:
+            return {"ok": False, "error": "Keine Antwort – Eigentümerinfos gibt der Node nur angemeldeten Nutzern (oder seine Firmware kennt die Abfrage nicht)", "no_answer": True}
+        o = parse_owner(f[6:])
+        store_query(n["key"][:12], "owner", o)
+        return {"ok": True, "owner": o}
+
+    def _login(self, n, pw):
+        """Am Node anmelden (1.8.162, eigene Funktion seit 1.8.172). Rückgabe None (angemeldet, Rolle in _LOGINS)
+        oder ein Fehler-dict. Das Kennwort wird nirgends gespeichert oder protokolliert."""
+        seen, res = [], None
+        for attempt in (1, 2):
+            r = self.request(b"\x1a" + bytes.fromhex(n["key"]) + pw.encode("utf-8"), (6, 1))
+            if not r or r[0] != 6:
+                return {"ok": False, "error": "Anmeldung ließ sich nicht senden"}
+            flood = len(r) > 1 and r[1] == 1
+            est = int.from_bytes(r[6:10], "little") / 1000 if len(r) >= 10 else 10.0
+            want, end = n["key"][:12], time.time() + max(20.0, min(60.0, est + 10))
+            while time.time() < end:
+                f = self.l.frame(end - time.time())
+                if f is None:
+                    break
+                if f[0] in (0x85, 0x86) and len(f) >= 8 and f[2:8].hex() == want:
+                    res = f
+                    break
+                seen.append(f"{f[0]:02x}")
+                self.handle(f)
+            if res is not None or flood or attempt == 2:
+                break
+            # über einen gespeicherten (vielleicht veralteten) Weg gesendet: Weg vergessen, noch einmal als Flood
+            self.request(b"\x0d" + bytes.fromhex(n["key"]), (0, 1))
+        if res is None:
+            return {"ok": False, "error": "Keine Antwort auf die Anmeldung – Kennwort falsch oder Node gerade nicht erreichbar",
+                    "login": "no_answer", "seen": " ".join(sorted(set(seen)))[:60]}
+        if res[0] == 0x86:
+            return {"ok": False, "error": "Kennwort abgelehnt", "login": "refused"}
+        _LOGINS[n["key"][:12]] = {"time": time.time(), "role": login_role(res)}
+        return None
+
     def _trace(self, n):
         """Ist der Node gerade erreichbar? (1.8.167) MeshCore-Trace: ein Paket läuft den angegebenen Weg ab – vom Pi
         über die Repeater zum Node und denselben Weg zurück – und sammelt an jedem Sprung das SNR. Den Weg dorthin
@@ -604,58 +654,57 @@ class Session:
             r = self.request(b"\x20" + bytes([idx]) + bytes(32) + bytes(16), (0, 1))
             self.read_channels()
             return {"ok": ok(r)}
-        if name in ("telemetry", "status", "neighbours"):    # Abfragen bei einem Node (1.8.157, 1.8.165)
+        if name in ("telemetry", "status", "neighbours", "owner", "all"):    # Abfragen bei einem Node (1.8.157, 1.8.165, 1.8.172)
             n = node_row(kw.get("key"))
             if not n or len(n["key"]) != 64:
                 return {"ok": False, "error": "Node unbekannt oder Schlüssel unvollständig"}
-            fn = getattr(self, "_" + name)
             pw = str(kw.get("password") or "")
-            if not pw:
-                return fn(n)
             if len(pw.encode("utf-8")) > 15:
                 return {"ok": False, "error": "Kennwort: höchstens 15 Zeichen"}
-            # 1.8.162: mit dem Kennwort anmelden, das im Steckbrief eingegeben wurde (Repeater geben Telemetrie oft nur
+            parts = QUERY_ALL if name == "all" else (name,)
+            k12 = n["key"][:12]
+            # 1.8.162: mit dem Kennwort anmelden, das im Steckbrief eingegeben wurde (Repeater geben vieles nur
             # angemeldeten Nutzern). Anmelden geht nur an Kontakte des Companions – fehlt der Node dort, wird er dafür
-            # kurz eingetragen und danach wieder entfernt. Das Kennwort wird nirgends gespeichert oder protokolliert.
-            added, seen = False, []
+            # kurz eingetragen und danach wieder entfernt. 1.8.172: eine Anmeldung gilt 15 min – so lange wird ohne
+            # neues Anmelden gefragt; kommt dann keine Antwort, wird mit dem Kennwort neu angemeldet.
+            added, out, login = False, {}, None
             try:
-                if n["key"] not in self.contact_keys():
+                if pw and n["key"] not in self.contact_keys():
                     r = self.request(contact_frame(n), (0, 1))
                     if not r or r[0] != 0:
                         return {"ok": False, "error": "Node ließ sich nicht als Kontakt eintragen (Liste voll?)"}
                     added = True
-                res = None
-                for attempt in (1, 2):
-                    r = self.request(b"\x1a" + bytes.fromhex(n["key"]) + pw.encode("utf-8"), (6, 1))
-                    if not r or r[0] != 6:
-                        return {"ok": False, "error": "Anmeldung ließ sich nicht senden"}
-                    flood = len(r) > 1 and r[1] == 1
-                    est = int.from_bytes(r[6:10], "little") / 1000 if len(r) >= 10 else 10.0
-                    want, end = n["key"][:12], time.time() + max(20.0, min(60.0, est + 10))
-                    while time.time() < end:
-                        f = self.l.frame(end - time.time())
-                        if f is None:
-                            break
-                        if f[0] in (0x85, 0x86) and len(f) >= 8 and f[2:8].hex() == want:
-                            res = f[0]
-                            break
-                        seen.append(f"{f[0]:02x}")
-                        self.handle(f)
-                    if res is not None or flood or attempt == 2:
-                        break
-                    # über einen gespeicherten (vielleicht veralteten) Weg gesendet: Weg vergessen, noch einmal als Flood
-                    self.request(b"\x0d" + bytes.fromhex(n["key"]), (0, 1))
-                if res is None:
-                    return {"ok": False, "error": "Keine Antwort auf die Anmeldung – Kennwort falsch oder Node gerade nicht erreichbar",
-                            "login": "no_answer", "seen": " ".join(sorted(set(seen)))[:60]}
-                if res == 0x86:
-                    return {"ok": False, "error": "Kennwort abgelehnt", "login": "refused"}
-                out = fn(n)
-                out["login"] = "ok"
-                return out
+                fresh = time.time() - (_LOGINS.get(k12) or {}).get("time", 0) < LOGIN_FRESH_S
+                if pw and not fresh:
+                    err = self._login(n, pw)
+                    if err:
+                        return err
+                    login = "ok"
+                for q in parts:
+                    res = getattr(self, "_" + q)(n)
+                    if not res.get("ok") and res.get("no_answer") and pw and login is None:
+                        err = self._login(n, pw)               # Anmeldung abgelaufen: neu anmelden, noch einmal fragen
+                        if err:
+                            return err
+                        login = "ok"
+                        res = getattr(self, "_" + q)(n)
+                    out[q] = res
             finally:
                 if added:
                     self.request(b"\x0f" + bytes.fromhex(n["key"]), (0, 1))
+            if pw and k12 in _LOGINS:                          # angemeldet (eben oder noch gültig)
+                login = "ok"
+            role = (_LOGINS.get(k12) or {}).get("role") if pw else None
+            if name != "all":
+                res = dict(out[name])
+            else:
+                res = {"ok": any(r.get("ok") for r in out.values()), "parts": {q: {"ok": bool(r.get("ok")), "error": r.get("error")} for q, r in out.items()}}
+                if not res["ok"]:
+                    res["error"] = next((r.get("error") for r in out.values() if r.get("error")), "Keine Antwort")
+                    res["no_answer"] = all(r.get("no_answer") for r in out.values())
+            if login:
+                res.update(login=login, role=role)
+            return res
         if name == "trace":                                  # „Ping“ (1.8.167): Trace den Weg hin und zurück
             n = node_row(kw.get("key"))
             if not n or len(n["key"]) != 64:
@@ -1479,7 +1528,7 @@ def node_detail(prefix):
             "telemetry": last_telemetry(key[:12]), "telem_login": telem_login(key[:12]),
             "clock": clock, "history": hist, "per_day": [[d, per_day.get(d, 0)] for d in days],
             "status": last_query(key[:12], "status"), "neighbours": last_query(key[:12], "neighbours"),
-            "trace": last_query(key[:12], "trace")}
+            "trace": last_query(key[:12], "trace"), "owner": last_query(key[:12], "owner")}
 
 
 def _reps(db):
@@ -1705,6 +1754,24 @@ def _hop_guess(h):
     finally:
         db.close()
     return (c[0][1] or None) if len(c) == 1 else None
+
+
+QUERY_ALL = ("status", "neighbours", "telemetry", "owner")      # „Alles abfragen“ (1.8.172)
+
+
+def parse_owner(d):
+    """Antwort auf die Eigentümer-Abfrage (1.8.172): „Firmware\nName\nEigentümer-Text“ (der Text darf selbst Zeilen haben)."""
+    t = bytes(d).split(b"\0", 1)[0].decode("utf-8", "replace")
+    p = t.split("\n", 2)
+    return {"firmware": p[0].strip() if p else "", "name": p[1].strip() if len(p) > 1 else "",
+            "owner": p[2].strip()[:400] if len(p) > 2 else ""}
+
+
+def login_role(f):
+    """Rolle aus PUSH_CODE_LOGIN_SUCCESS (1.8.172): Byte 1 Bit 0 = Admin; ab Companion v7 Byte 12 = Rechte (Bit 0–1 Rolle)."""
+    if len(f) >= 13:
+        return LOGIN_ROLES.get(f[12] & 3, "guest") if not f[1] & 1 else "admin"
+    return "admin" if len(f) > 1 and f[1] & 1 else "guest"
 
 
 def store_query(key12, kind, data):

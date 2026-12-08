@@ -4659,12 +4659,12 @@ class Handler(BaseHTTPRequestHandler):
                 APPLOG.log("INFO" if r.get("ok") else "WARN", "webapp", "mesh_trace", key=key[:8], reached=r.get("reached"),
                            rtt_s=r.get("rtt_s"), error=r.get("error"))
                 return self.send_json(r, 200 if r.get("ok") else 400)
-            if path in ("/api/mesh/telemetry", "/api/mesh/status", "/api/mesh/neighbours"):   # Abfragen (1.8.157, 1.8.165)
+            if path in ("/api/mesh/telemetry", "/api/mesh/status", "/api/mesh/neighbours", "/api/mesh/owner", "/api/mesh/all"):   # Abfragen (1.8.157, 1.8.165, 1.8.172)
                 what = path.rsplit("/", 1)[1]
                 key = str(data.get("key") or "").lower()[:12]
                 pw = str(data.get("password") or "")[:32]     # vorher anmelden (1.8.162) – Kennwort nie gespeichert/protokolliert
                 lg = bool(pw)
-                r = MESH.command(what, timeout=(250 if what == "neighbours" else 50) + (150 if lg else 0), key=key, password=pw)
+                r = MESH.command(what, timeout={"neighbours": 250, "all": 400}.get(what, 50) + (150 if lg else 0), key=key, password=pw)
                 try:                                          # merken, ob der Node ein Kennwort will (1.8.163)
                     if lg and r.get("login") in ("ok", "refused"):
                         MESH.set_telem_login(key, True)
@@ -4677,7 +4677,8 @@ class Handler(BaseHTTPRequestHandler):
                 APPLOG.log("INFO" if r.get("ok") else "WARN", "webapp", "mesh_" + what, key=key[:8], ok=bool(r.get("ok")),
                            **({"values": len(r.get("values") or [])} if what == "telemetry" else {}),
                            **({"count": len(r.get("neighbours") or [])} if what == "neighbours" else {}),
-                           error=r.get("error"), **({"login": r.get("login") or "no", "seen": r.get("seen")} if lg else {}))
+                           **({"parts": ",".join(q for q, x in (r.get("parts") or {}).items() if x.get("ok"))} if what == "all" else {}),
+                           error=r.get("error"), **({"login": r.get("login") or "no", "role": r.get("role"), "seen": r.get("seen")} if lg else {}))
                 return self.send_json(r, 200 if r.get("ok") else 400)
             if path == "/api/mesh/contacts":                  # eigene Kontaktliste / Kontakt am Node (1.8.154)
                 act, key = str(data.get("action") or ""), str(data.get("key") or "").lower()[:12]
