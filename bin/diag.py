@@ -81,6 +81,22 @@ def io_sample(secs=10):
     return "\n".join(lines) + "\n"
 
 
+def journal_top():
+    """Wer schreibt wie viel ins Systemprotokoll (letzte Stunde, je Dienst) – über den Root-Helfer, weil der Benutzer
+    nicht jedes Protokoll lesen darf (1.8.162). Inhalte nur als Muster von systemd/sudo/logind/cron."""
+    helper = "/usr/local/sbin/hesperosdx-sys"
+    if not os.path.exists(helper):
+        return "Root-Helfer fehlt – einmal „Jetzt aktualisieren“ (System → Update), dann geht es.\n"
+    try:
+        r = subprocess.run(["sudo", "-n", helper, "journaltop"], capture_output=True, text=True, timeout=90)
+    except Exception as e:
+        return f"{type(e).__name__}: {e}\n"
+    if r.returncode != 0:
+        return ("Root-Helfer: " + (r.stderr or r.stdout or "verweigert").strip()[:300]
+                + "\n(Ein älterer Helfer kennt „journaltop“ noch nicht – nach dem nächsten Update geht es.)\n")
+    return r.stdout
+
+
 def io_all(secs=20):
     """Schreiblast aller Prozesse, auch der des Systems (journald, NetworkManager …), über den Root-Helfer
     hesperosdx-sys iowho (1.8.159). Nur Programmname und PID, keine Befehlszeilen."""
@@ -261,6 +277,7 @@ def write(fileobj, stream=True):
         add("io.txt", io_sample())                                                    # Schreiblast
         th.join(45)
         add("io_all.txt", ioa.get("t") or "keine Antwort vom Root-Helfer\n")
+        add("journal_top.txt", journal_top())                                         # Systemprotokoll je Dienst (1.8.162)
         try:                                                                          # je Datei, seit Start des Webservers
             import writewatch
             add("io_files.txt", writewatch.report())

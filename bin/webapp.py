@@ -4620,12 +4620,13 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json({"ok": True, "config": c, "state": WPM.status(), "site": bool(WPM.site(read_json(SETTINGS, {})))})
             if path == "/api/mesh/telemetry":                 # Telemetrie eines Nodes abfragen (1.8.157)
                 key = str(data.get("key") or "").lower()[:12]
-                lg = bool(data.get("login"))                  # vorher mit dem Standardpasswort anmelden (1.8.160)
-                r = MESH.command("telemetry", timeout=100 if lg else 50, key=key, login=lg)
+                pw = str(data.get("password") or "")[:32]     # vorher anmelden (1.8.162) – Kennwort nie gespeichert/protokolliert
+                lg = bool(pw)
+                r = MESH.command("telemetry", timeout=200 if lg else 50, key=key, password=pw)
                 for v in r.get("values") or []:
                     v.pop("lat", None); v.pop("lon", None)
                 APPLOG.log("INFO" if r.get("ok") else "WARN", "webapp", "mesh_telemetry", key=key[:8], ok=bool(r.get("ok")),
-                           values=len(r.get("values") or []), error=r.get("error"), **({"login": r.get("login") or "no"} if lg else {}))
+                           values=len(r.get("values") or []), error=r.get("error"), **({"login": r.get("login") or "no", "seen": r.get("seen")} if lg else {}))
                 return self.send_json(r, 200 if r.get("ok") else 400)
             if path == "/api/mesh/contacts":                  # eigene Kontaktliste / Kontakt am Node (1.8.154)
                 act, key = str(data.get("action") or ""), str(data.get("key") or "").lower()[:12]

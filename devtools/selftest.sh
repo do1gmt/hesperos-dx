@@ -8581,7 +8581,7 @@ for (const s of ["nicht ausgewählt", "nur Vorschau", "preview only", "not selec
 for (const s of ["if (e.classList.contains('wait')) waitCheck(e);", "if (b) b.after(meshContactCard);", "meshContactOpen = null; meshContactCard.innerHTML = ''", "contactCardPlace();\n  }"]) if (!js.includes(s)) throw new Error(s);
 JS
 
-(cd bin && timeout 60 python3 - <<'PY') && ok "Telemetrie mit Standardpasswort: Node kurz als Kontakt eintragen, Anmeldung 26 + Schlüssel + „hello“, nach 0x85 Abfrage, danach Kontakt wieder entfernen; abgelehnt (0x86) = klare Meldung; QTH der Karte = Position des eigenen Nodes; „Kommt meist über“ mit Namen, Route des letzten Adverts" || bad "Telemetrie mit Standardpasswort / QTH"
+(cd bin && timeout 60 python3 - <<'PY') && ok "Telemetrie mit Kennwort (seit 1.8.162 eingegeben): Node kurz als Kontakt eintragen, Anmeldung 26 + Schlüssel + Kennwort, ohne Antwort über gespeicherten Weg: Weg vergessen und als Flood wiederholen, nach 0x85 Abfrage, danach Kontakt wieder entfernen; abgelehnt (0x86) = klare Meldung; QTH der Karte = Position des eigenen Nodes; „Kommt meist über“ mit Namen, Route des letzten Adverts" || bad "Telemetrie mit Standardpasswort / QTH"
 import tempfile, time
 from pathlib import Path
 import mesh as M, webapp as W
@@ -8605,18 +8605,40 @@ def sess(reply):
     s.request = req
     return s
 s = sess(0x85)
-r = M.Session.run_command(s, "telemetry", {"key": "a1b2c3d4e5f0", "login": True})
+r = M.Session.run_command(s, "telemetry", {"key": "a1b2c3d4e5f0", "password": "hello"})
 ops = [p[0] for p in s.sent]
 assert r["ok"] and r["login"] == "ok" and len(r["values"]) == 1 and ops == [9, 0x1a, 0x27, 15], (r, ops)
 assert s.sent[1] == b"\x1a" + bytes.fromhex(k) + b"hello" and s.sent[3] == b"\x0f" + bytes.fromhex(k)
 s = sess(0x86)
-r = M.Session.run_command(s, "telemetry", {"key": "a1b2c3d4e5f0", "login": True})
-assert not r["ok"] and r["login"] == "refused" and "Standardpasswort abgelehnt" in r["error"] and [p[0] for p in s.sent] == [9, 0x1a, 15], r
+r = M.Session.run_command(s, "telemetry", {"key": "a1b2c3d4e5f0", "password": "hello"})
+assert not r["ok"] and r["login"] == "refused" and "Kennwort abgelehnt" in r["error"] and [p[0] for p in s.sent] == [9, 0x1a, 15], r
+# über einen gespeicherten Weg gesendet, keine Antwort: Weg vergessen (13), noch einmal als Flood – dann Antwort
+s = sess(0x85); s.contact_keys = lambda: {k}; s.l.q = []; n1 = [0]
+def req2(p, want, timeout=4):
+    s.sent.append(p)
+    if p[0] == 0x1a:
+        n1[0] += 1
+        if n1[0] == 2:
+            s.l.q = [bytes([0x85, 0]) + pre, bytes([0x8B, 0]) + pre + lpp]
+        return b"\x06" + (b"\x00" if n1[0] == 1 else b"\x01") + b"\x00" * 4 + (100).to_bytes(4, "little")
+    return b"\x00" if p[0] in (9, 13, 15) else b"\x06\x01" + b"\x00" * 4 + (2000).to_bytes(4, "little")
+s.request = req2
+_t = time.time; _base = [_t()]
+time.time = lambda: _base[0]
+_fr = s.l.frame
+def fr(t):
+    _base[0] += 25                                              # Wartezeit vorspulen
+    return s.l.q.pop(0) if s.l.q else None
+s.l.frame = fr
+r = M.Session.run_command(s, "telemetry", {"key": "a1b2c3d4e5f0", "password": "geheim"})
+time.time = _t
+assert r["ok"] and [p[0] for p in s.sent] == [0x1a, 13, 0x1a, 0x27], (r, [p[0] for p in s.sent])
+assert not M.Session.run_command(s, "telemetry", {"key": "a1b2c3d4e5f0", "password": "x" * 16})["ok"]
 s = sess(0x85); s.contact_keys = lambda: {k}                     # schon Kontakt: nichts eintragen, nichts entfernen
-r = M.Session.run_command(s, "telemetry", {"key": "a1b2c3d4e5f0", "login": True})
+r = M.Session.run_command(s, "telemetry", {"key": "a1b2c3d4e5f0", "password": "hello"})
 assert r["ok"] and [p[0] for p in s.sent] == [0x1a, 0x27]
 src = open("webapp.py").read()
-assert 'r = MESH.command("telemetry", timeout=100 if lg else 50, key=key, login=lg)' in src and '"qth": qth, "qth_src": home[2] if home else None' in src
+assert 'r = MESH.command("telemetry", timeout=200 if lg else 50, key=key, password=pw)' in src and '"qth": qth, "qth_src": home[2] if home else None' in src
 ms = {"self": {"lat": 49.30071, "lon": 10.58963}, "servers": []}
 assert W._bot_home({"my_locator": "JN59nh"}, ms)[2] == "node" and W._bot_home({"my_locator": "JN59nh"}, {"self": {"lat": 0, "lon": 0}})[2] == "grid"
 # „Kommt meist über“ mit Namen (Kürzel F6 passt zu zwei Repeatern: der nähere zum Pi), Route des letzten Adverts
@@ -8635,10 +8657,10 @@ assert info["adverts"]["via"][0]["name"] == "Rpt Nah" and info["adverts"]["via"]
 assert [x["name"] for x in info["route"]] == ["Rpt Mitte", "Rpt Nah"] and info["route"][0]["sure"] and not info["route"][1]["sure"], info["route"]
 assert "lat" not in str(info["route"])
 PY
-(node - "$SRC/web/app.js" "$SRC/web/i18n.js" <<'JS') && ok "Dashboard: Haken „Telemetrie mit Standardpasswort abfragen“ erscheint nach einer erfolglosen Abfrage; QTH-Hinweis nennt die Quelle" || bad "Dashboard Standardpasswort"
+(node - "$SRC/web/app.js" "$SRC/web/i18n.js" <<'JS') && ok "Dashboard: Kennwortfeld unter „Telemetrie abfragen“ erscheint nach einer erfolglosen Abfrage; QTH-Hinweis nennt die Quelle" || bad "Dashboard Standardpasswort"
 const fs = require('fs'); const [js, i18n] = [2, 3].map(i => fs.readFileSync(process.argv[i], 'utf8'));
-for (const s of ["q.addEventListener('input', () => { clearTimeout(timer); card.innerHTML = ''; card._key = null;", "${row('Route', route ? `<span class=\"no-i18n\">${route}</span>` : '')}", "const telemPwBox = k =>", "telemPw.set(cur, false); b.insertAdjacentHTML('afterend', telemPwBox(cur));", "post('/api/mesh/telemetry', { key: cur, login })", "Rot: dein QTH (${qs})."]) if (!js.includes(s)) throw new Error(s);
-if (!i18n.includes('"Standardpasswort abgelehnt – der Node hat ein eigenes Passwort"')) throw new Error('i18n');
+for (const s of ["q.addEventListener('input', () => { clearTimeout(timer); card.innerHTML = ''; card._key = null;", "${row('Route', route ? `<span class=\"no-i18n\">${route}</span>` : '')}", "const telemPwBox = k =>", "telemPw.add(cur); b.insertAdjacentHTML('afterend', telemPwBox(cur));", "post('/api/mesh/telemetry', { key: cur, password })", "data-nc=\"telempw\"", "Rot: dein QTH (${qs})."]) if (!js.includes(s)) throw new Error(s);
+if (!i18n.includes('"Kennwort abgelehnt": "Password refused"')) throw new Error('i18n');
 JS
 echo "== 212 Update von Hand gefunden: keine Mail/Push; Steckbrief hält die Bildlaufposition, Reiterwechsel schließt ihn, Fokus im Suchfeld, Standardpasswort-Haken (1.8.161)"
 (cd bin && python3 - <<'PY') && ok "„Auf neue Version prüfen“: gefundene Version als selbst gesehen vermerkt – Hinweis im Dashboard ja, Mail/Push nein; die automatische Prüfung meldet wie bisher" || bad "Update-Meldung nach Prüfung von Hand"
@@ -8669,10 +8691,42 @@ HK.UPDATE_CACHE.write_text(json.dumps({"latest": "9.9.9", "checked": time.time()
 H.check_update({}); assert calls[-1] == ("update_available", True), calls
 assert 'by_hand=qs.get("check") == "1")' in Path("webapp.py").read_text()
 PY
-(node - "$SRC/web/app.js" <<'JS') && ok "Steckbrief unter der Zeile: beim Neuaufbau sofort wieder eingehängt, Bildlaufposition bleibt (kein Hochhüpfen); Reiterwechsel schließt offene Steckbriefe; Suche-Reiter setzt den Fokus ins Suchfeld; Standardpasswort-Haken unter dem Knopf mit „hello“" || bad "Steckbrief: Hüpfen/Reiterwechsel"
+(node - "$SRC/web/app.js" <<'JS') && ok "Steckbrief unter der Zeile: beim Neuaufbau sofort wieder eingehängt, Bildlaufposition bleibt (kein Hochhüpfen); Reiterwechsel schließt offene Steckbriefe; Suche-Reiter setzt den Fokus ins Suchfeld; Platz unter dem Knopf für das Kennwortfeld" || bad "Steckbrief: Hüpfen/Reiterwechsel"
 const js = require('fs').readFileSync(process.argv[2], 'utf8');
-for (const s of ["<span class=\"telem-grp\"><button type=\"button\" class=\"btn btn-small\" data-nc=\"telem\">", "Telemetrie mit Standardpasswort <code>hello</code> abfragen", "if (tab === 'find') setTimeout(() => { const q = document.querySelector('#meshFinder .mf-q');", "if (t === 'find') setTimeout(() => { const q = el.querySelector('.mf-q');", "if (Math.abs(window.scrollY - y) > 1) window.scrollTo(window.scrollX, y);", "tb: tr.parentElement };", "e.target.closest('[data-meshtab], [data-svtab]')) return;\n    inlineClose();"]) if (!js.includes(s)) throw new Error(s);
+for (const s of ["<span class=\"telem-grp\"><button type=\"button\" class=\"btn btn-small\" data-nc=\"telem\">", "if (tab === 'find') setTimeout(() => { const q = document.querySelector('#meshFinder .mf-q');", "if (t === 'find') setTimeout(() => { const q = el.querySelector('.mf-q');", "if (Math.abs(window.scrollY - y) > 1) window.scrollTo(window.scrollX, y);", "tb: tr.parentElement };", "e.target.closest('[data-meshtab], [data-svtab]')) return;\n    inlineClose();"]) if (!js.includes(s)) throw new Error(s);
 if (js.includes("x.closest('tr') && x.offsetParent !== null")) throw new Error('alte Suche über die ganze Seite');
+JS
+
+echo "== 213 Systemprotokoll je Dienst in der Diagnose, Bot antwortet im Kanal mit @[Name], Listen ohne Hüpfen (1.8.162)"
+mkdir -p /tmp/hsp_fj && cat > /tmp/hsp_fj/journalctl <<'SH'
+#!/bin/bash
+if [ "$1" = "--disk-usage" ]; then echo "Archived and active journals take up 64.0M in the file system."; exit 0; fi
+for i in $(seq 1 30); do echo '{"SYSLOG_IDENTIFIER":"sudo","_SYSTEMD_UNIT":"hesperosdx-web.service","MESSAGE":"pam_unix(sudo:session): session opened for user root(uid=0) by (uid=1000)"}'; done
+for i in $(seq 1 5); do echo '{"SYSLOG_IDENTIFIER":"systemd","_SYSTEMD_UNIT":"init.scope","MESSAGE":"Started session-'$i'.scope - Session '$i' of User x."}'; done
+echo '{"SYSLOG_IDENTIFIER":"NetworkManager","_SYSTEMD_UNIT":"NetworkManager.service","MESSAGE":"geheim WLAN-Name Fritz 192.168.1.2"}'
+SH
+chmod +x /tmp/hsp_fj/journalctl
+OUTJ="$(PATH=/tmp/hsp_fj:$PATH bash "$SRC/share/root/hesperosdx-sys" journaltop)"; rm -rf /tmp/hsp_fj
+(echo "$OUTJ" | grep -q '^     30        5  sudo (hesperosdx-web.service)$' && echo "$OUTJ" | grep -q 'systemd: Started session-#.scope - Session # of User x.' \
+  && ! echo "$OUTJ" | grep -q 'geheim\|192.168' && echo "$OUTJ" | grep -q '^      1        0  NetworkManager$' \
+  && grep -q 'add("journal_top.txt", journal_top())' "$SRC/bin/diag.py" && (cd bin && python3 -c "import diag; t = diag.journal_top(); assert 'Root-Helfer' in t or 'Letzte Stunde' in t, t")) \
+  && ok "Diagnose: Systemprotokoll je Dienst (Zeilen, KB, letzte Stunde) über den Root-Helfer; Inhalte nur als Muster von systemd/sudo/logind/cron, andere nie" || bad "Systemprotokoll je Dienst"
+(cd bin && python3 - <<'PY') && ok "Antwortbot im Kanal: vorn „@[Absender] “ wie der Antworten-Knopf der Apps, „pong Name“ entfällt; Direktnachrichten wie bisher; ohne Namen unverändert" || bad "Antwortbot @[Name]"
+import meshbot as MB
+assert MB.mention("pong DL1ABC · SNR +6,5 dB · 1 Sprung", "DL1ABC") == "@[DL1ABC] SNR +6,5 dB · 1 Sprung"
+assert MB.mention("JN59nh · 869,618 · !ping !wx", "DL1ABC") == "@[DL1ABC] JN59nh · 869,618 · !ping !wx"
+assert MB.mention("pong · SNR +1 dB", "?a1b2") == "pong · SNR +1 dB" and MB.mention("x", "") == "x" and MB.mention("x", "a[b]") == "x"
+sent = []
+st = {"mesh_bot": {"enabled": True, "where": "dm_channel", "channels": ["#test"], "commands": ["ping"], "bare": False}}
+for kind, extra in (("chan", {"channel": 2}), ("dm", {"sender_key": "aa" * 32})):
+    msg = dict({"kind": kind, "text": "!ping", "sender": "DL9XYZ", "snr": 4.0, "hops": 1, "rx": {"snr": 4.0, "rssi": -90, "hops": 1}}, **extra)
+    MB.handle(msg, st, {"2": "#test"}, {"grid": "JN59"}, lambda m: (sent.append(m), {"ok": True})[1], me="Bot")
+assert sent and sent[0]["text"].startswith("@[DL9XYZ] SNR") and "pong" not in sent[0]["text"], sent
+assert len(sent) == 2 and sent[1]["text"].startswith("pong DL9XYZ"), sent
+PY
+(node - "$SRC/web/app.js" <<'JS') && ok "Liste mit offenem Steckbrief: Neuaufbau tauscht nur geänderte Zeilen, der Steckbrief bleibt stehen (kein Hüpfen); andere Seite = Steckbrief zu" || bad "Listen ohne Hüpfen"
+const js = require('fs').readFileSync(process.argv[2], 'utf8');
+for (const s of ["function guardRows(tb)", "if (old[i].outerHTML !== neu[i].outerHTML) old[i].replaceWith(neu[i]);", "if (!tr) inlineClose(); else if (meshInline.row.previousElementSibling !== tr) tr.after(meshInline.row);", "guardRows(tr.parentElement);"]) if (!js.includes(s)) throw new Error(s);
 JS
 
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt

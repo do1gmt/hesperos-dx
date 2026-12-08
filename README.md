@@ -610,7 +610,8 @@ Satellites*. The diagnostics download (*System → Services*) contains `io.txt`:
 per Hesperos DX process, and whether `/tmp` lives in RAM or on the card. Since 1.8.159 `io_all.txt` adds the
 same for **all** processes of the system (journald, NetworkManager, …) via the root helper – what they wrote in
 10 seconds (measured at the same time as `io.txt`) and since they started (≈ per day); only program name and PID, no command lines. It needs the helper
-from 1.8.159 (installed by the update).
+from 1.8.159 (installed by the update). `journal_top.txt` (since 1.8.162) shows which programs write how much
+into the system journal in the last hour – message texts only as masked patterns from systemd, sudo, logind and cron.
 
 ### Swap
 
@@ -887,7 +888,7 @@ and restarts the server.
 
 **Node search** (since 1.8.154): the tab *🔍 Search* in the companion and room server blocks finds a node by name or
 key and shows everything the Pi knows about it (distance, first/last heard, adverts, SNR/RSSI, hops, usual repeater,
-earlier names, its messages, a block by the answer bot); its telemetry can be requested on demand – if that brings nothing, a tick lets Hesperos log in with the MeshCore default guest password (`hello`) first (a node that is not a contact of the companion is added for the login and removed again). "Heard via" names the repeater (a short key that fits several repeaters is resolved to the one nearest the Pi, marked "?"), and "Route" shows the whole path of the last advert. The map in the card shows your QTH at the position your companion node announces (or a room server on the Pi), the locator centre only if no position is set. It can be added to *my contacts* (a list in Hesperos with a
+earlier names, its messages, a block by the answer bot); its telemetry can be requested on demand – if that brings nothing, a password field appears below the button: Hesperos logs in to the node with it first and then asks (since 1.8.162; a node that is not a contact of the companion is added for the login and removed again; if the login went out over a stored route and got no answer, the route is forgotten and the login repeated as flood; the password is never stored or logged). "Heard via" names the repeater (a short key that fits several repeaters is resolved to the one nearest the Pi, marked "?"), and "Route" shows the whole path of the last advert. The map in the card shows your QTH at the position your companion node announces (or a room server on the Pi), the locator centre only if no position is set. It can be added to *my contacts* (a list in Hesperos with a
 note), saved as a contact on the companion node, messaged directly, put on the watchlist or shown on a map inside the card –
 optionally with its radio route (the path of its last or last 5 adverts via the repeaters; hops whose short key
 fits several repeaters are resolved geographically and drawn dashed). Node names in the lists
@@ -918,7 +919,7 @@ hour and switches back by itself. Anyone asking over their limit three times wit
 3 h, 6 h, 12 h, 24 h, 1 week, then permanently; 30 days without a block reset the level. Blocked senders are listed
 under *Blocked senders* with *Release*; blocks survive a restart (`data/meshbot_blocks.json`). Blocked senders are
 ignored silently; the block itself is logged; own messages and notice board posts are never answered. It runs on the companion node that is
-already plugged in.
+already plugged in. In a channel the answer starts with `@[sender] ` (since 1.8.162) – the mention the MeshCore apps use for “reply” – and the signal report then leaves out “pong Name”.
 
 **To the website** (since 1.8.115): *Send to the website* in the MeshCore card sends what the MeshCore devices
 on the Pi send and receive to the WordPress plugin "DO1GMT LoRa Monitor" (version 0.10.0 or later) – directly, no

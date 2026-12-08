@@ -7,6 +7,7 @@
 #   hesperosdx-sys upgrade   Update als eigener systemd-Lauf starten (übersteht einen Neustart des Dashboards)
 #   hesperosdx-sys run       (vom systemd-Lauf) Platz prüfen, dpkg reparieren, full-upgrade, autoremove, clean
 #   hesperosdx-sys iowho [s] (Diagnose, nur lesen) wer schreibt auf die Karte – alle Prozesse, nur Name und PID
+#   hesperosdx-sys journaltop (Diagnose, nur lesen) wer schreibt wie viel ins Systemprotokoll (letzte Stunde)
 #
 # Zustand für das Dashboard (für alle lesbar): /run/hesperosdx-sysupgrade.json, Ablauf: /var/log/hesperosdx-sysupgrade.log
 # Nie automatisch: gestartet wird nur auf Knopfdruck im Dashboard. Konfigurationsdateien, die man selbst geändert
@@ -150,7 +151,42 @@ for perday, tot, age, comm, pid in sorted(rows, reverse=True)[:25]:
     print(f"{tot / 1048576:10.1f} {perday / 1048576:9.1f} {age / 3600:9.1f}  {comm:<18} {pid}")
 PY
     ;;
+  journaltop)
+    # Wer schreibt wie viel ins Systemprotokoll? (1.8.162, nur lesen) – Zeilen und Bytes je Dienst in der letzten
+    # Stunde. Inhalte nur von systemd/sudo/logind/cron, und dort Ziffern und Kennungen unkenntlich (Muster, keine Daten).
+    python3 - <<'PY'
+import collections, json, re, subprocess
+r = subprocess.run(["journalctl", "--since", "-1h", "-o", "json", "--no-pager",
+                    "--output-fields=_SYSTEMD_UNIT,SYSLOG_IDENTIFIER,_COMM,MESSAGE"], capture_output=True, text=True, timeout=60)
+cnt, size, pat = collections.Counter(), collections.Counter(), collections.Counter()
+SHOW = {"systemd", "sudo", "systemd-logind", "CRON", "cron", "(sd-pam)"}
+for line in r.stdout.splitlines():
+    try:
+        e = json.loads(line)
+    except ValueError:
+        continue
+    who = e.get("SYSLOG_IDENTIFIER") or e.get("_COMM") or "?"
+    unit = e.get("_SYSTEMD_UNIT") or ""
+    m = e.get("MESSAGE") or ""
+    m = m if isinstance(m, str) else "<binär>"
+    key = f"{who} ({unit})" if unit and unit != who + ".service" else who
+    cnt[key] += 1
+    size[key] += len(line)
+    if who in SHOW:
+        pat[(who, re.sub(r"[0-9a-f]{6,}|\d+", "#", m)[:90])] += 1
+tot = sum(size.values())
+print(f"Letzte Stunde: {sum(cnt.values())} Zeilen, {tot / 1024:.0f} KB (≈ {tot * 24 / 2**20:.0f} MB/Tag, ohne Verwaltung)\n")
+print("Zeilen · KB · Programm (Dienst):")
+for k, n in cnt.most_common(25):
+    print(f"{n:7d} {size[k] / 1024:8.0f}  {k}")
+print("\nHäufigste Meldungen von systemd/sudo/logind/cron (Zahlen als #):")
+for (w, m), n in pat.most_common(15):
+    print(f"{n:7d}  {w}: {m}")
+PY
+    echo; journalctl --disk-usage 2>/dev/null
+    ls -l --time-style=+%m-%d_%H:%M /var/log/journal/*/ 2>/dev/null | tail -n 12
+    ;;
   *)
-    echo "Aufruf: hesperosdx-sys check|upgrade|iowho [Sekunden]" >&2; exit 2
+    echo "Aufruf: hesperosdx-sys check|upgrade|iowho [Sekunden]|journaltop" >&2; exit 2
     ;;
 esac

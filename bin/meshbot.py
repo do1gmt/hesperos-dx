@@ -318,6 +318,19 @@ def _hm(t):
     return time.strftime("%H:%M", time.gmtime(t)) + "z"
 
 
+def mention(text, sender):
+    """Antwort im Kanal als Antwort an den Absender (1.8.162): vorn „@[Name] “ – so markieren auch die MeshCore-Apps
+    eine Antwort (der Erwähnte bekommt sie hervorgehoben). Das „pong Name“ des Signalberichts fällt dann weg, der
+    Platz bleibt für den Bericht. Ohne bekannten Namen bleibt der Text, wie er ist."""
+    name = str(sender or "").strip()
+    if not name or name.startswith("?") or any(c in name for c in "[]"):
+        return text
+    first, sep, rest = text.partition(" · ")
+    if first.split(" ")[0] == "pong" and sep:
+        text = rest
+    return f"@[{name}] {text}"
+
+
 def ping_text(msg, p, en=False, now=None, grid="", km=None):
     """Signalbericht (1.8.103, 1.8.153 gekürzt): SNR, RSSI, Entfernung zum Absender (oder „Position fehlt“), Zahl der
     Sprünge (ohne die Repeater-Kette), Locator des Pi, Wegart, Laufzeit, Empfangszeit. Das Wichtigste zuerst –
@@ -496,6 +509,8 @@ def handle(msg, settings, channels, providers, send, log=None, limit_dm=150, lim
         if log:
             log("WARN", "mesh", "mesh_bot_failed", cmd=cmd, error=f"{type(e).__name__}: {e}")
         return None
+    if "to" not in target:
+        text = mention(text, msg.get("sender"))
     limit = limit_dm if "to" in target else limit_chan - len(me.encode("utf-8")) - 2
     # Hilfe darf zwei Nachrichten brauchen; alles andere bleibt eine (hinten gekürzt – Wichtiges steht vorn)
     texts = split(text, limit) if cmd == "help" else [fit(text, limit)]

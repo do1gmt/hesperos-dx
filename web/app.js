@@ -3822,10 +3822,12 @@
     return `<div class="node-telem"><b>${EN ? 'Telemetry' : 'Telemetrie'}</b> <small class="muted">${tfmt(t.time, { date: true, year: true })}</small>
       <table class="kv"><tbody>${t.values.map(v => `<tr><th>${esc((TELEM[v.type] || [v.type, v.type])[EN ? 1 : 0])}${v.ch > 1 ? ` <small class="muted">(${EN ? 'ch.' : 'Kanal'} ${v.ch})</small>` : ''}</th><td>${esc(val(v))}</td></tr>`).join('')}</tbody></table></div>`;
   }
-  // „Telemetrie mit Standardpasswort abfragen“ (1.8.160): erscheint, sobald eine Abfrage ohne Anmeldung nichts brachte
-  const telemPw = new Map();                                   // Schlüssel -> Haken gesetzt?
-  // Haken direkt unter dem Knopf, mit dem Passwort dazu (1.8.161) – „hello“ ist das Standard-Gastpasswort von MeshCore
-  const telemPwBox = k => telemPw.has(k) ? `<label class="check node-telem-pw"><input type="checkbox" class="nt-pw"${telemPw.get(k) ? ' checked' : ''}> <span>${EN ? 'Request telemetry with the default password <code>hello</code>' : 'Telemetrie mit Standardpasswort <code>hello</code> abfragen'}</span></label>` : '';
+  // Kennwortfeld unter „Telemetrie abfragen“ (1.8.162): erscheint, sobald eine Abfrage ohne Anmeldung nichts brachte –
+  // viele Repeater geben Telemetrie nur angemeldeten Nutzern. Das Kennwort bleibt nur im Feld (nicht gespeichert).
+  const telemPw = new Set();                                   // Schlüssel, bei denen das Feld offen ist
+  const telemPwBox = k => telemPw.has(k) ? `<span class="node-telem-pw"><input type="password" class="nt-pw" maxlength="15" autocomplete="off"
+      placeholder="${EN ? 'password of the node' : 'Kennwort des Nodes'}" aria-label="${EN ? 'password of the node' : 'Kennwort des Nodes'}">
+      <button type="button" class="btn btn-small" data-nc="telempw">${EN ? 'Log in and request' : 'Anmelden und abfragen'}</button></span>` : '';
   function nodeCard(d) {
     const a = d.adverts || {}, m = d.messages || {}, c = d.contact;
     const row = (k, v) => v === '' || v == null ? '' : `<tr><th>${k}</th><td>${v}</td></tr>`;
@@ -3902,7 +3904,6 @@
     box.dataset.bound = '1';
     box.addEventListener('change', async e => {
       const cur = box._key;
-      if (e.target.classList.contains('nt-pw')) { telemPw.set(cur, e.target.checked); return; }
       if (e.target.matches('.nm-route, .nm-n')) {                  // Funkroute in der Karte im Steckbrief
         const w = box.querySelector('.node-mapwrap');
         nodeMap(w.querySelector('.node-map'), cur, w.querySelector('.nm-route').checked ? Number(w.querySelector('.nm-n').value) : 0); return;
@@ -3911,6 +3912,7 @@
       try { await post('/api/mesh/contacts', { action: 'note', key: cur, note: e.target.value }); note(box.querySelector('.node-msg'), EN ? '✓ note saved' : '✓ Notiz gespeichert'); }
       catch (err) { note(box.querySelector('.node-msg'), 'Fehler: ' + I18N.t(err.message), true); }
     });
+    box.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.classList.contains('nt-pw')) { e.preventDefault(); const b = box.querySelector('[data-nc="telempw"]'); if (b) b.click(); } });
     box.addEventListener('click', async e => {
       const b = e.target.closest('[data-nc]'), cur = box._key; if (!b || !cur) return;
       const msg = box.querySelector('.node-msg'), d = nodeInfoCache.get(cur) && nodeInfoCache.get(cur).d;
@@ -3921,19 +3923,20 @@
           if (!w.hidden) { await nodeMap(w.querySelector('.node-map'), cur, w.querySelector('.nm-route').checked ? Number(w.querySelector('.nm-n').value) : 0); w.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
           return;
         }
-        if (b.dataset.nc === 'telem') {                            // nur den Telemetrie-Teil auffrischen
+        if (b.dataset.nc === 'telem' || b.dataset.nc === 'telempw') {   // nur den Telemetrie-Teil auffrischen
+          const pwIn = box.querySelector('.nt-pw'), password = b.dataset.nc === 'telempw' && pwIn ? pwIn.value : '';
+          if (b.dataset.nc === 'telempw' && !password) { pwIn.focus(); note(msg, EN ? 'Enter the password first.' : 'Erst das Kennwort eingeben.', true); return; }
           b.disabled = true; msg.classList.add('wait');
-          note(msg, EN ? 'asking the node – up to 40 s …' : 'frage den Node an – bis zu 40 s …');
-          const pw = box.querySelector('.nt-pw'), login = !!(pw && pw.checked);
-          if (login) note(msg, EN ? 'logging in with the default password, then asking – up to 80 s …' : 'melde mit dem Standardpasswort an, dann Abfrage – bis zu 80 s …');
+          note(msg, password ? (EN ? 'logging in, then asking – up to 2 min …' : 'melde an, dann Abfrage – bis zu 2 min …') : (EN ? 'asking the node – up to 40 s …' : 'frage den Node an – bis zu 40 s …'));
           try {
-            await post('/api/mesh/telemetry', { key: cur, login });
+            await post('/api/mesh/telemetry', { key: cur, password });
             nodeInfoCache.delete(cur); const nd = await nodeInfo(cur);
             const t = box.querySelector('.node-telem'); if (t) t.outerHTML = nodeTelem(nd.telemetry);
+            if (pwIn) pwIn.value = '';
             b.disabled = false; msg.classList.remove('wait'); note(msg, EN ? '✓ telemetry received' : '✓ Telemetrie empfangen');
           } catch (err) {
             b.disabled = false; msg.classList.remove('wait'); note(msg, I18N.t(err.message), true);
-            if (!login && !box.querySelector('.nt-pw')) { telemPw.set(cur, false); b.insertAdjacentHTML('afterend', telemPwBox(cur)); }
+            if (!password && !pwIn) { telemPw.add(cur); b.insertAdjacentHTML('afterend', telemPwBox(cur)); box.querySelector('.nt-pw').focus(); }
           }
           return;
         }
@@ -4010,6 +4013,32 @@
   // Noch einmal klicken schließt ihn. Baut sich die Tabelle neu auf (alle paar Sekunden), wandert er mit.
   let meshInline = null;                                       // { row, key, nk, nn }
   function inlineClose() { if (meshInline) { meshInline.row.remove(); meshInline = null; } }
+  // Neuaufbau einer Liste mit offenem Steckbrief (1.8.162): nicht die ganze Tabelle ersetzen (dabei verschwand der
+  // Steckbrief kurz, die Seite wurde kürzer und hüpfte hoch), sondern Zeile für Zeile nur die geänderten tauschen.
+  // Der Steckbrief bleibt dabei die ganze Zeit stehen; gilt für alle Listen, auch künftige (gilt je Tabelle ab dem
+  // ersten Aufklappen dort). Ist die Zeile des Nodes nicht mehr da (anders geblättert), schließt er sich.
+  const IH = Object.getOwnPropertyDescriptor(Element.prototype, 'innerHTML');
+  function guardRows(tb) {
+    if (tb._rowsGuard) return; tb._rowsGuard = true;
+    Object.defineProperty(tb, 'innerHTML', {
+      configurable: true,
+      get() { return IH.get.call(tb); },
+      set(v) {
+        if (!meshInline || meshInline.tb !== tb || !meshInline.row.isConnected) { IH.set.call(tb, v); return; }
+        const y = window.scrollY, tpl = document.createElement('tbody'); IH.set.call(tpl, v);
+        const old = [...tb.children].filter(r => r !== meshInline.row), neu = [...tpl.children];
+        for (let i = 0; i < neu.length; i++) {
+          if (i < old.length) { if (old[i].outerHTML !== neu[i].outerHTML) old[i].replaceWith(neu[i]); }
+          else tb.appendChild(neu[i]);
+        }
+        old.slice(neu.length).forEach(r => r.remove());
+        const sel = meshInline.nk ? `.mesh-nn[data-nk="${CSS.escape(meshInline.nk)}"]` : `.mesh-nn[data-nn="${CSS.escape(meshInline.nn)}"]`;
+        const a = tb.querySelector(sel), tr = a && a.closest('tr');
+        if (!tr) inlineClose(); else if (meshInline.row.previousElementSibling !== tr) tr.after(meshInline.row);
+        if (Math.abs(window.scrollY - y) > 1) window.scrollTo(window.scrollX, y);
+      }
+    });
+  }
   document.addEventListener('click', async e => {
     const el = e.target.closest && e.target.closest('.mesh-nn'); if (!el) return;
     if (!el.closest('.mesh-server') && !el.closest('#panel-mesh')) return;
@@ -4026,6 +4055,7 @@
     tr.after(row);
     row.querySelector('.node-inline-x').addEventListener('click', inlineClose);
     meshInline = { row, key: k, nk: el.dataset.nk || '', nn: el.dataset.nn || '', tb: tr.parentElement };
+    guardRows(tr.parentElement);
     await nodePanel(row.querySelector('.node-inline-box'), k);
     row.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   });

@@ -35,7 +35,6 @@ DB = BASE / "data" / "scanner.db"
 VENDORS = {"303a", "10c4", "1a86", "239a", "2886", "1915"}
 DEV_GLOB = os.environ.get("HSP_MESH_DEV_GLOB", "/dev/serial/by-id/*")
 SYS_TTY = os.environ.get("HSP_MESH_SYS_TTY", "/sys/class/tty")
-DEFAULT_PW = "hello"                # Standard-Gastpasswort von MeshCore (öffentlich bekannt, 1.8.160)
 NODE_TYPES = {1: "Companion", 2: "Repeater", 3: "Room", 4: "Sensor"}
 PAYLOAD_TYPES = ["REQ", "RESPONSE", "TEXT_MSG", "ACK", "ADVERT", "GRP_TXT", "GRP_DATA", "ANON_REQ", "PATH",
                  "TRACE", "MULTIPART", "CONTROL"]
@@ -516,37 +515,47 @@ class Session:
             n = node_row(kw.get("key"))
             if not n or len(n["key"]) != 64:
                 return {"ok": False, "error": "Node unbekannt oder Schlüssel unvollständig"}
-            if not kw.get("login"):
+            pw = str(kw.get("password") or "")
+            if not pw:
                 return self._telemetry(n)
-            # 1.8.160: vorher mit dem Standardpasswort von MeshCore anmelden – viele Repeater geben Telemetrie nur
-            # angemeldeten Nutzern. Fehlt der Node in den Kontakten des Companions (Anmelden geht nur an Kontakte),
-            # wird er dafür kurz eingetragen und danach wieder entfernt. Das Passwort wird nirgends gespeichert.
-            added = False
+            if len(pw.encode("utf-8")) > 15:
+                return {"ok": False, "error": "Kennwort: höchstens 15 Zeichen"}
+            # 1.8.162: mit dem Kennwort anmelden, das im Steckbrief eingegeben wurde (Repeater geben Telemetrie oft nur
+            # angemeldeten Nutzern). Anmelden geht nur an Kontakte des Companions – fehlt der Node dort, wird er dafür
+            # kurz eingetragen und danach wieder entfernt. Das Kennwort wird nirgends gespeichert oder protokolliert.
+            added, seen = False, []
             try:
                 if n["key"] not in self.contact_keys():
                     r = self.request(contact_frame(n), (0, 1))
                     if not r or r[0] != 0:
                         return {"ok": False, "error": "Node ließ sich nicht als Kontakt eintragen (Liste voll?)"}
                     added = True
-                r = self.request(b"\x1a" + bytes.fromhex(n["key"]) + DEFAULT_PW.encode(), (6, 1))
-                if not r or r[0] != 6:
-                    return {"ok": False, "error": "Anmeldung ließ sich nicht senden"}
-                est = int.from_bytes(r[6:10], "little") / 1000 if len(r) >= 10 else 10.0
-                want, end, res = n["key"][:12], time.time() + max(8.0, min(40.0, est + 5)), None
-                while time.time() < end:
-                    f = self.l.frame(end - time.time())
-                    if f is None:
+                res = None
+                for attempt in (1, 2):
+                    r = self.request(b"\x1a" + bytes.fromhex(n["key"]) + pw.encode("utf-8"), (6, 1))
+                    if not r or r[0] != 6:
+                        return {"ok": False, "error": "Anmeldung ließ sich nicht senden"}
+                    flood = len(r) > 1 and r[1] == 1
+                    est = int.from_bytes(r[6:10], "little") / 1000 if len(r) >= 10 else 10.0
+                    want, end = n["key"][:12], time.time() + max(20.0, min(60.0, est + 10))
+                    while time.time() < end:
+                        f = self.l.frame(end - time.time())
+                        if f is None:
+                            break
+                        if f[0] in (0x85, 0x86) and len(f) >= 8 and f[2:8].hex() == want:
+                            res = f[0]
+                            break
+                        seen.append(f"{f[0]:02x}")
+                        self.handle(f)
+                    if res is not None or flood or attempt == 2:
                         break
-                    if f[0] in (0x85, 0x86) and len(f) >= 8 and f[2:8].hex() == want:
-                        res = f[0]
-                        break
-                    self.handle(f)
+                    # über einen gespeicherten (vielleicht veralteten) Weg gesendet: Weg vergessen, noch einmal als Flood
+                    self.request(b"\x0d" + bytes.fromhex(n["key"]), (0, 1))
                 if res is None:
-                    # Repeater antworten auf ein falsches Passwort meist gar nicht – „keine Antwort“ heißt also meist:
-                    # das Standardpasswort gilt dort nicht (oder der Node war nicht erreichbar)
-                    return {"ok": False, "error": "Keine Antwort auf die Anmeldung – das Standardpasswort gilt dort vermutlich nicht (oder der Node war gerade nicht erreichbar)"}
+                    return {"ok": False, "error": "Keine Antwort auf die Anmeldung – Kennwort falsch oder Node gerade nicht erreichbar",
+                            "login": "no_answer", "seen": " ".join(sorted(set(seen)))[:60]}
                 if res == 0x86:
-                    return {"ok": False, "error": "Standardpasswort abgelehnt – der Node hat ein eigenes Passwort", "login": "refused"}
+                    return {"ok": False, "error": "Kennwort abgelehnt", "login": "refused"}
                 out = self._telemetry(n)
                 out["login"] = "ok"
                 return out

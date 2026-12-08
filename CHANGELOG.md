@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.8.162 – 2026-12-08
+
+- Diagnostics: `journal_top.txt` shows who writes how much into the system journal – lines and KB per program and
+  service in the last hour, plus the journal size – through the root helper (new command `hesperosdx-sys
+  journaltop`, read-only). Message texts appear only as patterns from systemd, sudo, logind and cron, with numbers
+  and IDs masked; nothing from other programs.
+- MeshCore: when a list refreshes while a node card is open in it, only the changed rows are swapped – the card
+  stays where it is the whole time, so the page no longer jumps. If its row is gone (another page), the card closes.
+  Works for every list with clickable names.
+- Answer bot in a channel: the answer starts with `@[sender] ` – the same mention the MeshCore apps use for
+  "reply", so the sender sees it highlighted. The "pong Name" at the start of the signal report is dropped there,
+  which leaves more room for the report. Direct messages stay as before.
+- Node card, telemetry: the "default password" tick is gone (`hello` is only a default on room servers). Instead,
+  when a request brings nothing, a password field with "Log in and request" appears below the button (Enter works
+  too). The password is only used for that login – never stored or logged.
+- Telemetry login is more patient (at least 20 s, up to 60 s for the answer), and if it went out over a stored
+  route without an answer, the route is reset and the login sent once more as flood – a stale route was the likely
+  reason why a login with the right password got no answer while the phone app succeeded.
+- Self-test 213.
+
 ## 1.8.161 – 2026-12-08
 
 - "Check for a new version" by hand no longer sends a mail/push when it finds one – whoever clicks is looking at
