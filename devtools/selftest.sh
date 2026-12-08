@@ -9197,11 +9197,11 @@ assert W._bot_dist(None, st, ms, "Doppelt") is None and W._bot_dist(None, st, ms
 assert W._bot_dist("a1a1a1a1a1a1", st, ms)["km"] == 22
 p = {"dist": lambda k, name=None: W._bot_dist(k, st, ms, name), "grid": ""}
 t = B.answer("ping", {"kind": "chan", "sender": "Anna", "snr": 5.0, "hops": 1, "time": now}, {}, p)
-assert "22 km entfernt" in t, t
+assert "22,239 km entfernt" in t, t
 t = B.answer("ping", {"kind": "chan", "sender": "Doppelt", "snr": 5.0, "hops": 1, "time": now}, {}, p)
 assert "km" not in t, t
 t = B.answer("ping", {"kind": "dm", "sender": "Anna", "sender_key": "a1a1a1a1a1a1", "snr": 5.0, "time": now}, {}, p)
-assert "22 km entfernt" in t, t
+assert "22,239 km entfernt" in t, t
 PY
 
 echo "== 227 Eigentümer-Abschnitt im Steckbrief mit Kasten wie die anderen (1.8.176)"
@@ -9278,6 +9278,16 @@ for (const s of ["function ovTabSet(t)", "async function ovDecLoad()", "ovDecTim
 for (const s of ['data-ovtab="dec">Dekodierungen</button>', 'data-ovtab="pass">Nächste Überflüge</button>', 'id="ovDecList"', 'id="ovPassBox"']) if (!html.includes(s)) throw new Error(s);
 if (!i18n.includes("'Dekodierungen': 'Decodes'")) throw new Error('i18n');
 JS
+
+echo "== 232 !ping mit Entfernung auf den Meter (1.8.182)"
+(cd bin && python3 - <<'PY') && ok "!ping: unter 1 km in Metern, sonst km mit drei Stellen (deutsch mit Komma), ohne genaue Angabe weiter ganze km" || bad "!ping Meter"
+import time, meshbot as B
+m = {"kind": "dm", "sender": "Anna", "sender_key": "a1", "snr": 5.0, "time": time.time()}
+f = lambda d, en=False: B.answer("ping", m, {}, {"dist": lambda k, name=None: d, "grid": ""}, en)
+assert "660 m entfernt" in f({"km": 1, "km_exact": 0.6604}), f({"km": 1, "km_exact": 0.6604})
+assert "22,239 km entfernt" in f({"km": 22, "km_exact": 22.2391}) and "22.239 km away" in f({"km": 22, "km_exact": 22.2391}, True)
+assert "22 km entfernt" in f({"km": 22})
+PY
 
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

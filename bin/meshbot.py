@@ -349,7 +349,14 @@ def ping_text(msg, p, en=False, now=None, grid="", km=None):
     # Absenders keine Position ankündigt
     d = km if isinstance(km, dict) else ({"km": km} if km is not None else {})
     if d.get("km") is not None:
-        parts.append(T(f"{d['km']} km entfernt", f"{d['km']} km away"))
+        x = d.get("km_exact")                     # auf den Meter (1.8.182): unter 1 km in m, sonst km mit 3 Stellen
+        if x is None:
+            dist = f"{d['km']} km"
+        elif x < 1:
+            dist = f"{round(x * 1000)} m"
+        else:
+            dist = f"{x:.3f} km" if en else f"{x:.3f} km".replace(".", ",")
+        parts.append(T(f"{dist} entfernt", f"{dist} away"))
     elif d.get("missing"):
         parts.append(T("km ? (deine Position fehlt)", "km ? (no position from you)"))
     # Sprünge nur als Zahl (1.8.153): die Kette der Repeater wurde zu lang, das Gerät schnitt den Rest ab

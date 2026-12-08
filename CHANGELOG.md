@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.8.182 – 2026-12-08
+
+- Answer bot: `!ping` gives the distance to the metre too – below 1 km in metres, otherwise km with three decimals
+  (like the dashboard since 1.8.178).
+- Self-test 232.
+
 ## 1.8.181 – 2026-12-08
 
 - Overview: the tile *Next passes* gets two tabs – *Decodes* (default: what the scans decoded, the same entries as
