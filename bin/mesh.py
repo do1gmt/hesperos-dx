@@ -115,6 +115,8 @@ def ensure_tables(db):
     # gelöschte Beiträge (1.8.130): nur ein Fingerabdruck, damit der Room-Server sie nach einer neuen Anmeldung nicht
     # wieder einträgt – kein Text
     db.execute("CREATE TABLE IF NOT EXISTS mesh_gone (h TEXT PRIMARY KEY, time TEXT)")
+    # Telemetrie auf Anfrage (1.8.157): je Abfrage eine Zeile, nur von Hand ausgelöst – kaum Schreiblast
+    db.execute("CREATE TABLE IF NOT EXISTS mesh_telem (id INTEGER PRIMARY KEY, time TEXT, key TEXT, data TEXT)")
     if not _MIGRATED:                                    # 1.8.60: eigene Nachrichten (Richtung, Bestätigung)
         cols = {r[1] for r in db.execute("PRAGMA table_info(mesh_msg)")}
         for c, t in (("outgoing", "INTEGER DEFAULT 0"), ("ack", "TEXT"), ("delivered", "TEXT"),
@@ -491,6 +493,25 @@ class Session:
             r = self.request(b"\x20" + bytes([idx]) + bytes(32) + bytes(16), (0, 1))
             self.read_channels()
             return {"ok": ok(r)}
+        if name == "telemetry":                              # Telemetrie eines Nodes abfragen (1.8.157)
+            n = node_row(kw.get("key"))
+            if not n or len(n["key"]) != 64:
+                return {"ok": False, "error": "Node unbekannt oder Schlüssel unvollständig"}
+            r = self.request(b"\x27\x00\x00\x00" + bytes.fromhex(n["key"]), (6, 1))
+            if not r or r[0] != 6:
+                return {"ok": False, "error": "Node hat die Anfrage abgelehnt"}
+            est = int.from_bytes(r[6:10], "little") / 1000 if len(r) >= 10 else 10.0
+            want, end = n["key"][:12], time.time() + max(8.0, min(40.0, est + 5))
+            while time.time() < end:
+                f = self.l.frame(end - time.time())
+                if f is None:
+                    break
+                if f[0] == 0x8B and f[2:8].hex() == want:
+                    vals = parse_lpp(f[8:])
+                    store_telemetry(n["key"][:12], vals)
+                    return {"ok": True, "values": vals}
+                self.handle(f)
+            return {"ok": False, "error": "Keine Antwort – der Node erlaubt Telemetrie vielleicht nur angemeldeten Nutzern"}
         if name == "contact_add":                            # Kontakt am Node speichern (1.8.154)
             n = node_row(kw.get("key"))
             if not n or len(n["key"]) != 64:
@@ -1028,7 +1049,7 @@ def node_pos(prefix):
     db = _db()
     try:
         ensure_tables(db)
-        r = db.execute("SELECT lat, lon FROM mesh_node WHERE key LIKE ? AND lat IS NOT NULL LIMIT 1",
+        r = db.execute("SELECT lat, lon FROM mesh_node WHERE key LIKE ? AND lat IS NOT NULL AND (lat != 0 OR lon != 0) LIMIT 1",
                        (str(prefix).lower() + "%",)).fetchone() or db.execute(
             "SELECT lat, lon FROM mesh_advert WHERE key LIKE ? AND lat IS NOT NULL AND (lat != 0 OR lon != 0) ORDER BY id DESC LIMIT 1",
             (str(prefix).lower() + "%",)).fetchone()
@@ -1197,6 +1218,10 @@ def node_detail(prefix):
             return None
         key, name, typ, lat, lon, adv, fs, ls = r
         rng = (key[:12], key[:12] + "g")
+        if lat is None or not (lat or lon):               # Position aus dem letzten Advert, das eine hatte (1.8.157)
+            p = db.execute("""SELECT lat, lon FROM mesh_advert WHERE key >= ? AND key < ? AND lat IS NOT NULL
+                              AND (lat != 0 OR lon != 0) ORDER BY id DESC LIMIT 1""", rng).fetchone()
+            lat, lon = (p[0], p[1]) if p else (None, None)
         a = db.execute("""SELECT COUNT(*), MIN(time), MAX(time), MAX(snr), AVG(snr), MAX(rssi), MIN(hops)
                           FROM mesh_advert WHERE key >= ? AND key < ?""", rng).fetchone()
         last = db.execute("""SELECT time, snr, rssi, hops, path FROM mesh_advert WHERE key >= ? AND key < ?
@@ -1231,7 +1256,8 @@ def node_detail(prefix):
                         "last_snr": last[1] if last else None, "last_rssi": last[2] if last else None,
                         "last_hops": last[3] if last else None,
                         "usual_hops": max(hops, key=hops.get) if hops else None, "via": via},
-            "names": names, "messages": {"count": mt[0], "last": mt[1], "recent": msgs}}
+            "names": names, "messages": {"count": mt[0], "last": mt[1], "recent": msgs},
+            "telemetry": last_telemetry(key[:12])}
 
 
 def node_routes(prefix, home, n=1):
@@ -1284,6 +1310,69 @@ def node_routes(prefix, home, n=1):
     return out
 
 
+LPP = {   # Cayenne LPP (Big-Endian): Typ -> (Name, Bytes, Teiler, mit Vorzeichen, Einheit)
+    0: ("digital_in", 1, 1, False, ""), 1: ("digital_out", 1, 1, False, ""), 2: ("analog_in", 2, 100, True, ""),
+    3: ("analog_out", 2, 100, True, ""), 101: ("illuminance", 2, 1, False, "lux"), 102: ("presence", 1, 1, False, ""),
+    103: ("temperature", 2, 10, True, "°C"), 104: ("humidity", 1, 2, False, "%"), 115: ("pressure", 2, 10, False, "hPa"),
+    116: ("voltage", 2, 100, False, "V"), 117: ("current", 2, 1000, False, "A"), 118: ("frequency", 4, 1, False, "Hz"),
+    120: ("percentage", 1, 1, False, "%"), 121: ("altitude", 2, 1, True, "m"), 125: ("concentration", 2, 1, False, "ppm"),
+    128: ("power", 2, 1, False, "W"), 130: ("distance", 4, 1000, False, "m"), 131: ("energy", 4, 1000, False, "kWh"),
+    132: ("direction", 2, 1, False, "°"), 133: ("time", 4, 1, False, ""), 142: ("switch", 1, 1, False, ""),
+}
+
+
+def parse_lpp(b):
+    """Cayenne-LPP-Daten einer Telemetrie-Antwort -> [{ch, type, value, unit}] (1.8.157). GPS (136) wird nur als
+    „Position vorhanden“ geführt – Koordinaten zeigt das Dashboard nicht. Unbekannter Typ: Rest nicht lesbar, Ende."""
+    out, i = [], 0
+    while i + 2 <= len(b):
+        ch, t = b[i], b[i + 1]
+        i += 2
+        if t == 136:                                       # GPS: 3+3+3 Byte
+            if i + 9 > len(b):
+                break
+            la = int.from_bytes(b[i:i + 3], "big", signed=True) / 10000
+            lo = int.from_bytes(b[i + 3:i + 6], "big", signed=True) / 10000
+            out.append({"ch": ch, "type": "gps", "value": bool(la or lo), "unit": "", "lat": la, "lon": lo})
+            i += 9
+            continue
+        if t in (113, 134):                                # Beschleunigung/Drehrate: 3×2 Byte, überspringen
+            i += 6
+            continue
+        d = LPP.get(t)
+        if not d or i + d[1] > len(b):
+            break
+        v = int.from_bytes(b[i:i + d[1]], "big", signed=d[3]) / d[2]
+        i += d[1]
+        out.append({"ch": ch, "type": d[0], "value": round(v, 3), "unit": d[4]})
+    return out
+
+
+def store_telemetry(key12, vals):
+    import json
+    db = _db()
+    try:
+        ensure_tables(db)
+        db.execute("INSERT INTO mesh_telem (time, key, data) VALUES (?,?,?)", (_iso(), key12, json.dumps(vals)))
+        db.execute("DELETE FROM mesh_telem WHERE key = ? AND id NOT IN (SELECT id FROM mesh_telem WHERE key = ? ORDER BY id DESC LIMIT 20)",
+                   (key12, key12))
+        db.commit()
+    finally:
+        db.close()
+
+
+def last_telemetry(key12):
+    """Letzte gespeicherte Telemetrie eines Nodes: {"time", "values"} oder None."""
+    import json
+    db = _db()
+    try:
+        ensure_tables(db)
+        r = db.execute("SELECT time, data FROM mesh_telem WHERE key = ? ORDER BY id DESC LIMIT 1", (key12,)).fetchone()
+    finally:
+        db.close()
+    return {"time": r[0], "values": json.loads(r[1])} if r else None
+
+
 def contact_frame(n):
     """Rahmen für CMD_ADD_UPDATE_CONTACT (9) aus einem Eintrag der Node-Liste (1.8.154): Schlüssel (32 Byte), Typ,
     Merker 0, Weg unbekannt (0xFF = Flood, der Node lernt ihn selbst), Name, letzte Ankündigung, Position."""
@@ -1308,7 +1397,13 @@ def node_row(prefix):
             (str(prefix).lower() + "%",)).fetchone()
     finally:
         db.close()
-    return dict(zip(("key", "name", "type", "lat", "lon", "last_advert"), r)) if r else None
+    if not r:
+        return None
+    d = dict(zip(("key", "name", "type", "lat", "lon", "last_advert"), r))
+    if d["lat"] is None or not (d["lat"] or d["lon"]):           # Position aus den Adverts (1.8.157)
+        pos = node_pos(d["key"][:12])
+        d["lat"], d["lon"] = pos if pos else (None, None)
+    return d
 
 
 def map_nodes(days=30, limit=2000):

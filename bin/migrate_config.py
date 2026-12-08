@@ -142,3 +142,21 @@ except FileNotFoundError:
     pass
 except Exception as e:
     print(f"Zeitpläne nicht auf Profile umgestellt: {e}")
+
+# Live-Favoriten auf der Mittenfrequenz von RTTY/NAVTEX/Wetterfax (1.8.157): auf die USB-Einstellfrequenz setzen
+try:
+    import live_decode as _LD  # noqa: E402
+    st = json.loads(ws.read_text(encoding="utf-8"))
+    ch = False
+    for fv in st.get("live_favorites") or []:
+        fix = _LD.utility_dial(int(fv.get("freq_hz") or 0), fv.get("mode"), fv.get("dec") or "auto") if isinstance(fv, dict) else None
+        if fix:
+            print(f"Live-Favorit „{fv.get('name')}“: {fv['freq_hz'] / 1e6:.4f} → {fix[0] / 1e6:.4f} MHz ({fix[1]})")
+            fv["freq_hz"] = fix[0]
+            ch = True
+    if ch:
+        ws.write_text(json.dumps(st, indent=2, ensure_ascii=False), encoding="utf-8")
+except FileNotFoundError:
+    pass
+except Exception as e:
+    print(f"Live-Favoriten nicht geprüft: {e}")

@@ -273,7 +273,7 @@ subject and number appear as their own entries), **weather fax** (HF fax 120 lpm
 PNG in full width, 1809 pixels per line) and **weather RTTY** with 450/850 Hz shift (DWD 50 Bd). For weather fax,
 RTTY and NAVTEX tune USB *below* the listed (centre) frequency – RTTY/NAVTEX 1.5 kHz, weather fax 1.9 kHz (e.g. DWD
 RTTY 7646 kHz → 7644.5 kHz) – otherwise half of the signal lies below the dial frequency and nothing readable comes
-out. In "automatic" the decoder is chosen by frequency
+out. Since 1.8.157 Live does this by itself when such a centre frequency is entered or chosen (with a hint). In "automatic" the decoder is chosen by frequency
 (NAVTEX, DWD fax/RTTY, Northwood fax). Tune in USB, the dial about 1.9 kHz (fax) or 1.5 kHz below the listed
 frequency.
 
@@ -878,7 +878,7 @@ and restarts the server.
 
 **Node search** (since 1.8.154): the tab *🔍 Search* in the companion and room server blocks finds a node by name or
 key and shows everything the Pi knows about it (distance, first/last heard, adverts, SNR/RSSI, hops, usual repeater,
-earlier names, its messages, a block by the answer bot). It can be added to *my contacts* (a list in Hesperos with a
+earlier names, its messages, a block by the answer bot); its telemetry can be requested on demand. It can be added to *my contacts* (a list in Hesperos with a
 note), saved as a contact on the companion node, messaged directly, put on the watchlist or shown on the map –
 there optionally with its radio route (the path of its last or last 5 adverts via the repeaters; hops whose short key
 fits several repeaters are resolved geographically and drawn dashed). Node names in the lists

@@ -1335,3 +1335,14 @@ tr.sat-never td b { text-decoration: line-through; text-decoration-thickness: 1p
 /* Karte: ausgewählter MeshCore-Node mit Funkroute (1.8.155) */
 .map-mesh-focus { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .9rem; margin: .4rem 0; }
 .map-mesh-focus select { width: auto; min-width: 0; }
+
+/* Telemetrie im Steckbrief (1.8.157) */
+.node-card .node-telem { margin: .5rem 0; }
+.sched-det { margin-top: .3rem; }
+.sched-det > summary { display: inline-block; list-style: none; }
+.sched-det > summary::-webkit-details-marker { display: none; }
+.sched-det[open] > summary { margin-bottom: .2rem; }
+.sched-kv { margin-top: .3rem; display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: .15rem .9rem; }
+.sched-kv .sk-k { font-weight: 600; color: var(--muted); }
+.sched-kv .sk-v { overflow-wrap: anywhere; }
+@media (max-width: 560px) { .sched-kv { grid-template-columns: minmax(0, 1fr); gap: 0; } .sched-kv .sk-k { margin-top: .3rem; } }

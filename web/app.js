@@ -1610,6 +1610,7 @@
     try {
       const d = await post('/api/live/start', body);
       liveSetUI(Object.assign({ active: true }, d.live));
+      if (d.live && d.live.retuned) { liveRetuned(d.live.retuned); body = Object.assign({}, body, { freq_hz: d.live.retuned.to }); }
       if ($('liveWatch').checked) liveWatchSend(true);
       if (!body.preset && !body.seek) liveRemember(body.freq_hz, body.mode);
       await liveAudio();
@@ -1752,12 +1753,21 @@
     $('liveFreq').value = (f / 1e6).toFixed(ssb ? 5 : 4); wfMarker(f); liveRetune();
   }, { passive: false });
   let stateTimer = null;
-  const liveRetune = () => { liveTouched = Date.now();
+  // RTTY/NAVTEX/Wetterfax auf der Mittenfrequenz (1.8.157): der Pi stellt 1,5 bzw. 1,9 kHz tiefer – hier anzeigen
+  function liveRetuned(r) {
+    if (!r) return;
+    $('liveFreq').value = mhzField(r.to, true); wfMarker(r.to);
+    const k = { rtty: 'RTTY', navtex: 'NAVTEX', wefax: EN ? 'Weather fax' : 'Wetterfax' }[r.kind] || r.kind, off = dn((r.from - r.to) / 1000, 1);
+    toast(EN ? `${k}: tuned to ${dn(r.to / 1e6, 4)} MHz – the listed frequency is the centre of the signal, in USB the dial is ${off} kHz lower.`
+      : `${k}: auf ${dn(r.to / 1e6, 4)} MHz gestellt – die angegebene Frequenz ist die Mitte der Aussendung, in USB liegt die Einstellung ${off} kHz darunter.`, 9000);
+  }
+  const liveRetune = direct => { liveTouched = Date.now(); direct = direct === true;
     if (!live.active) {                                    // auch ohne Empfang merken (für jeden Browser)
       clearTimeout(stateTimer);
       stateTimer = setTimeout(() => { const f = lf(); if (f > 0) post('/api/live/state', { freq_hz: f, mode: $('liveMode').value }).catch(() => { }); }, 1500);
       return;
-    } clearTimeout(tuneTimer); tuneTimer = setTimeout(() => post('/api/live/tune', { freq_hz: lf(), mode: $('liveMode').value, squelch_db: Number($('liveSquelch').value), gain: $('liveGain').value }).then(() => liveRememberLater(lf(), $('liveMode').value)).catch(e => toast(e.message)), 80); };
+    } clearTimeout(tuneTimer); tuneTimer = setTimeout(() => post('/api/live/tune', { freq_hz: lf(), mode: $('liveMode').value, squelch_db: Number($('liveSquelch').value), gain: $('liveGain').value, direct })
+      .then(d => { liveRetuned(d.retuned); liveRememberLater(lf(), $('liveMode').value); }).catch(e => toast(e.message)), 80); };
   // „Zuletzt gehört“ erst nach 5 s auf derselben Frequenz (kein Eintrag für jeden Zwischenschritt)
   let rememberTimer = null;
   function liveRememberLater(f, m) { clearTimeout(rememberTimer); rememberTimer = setTimeout(() => { if (live.active && Math.abs(lf() - f) < 100 && $('liveMode').value === m) liveRemember(f, m); }, 5000); }
@@ -1767,7 +1777,7 @@
     const f = Math.round((Math.round(lf() / s) + dir) * s);       // auf das Raster einrasten
     $('liveFreq').value = (f / 1e6).toFixed(v % 1000 ? 5 : 4); liveRetune();
   }));
-  $('liveFreq').addEventListener('change', liveRetune);
+  $('liveFreq').addEventListener('change', () => liveRetune(true));   // eingetippt: RTTY usw. auf der Mitte richtig stellen
   $('liveStep').addEventListener('change', () => post('/api/live/state', { step_hz: Number($('liveStep').value) }).catch(() => { }));
   function ssbUi() {
     const ssb = ['usb', 'lsb'].includes($('liveMode').value);
@@ -1833,7 +1843,7 @@
     'own_frequencies_set': 'Eigene Frequenzen geändert',
     // 1.8.42: Ereignisse ohne Beschreibung (sonst stand im Protokoll der Rohname)
     'mesh_connected': 'Mesh: verbunden', 'mesh_lost': 'Mesh: Verbindung weg', 'mesh_no_access': 'Mesh: kein Zugriff auf den Node', 'mesh_no_answer': 'Mesh: Gerät antwortet nicht', 'mesh_stopped': 'Mesh: beendet', 'mesh_msg': 'Mesh-Nachricht', 'mesh_open_failed': 'Mesh: Gerät ließ sich nicht öffnen', 'mesh_start_failed': 'Mesh ließ sich nicht starten', 'mesh_port_set': 'Mesh: Anschluss gewählt', 'mesh_alert_failed': 'Mesh-Warnung ließ sich nicht melden', 'mesh_set': 'Mesh-Node eingestellt', 'mesh_set_failed': 'Mesh-Node ließ sich nicht einstellen', 'mesh_private_added': 'Mesh: privater Kanal eingetragen', 'mesh_secret_shown': 'Mesh: Schlüssel eines privaten Kanals angezeigt', 'mesh_secret_denied': 'Mesh: Schlüssel nicht angezeigt (Passwort falsch)', 'mesh_clock_set': 'Mesh: Uhr des Nodes gestellt', 'mesh_sent': 'Mesh: Nachricht gesendet', 'afutools_set': 'afu.tools: Einstellung geändert', 'afutools_repeaters': 'afu.tools: Relais abgerufen', 'afutools_failed': 'afu.tools: Abruf fehlgeschlagen', 'afutools_qth': 'afu.tools: Locator nachgefragt', 'afutools_wx': 'afu.tools: Funkwetter abgerufen', 'afutools_cal': 'afu.tools: Contest- und DX-Kalender abgerufen', 'afutools_spots': 'afu.tools: seltene DX-Spots abgerufen', 'afutools_los': 'afu.tools: Sichtlinie zu Relais berechnet', 'mesh_advert_sent': 'Mesh: Advert versendet', 'mesh_clock_failed': 'Mesh: Uhr ließ sich nicht stellen', 'mesh_server_connected': 'Mesh: Repeater/Room-Server verbunden', 'mesh_room_login': 'Mesh: am Room-Server angemeldet', 'mesh_room_login_failed': 'Mesh: Anmeldung am Room-Server abgelehnt', 'mesh_server_set': 'Mesh: Server eingestellt', 'mesh_server_set_failed': 'Mesh: Server ließ sich nicht einstellen',
-    'analysis_skipped': 'Auswertung übersprungen', 'auto_backup': 'Automatische Sicherung', 'backup_now': 'Sicherung von Hand', 'backup_now_failed': 'Sicherung von Hand fehlgeschlagen', 'mesh_bot_reply': 'Antwortbot hat geantwortet', 'mesh_bot_skipped': 'Antwortbot: Ruhezeit', 'mesh_bot_failed': 'Antwortbot: Fehler', 'mesh_bot_set': 'Antwortbot eingestellt', 'mesh_bot_blocked': 'Antwortbot: Absender gesperrt', 'mesh_contact_added': 'Mesh: Kontakt gemerkt', 'mesh_contact_removed': 'Mesh: Kontakt entfernt', 'mesh_contact_node': 'Mesh: Kontakt am Node gespeichert', 'mesh_bot_unblocked': 'Antwortbot: Absender freigeschaltet', 'mesh_bot_test': 'Antwortbot: Testbetrieb', 'wifi_adapter_set': 'WLAN-Adapter gewählt', 'wifi_adapter_use': 'WLAN-Adapter verbindet', 'wifi_adapter_parked': 'WLAN-Adapter geparkt', 'wifi_adapter_released': 'WLAN-Adapter freigegeben', 'wifi_adapter_fallback': 'WLAN-Adapter: der andere übernimmt', 'wifi_adapter_failed': 'WLAN-Adapter: Fehler', 'xota_spots': 'POTA/SOTA-Spots geholt', 'xota_failed': 'POTA/SOTA: Fehler', 'xota_set': 'Parks & Gipfel eingestellt', 'afutools_xota': 'afu.tools: Parks & Gipfel geholt', 'decode_skipped': 'Dekodieren übersprungen', 'stick_main_auto': 'Stick automatisch Haupt-Stick', 'stick_new': 'Neuer Stick erkannt', 'stick_serial_written': 'Seriennummer geschrieben', 'stick_unsupported': 'Gerät nicht unterstützt', 'check_failed': 'Prüfung fehlgeschlagen', 'internet_back': 'Internet wieder da', 'network_changed': 'Netz gewechselt', 'live_gap': 'Live: Lücke im Empfang', 'live_heard_failed': 'Live: Gehörte nicht gespeichert', 'live_recorded': 'Live: Aufnahme gespeichert', 'live.start_failed': 'Live ließ sich nicht starten', 'watch_loop_failed': 'Dauerwache: Fehler', 'watch_off': 'Dauerwache aus', 'watch_on': 'Dauerwache an', 'watch_restarted': 'Dauerwache neu gestartet', 'outbox_sent': 'Nachgeholte Nachrichten verschickt', 'test_mail_sent': 'Test-Mail verschickt', 'test_push_sent': 'Test-Push verschickt', 'sstv_upload_failed': 'SSTV-Bild: Upload fehlgeschlagen', 'sstv_uploaded': 'SSTV-Bild hochgeladen', 'rds_decoded': 'RDS dekodiert', 'rds_failed': 'RDS: Fehler', 'rundir_recreated': 'Arbeitsordner neu angelegt', 'pass_stick_restart': 'Überflug: Stick neu gestartet', 'publish_prepare_failed': 'Überflug: Webseiten-Upload nicht vorbereitet', 'waterfall_failed': 'Wasserfall ließ sich nicht erzeugen', 'band_summary_failed': 'Bandübersicht: Fehler', 'fm_watch_failed': 'UKW-Beobachtung: Fehler', 'pmsdr_fifo_reconnect': 'PMSDR: Datenstrom neu verbunden', 'pmsdr_input_set': 'PMSDR: Eingang umgestellt', 'rtl_orphans_killed': 'Verwaiste RTL-Prozesse beendet', 'run_exception': 'Scan: unerwarteter Fehler', 'scan_yielded': 'Scan gibt den Stick frei', 'health_failed': 'Selbstprüfung: Fehler', 'publish_failed': 'Webseiten-Upload: Fehler', 'restore_done': 'Sicherung eingespielt', 'restore_failed': 'Einspielen fehlgeschlagen', 'restore_stick_adopt_failed': 'Einspielen: Stick nicht übernommen', 'restore_stick_adopted': 'Einspielen: Stick übernommen', 'satellite_arming': 'Satelliten werden scharfgeschaltet', 'satellite_watchdog': 'Überflug hängt – beendet', 'scan_yield_requested': 'Scan soll den Stick freigeben', 'settings_unreadable': 'Einstellungen nicht lesbar', 'sticks_failed': 'Sticks: Fehler', 'sysmon_failed': 'Systemwerte: Fehler', 'reboot_requested': 'Neustart angefordert', 'restart_requested': 'Dienst-Neustart angefordert', 'dir_move_failed': 'Programmordner nicht umgezogen', 'dir_move_skipped': 'Programmordner-Umzug ausgelassen', 'dir_moved': 'Programmordner umgezogen', 'hostname_change_failed': 'Rechnername nicht geändert', 'hostname_changed': 'Rechnername geändert', 'hostname_notice_failed': 'Rechnername: Hinweis fehlgeschlagen', 'services_rename_failed': 'Dienste nicht umbenannt', 'services_renamed': 'Dienste umbenannt', 'backup_dir_move_failed': 'Sicherungsordner nicht umgezogen', 'backup_dir_rename_failed': 'Sicherungsordner nicht umbenannt', 'backup_dir_renamed': 'Sicherungsordner umbenannt', 'update_failed': 'Update fehlgeschlagen', 'auto_backup_set': 'Automatische Sicherung eingestellt', 'backup_downloaded': 'Sicherung heruntergeladen', 'backup_from_target': 'Sicherung vom Ziel eingespielt', 'backup_target_nas': 'Sicherungsziel: Netzwerkfreigabe', 'backup_target_nas_removed': 'Netzwerkfreigabe entfernt', 'backup_target_usb': 'Sicherungsziel: USB-Stick', 'backup_target_remote': 'Sicherungsziel: Server/Cloud', 'backup_target_remote_ok': 'Server/Cloud: Verbindung geprüft', 'backup_target_remote_failed': 'Server/Cloud: Verbindung fehlgeschlagen', 'backup_target_remote_removed': 'Server/Cloud-Ziel entfernt', 'backup_uploaded': 'Sicherung hochgeladen', 'backup_usb_ejected': 'USB-Stick ausgeworfen', 'diagnose_downloaded': 'Diagnose heruntergeladen', 'eibi_refresh_failed': 'EiBi: Herunterladen fehlgeschlagen', 'eibi_uploaded': 'EiBi-Liste hochgeladen', 'follow_updated': 'Satelliten-Nachführung eingestellt', 'hf_device_updated': 'Kurzwellengerät eingestellt', 'interference_changed': 'Störlinie geändert', 'live_favorites_saved': 'Live-Favoriten gespeichert', 'location_confirmed': 'Standort bestätigt', 'publish_set': 'Webseiten-Upload eingestellt', 'restore_requested': 'Einspielen angefordert', 'satellites_armed_now': 'Satelliten sofort scharf', 'satellites_arming': 'Satelliten in 1 Minute scharf', 'scan_stop_requested': 'Scan-Abbruch angefordert', 'scheduler_dead_fallback': 'Zeitplaner antwortet nicht – Scan direkt gestartet', 'sstv_event_added': 'SSTV-Termin eingetragen', 'sstv_event_deleted': 'SSTV-Termin gelöscht', 'sstv_events_failed': 'SSTV-Termine: Abruf fehlgeschlagen', 'sstv_manual_queued': 'SSTV-Bild für die Webseite vorgemerkt', 'stick_updated': 'Stick-Einstellungen gespeichert', 'time_mode_set': 'Zeitangaben umgestellt', 'ui_prefs_failed': 'Ansicht-Profil: Fehler', 'update_started': 'Update gestartet', 'watchdog_ping_failed': 'Watchdog-Meldung fehlgeschlagen', 'webapp_stall': 'Dashboard hing kurz', 'webapp_stall_probe_failed': 'Dashboard-Hänger: Prüfung fehlgeschlagen', 'wifi_fallback_added': 'Ersatz-WLAN eingetragen', 'wifi_fallback_removed': 'Ersatz-WLAN entfernt', 'wsjtx_udp_set': 'Weitergabe im Netz (WSJT-X) eingestellt',
+    'analysis_skipped': 'Auswertung übersprungen', 'auto_backup': 'Automatische Sicherung', 'backup_now': 'Sicherung von Hand', 'backup_now_failed': 'Sicherung von Hand fehlgeschlagen', 'mesh_bot_reply': 'Antwortbot hat geantwortet', 'mesh_bot_skipped': 'Antwortbot: Ruhezeit', 'mesh_bot_failed': 'Antwortbot: Fehler', 'mesh_bot_set': 'Antwortbot eingestellt', 'mesh_bot_blocked': 'Antwortbot: Absender gesperrt', 'mesh_contact_added': 'Mesh: Kontakt gemerkt', 'mesh_contact_removed': 'Mesh: Kontakt entfernt', 'mesh_contact_node': 'Mesh: Kontakt am Node gespeichert', 'mesh_telemetry': 'Mesh: Telemetrie abgefragt', 'live_retuned': 'Live: Frequenz für den Dekoder richtig gestellt', 'mesh_bot_unblocked': 'Antwortbot: Absender freigeschaltet', 'mesh_bot_test': 'Antwortbot: Testbetrieb', 'wifi_adapter_set': 'WLAN-Adapter gewählt', 'wifi_adapter_use': 'WLAN-Adapter verbindet', 'wifi_adapter_parked': 'WLAN-Adapter geparkt', 'wifi_adapter_released': 'WLAN-Adapter freigegeben', 'wifi_adapter_fallback': 'WLAN-Adapter: der andere übernimmt', 'wifi_adapter_failed': 'WLAN-Adapter: Fehler', 'xota_spots': 'POTA/SOTA-Spots geholt', 'xota_failed': 'POTA/SOTA: Fehler', 'xota_set': 'Parks & Gipfel eingestellt', 'afutools_xota': 'afu.tools: Parks & Gipfel geholt', 'decode_skipped': 'Dekodieren übersprungen', 'stick_main_auto': 'Stick automatisch Haupt-Stick', 'stick_new': 'Neuer Stick erkannt', 'stick_serial_written': 'Seriennummer geschrieben', 'stick_unsupported': 'Gerät nicht unterstützt', 'check_failed': 'Prüfung fehlgeschlagen', 'internet_back': 'Internet wieder da', 'network_changed': 'Netz gewechselt', 'live_gap': 'Live: Lücke im Empfang', 'live_heard_failed': 'Live: Gehörte nicht gespeichert', 'live_recorded': 'Live: Aufnahme gespeichert', 'live.start_failed': 'Live ließ sich nicht starten', 'watch_loop_failed': 'Dauerwache: Fehler', 'watch_off': 'Dauerwache aus', 'watch_on': 'Dauerwache an', 'watch_restarted': 'Dauerwache neu gestartet', 'outbox_sent': 'Nachgeholte Nachrichten verschickt', 'test_mail_sent': 'Test-Mail verschickt', 'test_push_sent': 'Test-Push verschickt', 'sstv_upload_failed': 'SSTV-Bild: Upload fehlgeschlagen', 'sstv_uploaded': 'SSTV-Bild hochgeladen', 'rds_decoded': 'RDS dekodiert', 'rds_failed': 'RDS: Fehler', 'rundir_recreated': 'Arbeitsordner neu angelegt', 'pass_stick_restart': 'Überflug: Stick neu gestartet', 'publish_prepare_failed': 'Überflug: Webseiten-Upload nicht vorbereitet', 'waterfall_failed': 'Wasserfall ließ sich nicht erzeugen', 'band_summary_failed': 'Bandübersicht: Fehler', 'fm_watch_failed': 'UKW-Beobachtung: Fehler', 'pmsdr_fifo_reconnect': 'PMSDR: Datenstrom neu verbunden', 'pmsdr_input_set': 'PMSDR: Eingang umgestellt', 'rtl_orphans_killed': 'Verwaiste RTL-Prozesse beendet', 'run_exception': 'Scan: unerwarteter Fehler', 'scan_yielded': 'Scan gibt den Stick frei', 'health_failed': 'Selbstprüfung: Fehler', 'publish_failed': 'Webseiten-Upload: Fehler', 'restore_done': 'Sicherung eingespielt', 'restore_failed': 'Einspielen fehlgeschlagen', 'restore_stick_adopt_failed': 'Einspielen: Stick nicht übernommen', 'restore_stick_adopted': 'Einspielen: Stick übernommen', 'satellite_arming': 'Satelliten werden scharfgeschaltet', 'satellite_watchdog': 'Überflug hängt – beendet', 'scan_yield_requested': 'Scan soll den Stick freigeben', 'settings_unreadable': 'Einstellungen nicht lesbar', 'sticks_failed': 'Sticks: Fehler', 'sysmon_failed': 'Systemwerte: Fehler', 'reboot_requested': 'Neustart angefordert', 'restart_requested': 'Dienst-Neustart angefordert', 'dir_move_failed': 'Programmordner nicht umgezogen', 'dir_move_skipped': 'Programmordner-Umzug ausgelassen', 'dir_moved': 'Programmordner umgezogen', 'hostname_change_failed': 'Rechnername nicht geändert', 'hostname_changed': 'Rechnername geändert', 'hostname_notice_failed': 'Rechnername: Hinweis fehlgeschlagen', 'services_rename_failed': 'Dienste nicht umbenannt', 'services_renamed': 'Dienste umbenannt', 'backup_dir_move_failed': 'Sicherungsordner nicht umgezogen', 'backup_dir_rename_failed': 'Sicherungsordner nicht umbenannt', 'backup_dir_renamed': 'Sicherungsordner umbenannt', 'update_failed': 'Update fehlgeschlagen', 'auto_backup_set': 'Automatische Sicherung eingestellt', 'backup_downloaded': 'Sicherung heruntergeladen', 'backup_from_target': 'Sicherung vom Ziel eingespielt', 'backup_target_nas': 'Sicherungsziel: Netzwerkfreigabe', 'backup_target_nas_removed': 'Netzwerkfreigabe entfernt', 'backup_target_usb': 'Sicherungsziel: USB-Stick', 'backup_target_remote': 'Sicherungsziel: Server/Cloud', 'backup_target_remote_ok': 'Server/Cloud: Verbindung geprüft', 'backup_target_remote_failed': 'Server/Cloud: Verbindung fehlgeschlagen', 'backup_target_remote_removed': 'Server/Cloud-Ziel entfernt', 'backup_uploaded': 'Sicherung hochgeladen', 'backup_usb_ejected': 'USB-Stick ausgeworfen', 'diagnose_downloaded': 'Diagnose heruntergeladen', 'eibi_refresh_failed': 'EiBi: Herunterladen fehlgeschlagen', 'eibi_uploaded': 'EiBi-Liste hochgeladen', 'follow_updated': 'Satelliten-Nachführung eingestellt', 'hf_device_updated': 'Kurzwellengerät eingestellt', 'interference_changed': 'Störlinie geändert', 'live_favorites_saved': 'Live-Favoriten gespeichert', 'location_confirmed': 'Standort bestätigt', 'publish_set': 'Webseiten-Upload eingestellt', 'restore_requested': 'Einspielen angefordert', 'satellites_armed_now': 'Satelliten sofort scharf', 'satellites_arming': 'Satelliten in 1 Minute scharf', 'scan_stop_requested': 'Scan-Abbruch angefordert', 'scheduler_dead_fallback': 'Zeitplaner antwortet nicht – Scan direkt gestartet', 'sstv_event_added': 'SSTV-Termin eingetragen', 'sstv_event_deleted': 'SSTV-Termin gelöscht', 'sstv_events_failed': 'SSTV-Termine: Abruf fehlgeschlagen', 'sstv_manual_queued': 'SSTV-Bild für die Webseite vorgemerkt', 'stick_updated': 'Stick-Einstellungen gespeichert', 'time_mode_set': 'Zeitangaben umgestellt', 'ui_prefs_failed': 'Ansicht-Profil: Fehler', 'update_started': 'Update gestartet', 'watchdog_ping_failed': 'Watchdog-Meldung fehlgeschlagen', 'webapp_stall': 'Dashboard hing kurz', 'webapp_stall_probe_failed': 'Dashboard-Hänger: Prüfung fehlgeschlagen', 'wifi_fallback_added': 'Ersatz-WLAN eingetragen', 'wifi_fallback_removed': 'Ersatz-WLAN entfernt', 'wsjtx_udp_set': 'Weitergabe im Netz (WSJT-X) eingestellt',
     'notice_raised': 'Hinweis gemeldet', 'notice_resolved': 'Hinweis behoben', 'notice_event': 'Ereignis gemeldet', 'update_done': 'Update fertig', 'rescue.start': 'Notfallseite gestartet', 'sysupdate_checked': 'Systemupdates geprüft', 'sysupgrade_requested': 'Systemupdate angefordert', 'sysupgrade_started': 'Systemupdate gestartet', 'sysupgrade_done': 'Systemupdate fertig', 'sysupgrade_failed': 'Systemupdate fehlgeschlagen', 'sysupgrade_waiting': 'Systemupdate wartet auf eine freie Minute', 'sysupgrade_cancelled': 'Systemupdate nicht mehr angefordert', 'sysupgrade_start_failed': 'Systemupdate ließ sich nicht starten', 'reboot_after_update': 'Neustart nach Systemupdate', 'reboot_postponed': 'Neustart verschoben', 'reboot_done': 'Neustart nach Systemupdate erledigt', 'sysupdate_settings': 'Systemupdates eingestellt', 'sysupdate_failed': 'Systemupdates: Fehler', 'foreign_request_blocked': 'Anfrage einer fremden Webseite abgewiesen', 'backup_key_set': 'Passwort der Zugangsdaten gesetzt', 'backup_key_cleared': 'Passwort der Zugangsdaten gelöscht', 'live_image_keep': 'Bild aus Live behalten (★)', 'live_image_unkeep': 'Bild aus Live nicht mehr behalten', 'live_image_delete': 'Bild aus Live gelöscht', 'live_image_publish': 'Bild aus Live für die Webseite vorgemerkt', 'ui_prefs_replaced': 'Ansicht-Profil übernommen', 'ui_prefs_copied': 'Ansicht-Profil kopiert', 'backup_dir_moved': 'Sicherungsordner umgezogen', 'writewatch_failed': 'Schreib-Zählung: Fehler', 'db_keeper_failed': 'Ruhende Datenbank-Verbindung: Fehler', 'wavelog_set': 'Wavelog eingestellt', 'wavelog_test_ok': 'Wavelog-Verbindung geprüft', 'wavelog_test_failed': 'Wavelog-Verbindung fehlgeschlagen', 'wavelog_fetched': 'Wavelog: neue QSOs abgeholt', 'wavelog_full': 'Wavelog: Logbuch neu abgeholt', 'wavelog_failed': 'Wavelog: Abruf fehlgeschlagen', 'wavelog_entities': 'Wavelog: Länder neu zugeordnet', 'cty_updated': 'Länderdatei aktualisiert', 'cty_failed': 'Länderdatei: Abruf fehlgeschlagen', 'sat_other_failed': 'Überflüge der übrigen Satelliten: Fehler', 'live_yield': 'Live hält kurz an', 'live_resumed': 'Live läuft weiter', 'auth_none': 'Dashboard ohne Passwort', 'live_thumb_failed': 'Vorschaubild ließ sich nicht erzeugen',
     run_start: 'Scan gestartet', run_done: 'Scan fertig', run_failed: 'Scan fehlgeschlagen', run_cancelled: 'Scan abgebrochen',
     run_interrupted: 'Scan unterbrochen', schedule_start: 'Zeitplan beginnt', schedule_end: 'Zeitplan endet', schedule_live_yield: 'Zeitplan: Live hält kurz an', schedule_kick_skipped: 'Zeitplan: Scan zu Beginn ausgelassen',
@@ -3141,6 +3151,30 @@
     if (r.date_to) return ` · ${EN ? 'until' : 'bis'} ${f(r.date_to)}${z}`;
     return '';
   }
+  // Details eines Zeitplans (1.8.157): was er einstellt – Profil mit Bändern und Betriebsarten, Antenne, Zeiten
+  const schedOpen = new Set();
+  function schedDetail(r, sh, days) {
+    const p = ((settings.band_profiles && settings.band_profiles.profiles) || []).find(x => x.name === r.profile);
+    const bands = p ? p.bands : (r.bands || []), seg = p ? (p.segments || {}) : null;
+    const segTxt = b => {
+      const ids = seg ? (seg[b] || ['all']) : ['all'];
+      if (ids.includes('all')) return seg ? (EN ? 'all modes' : 'alle Betriebsarten') : (EN ? 'modes as in the normal selection' : 'Betriebsarten wie in der normalen Auswahl');
+      const bp = (bandplan || []).find(x => x.name === b);
+      return ids.map(id => { const sg = bp && (bp.segments || []).find(x => x.id === id); return sg ? sg.label : id; }).join(', ');
+    };
+    const ant = !r.antenna ? (EN ? 'as in the scan card' : 'wie im Scan-Kasten') : r.antenna === 'auto' ? (EN ? 'automatic' : 'automatisch') : r.antenna;
+    const row = (k, v) => `<div class="sk-k">${k}</div><div class="sk-v">${v}</div>`;   // Raster statt Tabelle (in der Zeitplan-Tabelle)
+    return `<div class="sched-kv">
+      ${row(EN ? 'Profile' : 'Profil', r.profile ? esc(r.profile) + (p ? '' : ` <span class="badge badge-off">${EN ? 'missing' : 'fehlt'}</span>`) : (EN ? '– (own bands)' : '– (eigene Bänder)'))}
+      ${bands.map(b => row(esc(b), esc(segTxt(b)))).join('')}
+      ${row(EN ? 'Antenna' : 'Antenne', esc(ant))}
+      ${row(EN ? 'When' : 'Wann', `${esc(days)} · ${sh.from}–${sh.to} ${tzLabel()}`)}
+      ${row(EN ? 'Period' : 'Zeitraum', schedRange(r).replace(/^ · /, '') || (EN ? 'no limit' : 'unbegrenzt'))}
+      ${row(EN ? 'Created in' : 'Angelegt in', r.tz === 'utc' ? 'UTC' : (EN ? "the Pi's local time" : 'Ortszeit des Pi'))}
+    </div>`;
+  }
+  $('schedList').addEventListener('toggle', e => { const d = e.target.closest && e.target.closest('[data-sdet]'); if (!d) return;
+    if (d.open) schedOpen.add(d.dataset.sdet); else schedOpen.delete(d.dataset.sdet); }, true);
   function renderSchedules() {
     if (!settings) return;
     const act = settings.schedule_active;
@@ -3158,7 +3192,8 @@
         <small class="muted">${esc(days)} · ${sh.from}–${sh.to} ${tzLabel()}${schedRange(r)} · ${esc(r.bands.join(', '))}</small>
         <label class="sched-ant"><span class="muted">${EN ? 'Profile' : 'Profil'}</span> <select data-sprof="${i}">${schedProfOpts(r)}</select></label>
         ${(antData && antData.profiles || []).length ? `<label class="sched-ant"><span class="muted">${EN ? 'Antenna' : 'Antenne'}</span> <select data-sant="${i}">${schedAntOpts(r.antenna)}</select></label>` : ''}
-        ${bad ? `<div class="sched-why">${EN ? 'The current SDR stick does not support these bands – the schedule does not apply.' : 'Der aktuelle SDR-Stick unterstützt diese Bänder nicht – der Zeitplan greift nicht.'}</div>` : `<small class="muted sched-st">${schedState(r, ss, on)}</small>`}</td>
+        ${bad ? `<div class="sched-why">${EN ? 'The current SDR stick does not support these bands – the schedule does not apply.' : 'Der aktuelle SDR-Stick unterstützt diese Bänder nicht – der Zeitplan greift nicht.'}</div>` : `<small class="muted sched-st">${schedState(r, ss, on)}</small>`}
+        <details class="sched-det" data-sdet="${esc(r.id || r.name)}"${schedOpen.has(r.id || r.name) ? ' open' : ''}><summary class="btn btn-small">${EN ? 'Details' : 'Details'}</summary>${schedDetail(r, sh, days)}</details></td>
         <td><button type="button" class="btn btn-small btn-danger" data-sdel="${i}">✕</button></td></tr>`; }).join('')}</tbody></table>
         <p class="hint">${EN ? `Times in ${TZ.mode === 'utc' ? 'UTC' : "the Pi's local time"} (now ${esc(tfmt(new Date(), { date: false }))}) – switch under Settings → Station → Times.` : `Uhrzeiten in ${TZ.mode === 'utc' ? 'UTC' : 'der Ortszeit des Pi'} (jetzt ${esc(tfmt(new Date(), { date: false }))}) – umschalten unter Einstellungen → Station → Zeitangaben.`}</p>` : '<p class="muted">Noch kein Zeitplan.</p>';
     $('schedList').querySelectorAll('[data-si]').forEach(cb => cb.addEventListener('change', () => { const l = [...settings.schedules]; l[cb.dataset.si] = { ...l[cb.dataset.si], enabled: cb.checked }; saveSchedules(l); }));
@@ -3716,6 +3751,20 @@
     return [meshTypeT(d.type), d.km != null ? `${d.km} km` : '', d.last_seen ? (EN ? 'last heard ' : 'zuletzt gehört ') + tfmt(d.last_seen, { date: true }) : '',
       a.last_snr != null ? `SNR ${meshSnr(a.last_snr)}` : ''].filter(Boolean).join(' · ');
   }
+  // Telemetrie (1.8.157): auf Knopfdruck vom Node abgefragt, die letzte Antwort bleibt gespeichert
+  const TELEM = { voltage: ['Spannung', 'Voltage'], temperature: ['Temperatur', 'Temperature'], humidity: ['Luftfeuchte', 'Humidity'],
+    pressure: ['Luftdruck', 'Pressure'], illuminance: ['Helligkeit', 'Light'], percentage: ['Anteil', 'Percentage'], current: ['Strom', 'Current'],
+    power: ['Leistung', 'Power'], energy: ['Energie', 'Energy'], altitude: ['Höhe', 'Altitude'], analog_in: ['Analogwert', 'Analog value'],
+    digital_in: ['Digitaleingang', 'Digital input'], presence: ['Anwesenheit', 'Presence'], concentration: ['Konzentration', 'Concentration'],
+    distance: ['Entfernung', 'Distance'], direction: ['Richtung', 'Direction'], frequency: ['Frequenz', 'Frequency'], switch: ['Schalter', 'Switch'],
+    gps: ['GPS-Position', 'GPS position'] };
+  function nodeTelem(t) {
+    if (!t || !(t.values || []).length) return `<p class="muted node-telem">${EN ? 'Telemetry: not requested yet' : 'Telemetrie: noch nicht abgefragt'}</p>`;
+    const val = v => v.type === 'gps' ? (v.value ? (EN ? 'present (not shown)' : 'vorhanden (wird nicht angezeigt)') : (EN ? 'no fix' : 'kein Fix'))
+      : `${dn(v.value, v.unit === 'V' ? 2 : null)}${v.unit ? ' ' + v.unit : ''}`;
+    return `<div class="node-telem"><b>${EN ? 'Telemetry' : 'Telemetrie'}</b> <small class="muted">${tfmt(t.time, { date: true, year: true })}</small>
+      <table class="kv"><tbody>${t.values.map(v => `<tr><th>${esc((TELEM[v.type] || [v.type, v.type])[EN ? 1 : 0])}${v.ch > 1 ? ` <small class="muted">(${EN ? 'ch.' : 'Kanal'} ${v.ch})</small>` : ''}</th><td>${esc(val(v))}</td></tr>`).join('')}</tbody></table></div>`;
+  }
   function nodeCard(d) {
     const a = d.adverts || {}, m = d.messages || {}, c = d.contact;
     const row = (k, v) => v === '' || v == null ? '' : `<tr><th>${k}</th><td>${v}</td></tr>`;
@@ -3734,11 +3783,13 @@
       ${row(EN ? 'Messages from him' : 'Nachrichten von ihm', m.count ? `${m.count} · ${EN ? 'last' : 'zuletzt'} ${tfmt(m.last, { date: true })}` : '0')}
       ${row(EN ? 'Answer bot' : 'Antwortbot', d.bot_blocked ? (EN ? 'blocked' : 'gesperrt') + (d.bot_blocked.until ? ` ${EN ? 'until' : 'bis'} ${tfmt(d.bot_blocked.until, { date: true })}` : ` (${EN ? 'permanently' : 'dauerhaft'})`) : '')}
       </tbody></table>
+      ${nodeTelem(d.telemetry)}
       ${(m.recent || []).length ? `<div class="node-msgs">${m.recent.map(x => `<div><span class="muted mono-num">${tfmt(x.time, { date: true })}</span> <span class="muted">${esc(x.kind === 'dm' ? (EN ? 'direct' : 'direkt') : x.channel_name || '')}</span> <span class="no-i18n">${esc(x.text)}</span></div>`).join('')}</div>` : ''}
       <div class="mesh-set-row node-actions">
         <button type="button" class="btn btn-small${c ? '' : ' btn-primary'}" data-nc="${c ? 'remove' : 'add'}">${c ? (EN ? '★ Remove from my contacts' : '★ Aus meinen Kontakten entfernen') : (EN ? '☆ Add to my contacts' : '☆ Zu meinen Kontakten')}</button>
         ${meshCanSend ? `<button type="button" class="btn btn-small" data-nc="node">${EN ? 'Save as contact on the node' : 'Als Kontakt am Node speichern'}</button>` : ''}
         ${meshCanSend && d.type === 'Companion' ? `<button type="button" class="btn btn-small" data-nc="dm">✉ ${EN ? 'Direct message' : 'Direktnachricht'}</button>` : ''}
+        ${meshCanSend ? `<button type="button" class="btn btn-small" data-nc="telem">📡 ${EN ? 'Request telemetry' : 'Telemetrie abfragen'}</button>` : ''}
         ${d.has_pos ? `<button type="button" class="btn btn-small" data-nc="map">🗺 ${EN ? 'Show on map' : 'Auf Karte anzeigen'}</button>` : ''}
         ${d.watched ? `<span class="muted">${EN ? '✓ on the watchlist' : '✓ in der Beobachtungsliste'}</span>` : `<button type="button" class="btn btn-small" data-nc="watch">${EN ? 'Report when he is heard' : 'Melden, wenn er sich meldet'}</button>`}
       </div>
@@ -3787,6 +3838,13 @@
       try {
         if (b.dataset.nc === 'dm') { meshStartDm(cur, d ? d.name : cur); return; }
         if (b.dataset.nc === 'map') { meshShowOnMap(cur); return; }
+        if (b.dataset.nc === 'telem') {
+          b.disabled = true; msg.classList.add('wait');
+          note(msg, EN ? 'asking the node – up to 40 s …' : 'frage den Node an – bis zu 40 s …');
+          try { await post('/api/mesh/telemetry', { key: cur }); await open(cur); note(card.querySelector('.node-msg'), EN ? '✓ telemetry received' : '✓ Telemetrie empfangen'); }
+          catch (err) { b.disabled = false; msg.classList.remove('wait'); note(msg, I18N.t(err.message), true); }
+          return;
+        }
         if (b.dataset.nc === 'watch') {
           const list2 = [...(settings.watchlist || []), { type: 'mesh_node', value: d.name }];
           const r = await post('/api/settings', { watchlist: list2 }); settings.watchlist = r.settings.watchlist;
@@ -3844,6 +3902,8 @@
   const meshWay = (hops, via) => hops == null ? '–' : !hops ? (EN ? 'direct' : 'direkt')
     : `${hops} ${EN ? (hops === 1 ? 'hop' : 'hops') : (hops === 1 ? 'Hop' : 'Hops')}${via && via.length ? ` <small class="muted no-i18n">${EN ? 'via' : 'über'} ${via.map(esc).join(' › ')}</small>` : ''}`;
   const meshSnr = v => v == null ? '–' : `${v > 0 ? '+' : ''}${Number(v).toFixed(1).replace('.', DS)} dB`;
+  // Zahlen im MeshCore-Bereich einheitlich mit dem Dezimalzeichen der Sprache (1.8.157): 869,618 MHz · 62,5 kHz
+  const dn = (v, d) => v == null || v === '' ? '' : (d == null ? String(+v) : Number(v).toFixed(d)).replace('.', DS);
   // Abweichung der Node-Uhr lesbar: −300 → „5 min nach“ / „5 min slow“
   const meshDrift = d => { const a = Math.abs(d), v = a >= 7200 ? `${Math.round(a / 3600)} h` : a >= 120 ? `${Math.round(a / 60)} min` : `${a} s`;
     return EN ? `${v} ${d < 0 ? 'slow' : 'fast'}` : `${v} ${d < 0 ? 'nach' : 'vor'}`; };
@@ -3942,7 +4002,7 @@
         }
       }
       const t = x.stats || {}, c = x.clock || {};
-      const radioS = x.freq_mhz ? `${x.freq_mhz.toFixed(3)} MHz · SF${x.sf} · ${x.bw_khz} kHz · CR ${x.cr}${x.tx_power != null ? ` · ${x.tx_power} dBm` : ''}` : '';
+      const radioS = x.freq_mhz ? `${dn(x.freq_mhz, 3)} MHz · SF${x.sf} · ${dn(x.bw_khz)} kHz · CR ${x.cr}${x.tx_power != null ? ` · ${x.tx_power} dBm` : ''}` : '';
       const clk = c.drift_s == null ? '' : c.set ? (EN ? `clock set (was ${meshDrift(c.drift_s)})` : `Uhr gestellt (ging ${meshDrift(c.drift_s)})`)
         : c.ahead ? (EN ? `clock ${meshDrift(c.drift_s)} – the firmware cannot set it back` : `Uhr geht ${meshDrift(c.drift_s)} – zurückstellen lässt die Firmware nicht zu`)
         : (EN ? 'clock right' : 'Uhr stimmt');
@@ -3955,7 +4015,7 @@
       el.querySelector('.sv-stats').textContent = [st2, clk].filter(Boolean).join(' · ');
       const nm = el.querySelector('.sv-name'); if (document.activeElement !== nm) nm.value = x.name || '';
       const ow = el.querySelector('.sv-owner'); if (document.activeElement !== ow) ow.value = x.owner_info || '';
-      el.querySelector('.sv-pos').textContent = x.lat != null ? `Position: ${x.lat.toFixed(3).replace('.', DS)}, ${x.lon.toFixed(3).replace('.', DS)}` : (EN ? 'Position: none' : 'Position: keine');
+      el.querySelector('.sv-pos').textContent = x.lat != null ? `Position: ${dn(x.lat, 3)} / ${dn(x.lon, 3)}` : (EN ? 'Position: none' : 'Position: keine');
       svRenderSettings(el, x);
       if (!room) continue;
       el.querySelector('.sv-pw').placeholder = x.guest_password_set ? (EN ? 'set – empty = no password' : 'gesetzt – leer = kein Passwort') : (EN ? 'none set' : 'keins gesetzt');
@@ -4084,7 +4144,7 @@
     const rep = cfg.repeat == null ? '' : (cfg.repeat === 'on' ? (EN ? 'relays packets of other nodes (repeater function): on' : 'leitet Pakete anderer Nodes weiter (Repeater-Funktion): an')
       : (EN ? 'relays packets of other nodes: off' : 'leitet Pakete anderer Nodes weiter: aus'));
     const duty = cfg.dutycycle != null ? (EN ? `airtime share ${cfg.dutycycle} %` : `Sendeanteil ${cfg.dutycycle} %`) : cfg.af != null ? `airtime factor ${cfg.af}` : '';
-    el.querySelector('.sv-radio').textContent = [x.freq_mhz ? `${String(x.freq_mhz).replace('.', DS)} MHz · ${String(x.bw_khz).replace('.', DS)} kHz · SF${x.sf} · CR${x.cr}` : '',
+    el.querySelector('.sv-radio').textContent = [x.freq_mhz ? `${dn(x.freq_mhz, 3)} MHz · ${dn(x.bw_khz)} kHz · SF${x.sf} · CR${x.cr}` : '',
       x.tx_power != null ? `${x.tx_power} dBm` : '', duty, rep].filter(Boolean).join(' · ');
     const ps = el.querySelector('.sv-prof');
     if (document.activeElement !== ps) ps.value = x.profile || '';
@@ -4320,9 +4380,9 @@
     if (!any) return;
     if ($('panel-mesh').classList.contains('mesh-set-mode')) wpMeshLoad();
     const rx = st.last_rx;
-    const radio = me.freq_mhz ? `${me.freq_mhz.toFixed(3)} MHz · SF${me.sf} · ${me.bw_khz} kHz` : '';
+    const radio = me.freq_mhz ? `${dn(me.freq_mhz, 3)} MHz · SF${me.sf} · ${dn(me.bw_khz)} kHz` : '';
     const pk = `${st.packets_hour} ${EN ? (st.packets_hour === 1 ? 'packet' : 'packets') : (st.packets_hour === 1 ? 'Paket' : 'Pakete')} ${EN ? 'in the last hour' : 'in der letzten Stunde'}`
-      + (rx ? ` (${EN ? 'last' : 'letztes'} ${fmtRel(rx.time)}: SNR ${rx.snr} dB, RSSI ${rx.rssi} dBm)` : '');
+      + (rx ? ` (${EN ? 'last' : 'letztes'} ${fmtRel(rx.time)}: SNR ${dn(rx.snr)} dB, RSSI ${rx.rssi} dBm)` : '');
     const S = {
       connected: (EN ? 'Connected: ' : 'Verbunden: ') + [me.name, me.key ? 'ID ' + String(me.key).slice(0, 12) : '', [dev.model, dev.version].filter(Boolean).join(' '), radio].filter(Boolean).join(' · ') + ' · ' + pk,
       connecting: EN ? 'Connecting …' : 'Verbinde …',
@@ -4356,7 +4416,7 @@
         + (ck.drift_s != null ? ' · ' + (EN ? 'clock: ' : 'Uhr: ') + (ck.set ? (EN ? `set (was ${meshDrift(ck.drift_s)})` : `gestellt (ging ${meshDrift(ck.drift_s)})`)
           : Math.abs(ck.drift_s) <= 10 ? (EN ? 'right' : 'stimmt') : (EN ? `${meshDrift(ck.drift_s)} – could not be set` : `geht ${meshDrift(ck.drift_s)} – ließ sich nicht stellen`)) : '');
       if (document.activeElement !== $('meshName')) $('meshName').value = me.name || '';
-      $('meshPosText').textContent = me.lat || me.lon ? (EN ? `Position: ${me.lat.toFixed(3)}, ${me.lon.toFixed(3)}` : `Position: ${me.lat.toFixed(3).replace('.', DS)}, ${me.lon.toFixed(3).replace('.', DS)}`)
+      $('meshPosText').textContent = me.lat || me.lon ? `Position: ${dn(me.lat, 3)} / ${dn(me.lon, 3)}`
         : (EN ? 'Position: none' : 'Position: keine');
       meshRenderSettings(st);
       renderMeshBot(st);

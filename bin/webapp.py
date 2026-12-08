@@ -1757,6 +1757,8 @@ def mesh_node_info(key, st=None):
     d["watched"] = any(r.get("type") == "mesh_node" and fnmatch.fnmatch((d["name"] or "").lower(), str(r.get("value") or "").lower())
                        for r in st.get("watchlist") or [])
     d.pop("key_full", None)
+    for v in ((d.get("telemetry") or {}).get("values") or []):     # GPS aus der Telemetrie: nur „vorhanden“
+        v.pop("lat", None); v.pop("lon", None)
     d["has_pos"] = d.pop("lat", None) is not None                 # nur die Entfernung zeigen, keine Koordinaten
     d.pop("lon", None)
     return d
@@ -2700,6 +2702,9 @@ def clean_live_favorites(items):
             raise ValueError("Favorit: unbekannter Demodulator")
         step = int(it.get("step_hz") or 0)
         dec = str(it.get("dec") or "auto")
+        fix = LDK.utility_dial(f, mode, dec)                     # RTTY/NAVTEX/Wetterfax auf der Mitte: richtig stellen (1.8.157)
+        if fix:
+            f = fix[0]
         out.append({"name": str(it.get("name") or "").strip()[:LDK.NAME_MAX] or LDK.freq_text(f), "freq_hz": f, "mode": mode,
                     "step_hz": step if 0 < step <= 200_000 else 0, "dec": dec if dec in LDK.KINDS else "auto"})
     return out
@@ -3522,7 +3527,13 @@ def live_start(data):
         mode = str(data.get("mode", "nfm"))
         if mode not in ("nfm", "wfm", "am", "usb", "lsb"):
             mode = "nfm"
+        retuned = None
         if not data.get("seek"):
+            import live_decode as LDK
+            fix = LDK.utility_dial(freq, mode, _live_dec_kind[0])       # RTTY/NAVTEX/Wetterfax: 1,5/1,9 kHz tiefer (1.8.157)
+            if fix:
+                retuned = {"from": freq, "to": fix[0], "kind": fix[1]}
+                freq = fix[0]
             check_not_restricted(freq)
         scan = None
         if data.get("seek") in ("up", "down"):
@@ -3565,6 +3576,9 @@ def live_start(data):
             _live = None
             APPLOG.log("ERROR", "live", "start_failed", error=msg)
             raise ValueError(msg)
+        if retuned:
+            st = dict(st, retuned=retuned)
+            APPLOG.log("INFO", "live", "live_retuned", kind=retuned["kind"], from_hz=retuned["from"], to_hz=retuned["to"])
         return st
 
 
@@ -4584,6 +4598,14 @@ class Handler(BaseHTTPRequestHandler):
                 c = SIO.update(SETTINGS, _set)
                 APPLOG.log("INFO", "webapp", "wp_mesh_set", enabled=c["enabled"], what=",".join(c["what"]) or None)
                 return self.send_json({"ok": True, "config": c, "state": WPM.status(), "site": bool(WPM.site(read_json(SETTINGS, {})))})
+            if path == "/api/mesh/telemetry":                 # Telemetrie eines Nodes abfragen (1.8.157)
+                key = str(data.get("key") or "").lower()[:12]
+                r = MESH.command("telemetry", timeout=50, key=key)
+                for v in r.get("values") or []:
+                    v.pop("lat", None); v.pop("lon", None)
+                APPLOG.log("INFO" if r.get("ok") else "WARN", "webapp", "mesh_telemetry", key=key[:8], ok=bool(r.get("ok")),
+                           values=len(r.get("values") or []), error=r.get("error"))
+                return self.send_json(r, 200 if r.get("ok") else 400)
             if path == "/api/mesh/contacts":                  # eigene Kontaktliste / Kontakt am Node (1.8.154)
                 act, key = str(data.get("action") or ""), str(data.get("key") or "").lower()[:12]
                 n = MESH.node_detail(key) if len(key) == 12 else None
@@ -5129,12 +5151,21 @@ class Handler(BaseHTTPRequestHandler):
                 with _live_lock:
                     if not (_live and _live.running):
                         raise ValueError("Kein Live-Empfang aktiv")
+                    retuned = None
+                    if data.get("freq_hz") and data.get("direct"):        # nur eingetippt, nicht beim Durchstimmen
+                        import live_decode as LDK
+                        f0 = int(float(data["freq_hz"]))
+                        fix = LDK.utility_dial(f0, data.get("mode") or _live.mode, _live_dec_kind[0])   # 1.8.157
+                        if fix:
+                            retuned = {"from": f0, "to": fix[0], "kind": fix[1]}
+                            data["freq_hz"] = fix[0]
+                            APPLOG.log("INFO", "live", "live_retuned", kind=fix[1], from_hz=f0, to_hz=fix[0])
                     if data.get("freq_hz"):
                         check_not_restricted(float(data["freq_hz"]))
                     _live.tune(data.get("freq_hz"), data.get("mode"), data.get("squelch_db"),
                                _gain_value(data["gain"]) if data.get("gain") not in (None, "") else None)
                     live_state_update({"freq_hz": data.get("freq_hz"), "mode": data.get("mode")})
-                    return self.send_json({"ok": True, "live": _live.status()})
+                    return self.send_json({"ok": True, "live": _live.status(), **({"retuned": retuned} if retuned else {})})
             if path == "/api/sysupdate":
                 import sysupdate as SU
                 act = str(data.get("action") or "")

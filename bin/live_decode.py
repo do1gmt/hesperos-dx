@@ -168,6 +168,26 @@ def suggest_name(freq_hz, mode, dec="auto", rds=""):
     return " ".join(x for x in (mlab, label, tail) if x)
 
 
+# Abstand der USB-Einstellfrequenz unter der angegebenen Mittenfrequenz (1.8.157): RTTY/NAVTEX-Töne um 1500 Hz,
+# Wetterfax 1500–2300 Hz (Mitte 1900). Wer genau auf der Mitte steht, schneidet die halbe Aussendung ab.
+UTILITY_OFFSET = {"rtty": 1500, "navtex": 1500, "wefax": 1900}
+
+
+def utility_dial(freq_hz, mode, dec="auto"):
+    """Steht USB (fast) genau auf der Mittenfrequenz einer bekannten RTTY-, NAVTEX- oder Wetterfax-Aussendung (±700 Hz),
+    die richtige Einstellfrequenz: (neue Frequenz, Art) – sonst None. Gilt mit dem Dekoder „automatisch“ oder dem
+    passenden; schon richtig (1,5 bzw. 1,9 kHz tiefer) eingestellte Frequenzen bleiben, wie sie sind."""
+    if mode != "usb":
+        return None
+    for kind, freqs in UTILITY:
+        if dec not in ("auto", "", None, kind):
+            continue
+        for f in freqs:
+            if abs(int(freq_hz) - f) <= 700:
+                return f - UTILITY_OFFSET[kind], kind
+    return None
+
+
 def utility_kind(freq_hz):
     for kind, freqs in UTILITY:
         for f in freqs:

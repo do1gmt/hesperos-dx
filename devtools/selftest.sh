@@ -2916,7 +2916,7 @@ assert S(437_200_000, "nfm", "off") == "FM CAS-3H 437.2 MHz"
 long = S(98_400_000, "wfm", "auto", "X" * 80)
 assert len(long) <= 60 and long.endswith("… 98.4 MHz"), long
 fav = W.clean_live_favorites([{"name": "R" * 70, "freq_hz": 7_646_000, "mode": "usb"}, {"name": "", "freq_hz": 518_000, "mode": "usb"}])
-assert len(fav[0]["name"]) == 60 and fav[1]["name"] == "518 kHz"
+assert len(fav[0]["name"]) == 60 and fav[1]["freq_hz"] == 516_500 and fav[1]["name"] == L.freq_text(516_500)   # 1.8.157: NAVTEX-Mitte → USB-Einstellung
 srv = W._Server(("127.0.0.1", 0), W.Handler); threading.Thread(target=srv.serve_forever, daemon=True).start()
 u = f"http://127.0.0.1:{srv.server_address[1]}/api/live/favname?freq_hz=7646000&mode=usb&dec=auto"
 assert json.load(urllib.request.build_opener(urllib.request.ProxyHandler({})).open(u, timeout=30))["name"] == "RTTY DWD Pinneberg 7.646 MHz"
@@ -8445,6 +8445,56 @@ PY
 (node - "$SRC/web/app.js" <<'JS') && ok "Dashboard: Jahr bei zuerst/zuletzt gehört, Aufklappen beginnt beim ersten Reiter (Companion und Room-Server), Datumsfeld öffnet den Kalender per Klick, Karte findet auch Nodes nur aus Adverts" || bad "Dashboard 1.8.156"
 const js = require('fs').readFileSync(process.argv[2], 'utf8');
 for (const s of ["tfmt(d.first_seen, { date: true, year: true })", "localStorage.setItem('mesh.tab', meshTab('msgs'))", "el._svReset = () => { svTab('board');", "t.matches('input[type=\"date\"]')", "t.showPicker()", "if (meshMapFocus && !fn)"]) if (!js.includes(s)) throw new Error(s);
+JS
+
+echo "== 208 Telemetrie abfragen, Position aus Adverts, Zeitplan-Details, Zahlen einheitlich, RTTY/NAVTEX/Wetterfax richtig abgestimmt (1.8.157)"
+(cd bin && timeout 60 python3 - <<'PY') && ok "Telemetrie: Anfrage 39 + Schlüssel, Antwort 0x8B mit Cayenne LPP (Spannung, Temperatur, Licht, GPS nur „vorhanden“), gespeichert, im Steckbrief; Position aus den Adverts, wenn die Node-Liste keine hat; RTTY/NAVTEX/Wetterfax auf der Mitte → 1,5/1,9 kHz tiefer (auch Favoriten), richtig eingestellte bleiben" || bad "Telemetrie/Abstimmung"
+import tempfile, time
+from pathlib import Path
+import mesh as M, live_decode as LD, webapp as W
+M.DB = Path(tempfile.mkdtemp()) / "t.db"
+db = M._db(); M.ensure_tables(db); now = time.time()
+k = "a1b2c3d4e5f0" + "11" * 26
+db.execute("INSERT INTO mesh_node VALUES (?,?,?,?,?,?,?,?)", (k, "Tom-Mobil", 1, 0.0, 0.0, 0, M._iso(now), M._iso(now)))
+db.execute("INSERT INTO mesh_advert (time,key,adv_ts,name,type,lat,lon,snr,rssi,hops,path) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+           (M._iso(now), k, 1, "Tom-Mobil", 1, 49.3007, 10.5896, 5.0, -70, 0, ""))
+db.commit(); db.close()
+d = M.node_detail("a1b2c3d4e5f0")
+assert (d["lat"], d["lon"]) == (49.3007, 10.5896) and M.node_pos("a1b2c3d4") == (49.3007, 10.5896)
+assert M.node_row("a1b2c3d4e5f0")["lat"] == 49.3007
+lpp = bytes([1, 116, 0x01, 0xA3, 1, 103, 0x00, 0xD7, 1, 101, 0, 0, 1, 136]) + (493007).to_bytes(3, "big", signed=True) + (105896).to_bytes(3, "big", signed=True) + (0).to_bytes(3, "big")
+v = M.parse_lpp(lpp)
+assert [x["type"] for x in v] == ["voltage", "temperature", "illuminance", "gps"] and v[0]["value"] == 4.19 and v[1]["value"] == 21.5 and v[3]["value"] is True
+assert M.parse_lpp(bytes([1, 200, 1, 2])) == []
+class L:
+    def __init__(s): s.q = [bytes([0x8B, 0]) + bytes.fromhex("a1b2c3d4e5f0") + lpp]
+    def frame(s, t): return s.q.pop(0) if s.q else None
+class S: pass
+s = S(); s.l = L(); sent = []; s.handle = lambda f: None
+s.request = lambda p, want, timeout=4: (sent.append(p), b"\x06\x01" + b"\x00" * 4 + (3000).to_bytes(4, "little"))[1]
+r = M.Session.run_command(s, "telemetry", {"key": "a1b2c3d4e5f0"})
+assert r["ok"] and sent[0][:4] == b"\x27\x00\x00\x00" and sent[0][4:] == bytes.fromhex(k) and len(r["values"]) == 4
+t = M.last_telemetry("a1b2c3d4e5f0"); assert t and t["values"][0]["type"] == "voltage"
+info = W.mesh_node_info("a1b2c3d4e5f0", {"my_locator": "JN59nh"})
+assert info["has_pos"] and all("lat" not in x for x in info["telemetry"]["values"])
+s.l = L(); s.l.q = []; r = M.Session.run_command(s, "telemetry", {"key": "a1b2c3d4e5f0"})
+assert not r["ok"] and "angemeldeten" in r["error"]
+# Abstimmung
+assert LD.utility_dial(7_646_000, "usb") == (7_644_500, "rtty") and LD.utility_dial(7_646_400, "usb", "rtty") == (7_644_500, "rtty")
+assert LD.utility_dial(7_644_500, "usb") is None and LD.utility_dial(7_646_000, "lsb") is None and LD.utility_dial(7_646_000, "usb", "cw") is None
+assert LD.utility_dial(7_880_000, "usb") == (7_878_100, "wefax") and LD.utility_dial(518_000, "usb") == (516_500, "navtex")
+assert LD.utility_dial(7_878_100, "usb") is None
+f = W.clean_live_favorites([{"name": "DWD RTTY", "freq_hz": 7646000, "mode": "usb", "dec": "rtty"}, {"name": "x", "freq_hz": 7644500, "mode": "usb"}])
+assert [x["freq_hz"] for x in f] == [7644500, 7644500]
+src = Path("webapp.py").read_text()
+for x in ('if path == "/api/mesh/telemetry":', 'fix = LDK.utility_dial(freq, mode, _live_dec_kind[0])', 'if data.get("freq_hz") and data.get("direct"):', '"live_retuned"'):
+    assert x in src, x
+assert "_LD.utility_dial(" in Path("migrate_config.py").read_text()
+PY
+(node - "$SRC/web/app.js" <<'JS') && ok "Dashboard: Telemetrie-Knopf und -Tabelle im Steckbrief, Zeitplan-Details (Profil, Bänder mit Betriebsarten, Antenne, Zeiten), MeshCore-Zahlen mit einheitlichem Dezimalzeichen, Hinweis beim Umstellen der Frequenz" || bad "Dashboard 1.8.157"
+const js = require('fs').readFileSync(process.argv[2], 'utf8');
+for (const s of ["data-nc=\"telem\"", "function nodeTelem(t)", "'/api/mesh/telemetry'", "function schedDetail(r, sh, days)", "data-sdet=", "<summary class=\"btn btn-small\">", "const dn = (v, d) =>", "`${dn(me.freq_mhz, 3)} MHz · SF${me.sf} · ${dn(me.bw_khz)} kHz`", "`Position: ${dn(me.lat, 3)} / ${dn(me.lon, 3)}`", "function liveRetuned(r)", "() => liveRetune(true)", "d.live && d.live.retuned"]) if (!js.includes(s)) throw new Error(s);
+if (/me\.freq_mhz\.toFixed\(3\)|x\.freq_mhz\.toFixed\(3\)/.test(js)) throw new Error('Punkt statt Komma');
 JS
 
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt

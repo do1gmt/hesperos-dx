@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.8.157 – 2026-12-08
+
+- MeshCore node card: "📡 Request telemetry" asks the node through the companion (MeshCore telemetry request; Cayenne
+  LPP answer). Values such as voltage, temperature, humidity, pressure or light are shown with the time and the last
+  answer is kept (up to 20 per node, only on request). A GPS position in the telemetry is shown as "present" only. If
+  the node does not answer, the card says that it may allow telemetry only for logged-in users.
+- Node card: "announces no position" although the node shares a fixed position – the contact record had 0/0 or none;
+  the position now also comes from the node's adverts (card, distance, map, radio route, `!ping`).
+- MeshCore figures with one decimal sign: German "869,618 MHz · 62,5 kHz", "SNR 12,25 dB", positions as
+  "49,301 / 10,586" (before dots and commas were mixed).
+- Schedules: a "Details" button per schedule shows what it sets – profile, every band with its modes, antenna, days
+  and times, period and the time zone it was created in.
+- Live: RTTY, NAVTEX and weather fax tuned to the listed centre frequency (±700 Hz, USB) are retuned to the right dial
+  frequency – RTTY/NAVTEX 1.5 kHz, weather fax 1.9 kHz lower (e.g. DWD RTTY 7646 → 7644.5 kHz) – with a hint. This
+  applies to typed frequencies, Live start and favourites (saved favourites are corrected on update); tuning step by
+  step through the centre is not changed.
+- Self-test 208.
+
 ## 1.8.156 – 2026-12-08
 
 - MeshCore search: a click on a name in *Adverts* showed "Node unknown" for nodes that are not in the companion's
