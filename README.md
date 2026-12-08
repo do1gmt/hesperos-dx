@@ -908,6 +908,8 @@ show a short info on mouse-over; a click or tap opens the card right below that 
 search; click again or ✕ to close; it stays open while the list refreshes without the page jumping, and closes when you switch tabs). Names the Pi only knows from messages
 (no advert, nothing known) are not clickable. Requesting telemetry only refreshes the telemetry part of the card.
 
+![MeshCore node card of a repeater (German UI): distance, paths, signal history, telemetry, status, owner info and ping, with the request buttons and the password field](docs/screenshots/mesh-node-card.png)
+
 **Answer bot** (since 1.8.100): *Answer bot* in the MeshCore card lets the node answer short commands – `!ping`
 / `!test` (a signal report: SNR and RSSI as the Pi heard it, hops with the names of the repeaters in between, the Pi's
 locator from *Settings → Station* (6 characters) and the distance if the sender's node announces a position, flood

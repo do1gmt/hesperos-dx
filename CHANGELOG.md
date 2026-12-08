@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.8.175 – 2026-12-08
+
+- README: screenshot of the MeshCore node card (repeater with telemetry, status, owner info and ping).
+
 ## 1.8.174 – 2026-12-08
 
 - Answer bot: `!ping` in a channel now gives the distance too. Channel messages carry only the sender's name, so the
