@@ -9197,11 +9197,11 @@ assert W._bot_dist(None, st, ms, "Doppelt") is None and W._bot_dist(None, st, ms
 assert W._bot_dist("a1a1a1a1a1a1", st, ms)["km"] == 22
 p = {"dist": lambda k, name=None: W._bot_dist(k, st, ms, name), "grid": ""}
 t = B.answer("ping", {"kind": "chan", "sender": "Anna", "snr": 5.0, "hops": 1, "time": now}, {}, p)
-assert "22,239 km entfernt" in t, t
+assert "22,2 km entfernt" in t, t
 t = B.answer("ping", {"kind": "chan", "sender": "Doppelt", "snr": 5.0, "hops": 1, "time": now}, {}, p)
 assert "km" not in t, t
 t = B.answer("ping", {"kind": "dm", "sender": "Anna", "sender_key": "a1a1a1a1a1a1", "snr": 5.0, "time": now}, {}, p)
-assert "22,239 km entfernt" in t, t
+assert "22,2 km entfernt" in t, t
 PY
 
 echo "== 227 Eigentümer-Abschnitt im Steckbrief mit Kasten wie die anderen (1.8.176)"
@@ -9255,9 +9255,9 @@ assert 'd["km"] = (dist or {}).get("km_exact")' in open("webapp.py").read()
 PY
 (node - "$SRC/web/app.js" <<'JS') && ok "Dashboard: unter 1 km in Metern, sonst km mit drei Nachkommastellen – Listen und Steckbrief" || bad "Dashboard Entfernung genau"
 const js = require('fs').readFileSync(process.argv[2], 'utf8');
-for (const s of ["function meshDistT(km)", "km < 1 ? `${Math.round(km * 1000)} m` : `${Number(km).toFixed(3).replace('.', DS)} km`", "d.km != null ? meshDistT(d.km) :", "return meshDistT(6371 * Math.acos("]) if (!js.includes(s)) throw new Error(s);
+for (const s of ["function meshDistT(km)", "km < 1 ? `${Math.round(km * 1000)} m` : `${Number(km).toFixed(1).replace('.', DS)} km`", "d.km != null ? meshDistT(d.km) :", "return meshDistT(6371 * Math.acos("]) if (!js.includes(s)) throw new Error(s);
 const DS = ','; const f = new Function('DS', js.match(/function meshDistT\(km\) \{[\s\S]*?\n  \}/)[0] + '; return meshDistT;')(DS);
-if (f(0.8504) !== '850 m' || f(3.21449) !== '3,214 km' || f(null) !== '–') throw new Error([f(0.8504), f(3.21449)].join('|'));
+if (f(0.8504) !== '850 m' || f(3.21449) !== '3,2 km' || f(null) !== '–') throw new Error([f(0.8504), f(3.21449)].join('|'));
 JS
 
 echo "== 230 Temperatur Sensor/Chip, kein Hochspringen bei „Zu meinen Kontakten“ (1.8.179)"
@@ -9285,8 +9285,42 @@ import time, meshbot as B
 m = {"kind": "dm", "sender": "Anna", "sender_key": "a1", "snr": 5.0, "time": time.time()}
 f = lambda d, en=False: B.answer("ping", m, {}, {"dist": lambda k, name=None: d, "grid": ""}, en)
 assert "660 m entfernt" in f({"km": 1, "km_exact": 0.6604}), f({"km": 1, "km_exact": 0.6604})
-assert "22,239 km entfernt" in f({"km": 22, "km_exact": 22.2391}) and "22.239 km away" in f({"km": 22, "km_exact": 22.2391}, True)
+assert "22,2 km entfernt" in f({"km": 22, "km_exact": 22.2391}) and "22.2 km away" in f({"km": 22, "km_exact": 22.2391}, True)
 assert "22 km entfernt" in f({"km": 22})
+PY
+
+echo "== 233 Nextcloud-Zwischenspeicher auf dem Stick, Schreib-Bytes je Faden (1.8.183)"
+(cd bin && timeout 60 python3 - <<'PY') && ok "Stick für den Zwischenspeicher: früher gewählter Stick wird eingehängt (nicht wenn er fehlt, ausgeworfen oder schon eingehängt ist) und danach wieder ausgehängt; Bytes je Faden mit Namen, beendete Fäden bleiben gezählt" || bad "Stick-Zwischenspeicher/Fäden"
+import os, tempfile, threading, time
+import backup as BK, storage as STO, threadio as TI
+calls = []
+STO.helper = lambda *a, **k: (calls.append(a), (True, "ok"))[1]
+state = {"mounted": False, "present": True, "ejected": False}
+STO.mounted = lambda mp: state["mounted"]
+STO._present = lambda u: state["present"] and u == "AB-12"
+STO.read_state = lambda: {"ejected": True} if state["ejected"] else {}
+cfg = {"saved": {"usb": {"kind": "usb", "uuid": "AB-12"}}}
+assert BK._spool_stick(cfg, log=lambda *a: None) is True and calls == [("mount-usb", "AB-12")]
+for k, v in (("mounted", True), ("present", False), ("ejected", True)):
+    calls.clear(); st0 = dict(state); state[k] = v
+    assert BK._spool_stick(cfg, log=lambda *a: None) is False and not calls, k
+    state.update(st0)
+assert BK._spool_stick({}, log=lambda *a: None) is False
+src = open("backup.py").read()
+assert 'mounted_here = _spool_stick(cfg, log) if t.get("rtype") in RM.SPOOLING else False' in src and 'STO.helper("umount-usb")' in src
+TI.INTERVAL_S = 0.1; TI.install()
+def wr():
+    d = tempfile.mkdtemp(dir=os.environ.get("HOME", "/root"))
+    with open(os.path.join(d, "x"), "wb") as f:
+        f.write(os.urandom(2_000_000)); f.flush(); os.fsync(f.fileno())
+    time.sleep(0.4)
+    import shutil; shutil.rmtree(d, ignore_errors=True)
+t = threading.Thread(target=wr, name="schreibtest"); t.start(); t.join(); time.sleep(0.3)
+r = TI.report()
+line = [l for l in r.splitlines() if l.endswith("schreibtest")]
+assert line and float(line[0].split()[0]) >= 1.9, r
+assert TI._name(threading.Thread(target=wr)) == "wr"
+assert "io_threads.txt" in open("diag.py").read() and "threadio.install()" in open("webapp.py").read()
 PY
 
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt

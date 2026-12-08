@@ -4944,10 +4944,10 @@
   // Entfernung zum eigenen Standort (Companion-Position bzw. Locator, wie in /api/mesh „home“) – Nodes, Adverts,
   // Nachrichten (1.8.171)
   let meshHome = null;
-  // Entfernung auf den Meter (1.8.178): unter 1 km in m, sonst km mit drei Nachkommastellen
+  // Entfernung (1.8.178, 1.8.183): unter 1 km in m, sonst km mit einer Nachkommastelle
   function meshDistT(km) {
     if (km == null || isNaN(km)) return '–';
-    return km < 1 ? `${Math.round(km * 1000)} m` : `${Number(km).toFixed(3).replace('.', DS)} km`;
+    return km < 1 ? `${Math.round(km * 1000)} m` : `${Number(km).toFixed(1).replace('.', DS)} km`;
   }
   function meshKm(n) {
     const home = meshHome, rad = Math.PI / 180;

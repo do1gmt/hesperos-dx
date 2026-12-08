@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.8.183 – 2026-12-08
+
+- Backup to Nextcloud: the temporary file rclone needs goes onto the backup USB stick again. With Server / Cloud as
+  target the stick was never mounted, so the whole backup (about 270 MB every night) went onto the SD card. Now the
+  stick chosen earlier is mounted for the backup and unmounted afterwards – unless it is not plugged in or was ejected.
+- Diagnostics: `io_threads.txt` – bytes written per thread of the web server (from `/proc/self/task/*/io`, sampled
+  every 30 s, ended threads kept under their name), so a large write load can be traced to Live, MeshCore,
+  housekeeping or browser requests.
+- MeshCore distances (dashboard and `!ping`): below 1 km in metres as before, from 1 km on with one decimal
+  (e.g. 22.2 km) instead of three.
+- Self-test 233.
+
 ## 1.8.182 – 2026-12-08
 
 - Answer bot: `!ping` gives the distance to the metre too – below 1 km in metres, otherwise km with three decimals

@@ -349,13 +349,13 @@ def ping_text(msg, p, en=False, now=None, grid="", km=None):
     # Absenders keine Position ankündigt
     d = km if isinstance(km, dict) else ({"km": km} if km is not None else {})
     if d.get("km") is not None:
-        x = d.get("km_exact")                     # auf den Meter (1.8.182): unter 1 km in m, sonst km mit 3 Stellen
+        x = d.get("km_exact")                     # unter 1 km in m, sonst km mit 1 Stelle (1.8.182/1.8.183)
         if x is None:
             dist = f"{d['km']} km"
         elif x < 1:
             dist = f"{round(x * 1000)} m"
         else:
-            dist = f"{x:.3f} km" if en else f"{x:.3f} km".replace(".", ",")
+            dist = f"{x:.1f} km" if en else f"{x:.1f} km".replace(".", ",")
         parts.append(T(f"{dist} entfernt", f"{dist} away"))
     elif d.get("missing"):
         parts.append(T("km ? (deine Position fehlt)", "km ? (no position from you)"))

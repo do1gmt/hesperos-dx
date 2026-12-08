@@ -283,6 +283,11 @@ def write(fileobj, stream=True):
             add("db_writes.txt", dbwatch.report())
         except Exception as e:
             add("db_writes.txt", f"{type(e).__name__}: {e}\n")
+        try:                                                                          # Bytes je Faden des Webservers (1.8.183)
+            import threadio
+            add("io_threads.txt", threadio.report())
+        except Exception as e:
+            add("io_threads.txt", f"{type(e).__name__}: {e}\n")
         try:                                                                          # Ansicht-Einstellungen: was ändert sich?
             import uiprefs
             add("ui_prefs_changes.txt", uiprefs.changes_report())

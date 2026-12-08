@@ -5686,6 +5686,11 @@ def main():
         dbwatch.install("webapp")
     except Exception:
         pass
+    try:                                                         # wer schreibt wie viel – je Faden? (1.8.183, Diagnose)
+        import threadio
+        threadio.install()
+    except Exception:
+        pass
     for d in ("data", "log", "recordings", "reports"):           # frische Installation
         (BASE / d).mkdir(parents=True, exist_ok=True)
     _cfg = BASE / "config" / "scanner.json"                      # lokale Kopie des Bandplans anlegen

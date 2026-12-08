@@ -721,6 +721,21 @@ def run_auto(cfg=None, log=print):
     return st
 
 
+def _spool_stick(cfg, log=print):
+    """Zwischenspeicher für Nextcloud auf dem Sicherungs-Stick statt auf der Speicherkarte (1.8.183): Ist als Ziel
+    Server/Cloud gewählt, wurde der Stick bisher nie eingehängt – der Zwischenspeicher landete deshalb auf der Karte.
+    Jetzt wird der früher gewählte Stick (gemerkt unter „saved“) eingehängt, wenn er steckt und nicht ausgeworfen
+    wurde. Rückgabe True, wenn er dafür eingehängt wurde (dann danach wieder aushängen)."""
+    import storage as STO
+    u = (((cfg.get("saved") or {}).get("usb")) or {}).get("uuid")
+    if not u or STO.mounted(STO.USB_MP) or not STO._present(u) or STO.read_state().get("ejected"):
+        return False
+    ok, out = STO.helper("mount-usb", u)
+    if not ok:
+        log(f"Sicherung: Stick für den Zwischenspeicher ließ sich nicht einhängen – nehme die Speicherkarte ({out[-120:]})")
+    return bool(ok)
+
+
 def _run_remote(cfg, parts, log):
     """Server/Cloud (1.8.94): direkt hochladen – nichts auf der Speicherkarte –, dann alte über „keep“ hinaus löschen."""
     import remote as RM
@@ -733,8 +748,13 @@ def _run_remote(cfg, parts, log):
     if t.get("rtype") in RM.SPOOLING:                  # Zwischenspeicher nötig: Größe vorher schätzen (unkomprimiert)
         sz = sizes()
         need = sz["settings"] + sum(sz["parts"].get(k, 0) for k in parts)
-    size, man = RM.upload(lambda f: write(f, secrets=secrets_mode(cfg.get("secrets")), stream=True, parts=parts), name, t,
-                          need=need, progress=PROGRESS)
+    mounted_here = _spool_stick(cfg, log) if t.get("rtype") in RM.SPOOLING else False
+    try:
+        size, man = RM.upload(lambda f: write(f, secrets=secrets_mode(cfg.get("secrets")), stream=True, parts=parts), name, t,
+                              need=need, progress=PROGRESS)
+    finally:
+        if mounted_here:                                # nur wieder aushängen, was diese Sicherung eingehängt hat
+            STO.helper("umount-usb")
     keep = max(1, int(cfg.get("keep", 7)))
     gone = RM.prune(t, STO.BACKUP_RE, keep, STO.backup_stamp, name)
     where = f"{RM.TYPES[t['rtype']][0].split(' ')[0]} {t.get('host')}"

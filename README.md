@@ -694,7 +694,8 @@ use* creates the folder, writes a small test file and deletes it again – only 
 connection* repeats this test later. The backup is streamed straight to the server (`rclone rcat`, first as
 `….uploading`, renamed when complete; Nextcloud forbids `.part` names) – nothing is written to the SD card. Exception Nextcloud: rclone cannot stream to
 WebDAV without knowing the size and keeps the whole backup in a temporary file first. That file goes onto the
-mounted backup USB stick if there is one, otherwise onto the SD card (`data/.rclone-spool`, deleted after the
+backup USB stick if there is one (since 1.8.183 also when the target is Server / Cloud: the stick chosen earlier is
+mounted for the backup and unmounted afterwards, unless it was ejected), otherwise onto the SD card (`data/.rclone-spool`, deleted after the
 upload) – never into `/tmp`, which lives in RAM on the Pi. If there is not enough room for the backup plus 200 MB,
 the backup stops before it starts and says so. While a
 backup goes through this temporary file, rclone counts the bytes twice (into the file, then up). The progress
@@ -925,7 +926,7 @@ BW62,5 CR8 10dBm · !ping !status !sat !wetter !dx · !ping = SNR/RSSI/Weg/km`).
 *Understand commands without !* (since 1.8.150, off by default) also answers a message that is only the command word
 (`ping`, `status?`), never a sentence that merely starts with it. `!ping` (since 1.8.153 with the distance right after
 the signal and only the number of hops, no repeater chain) measures the distance from the position set
-on the companion node (else a room server, else the locator) as great-circle distance (since 1.8.182 to the metre), says when the sender announces no position
+on the companion node (else a room server, else the locator) as great-circle distance (since 1.8.182 below 1 km in metres, otherwise km with one decimal), says when the sender announces no position
 (in a channel, where only the sender's name comes along, since 1.8.174 by the name – left out if several nodes share it), and gives
 the time received in the Pi's local time. It answers
 direct messages only, or in addition in channels you tick (up to 8; the answer always goes into the channel where
