@@ -8984,5 +8984,31 @@ if (!html.includes('id="panel-scandec" data-sub="scan"') || !html.includes('id="
 for (const s of ["async function loadScanDecodes()", "setInterval(scanDecTick, 20000);", "neue Dekodierungen erscheinen, sobald ein Fenster ausgewertet ist …", "filter.id = x.dataset.peak; $('hits').innerHTML = ''; showView('hits'); loadHits();"]) if (!js.includes(s)) throw new Error(s);
 JS
 
+echo "== 222 FM/AM-Ton auf Abruf statt auf Vorrat (1.8.170)"
+(cd bin && timeout 60 python3 - <<'PY') && ok "VHF-Auswertung schreibt keine _FM.wav/_AM.wav mehr (Ton beim Anhören aus der I/Q-Aufnahme), demoduliert nur noch für APRS/POCSAG im Speicher; 10-/11-m-FM nicht mehr auf Vorrat" || bad "FM/AM auf Abruf"
+import sqlite3, tempfile
+from pathlib import Path
+import numpy as np
+import analyze_vhf as A, iqload as IQ
+d = Path(tempfile.mkdtemp()); A.DB = d / "t.db"; A.OUT = d
+db = sqlite3.connect(A.DB)
+db.execute("CREATE TABLE scan (id INTEGER PRIMARY KEY, time TEXT, band TEXT, center_hz INTEGER)")
+db.execute("CREATE TABLE peak (id INTEGER PRIMARY KEY, scan_id INTEGER, rf_hz REAL, recording_path TEXT, rec_center_hz REAL, mode TEXT)")
+for i, mode in enumerate(["relais", "am", "pocsag"], 1):
+    (d / f"r{i}.wav").write_bytes(b"x")
+    db.execute("INSERT INTO scan VALUES (?, datetime('now', '-1 hours'), '2m', 145800000)", (i,))
+    db.execute("INSERT INTO peak VALUES (?, ?, 145600000, ?, NULL, ?)", (i, i, str(d / f"r{i}.wav"), mode))
+db.commit(); db.close()
+dem = []
+A.MULTIMON = None
+IQ.baseband = lambda src, off, n: (np.zeros(100, np.complex64), 48000)
+A.W.demodulate = lambda bb, rate, mode: (dem.append(mode), (np.zeros(100), 48000))[1]
+A.main()
+assert not list(d.glob("*_FM.wav")) and not list(d.glob("*_AM.wav")), list(d.iterdir())
+assert dem == ["nfm"] and (d / "r3_decode.json").exists(), dem          # nur POCSAG wurde demoduliert (ohne multimon: Hinweis)
+cyc = Path("run_cycle.sh").read_text()
+assert '"$BASE/bin/analyze_fm.py"' not in cyc and '"$BASE/bin/analyze_vhf.py"' in cyc
+PY
+
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

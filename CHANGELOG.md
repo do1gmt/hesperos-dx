@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.8.170 – 2026-12-08
+
+- FM/AM audio on demand: the scan analysis no longer writes an FM/AM audio file for every VHF/UHF hit and every
+  10 m/11 m FM hit in advance. The hit card has always computed the sound from the I/Q recording when you listen
+  ("Reception", tunable), and the recording stays as long as the hit – the extra file only cost SD writes and space.
+  APRS/POCSAG are still decoded, in memory. Existing audio files stay until their hit is deleted.
+- Self-test 222.
+
 ## 1.8.169 – 2026-12-08
 
 - MeshCore: a node that moved showed its old place on the maps although its new advert had been received. The

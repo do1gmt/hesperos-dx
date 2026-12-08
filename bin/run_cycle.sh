@@ -286,14 +286,12 @@ echo "Aufzeichnungen auswerten ..."
 write_status "running" "analyze" 84 "Treffer werden ausgewertet"
 "$BASE/bin/analyze_recordings.py" || python3 "$LOGT" WARN cycle step_failed step=analyze_recordings
 
-echo
-echo "FM auf 10 m / 11 m erzeugen ..."
-write_status "running" "fm" 87 "FM-Aufnahmen werden erzeugt"
-"$BASE/bin/analyze_fm.py" || python3 "$LOGT" WARN cycle step_failed step=analyze_fm
+# 1.8.170: kein FM-Ton auf 10 m / 11 m mehr auf Vorrat (analyze_fm.py) – die Trefferkarte rechnet ihn beim Anhören
+# aus der I/Q-Aufnahme (spart SD-Schreibvorgänge und Platz)
 
 echo
 echo "VHF/UHF-Audio und APRS/POCSAG ..."
-write_status "running" "fm" 88 "VHF/UHF-Aufnahmen werden ausgewertet"
+write_status "running" "fm" 88 "VHF/UHF-Treffer werden dekodiert"
 "$BASE/bin/analyze_vhf.py" || python3 "$LOGT" WARN cycle step_failed step=analyze_vhf
 
 echo

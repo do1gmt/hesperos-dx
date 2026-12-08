@@ -456,7 +456,8 @@ then they are deleted – the hit shows the decoded messages and the spectrum im
 of narrow modes (CW, SSB, beacons, digital, WSPR, SSTV, carriers) keep only a 12 kHz slice around the hit (a quarter
 of the former 48 kHz); every hit recording is made in the RAM folder first and written to the card once, finished.
 Since 1.8.142 the I/Q recording is the only file of a hit: spectrum and audio are computed from it when you look or
-listen (the spectrum is cached in RAM), the decoders work on audio in memory.
+listen (the spectrum is cached in RAM), the decoders work on audio in memory. Since 1.8.170 this also holds for FM/AM
+hits (VHF/UHF, 10 m/11 m FM): no `_FM.wav`/`_AM.wav` is written ahead any more; APRS/POCSAG are decoded in memory.
 If a requested scan cannot start because the receiver or a run is still busy, the scan box says so with the
 process holding the lock (`scan_start_rejected` in the log; `python3 bin/lockinfo.py` shows it any time); a
 request that has not started after 3 minutes is reset, so the dashboard never stays at "Scan requested 0 %".

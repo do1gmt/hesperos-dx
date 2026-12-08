@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Nachbearbeitung fuer VHF/UHF-Treffer (RTL-SDR):
-- AM/NFM/WFM-Audio als <stem>_FM.wav bzw. _AM.wav (zum Anhoeren im Dashboard)
+- seit 1.8.170 kein Ton mehr auf Vorrat (_FM.wav/_AM.wav): die Trefferkarte demoduliert beim Anhoeren aus der I/Q-Aufnahme
 - APRS (AFSK1200) und POCSAG per multimon-ng, falls installiert -> _decode.json
 """
 import json
@@ -95,11 +95,13 @@ def main():
         amode = AUDIO_MODE.get(mode)
         if not amode:
             continue
-        suffix = "_AM.wav" if amode == "am" else "_FM.wav"
-        out = OUT / f"{src.stem}{suffix}"
         jpath = OUT / f"{src.stem}_decode.json"
         afsk = bool(MULTIMON) and mode in FM_DATA
-        if out.exists() and (mode not in ("aprs", "pocsag") or jpath.exists()) and not (afsk and recent and not _checked(jpath)):
+        # 1.8.170: kein Ton mehr auf Vorrat (_FM.wav/_AM.wav) – die Trefferkarte rechnet ihn beim Anhören aus der
+        # I/Q-Aufnahme (/api/demod), und die liegt so lange wie der Treffer. Demoduliert wird hier nur noch für die
+        # Dekoder (APRS, POCSAG) – im Speicher, ohne Datei auf der Karte.
+        need = (mode in ("aprs", "pocsag") and not jpath.exists()) or (afsk and recent and not _checked(jpath))
+        if not need:
             continue
         try:
             # stückweise laden und mischen (complex64, ohne Herunterrechnen) – Aufnahmen verfolgter QSOs sind bis
@@ -107,8 +109,7 @@ def main():
             import iqload as IQ
             bb, rate = IQ.baseband(src, float(rf_hz) - float(center_hz), 10 ** 9)
             audio, arate = W.demodulate(bb, rate, amode)
-            write_wav(out, audio, arate)
-            print(f"{band:9s} {rf_hz/1e6:10.4f} MHz  {mode:7s} -> {out.name}")
+            print(f"{band:9s} {rf_hz/1e6:10.4f} MHz  {mode:7s} -> Dekoder")
             if mode in ("aprs", "pocsag") or afsk:
                 data = {"peak_id": peak_id, "band": band, "frequency_hz": rf_hz, "decoders": []}
                 if jpath.exists():
@@ -136,7 +137,7 @@ def main():
             done += 1
         except Exception as e:
             print(f"FEHLER {band} {rf_hz/1e6:.4f} MHz: {e}")
-    print(f"VHF/UHF-Audio erzeugt: {done}")
+    print(f"VHF/UHF-Treffer dekodiert: {done}")
     if rows:                                                     # fertig bis hier (1.8.143)
         db = sqlite3.connect(DB)
         _DM.mark(db, "vhf", max(r[0] for r in rows))
