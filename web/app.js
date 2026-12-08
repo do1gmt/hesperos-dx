@@ -3415,10 +3415,48 @@
         const p = [n.lat, n.lon]; pts.push(p);
         L.circleMarker(p, { radius: 6, color: '#0f172a', fillColor: MC[n.type] || '#94a3b8', fillOpacity: .95, weight: 1.5, renderer: rend })
           .bindTooltip(`<b>${esc(n.name || n.key)}</b> · ${esc(meshType(n.type))}${d.home ? ` · ${dist(d.home, p)} km` : ''}<br><small>${W.last} ${fmtTime(n.last_seen)}</small>`, tip)
+          .on('click', () => { meshMapFocus = { key: n.key }; drawMap(true); })                   // Node wählen (1.8.155)
           .addTo(mapLayer);
       }
-      $('mapNote').textContent = EN ? `${withPos.length} of ${m.nodes.length} MeshCore nodes on the map – only nodes that announce a position.`
-        : `${withPos.length} von ${m.nodes.length} MeshCore-Nodes auf der Karte – nur Nodes, die eine Position ankündigen.`;
+      let note = EN ? `${withPos.length} of ${m.nodes.length} MeshCore nodes on the map – only nodes that announce a position. Click a node to select it.`
+        : `${withPos.length} von ${m.nodes.length} MeshCore-Nodes auf der Karte – nur Nodes, die eine Position ankündigen. Klick auf einen Node wählt ihn aus.`;
+      // Ausgewählter Node (1.8.155): hervorgehoben, auf Wunsch mit Funkroute(n) aus den letzten Adverts
+      const fn = meshMapFocus && withPos.find(n => n.key === meshMapFocus.key);
+      $('mapMeshFocus').hidden = !fn;
+      if (fn) {
+        const fp = [fn.lat, fn.lon];
+        $('mapMeshName').textContent = fn.name || fn.key;
+        L.circleMarker(fp, { radius: 11, color: '#ffffff', fillColor: MC[fn.type] || '#94a3b8', fillOpacity: 1, weight: 3, renderer: rend })
+          .bindTooltip(`<b>${esc(fn.name || fn.key)}</b>`, Object.assign({}, tip, { permanent: true })).addTo(mapLayer);
+        if ($('mapRoute').checked) {
+          let r; try { r = await api(`/api/mesh/route?key=${encodeURIComponent(fn.key)}&n=${$('mapRouteN').value}`); } catch (e) { r = { routes: [] }; }
+          const rp = [fp], lines = [];
+          (r.routes || []).forEach((rt, ri) => {
+            // Punkte: Absender → Repeater (mit Position) → QTH; Lücken und unsichere Sprünge gestrichelt
+            const seq = [{ ll: fp, sure: true }].concat(rt.path.map(hp => hp.lat != null ? { ll: [hp.lat, hp.lon], sure: hp.sure, hp } : { gap: true, hp }));
+            if (d.home) seq.push({ ll: d.home, sure: true });
+            let last = null, gap = false;
+            for (const q of seq) {
+              if (q.gap) { gap = true; continue; }
+              if (last) L.polyline([last.ll, q.ll], { color: ri ? '#f97316' : '#ef4444', weight: ri ? 2.5 : 4, opacity: ri ? .55 : .9,
+                dashArray: gap || !q.sure || !last.sure ? '6 7' : null, renderer: rend }).addTo(mapLayer);
+              if (q.hp) { L.circleMarker(q.ll, { radius: 7, color: '#ef4444', fillColor: '#ffffff', fillOpacity: 1, weight: 2.5, renderer: rend })
+                .bindTooltip(`<b>${esc(q.hp.name || q.hp.h)}</b> (${esc(q.hp.h)})${q.sure ? '' : `<br><small>${EN ? 'uncertain – also possible: ' : 'unsicher – möglich wären auch: '}${esc((q.hp.alt || []).join(', ') || '?')}</small>`}`, tip).addTo(mapLayer); rp.push(q.ll); }
+              last = q; gap = false;
+            }
+            if (ri === 0) lines.push(rt.path.map(hp => hp.lat != null ? (hp.name || hp.h) + (hp.sure ? '' : '?') : `${hp.h} (${EN ? 'position unknown' : 'Position unbekannt'})`).join(' → '));
+          });
+          if (d.home) rp.push(d.home);
+          note = !(r.routes || []).length ? (EN ? 'No route stored for this node yet (its adverts came directly or without a path).' : 'Für diesen Node ist noch kein Weg gespeichert (Adverts kamen direkt oder ohne Weg).')
+            : (EN ? 'Route of the last advert: ' : 'Weg des letzten Adverts: ') + `${fn.name || fn.key} → ${lines[0] || ''} → QTH`
+              + (EN ? ' · dashed = uncertain (several repeaters share the short key) or position unknown.' : ' · gestrichelt = unsicher (mehrere Repeater teilen sich den Kurzschlüssel) oder Position unbekannt.');
+          setTimeout(() => map.invalidateSize(), 50);
+          map.fitBounds(rp, { padding: [30, 30], maxZoom: 12 });
+        } else { setTimeout(() => map.invalidateSize(), 50); map.setView(fp, 11); }
+        $('mapNote').textContent = note;
+        return;
+      }
+      $('mapNote').textContent = note;
       setTimeout(() => map.invalidateSize(), 50);
       if (pts.length > 1) map.fitBounds(pts, { padding: [20, 20], maxZoom: 10 });
       return;
@@ -3497,6 +3535,15 @@
     return m;
   }
   document.querySelectorAll('[data-mm]').forEach(b => b.addEventListener('click', () => { mapMode(b.dataset.mm); if ($('mapBox').open) drawMap(true); }));
+  // MeshCore-Node auf der Karte zeigen (1.8.155): aus dem Steckbrief oder per Klick auf den Punkt
+  let meshMapFocus = null;
+  function meshShowOnMap(key) {
+    meshMapFocus = { key }; mapMode('mesh');
+    showView('stations', 'stationen'); $('mapBox').open = true; drawMap(true);
+    setTimeout(() => $('mapBox').scrollIntoView({ block: 'start', behavior: 'smooth' }), 300);
+  }
+  ['mapRoute', 'mapRouteN'].forEach(id => $(id).addEventListener('change', () => drawMap(true)));
+  $('mapMeshClear').addEventListener('click', () => { meshMapFocus = null; drawMap(true); });
   mapMode();
 
   // ---------- Übersicht einer Station (alle gesammelten Daten) ----------
@@ -3675,6 +3722,7 @@
         <button type="button" class="btn btn-small${c ? '' : ' btn-primary'}" data-nc="${c ? 'remove' : 'add'}">${c ? (EN ? '★ Remove from my contacts' : '★ Aus meinen Kontakten entfernen') : (EN ? '☆ Add to my contacts' : '☆ Zu meinen Kontakten')}</button>
         ${meshCanSend ? `<button type="button" class="btn btn-small" data-nc="node">${EN ? 'Save as contact on the node' : 'Als Kontakt am Node speichern'}</button>` : ''}
         ${meshCanSend && d.type === 'Companion' ? `<button type="button" class="btn btn-small" data-nc="dm">✉ ${EN ? 'Direct message' : 'Direktnachricht'}</button>` : ''}
+        ${d.has_pos ? `<button type="button" class="btn btn-small" data-nc="map">🗺 ${EN ? 'Show on map' : 'Auf Karte anzeigen'}</button>` : ''}
         ${d.watched ? `<span class="muted">${EN ? '✓ on the watchlist' : '✓ in der Beobachtungsliste'}</span>` : `<button type="button" class="btn btn-small" data-nc="watch">${EN ? 'Report when he is heard' : 'Melden, wenn er sich meldet'}</button>`}
       </div>
       ${c ? `<label class="field"><span>${EN ? 'Note' : 'Notiz'}</span><input type="text" class="node-note" maxlength="120" value="${esc(c.note || '')}" autocomplete="off"></label>` : ''}
@@ -3721,6 +3769,7 @@
       const msg = card.querySelector('.node-msg'), d = nodeInfoCache.get(cur) && nodeInfoCache.get(cur).d;
       try {
         if (b.dataset.nc === 'dm') { meshStartDm(cur, d ? d.name : cur); return; }
+        if (b.dataset.nc === 'map') { meshShowOnMap(cur); return; }
         if (b.dataset.nc === 'watch') {
           const list2 = [...(settings.watchlist || []), { type: 'mesh_node', value: d.name }];
           const r = await post('/api/settings', { watchlist: list2 }); settings.watchlist = r.settings.watchlist;
@@ -3758,11 +3807,15 @@
   });
   document.addEventListener('mouseout', e => { const el = e.target.closest && e.target.closest('.mesh-nn'); if (el) { tipFor = null; clearTimeout(tipTimer); meshTip.hidden = true; } });
   document.addEventListener('click', async e => {
-    const el = e.target.closest && e.target.closest('.mesh-nn'); if (!el || !el.closest('#panel-mesh')) return;
+    const el = e.target.closest && e.target.closest('.mesh-nn'); if (!el) return;
+    const srv = el.closest('.mesh-server');                    // Room-Server: Steckbrief in dessen eigener Suche (1.8.155)
+    if (!srv && !el.closest('#panel-mesh')) return;
     meshTip.hidden = true;
     const k = await nodeKeyOf(el); if (!k) return;
-    localStorage.setItem('mesh.tab', meshTab('find'));
-    $('meshFinder')._open(k); $('meshFinder').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    const host = srv ? srv.querySelector('.mesh-finder') : $('meshFinder');
+    if (!host || !host._open) return;
+    if (srv) srv._svTab('find'); else localStorage.setItem('mesh.tab', meshTab('find'));
+    host._open(k); host.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   });
 
   $('meshTabs').addEventListener('click', e => { const b = e.target.closest('[data-meshtab]'); if (b) localStorage.setItem('mesh.tab', meshTab(b.dataset.meshtab)); });
@@ -3832,7 +3885,7 @@
         box.appendChild(el);
         if (room) {
           const tkey = 'f.mesh.srvtab.' + el.dataset.key;
-          const svTab = t => { t = ['set', 'find'].includes(t) ? t : 'board';
+          const svTab = el._svTab = t => { t = ['set', 'find'].includes(t) ? t : 'board';
             el.querySelectorAll('[data-svtab]').forEach(b => { const on = b.dataset.svtab === t; b.classList.toggle('on', on); b.setAttribute('aria-selected', on ? 'true' : 'false'); });
             el.querySelectorAll('[data-svpane]').forEach(p => { p.hidden = p.dataset.svpane !== t; }); return t; };
           let t0 = null; try { t0 = localStorage.getItem(tkey); } catch (e) { /* ohne Speicher */ }
@@ -3906,7 +3959,7 @@
       el.querySelector('.sv-selall').checked = posts.length > 0 && posts.every(m => el._sel.has(m.id));
       el.querySelector('.sv-edit').hidden = !posts.length;
       if (!posts.length) el.classList.remove('sv-editing');
-      el.querySelector('.sv-board').innerHTML = posts.map(m => `<tr class="${m.id > hl ? 'row-new' : ''}${el._sel.has(m.id) ? ' row-sel' : ''}"><td class="sv-selcol"><input type="checkbox" data-pid="${m.id}"${el._sel.has(m.id) ? ' checked' : ''} aria-label="${EN ? 'select' : 'auswählen'}"></td><td class="mono-num">${fmtTime(m.time)}</td><td><b class="no-i18n">${esc(m.sender || '?')}</b></td><td class="wrap no-i18n">${esc(m.text)}</td></tr>`).join('')
+      el.querySelector('.sv-board').innerHTML = posts.map(m => `<tr class="${m.id > hl ? 'row-new' : ''}${el._sel.has(m.id) ? ' row-sel' : ''}"><td class="sv-selcol"><input type="checkbox" data-pid="${m.id}"${el._sel.has(m.id) ? ' checked' : ''} aria-label="${EN ? 'select' : 'auswählen'}"></td><td class="mono-num">${fmtTime(m.time)}</td><td>${m.sender ? `<b class="no-i18n mesh-nn" data-nn="${esc(m.sender)}">${esc(m.sender)}</b>` : '<b>?</b>'}</td><td class="wrap no-i18n">${esc(m.text)}</td></tr>`).join('')
         || `<tr><td colspan="4" class="muted">${EN ? 'No posts yet.' : 'Noch keine Beiträge.'}</td></tr>`;
     }
   }

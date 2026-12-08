@@ -351,6 +351,12 @@ window.addEventListener('load', function () { setTimeout(function () { try { ses
       <div class="map-opts"><div class="chips map-mode" role="radiogroup" aria-label="Darstellung"><button type="button" class="chip on" data-mm="calls">Rufzeichen</button><button type="button" class="chip" data-mm="grid">Locator-Felder</button><button type="button" class="chip" data-mm="mesh" id="mapMeshChip" hidden>Mesh</button><button type="button" class="chip" data-mm="xota" id="mapXotaChip" hidden>Parks &amp; Gipfel</button></div>
         <span class="map-legend" id="mapLegendCalls">Punktfarbe = SNR: <i style="background:#3b82f6"></i>≤ −20 <i style="background:#22c55e"></i>−10 <i style="background:#eab308"></i>0 <i style="background:#ef4444"></i>≥ +10 dB · Rand: FT8 blau, APRS gelb</span>
         <span class="map-legend" id="mapLegendGrid" hidden>Feld = 4-stelliger Locator (2° × 1°) · je kräftiger, desto mehr Stationen</span><span class="map-legend" id="mapLegendMesh" hidden>MeshCore-Nodes mit Position: <i style="background:#2dd4bf"></i>Companion <i style="background:#f5b942"></i>Repeater <i style="background:#a78bfa"></i>Room <i style="background:#94a3b8"></i>Sensor</span><span class="map-legend" id="mapLegendXota" hidden><i style="background:#22c55e"></i>POTA-Park <i style="background:#b45309"></i>SOTA-Gipfel · groß mit Rand = gerade aktiviert</span></div>
+      <div class="mesh-set-row map-mesh-focus" id="mapMeshFocus" hidden>
+        <span>Ausgewählt: <b class="no-i18n" id="mapMeshName"></b></span>
+        <label class="check"><input type="checkbox" id="mapRoute"> <span>Funkroute zeigen</span></label>
+        <select id="mapRouteN" aria-label="Welche Routen"><option value="1">letztes Advert</option><option value="5">letzte 5 Adverts</option></select>
+        <button type="button" class="btn btn-small" id="mapMeshClear">× Auswahl aufheben</button>
+      </div>
       <div id="stMap" class="st-map"></div>
       <p class="hint" id="mapNote">Kartenhintergrund: OpenStreetMap (braucht Internet im Browser). Nur Stationen mit Locator.</p>
     </details>

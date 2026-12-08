@@ -8380,5 +8380,40 @@ if (/toFixed\(4\)/.test(js.slice(js.indexOf('function nodeCard'), js.indexOf('fu
 if (!i18n.includes('"🔍 Suche": "🔍 Search"')) throw new Error('i18n');
 JS
 
+echo "== 206 MeshCore: Node auf der Karte, Funkroute aus den Adverts, Namen am schwarzen Brett anklickbar, Testlauf-Grenze 40 min (1.8.155)"
+(cd bin && timeout 60 python3 - <<'PY') && ok "Funkroute: vom Pi rückwärts aufgelöst, bei gleichem Kurzschlüssel der geografisch passende Repeater (unsicher, mit Alternativen), ohne Position als Lücke; bis 10 Routen" || bad "Funkroute"
+import tempfile, time
+from pathlib import Path
+import mesh as M
+M.DB = Path(tempfile.mkdtemp()) / "t.db"
+db = M._db(); M.ensure_tables(db); now = time.time()
+def node(k, name, typ, lat, lon):
+    db.execute("INSERT INTO mesh_node VALUES (?,?,?,?,?,?,?,?)", (k + "0" * (64 - len(k)), name, typ, lat, lon, 0, M._iso(now), M._iso(now)))
+node("a1b2c3d4e5f0", "Sender", 1, 49.6, 10.9)
+node("7d11", "Nah", 2, 49.45, 10.75); node("7d22", "Berlin", 2, 52.5, 13.4); node("e8", "OhnePos", 2, None, None)
+node("f5", "Heimrepeater", 2, 49.33, 10.55); node("7d33", "Companion-mit-7d", 1, 49.5, 10.8)
+for i, pth in enumerate(("7d e8 f5", "f5", "")):
+    db.execute("INSERT INTO mesh_advert (time,key,adv_ts,name,type,lat,lon,snr,rssi,hops,path) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+               (M._iso(now - 100 + i), "a1b2c3d4e5f0" + "0" * 52, i, "Sender", 1, 49.6, 10.9, 1.0, -90, len(pth.split()), pth))
+db.commit(); db.close()
+r = M.node_routes("a1b2c3d4e5f0", (49.3, 10.58), 5)
+assert len(r) == 2, r                                                  # Advert ohne Weg zählt nicht
+assert [h["h"] for h in r[0]["path"]] == ["F5"] and r[0]["path"][0]["sure"]
+p = r[1]["path"]
+assert [h["h"] for h in p] == ["7D", "E8", "F5"]
+assert p[0]["name"] == "Nah" and not p[0]["sure"] and p[0]["alt"] == ["Berlin"]          # Companion mit 7d zählt nicht
+assert p[1]["name"] == "OhnePos" and p[1]["lat"] is None and p[1]["alt"] == []
+assert p[2]["name"] == "Heimrepeater" and p[2]["sure"] and p[2]["lat"] == 49.33
+assert len(M.node_routes("a1b2c3d4e5f0", None, 1)) == 1 and M.node_routes("zz", (0, 0)) == []
+src = Path("webapp.py").read_text()
+assert 'if path == "/api/mesh/route":' in src and "MESH.node_routes(qq.get(\"key\", [\"\"])[0], home, nn)" in src
+PY
+grep -q "timeout-minutes: 40" "$SRC/.github/workflows/selftest.yml" && ok "GitHub-Testlauf darf 40 min dauern" || bad "Testlauf-Grenze"
+(node - "$SRC/web/app.js" "$SRC/web/index.html" <<'JS') && ok "Dashboard: „Auf Karte anzeigen“ im Steckbrief, Node auf der Karte wählbar, Funkroute (letztes/letzte 5 Adverts, unsicher gestrichelt), Namen am schwarzen Brett öffnen den Steckbrief in der Room-Server-Suche" || bad "Karte/Funkroute (Dashboard)"
+const fs = require('fs'); const [js, html] = [2, 3].map(i => fs.readFileSync(process.argv[i], 'utf8'));
+for (const s of ['id="mapMeshFocus"', 'id="mapRoute"', '<option value="5">letzte 5 Adverts</option>', 'id="mapMeshClear"']) if (!html.includes(s)) throw new Error(s);
+for (const s of ["function meshShowOnMap(key)", "data-nc=\"map\"", "/api/mesh/route?key=", "dashArray: gap || !q.sure || !last.sure", "meshMapFocus = { key: n.key }", "srv._svTab('find')", "class=\"no-i18n mesh-nn\" data-nn=\"${esc(m.sender)}\">${esc(m.sender)}</b>` : '<b>?</b>'}</td><td class=\"wrap no-i18n\">"]) if (!js.includes(s)) throw new Error(s);
+JS
+
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

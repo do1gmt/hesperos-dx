@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.8.155 – 2026-12-08
+
+- MeshCore node card: "🗺 Show on map" (for nodes that announce a position) opens Heard → Stations → map in the
+  mesh view, selects the node and zooms to it. On the map a click on a node selects it too.
+- Radio route on the map (optional, "Show radio route"): the path of the last advert – or the last 5 – from the node
+  via the repeaters to the QTH. The path only holds the start of each repeater's key (usually one byte), so several
+  repeaters can match: the route is resolved backwards from the Pi, taking the matching repeater that fits
+  geographically; such hops are dashed and their tooltip names the other candidates. Repeaters without a position
+  leave a dashed gap and are named in the line below the map.
+- Room server notice board: author names open the node card in the room server's own search (and show the short
+  info on mouse-over), like the other lists.
+- GitHub self-test may run 40 minutes instead of 20 (it already took 15½).
+- Self-test 206.
+
 ## 1.8.154 – 2026-12-08
 
 - MeshCore: new tab "🔍 Search" in the companion block and in the room server block. Search a node by part of its

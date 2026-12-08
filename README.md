@@ -876,7 +876,9 @@ and restarts the server.
 **Node search** (since 1.8.154): the tab *🔍 Search* in the companion and room server blocks finds a node by name or
 key and shows everything the Pi knows about it (distance, first/last heard, adverts, SNR/RSSI, hops, usual repeater,
 earlier names, its messages, a block by the answer bot). It can be added to *my contacts* (a list in Hesperos with a
-note), saved as a contact on the companion node, messaged directly or put on the watchlist. Node names in the lists
+note), saved as a contact on the companion node, messaged directly, put on the watchlist or shown on the map –
+there optionally with its radio route (the path of its last or last 5 adverts via the repeaters; hops whose short key
+fits several repeaters are resolved geographically and drawn dashed). Node names in the lists
 show a short info on mouse-over and open the card on a click or tap.
 
 **Answer bot** (since 1.8.100): *Answer bot* in the MeshCore card lets the node answer short commands – `!ping`

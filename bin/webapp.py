@@ -3936,6 +3936,14 @@ class Handler(BaseHTTPRequestHandler):
                 q = parse_qs(urlparse(self.path).query).get("q", [""])[0]
                 return self.send_json({"nodes": [dict(n, contact=n["key"] in mine) for n in MESH.node_search(q)],
                                        "contacts": mesh_contacts(st)})
+            if path == "/api/mesh/route":                        # Funkwege für die Karte (1.8.155)
+                qq = parse_qs(urlparse(self.path).query)
+                try:
+                    nn = int(qq.get("n", ["1"])[0])
+                except ValueError:
+                    nn = 1
+                home = _bot_home(read_json(SETTINGS, {}))
+                return self.send_json({"routes": MESH.node_routes(qq.get("key", [""])[0], home, nn)})
             if path == "/api/mesh/node":                         # Steckbrief eines Nodes (1.8.154)
                 d = mesh_node_info(parse_qs(urlparse(self.path).query).get("key", [""])[0])
                 return self.send_json(d or {"error": "Node unbekannt"}, 200 if d else 404)

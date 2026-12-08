@@ -1332,3 +1332,6 @@ tr.sat-never td b { text-decoration: line-through; text-decoration-thickness: 1p
 .node-card .node-msgs { margin: .5rem 0; font-size: .88rem; display: grid; gap: .2rem; }
 .node-card .node-actions { margin-top: .5rem; flex-wrap: wrap; }
 @media (max-width: 560px) { .node-card .kv tr, .node-card .kv th, .node-card .kv td { display: block; width: auto; } .node-card .kv th { padding-top: .35rem; } }
+/* Karte: ausgewählter MeshCore-Node mit Funkroute (1.8.155) */
+.map-mesh-focus { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .9rem; margin: .4rem 0; }
+.map-mesh-focus select { width: auto; min-width: 0; }

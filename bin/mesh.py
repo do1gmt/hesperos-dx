@@ -1222,6 +1222,53 @@ def node_detail(prefix):
             "names": names, "messages": {"count": mt[0], "last": mt[1], "recent": msgs}}
 
 
+def node_routes(prefix, home, n=1):
+    """Funkwege der letzten n Adverts eines Nodes für die Karte (1.8.155). Im Weg steht je Repeater nur der Anfang
+    seines Schlüssels (meist 1 Byte) – bei vielen Nodes teilen sich mehrere Repeater denselben. Aufgelöst wird vom Pi
+    aus rückwärts (der letzte Eintrag ist der Repeater am Pi): unter den Kandidaten mit Position der nächste zum
+    vorigen Punkt. "sure" nur, wenn es genau einen Kandidaten gibt; ohne Position bleibt der Sprung ohne Punkt.
+    home = (Breite, Länge) des Pi als Startpunkt der Auflösung (wird nicht zurückgegeben)."""
+    import math
+    prefix = str(prefix or "").lower()
+    if len(prefix) < 8 or any(c not in "0123456789abcdef" for c in prefix):
+        return []
+    db = _db()
+    try:
+        ensure_tables(db)
+        r = db.execute("SELECT key FROM mesh_node WHERE key LIKE ? LIMIT 1", (prefix + "%",)).fetchone()
+        k = (r[0] if r else prefix)[:12]
+        rows = db.execute("""SELECT time, path, snr, hops FROM mesh_advert WHERE key >= ? AND key < ?
+                             AND path IS NOT NULL AND path != '' ORDER BY id DESC LIMIT ?""",
+                          (k, k + "g", max(1, min(int(n), 10)))).fetchall()
+        reps = db.execute("SELECT key, name, lat, lon FROM mesh_node WHERE type IN (2, 3)").fetchall()
+    finally:
+        db.close()
+    rad = math.pi / 180
+
+    def dist(a, b):
+        c = (math.sin(a[0] * rad) * math.sin(b[0] * rad)
+             + math.cos(a[0] * rad) * math.cos(b[0] * rad) * math.cos((b[1] - a[1]) * rad))
+        return 6371 * math.acos(max(-1.0, min(1.0, c)))
+    out = []
+    for t, path, snr, hops in rows:
+        hs = [h.lower() for h in path.split() if h]
+        prev, res = (tuple(home[:2]) if home else None), []
+        for h in reversed(hs):
+            cands = [x for x in reps if x[0].startswith(h)]
+            pos = [x for x in cands if x[2] is not None and x[3] is not None and (x[2] or x[3])]
+            pick = (min(pos, key=lambda x: dist(prev, (x[2], x[3]))) if prev else pos[0]) if pos else None
+            if pick:
+                prev = (pick[2], pick[3])
+            named = pick or (cands[0] if len(cands) == 1 else None)
+            res.append({"h": h.upper(), "name": named[1] if named else None,
+                        "lat": pick[2] if pick else None, "lon": pick[3] if pick else None,
+                        "sure": len(cands) == 1 and pick is not None,
+                        "alt": [x[1] or x[0][:8] for x in cands if x is not named][:4]})
+        res.reverse()
+        out.append({"time": t, "snr": snr, "hops": hops, "path": res})
+    return out
+
+
 def contact_frame(n):
     """Rahmen für CMD_ADD_UPDATE_CONTACT (9) aus einem Eintrag der Node-Liste (1.8.154): Schlüssel (32 Byte), Typ,
     Merker 0, Weg unbekannt (0xFF = Flood, der Node lernt ihn selbst), Name, letzte Ankündigung, Position."""
