@@ -1029,7 +1029,9 @@ def node_pos(prefix):
     try:
         ensure_tables(db)
         r = db.execute("SELECT lat, lon FROM mesh_node WHERE key LIKE ? AND lat IS NOT NULL LIMIT 1",
-                       (str(prefix).lower() + "%",)).fetchone()
+                       (str(prefix).lower() + "%",)).fetchone() or db.execute(
+            "SELECT lat, lon FROM mesh_advert WHERE key LIKE ? AND lat IS NOT NULL AND (lat != 0 OR lon != 0) ORDER BY id DESC LIMIT 1",
+            (str(prefix).lower() + "%",)).fetchone()
     finally:
         db.close()
     return (r[0], r[1]) if r and (r[0] or r[1]) else None
@@ -1160,11 +1162,17 @@ def node_search(q, limit=20):
     try:
         ensure_tables(db)
         hexq = q.lower() if all(c in "0123456789abcdef" for c in q.lower()) else None
-        rows = db.execute("""SELECT key, name, type, last_seen FROM mesh_node
+        like = "%" + q.lower().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+        # 1.8.156: auch Nodes, die nur aus Adverts bekannt sind (nicht in der Kontaktliste des Nodes)
+        rows = db.execute("""SELECT key, name, type, last_seen FROM (
+                               SELECT key, name, type, last_seen FROM mesh_node
+                               UNION ALL
+                               SELECT a.key, a.name, a.type, a.time FROM mesh_advert a
+                                 JOIN (SELECT key k, MAX(id) m FROM mesh_advert GROUP BY key) x ON a.id = x.m
+                                 WHERE substr(a.key, 1, 12) NOT IN (SELECT substr(key, 1, 12) FROM mesh_node))
                              WHERE lower(name) LIKE ? ESCAPE '\\' OR (? IS NOT NULL AND key LIKE ?)
                              ORDER BY last_seen DESC LIMIT ?""",
-                          ("%" + q.lower().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%",
-                           hexq, (hexq or "") + "%", int(limit))).fetchall()
+                          (like, hexq, (hexq or "") + "%", int(limit))).fetchall()
     finally:
         db.close()
     return [{"key": k[:12], "name": n or k[:8], "type": NODE_TYPES.get(t, str(t)), "last_seen": ls} for k, n, t, ls in rows]
@@ -1181,6 +1189,10 @@ def node_detail(prefix):
         ensure_tables(db)
         r = db.execute("""SELECT key, name, type, lat, lon, last_advert, first_seen, last_seen FROM mesh_node
                           WHERE key LIKE ? LIMIT 1""", (prefix + "%",)).fetchone()
+        if not r:                                         # nur aus Adverts bekannt (1.8.156)
+            r = db.execute("""SELECT a.key, a.name, a.type, a.lat, a.lon, a.adv_ts,
+                                     (SELECT MIN(time) FROM mesh_advert WHERE key = a.key), a.time
+                              FROM mesh_advert a WHERE a.key LIKE ? ORDER BY a.id DESC LIMIT 1""", (prefix + "%",)).fetchone()
         if not r:
             return None
         key, name, typ, lat, lon, adv, fs, ls = r
@@ -1235,12 +1247,15 @@ def node_routes(prefix, home, n=1):
     db = _db()
     try:
         ensure_tables(db)
-        r = db.execute("SELECT key FROM mesh_node WHERE key LIKE ? LIMIT 1", (prefix + "%",)).fetchone()
-        k = (r[0] if r else prefix)[:12]
+        k = prefix[:12]
         rows = db.execute("""SELECT time, path, snr, hops FROM mesh_advert WHERE key >= ? AND key < ?
                              AND path IS NOT NULL AND path != '' ORDER BY id DESC LIMIT ?""",
                           (k, k + "g", max(1, min(int(n), 10)))).fetchall()
-        reps = db.execute("SELECT key, name, lat, lon FROM mesh_node WHERE type IN (2, 3)").fetchall()
+        reps = db.execute("""SELECT key, name, lat, lon FROM mesh_node WHERE type IN (2, 3)
+                              UNION ALL
+                              SELECT a.key, a.name, a.lat, a.lon FROM mesh_advert a
+                                JOIN (SELECT key k, MAX(id) m FROM mesh_advert WHERE type IN (2, 3) GROUP BY key) x ON a.id = x.m
+                                WHERE substr(a.key, 1, 12) NOT IN (SELECT substr(key, 1, 12) FROM mesh_node)""").fetchall()
     finally:
         db.close()
     rad = math.pi / 180
@@ -1288,7 +1303,9 @@ def node_row(prefix):
     try:
         ensure_tables(db)
         r = db.execute("SELECT key, name, type, lat, lon, last_advert FROM mesh_node WHERE key LIKE ? LIMIT 1",
-                       (str(prefix).lower() + "%",)).fetchone()
+                       (str(prefix).lower() + "%",)).fetchone() or db.execute(
+            "SELECT key, name, type, lat, lon, adv_ts FROM mesh_advert WHERE key LIKE ? ORDER BY id DESC LIMIT 1",
+            (str(prefix).lower() + "%",)).fetchone()
     finally:
         db.close()
     return dict(zip(("key", "name", "type", "lat", "lon", "last_advert"), r)) if r else None

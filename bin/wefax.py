@@ -3,7 +3,7 @@
 
 Verfahren: Frequenzmodulierter Ton im USB-Empfang (Dial 1,9 kHz unter der angegebenen Frequenz):
 1500 Hz = schwarz, 2300 Hz = weiß. 120 Zeilen je Minute (0,5 s je Zeile), Index of Cooperation 576
-(Bildbreite 1809 Bildpunkte; hier auf 1200 verkleinert). Ablauf einer Aussendung: Startton (Schwarz/Weiß-Wechsel
+(Bildbreite 1809 Bildpunkte – seit 1.8.156 in voller Breite, vorher auf 1200 verkleinert). Ablauf einer Aussendung: Startton (Schwarz/Weiß-Wechsel
 mit 300 Hz, 5 s) – Phasing (30 s: je Zeile ein weißer Strich am Zeilenanfang) – Bild – Stoppton (450 Hz, 5 s).
 
 Der Dekoder läuft fortlaufend (Stück für Stück): Ton -> Mischen auf 1900 Hz, Tiefpass, Frequenz-Diskriminator ->
@@ -17,7 +17,7 @@ from scipy.signal import butter, sosfilt, sosfilt_zi
 RATE = 8000
 LPM = 120
 LINE_S = 60.0 / LPM
-WIDTH = 1200
+WIDTH = 1809                                     # volle Breite bei IOC 576 (1.8.156; vorher 1200)
 F_BLACK, F_WHITE, F_CENTER = 1500.0, 2300.0, 1900.0
 
 
@@ -25,7 +25,9 @@ class Decoder:
     def __init__(self, rate=RATE):
         self.rate = rate
         self.n = 0                                       # Abtastwerte insgesamt (für die Mischphase)
-        self.sos = butter(4, 600, fs=rate, output="sos")
+        # Tiefpass 1000 Hz (1.8.156, vorher 600): feine Linien und Ziffern bleiben scharf – 1809 Bildpunkte in 0,5 s
+        # brauchen rund 1,8 kHz Videobandbreite, 600 Hz verwischten alles unter ~3 Bildpunkten
+        self.sos = butter(4, 1000, fs=rate, output="sos")
         self.zi = None
         self.prev = None
         self.buf = np.zeros(0, dtype=np.float32)         # Helligkeit, noch keine ganze Zeile

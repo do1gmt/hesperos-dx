@@ -8415,5 +8415,37 @@ for (const s of ['id="mapMeshFocus"', 'id="mapRoute"', '<option value="5">letzte
 for (const s of ["function meshShowOnMap(key)", "data-nc=\"map\"", "/api/mesh/route?key=", "dashArray: gap || !q.sure || !last.sure", "meshMapFocus = { key: n.key }", "srv._svTab('find')", "class=\"no-i18n mesh-nn\" data-nn=\"${esc(m.sender)}\">${esc(m.sender)}</b>` : '<b>?</b>'}</td><td class=\"wrap no-i18n\">"]) if (!js.includes(s)) throw new Error(s);
 JS
 
+echo "== 207 Steckbrief auch für Nodes nur aus Adverts, Jahr, erster Reiter beim Aufklappen, Datumsfeld per Klick, Wetterfax schärfer (1.8.156)"
+(cd bin && timeout 120 python3 - <<'PY') && ok "Node nur aus Adverts: Suche, Steckbrief, Position, Karte; Wetterfax in voller Breite 1809 Bildpunkte, feine Linien (2 Bildpunkte) bleiben erkennbar" || bad "Advert-Nodes/Wetterfax"
+import tempfile, time
+from pathlib import Path
+import numpy as np
+import mesh as M, wefax as WF
+M.DB = Path(tempfile.mkdtemp()) / "t.db"
+db = M._db(); M.ensure_tables(db); now = time.time()
+k = "c0ffee123456" + "ab" * 26
+for i in range(3):
+    db.execute("INSERT INTO mesh_advert (time,key,adv_ts,name,type,lat,lon,snr,rssi,hops,path) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+               (M._iso(now - 300 + i), k, i, "Nur-Advert", 2, 49.5, 10.6, 3.0, -80, 1, "f5"))
+db.commit(); db.close()
+assert [n["name"] for n in M.node_search("nur-adv")] == ["Nur-Advert"] and M.node_search("c0ffee")[0]["key"] == "c0ffee123456"
+d = M.node_detail("c0ffee123456")
+assert d and d["name"] == "Nur-Advert" and d["type"] == "Repeater" and d["adverts"]["count"] == 3 and d["first_seen"] < d["last_seen"]
+assert M.node_pos("c0ffee12") == (49.5, 10.6) and M.node_row("c0ffee123456")["key"] == k
+assert WF.WIDTH == 1809
+img = np.tile((np.arange(1809) // 2 % 2).astype(float), (40, 1))
+sig = WF.synth(img); dec = WF.Decoder()
+for i in range(0, len(sig), 4000):
+    dec.feed(sig[i:i + 4000])
+row = dec.image().astype(float)[10:35].mean(0)
+assert row.std() > 60, row.std()                                       # vorher (1200 Bildpunkte, 600 Hz) ~18
+src = Path("webapp.py").read_text()
+assert '"node": node, "routes": MESH.node_routes(' in src
+PY
+(node - "$SRC/web/app.js" <<'JS') && ok "Dashboard: Jahr bei zuerst/zuletzt gehört, Aufklappen beginnt beim ersten Reiter (Companion und Room-Server), Datumsfeld öffnet den Kalender per Klick, Karte findet auch Nodes nur aus Adverts" || bad "Dashboard 1.8.156"
+const js = require('fs').readFileSync(process.argv[2], 'utf8');
+for (const s of ["tfmt(d.first_seen, { date: true, year: true })", "localStorage.setItem('mesh.tab', meshTab('msgs'))", "el._svReset = () => { svTab('board');", "t.matches('input[type=\"date\"]')", "t.showPicker()", "if (meshMapFocus && !fn)"]) if (!js.includes(s)) throw new Error(s);
+JS
+
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.8.156 – 2026-12-08
+
+- MeshCore search: a click on a name in *Adverts* showed "Node unknown" for nodes that are not in the companion's
+  contact list (only heard as adverts). Search, node card, distance, "Show on map" and the radio route now also know
+  these nodes (from their adverts); repeaters known only from adverts are used for the radio route too.
+- Node card: "first / last heard" and "last advert" with the year.
+- Unfolding a MeshCore block (companion or room server) always starts with its first tab.
+- Date fields (schedule period, Termine): a click anywhere in the field opens the calendar.
+- Weather fax sharper: full width of 1809 pixels per line (IOC 576; before reduced to 1200) and a wider filter
+  (1000 Hz instead of 600 Hz) – fine lines and figures on the charts stay readable.
+- Self-test 207.
+
 ## 1.8.155 – 2026-12-08
 
 - MeshCore node card: "🗺 Show on map" (for nodes that announce a position) opens Heard → Stations → map in the

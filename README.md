@@ -270,7 +270,10 @@ in AM. Works with the PMSDR or the stick (direct sampling up to 28.8 MHz).
 (SITOR-B, 518/490/4209.5 kHz: CCIR 476 with the FEC repetition, complete messages `ZCZC … NNNN` with station,
 subject and number appear as their own entries), **weather fax** (HF fax 120 lpm/IOC 576, e.g. DWD Pinneberg
 3855/7880/13882.5 kHz; start tone, phasing and stop tone are detected, the chart grows in the list and is saved as
-PNG) and **weather RTTY** with 450/850 Hz shift (DWD 50 Bd). In "automatic" the decoder is chosen by frequency
+PNG in full width, 1809 pixels per line) and **weather RTTY** with 450/850 Hz shift (DWD 50 Bd). For weather fax,
+RTTY and NAVTEX tune USB *below* the listed (centre) frequency – RTTY/NAVTEX 1.5 kHz, weather fax 1.9 kHz (e.g. DWD
+RTTY 7646 kHz → 7644.5 kHz) – otherwise half of the signal lies below the dial frequency and nothing readable comes
+out. In "automatic" the decoder is chosen by frequency
 (NAVTEX, DWD fax/RTTY, Northwood fax). Tune in USB, the dial about 1.9 kHz (fax) or 1.5 kHz below the listed
 frequency.
 

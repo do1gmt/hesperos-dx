@@ -200,6 +200,11 @@
   // Statt des Browser-Zeitfelds (über die ganze Breite, Auswahl nur ganz rechts, danach noch irgendwohin klicken)
   // zwei kleine Auswahllisten: Stunde und Minute (5-Minuten-Schritte). Gilt für jedes input[type=time]; das Feld
   // bleibt (versteckt) erhalten, .value liest und setzt „HH:MM“ wie bisher, jede Auswahl löst sofort „change“ aus.
+  // Datumsfelder (1.8.156): ein Klick ins Feld öffnet gleich den Kalender, nicht erst der kleine Knopf rechts
+  document.addEventListener('click', e => {
+    const t = e.target;
+    if (t && t.matches && t.matches('input[type="date"]') && !t.disabled && typeof t.showPicker === 'function') { try { t.showPicker(); } catch (x) { /* Browser lässt es nicht zu */ } }
+  });
   function timePick(inp) {
     if (inp.dataset.tp) return;
     inp.dataset.tp = '1';
@@ -3421,7 +3426,10 @@
       let note = EN ? `${withPos.length} of ${m.nodes.length} MeshCore nodes on the map – only nodes that announce a position. Click a node to select it.`
         : `${withPos.length} von ${m.nodes.length} MeshCore-Nodes auf der Karte – nur Nodes, die eine Position ankündigen. Klick auf einen Node wählt ihn aus.`;
       // Ausgewählter Node (1.8.155): hervorgehoben, auf Wunsch mit Funkroute(n) aus den letzten Adverts
-      const fn = meshMapFocus && withPos.find(n => n.key === meshMapFocus.key);
+      let fn = meshMapFocus && withPos.find(n => n.key === meshMapFocus.key);
+      if (meshMapFocus && !fn) {                                  // nur aus Adverts bekannt (1.8.156): Position von dort
+        try { const x = await api(`/api/mesh/route?key=${encodeURIComponent(meshMapFocus.key)}&n=1`); if (x.node && x.node.lat != null) fn = x.node; } catch (e) { /* bleibt ohne */ }
+      }
       $('mapMeshFocus').hidden = !fn;
       if (fn) {
         const fp = [fn.lat, fn.lon];
@@ -3677,6 +3685,15 @@
     return tab;
   }
   meshTab(localStorage.getItem('mesh.tab'));
+  // Aufklappen eines MeshCore-Blocks beginnt immer beim ersten Reiter (1.8.156)
+  [['panel-mesh', () => localStorage.setItem('mesh.tab', meshTab('msgs'))],
+   ['panel-meshsrv', () => document.querySelectorAll('#panel-meshsrv .mesh-server').forEach(el => { if (el._svReset) el._svReset(); })]]
+    .forEach(([id, first]) => {
+      const p = $(id); if (!p) return;
+      let was = p.classList.contains('folded');
+      new MutationObserver(() => { const now = p.classList.contains('folded'); if (was && !now) first(); was = now; })
+        .observe(p, { attributes: true, attributeFilter: ['class'] });
+    });
   // ---------- Node-Suche und Steckbrief (1.8.154) ----------
   // Suche nach Name oder Schlüsselanfang; Steckbrief mit allem, was der Pi über einen Node weiß; eigene Kontaktliste
   // und „am Node speichern“. Gleiche Suche im Companion- und im Room-Server-Block. Namen in den Listen: Mouseover
@@ -3706,8 +3723,8 @@
     return `<div class="node-card"><h4 class="sub"><span class="no-i18n">${esc(d.name)}</span> <small class="muted">${esc(meshTypeT(d.type))} · <span class="mono-num">${esc(d.key)}</span></small></h4>
       <table class="kv"><tbody>
       ${row(EN ? 'Distance' : 'Entfernung', d.km != null ? `${d.km} km` : (!d.has_pos ? (EN ? 'announces no position' : 'kündigt keine Position an') : ''))}
-      ${row(EN ? 'First / last heard' : 'Zuerst / zuletzt gehört', `${tfmt(d.first_seen, { date: true })} / ${tfmt(d.last_seen, { date: true })}`)}
-      ${row(EN ? 'Last advert sent' : 'Letztes Advert gesendet', d.last_advert ? tfmt(d.last_advert, { date: true }) : '')}
+      ${row(EN ? 'First / last heard' : 'Zuerst / zuletzt gehört', `${tfmt(d.first_seen, { date: true, year: true })} / ${tfmt(d.last_seen, { date: true, year: true })}`)}
+      ${row(EN ? 'Last advert sent' : 'Letztes Advert gesendet', d.last_advert ? tfmt(d.last_advert, { date: true, year: true }) : '')}
       ${row('Adverts', a.count ? `${a.count} (${EN ? '30 days' : '30 Tage'}: ${a.count_30d})` : '0')}
       ${row('SNR', a.count ? `${EN ? 'last' : 'zuletzt'} ${meshSnr(a.last_snr)} · ${EN ? 'best' : 'bestes'} ${meshSnr(a.best_snr)} · Ø ${meshSnr(a.avg_snr)}` : '')}
       ${row('RSSI', a.last_rssi != null ? `${EN ? 'last' : 'zuletzt'} ${a.last_rssi} dBm · ${EN ? 'best' : 'bestes'} ${a.best_rssi} dBm` : '')}
@@ -3890,6 +3907,7 @@
             el.querySelectorAll('[data-svpane]').forEach(p => { p.hidden = p.dataset.svpane !== t; }); return t; };
           let t0 = null; try { t0 = localStorage.getItem(tkey); } catch (e) { /* ohne Speicher */ }
           svTab(t0); mountFinder(el.querySelector('.mesh-finder'));
+          el._svReset = () => { svTab('board'); try { localStorage.setItem(tkey, 'board'); } catch (x) { /* egal */ } };
           el.querySelector('.sv-tabs').addEventListener('click', e => { const b = e.target.closest('[data-svtab]'); if (!b) return;
             const t = svTab(b.dataset.svtab); try { localStorage.setItem(tkey, t); } catch (x) { /* egal */ } });
         }
