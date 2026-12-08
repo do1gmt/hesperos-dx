@@ -1954,10 +1954,11 @@ def mesh_overview(limit=100, before=None, nlimit=25, noffset=0, offset=0, chan="
     else:
         out.update(MESH.messages(limit, before, not_kind="room", offset=offset))
     out["nodes_total"], out["nodes_offset"] = nt[0], noffset
-    loc = read_json(SETTINGS, {}).get("my_locator", "")          # leicht: wird alle 15 s gefragt
+    # eigener Standort für die Entfernungen in den Listen (1.8.177): derselbe wie im Steckbrief und beim !ping –
+    # Position am Companion-Node, sonst Room-Server am Pi, sonst Locator (vorher nur der Locator: andere km)
     try:
-        import satellites as SAT
-        out["home"] = [round(x, 3) for x in SAT.locator_to_latlon(loc)] if loc else None
+        h = _bot_home(read_json(SETTINGS, {}), out["status"])
+        out["home"] = [round(h[0], 5), round(h[1], 5)] if h else None
     except Exception:
         out["home"] = None
     return out

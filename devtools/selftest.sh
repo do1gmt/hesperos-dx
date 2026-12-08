@@ -9210,5 +9210,37 @@ const css = require('fs').readFileSync(process.argv[2], 'utf8');
 for (const s of [".node-telem, .node-status, .node-nb, .node-owner, .node-trace { margin-top", ".node-trace:empty, .node-owner:empty { display: none; }"]) if (!css.includes(s)) throw new Error(s);
 JS
 
+echo "== 228 Alte Hinweise werden aufgeräumt, Hinweisdatei kompakt (1.8.177)"
+(cd bin && timeout 60 python3 - <<'PY') && ok "„Alle quittieren“ lässt erledigte Ereignisse in Ruhe, Ereignisse altern ab ihrem Auftreten, alte (auch mit früher neu gesetztem Erledigt-Zeitpunkt) verschwinden, offene Zustände bleiben; Datei ohne Einrückung" || bad "Hinweise aufräumen"
+import tempfile, time, json
+from pathlib import Path
+import notices as N
+N.FILE = Path(tempfile.mkdtemp()) / "notices.json"
+now = time.time(); D = 86400
+d = {"update_1": {"id": "update_1", "kind": "event", "key": "update", "level": "info", "area": "software", "title": "alt", "first": now - 20 * D, "last": now - 20 * D,
+                  "active": False, "acked": True, "resolved": now - 60},                     # früher beim Quittieren neu gesetzt
+     "network_2": {"id": "network_2", "kind": "event", "key": "network", "level": "info", "area": "network", "title": "neu", "first": now - 2 * D, "last": now - 2 * D,
+                   "active": False, "acked": True, "resolved": now - 2 * D + 5},
+     "disk": {"id": "disk", "kind": "state", "level": "warn", "area": "system", "title": "Platte", "first": now - 30 * D, "last": now - 30 * D, "active": True, "acked": True},
+     "old_state": {"id": "old_state", "kind": "state", "level": "warn", "area": "system", "title": "x", "first": now - 30 * D, "last": now - 30 * D, "active": False, "acked": True, "resolved": now - 8 * D}}
+N._save(d)
+assert "\n" not in N.FILE.read_text() and ":" in N.FILE.read_text()
+e = N.event("usb", "warn", "system", "USB weg")
+N.ack()
+d2 = N._load()
+assert d2["network_2"]["resolved"] == d["network_2"]["resolved"] and d2["update_1"]["resolved"] == d["update_1"]["resolved"]
+assert not d2[e["id"]]["active"] and d2[e["id"]]["acked"] and abs(d2[e["id"]]["resolved"] - time.time()) < 5
+assert d2["disk"]["active"]
+ids = {r["id"] for r in N.listing()["items"]}
+assert ids == {"network_2", "disk", e["id"]}, ids
+assert set(N._load()) == ids
+PY
+(cd bin && python3 - <<'PY') && ok "MeshCore-Listen: Entfernung vom selben Standort wie Steckbrief und !ping (Companion-Position vor Locator)" || bad "Standort für Listen"
+src = open("webapp.py").read()
+assert 'h = _bot_home(read_json(SETTINGS, {}), out["status"])' in src and 'out["home"] = [round(h[0], 5), round(h[1], 5)] if h else None' in src
+import webapp as W
+assert W._bot_home({"my_locator": "JN59nh"}, {"self": {"lat": 49.3005, "lon": 10.5861}, "servers": []})[:2] == (49.3005, 10.5861)
+PY
+
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

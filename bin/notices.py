@@ -46,7 +46,8 @@ def _load():
 
 def _save(d):
     tmp = FILE.with_suffix(".tmp")
-    tmp.write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
+    # kompakt (1.8.177): ohne Einrückung gut ein Drittel kleiner – die Datei wird bei jedem Hinweis ganz neu geschrieben
+    tmp.write_text(json.dumps(d, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     tmp.replace(FILE)
 
 
@@ -132,11 +133,13 @@ def ack(nid=None):
     with _locked():
         d = _load()
         for k, r in d.items():
-            if nid is None or k == nid:
+            if (nid is None or k == nid) and (not r.get("acked") or r.get("active") and r.get("kind") == "event"):
                 r["acked"] = True
                 if r.get("kind") == "event":
                     r["active"] = False
                     r["resolved"] = time.time()
+        # 1.8.177: nur noch offene anfassen – vorher setzte „alle quittieren“ den Erledigt-Zeitpunkt auch bei längst
+        # erledigten Ereignissen neu, so wurde keines je 7 Tage alt und die Datei wuchs immer weiter
         _save(d)
 
 
@@ -145,7 +148,10 @@ def listing():
     now = time.time()
     with _locked():
         d = _load()
-        old = [k for k, r in d.items() if not r.get("active") and now - r.get("resolved", r.get("last", now)) > KEEP_S]
+        # Ereignisse zählen ab ihrem Auftreten (1.8.177 – ihr Erledigt-Zeitpunkt wurde früher beim Quittieren immer
+        # wieder neu gesetzt; so werden auch die alten aufgeräumt), Zustände ab dem Beheben
+        old = [k for k, r in d.items() if not r.get("active")
+               and now - (r.get("last", now) if r.get("kind") == "event" else r.get("resolved", r.get("last", now))) > KEEP_S]
         for k in old:
             d.pop(k)
         if old:

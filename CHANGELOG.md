@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.8.177 – 2026-12-08
+
+- Notices: *acknowledge all* set the "resolved" time anew on every event, even long-resolved ones, so an event could
+  stay longer than 7 days. Now only open notices are touched, events age from when they happened, and old ones are
+  cleaned up on the next listing.
+- `data/notices.json` written compact (no indentation, about 15 % smaller) – it is rewritten whole on every notice.
+- MeshCore lists (heard nodes, adverts, messages): distance from the same own position as in the node card and in
+  `!ping` – the companion node's position, else a room server on the Pi, else the locator. Before, the lists used
+  the locator centre only, so the same node could show 3 km in the list and 0 km in its card.
+- Self-test 228.
+
 ## 1.8.176 – 2026-12-08
 
 - MeshCore node card: the section *Owner info* gets the same highlighted box as telemetry, status, neighbours and ping.
