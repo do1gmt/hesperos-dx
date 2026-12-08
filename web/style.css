@@ -1346,3 +1346,14 @@ tr.sat-never td b { text-decoration: line-through; text-decoration-thickness: 1p
 .sched-kv .sk-k { font-weight: 600; color: var(--muted); }
 .sched-kv .sk-v { overflow-wrap: anywhere; }
 @media (max-width: 560px) { .sched-kv { grid-template-columns: minmax(0, 1fr); gap: 0; } .sched-kv .sk-k { margin-top: .3rem; } }
+
+/* ★ Kontakte (1.8.158) und Karte im Steckbrief */
+.mesh-contacts { display: grid; gap: .35rem; }
+.mesh-contact { text-align: left; padding: .45rem .7rem; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); color: var(--text); cursor: pointer; font: inherit; }
+.mesh-contact:hover { border-color: var(--accent); }
+.node-mapwrap { margin-top: .5rem; }
+.node-map-canvas { height: 320px; border-radius: 8px; overflow: hidden; }
+@media (max-width: 560px) { .node-map-canvas { height: 260px; } }
+/* großer VFO-Knopf beim Laden (1.8.158) */
+.wait-big::after { width: 1.9em; height: 1.9em; vertical-align: -.6em; margin-left: .6em; }
+.node-card .kv td { white-space: normal; }

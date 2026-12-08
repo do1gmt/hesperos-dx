@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.8.158 – 2026-12-08
+
+- Browser back button: every change of tab and sub-tab is in the browser history, so "Back" returns to the previous
+  view in Hesperos instead of leaving the page (also the back gesture on phones). At the start an extra entry keeps
+  the first "Back" in Hesperos with the hint that one more leaves the page.
+- MeshCore: "★ Contacts" is its own tab (with the note of each contact); a click opens the node card under
+  "🔍 Search". The search tab itself no longer lists the contacts.
+- Node card: "🗺 Map" opens a map inside the card – node, QTH and optionally the radio route (last or last 5 adverts) –
+  instead of jumping to Heard → Stations, which was confusing.
+- Underlined names in messages that the Pi only knows from messages (no advert received) did nothing on a click; now
+  the search opens with the name and says so.
+- Live: a chosen favourite stays shown in the favourites field while Live is on its frequency, so it is clear what is
+  on air there; tuning away clears it.
+- Backups: while the list of stored backups is being read (USB stick, share, server), a larger turning VFO knob shows
+  that something is happening.
+- Self-test 209.
+
 ## 1.8.157 – 2026-12-08
 
 - MeshCore node card: "📡 Request telemetry" asks the node through the companion (MeshCore telemetry request; Cayenne

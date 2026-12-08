@@ -876,11 +876,13 @@ the button right below the status lines of the server) changes name, position, o
 "read-only guests", sends an advert (*Send advert*), shows the access list (who may read/write, "this Pi")
 and restarts the server.
 
+**Contacts** (since 1.8.158): the tab *★ Contacts* lists your own contacts with their notes.
+
 **Node search** (since 1.8.154): the tab *🔍 Search* in the companion and room server blocks finds a node by name or
 key and shows everything the Pi knows about it (distance, first/last heard, adverts, SNR/RSSI, hops, usual repeater,
 earlier names, its messages, a block by the answer bot); its telemetry can be requested on demand. It can be added to *my contacts* (a list in Hesperos with a
-note), saved as a contact on the companion node, messaged directly, put on the watchlist or shown on the map –
-there optionally with its radio route (the path of its last or last 5 adverts via the repeaters; hops whose short key
+note), saved as a contact on the companion node, messaged directly, put on the watchlist or shown on a map inside the card –
+optionally with its radio route (the path of its last or last 5 adverts via the repeaters; hops whose short key
 fits several repeaters are resolved geographically and drawn dashed). Node names in the lists
 show a short info on mouse-over and open the card on a click or tap.
 

@@ -2326,7 +2326,7 @@
     if ($('panel-mesh').hidden && $('panel-meshsrv').hidden && Date.now() - meshLoadedAt > 60000) loadMesh();
   }, 10000);
   setTimeout(() => { if (!meshLoadedAt) loadMesh(); }, 1500);   // Karten, die erst ihre Daten ein-/ausblenden
-  function showView(name, sub) {
+  function showView(name, sub, fromHist) {
     if (!VIEW_MAIN[name]) name = 'overview';
     const subs = subsOf(name), mem = subMem();
     if (sub === undefined) sub = mem[name];
@@ -2351,7 +2351,27 @@
     if (name === 'hits') loadHits();
     if (name === 'scan') setTimeout(() => { loadRadioWx(); loadCalendar(); }, 0);
     if (name === 'system') setTimeout(() => { loadAntennas(); loadUpdate(); loadWifi(); }, 0);
+    histPush(name, sub, fromHist);
   }
+  // Zurück-Pfeil des Browsers (1.8.158): jeder Wechsel von Reiter/Unterreiter steht im Verlauf – „Zurück“ führt zur
+  // vorigen Ansicht in Hesperos statt aus der Seite heraus. Ganz am Anfang liegt ein zusätzlicher Eintrag: das erste
+  // „Zurück“ dort bleibt in Hesperos und sagt, dass ein weiteres die Seite verlässt.
+  let histKey = null, histReady = false;
+  function histPush(name, sub, fromHist) {
+    const key = name + '|' + (sub || '');
+    if (fromHist || key === histKey) { histKey = key; return; }
+    const st = { hsp: 1, view: name, sub: sub || null };
+    try {
+      if (!histReady) { history.replaceState(Object.assign({ base: 1 }, st), ''); history.pushState(st, ''); histReady = true; }
+      else history.pushState(st, '');
+    } catch (e) { /* Verlauf nicht nutzbar – dann wie bisher */ }
+    histKey = key;
+  }
+  window.addEventListener('popstate', e => {
+    const s = e.state; if (!s || !s.hsp) return;
+    if (s.base) toast(EN ? 'Press back once more to leave Hesperos DX.' : 'Noch einmal „Zurück“ verlässt Hesperos DX.', 4000);
+    showView(s.view, s.sub, true);
+  });
   document.querySelectorAll('.tabs-main button').forEach(b => b.addEventListener('click', e => {
     // die Zahl am Reiter „Gehört“ (neu im letzten Lauf) antippen: nur diese Treffer zeigen
     if (b.dataset.main === 'gehoert' && e.target.closest('.n:not(.board-n)') && typeof setLastFilter === 'function') { showView('hits'); setLastFilter(true); return; }
@@ -2379,6 +2399,8 @@
     b.textContent = on ? '★' : '☆'; b.classList.toggle('on', on);
     b.title = on ? (EN ? 'Favourite – tap to remove' : 'Favorit – antippen zum Entfernen') : (EN ? 'Save as favourite' : 'Als Favorit speichern');
     b.setAttribute('aria-label', b.title);
+    // gewählter Favorit bleibt in der Auswahl stehen, solange man auf seiner Frequenz ist (1.8.158)
+    const i = favIndexNow(); if (document.activeElement !== $('liveFav')) $('liveFav').value = i >= 0 ? String(i) : '';
   }
   function renderLiveFavs() {
     const sel = $('liveFav'), groups = new Map();
@@ -2422,7 +2444,7 @@
   });
   $('liveFav').addEventListener('change', async e => {
     const x = liveFavs[Number(e.target.value)]; if (!x) return;
-    e.target.value = '';
+    e.target.blur();                                           // bleibt stehen (1.8.158); favStarUpdate gleicht ab
     $('liveMode').value = x.mode;
     $('liveFreq').value = favMHz(x);
     if (x.step_hz && [...$('liveStep').options].some(o => Number(o.value) === x.step_hz)) $('liveStep').value = String(x.step_hz);
@@ -3473,23 +3495,7 @@
           .bindTooltip(`<b>${esc(fn.name || fn.key)}</b>`, Object.assign({}, tip, { permanent: true })).addTo(mapLayer);
         if ($('mapRoute').checked) {
           let r; try { r = await api(`/api/mesh/route?key=${encodeURIComponent(fn.key)}&n=${$('mapRouteN').value}`); } catch (e) { r = { routes: [] }; }
-          const rp = [fp], lines = [];
-          (r.routes || []).forEach((rt, ri) => {
-            // Punkte: Absender → Repeater (mit Position) → QTH; Lücken und unsichere Sprünge gestrichelt
-            const seq = [{ ll: fp, sure: true }].concat(rt.path.map(hp => hp.lat != null ? { ll: [hp.lat, hp.lon], sure: hp.sure, hp } : { gap: true, hp }));
-            if (d.home) seq.push({ ll: d.home, sure: true });
-            let last = null, gap = false;
-            for (const q of seq) {
-              if (q.gap) { gap = true; continue; }
-              if (last) L.polyline([last.ll, q.ll], { color: ri ? '#f97316' : '#ef4444', weight: ri ? 2.5 : 4, opacity: ri ? .55 : .9,
-                dashArray: gap || !q.sure || !last.sure ? '6 7' : null, renderer: rend }).addTo(mapLayer);
-              if (q.hp) { L.circleMarker(q.ll, { radius: 7, color: '#ef4444', fillColor: '#ffffff', fillOpacity: 1, weight: 2.5, renderer: rend })
-                .bindTooltip(`<b>${esc(q.hp.name || q.hp.h)}</b> (${esc(q.hp.h)})${q.sure ? '' : `<br><small>${EN ? 'uncertain – also possible: ' : 'unsicher – möglich wären auch: '}${esc((q.hp.alt || []).join(', ') || '?')}</small>`}`, tip).addTo(mapLayer); rp.push(q.ll); }
-              last = q; gap = false;
-            }
-            if (ri === 0) lines.push(rt.path.map(hp => hp.lat != null ? (hp.name || hp.h) + (hp.sure ? '' : '?') : `${hp.h} (${EN ? 'position unknown' : 'Position unbekannt'})`).join(' → '));
-          });
-          if (d.home) rp.push(d.home);
+          const { rp, lines } = drawMeshRoutes(mapLayer, fp, d.home, r.routes || [], rend, tip);
           note = !(r.routes || []).length ? (EN ? 'No route stored for this node yet (its adverts came directly or without a path).' : 'Für diesen Node ist noch kein Weg gespeichert (Adverts kamen direkt oder ohne Weg).')
             : (EN ? 'Route of the last advert: ' : 'Weg des letzten Adverts: ') + `${fn.name || fn.key} → ${lines[0] || ''} → QTH`
               + (EN ? ' · dashed = uncertain (several repeaters share the short key) or position unknown.' : ' · gestrichelt = unsicher (mehrere Repeater teilen sich den Kurzschlüssel) oder Position unbekannt.');
@@ -3578,13 +3584,57 @@
     return m;
   }
   document.querySelectorAll('[data-mm]').forEach(b => b.addEventListener('click', () => { mapMode(b.dataset.mm); if ($('mapBox').open) drawMap(true); }));
-  // MeshCore-Node auf der Karte zeigen (1.8.155): aus dem Steckbrief oder per Klick auf den Punkt
-  let meshMapFocus = null;
-  function meshShowOnMap(key) {
-    meshMapFocus = { key }; mapMode('mesh');
-    showView('stations', 'stationen'); $('mapBox').open = true; drawMap(true);
-    setTimeout(() => $('mapBox').scrollIntoView({ block: 'start', behavior: 'smooth' }), 300);
+  // Funkwege zeichnen (1.8.155, ab 1.8.158 gemeinsam für die Stationskarte und die Karte im Steckbrief):
+  // Absender → Repeater mit Position → QTH; Lücken und unsichere Sprünge gestrichelt. Rückgabe: Punkte, Wegtext
+  function drawMeshRoutes(layer, fp, home, routes, rend, tip) {
+    const rp = [fp], lines = [];
+    routes.forEach((rt, ri) => {
+      const seq = [{ ll: fp, sure: true }].concat(rt.path.map(hp => hp.lat != null ? { ll: [hp.lat, hp.lon], sure: hp.sure, hp } : { gap: true, hp }));
+      if (home) seq.push({ ll: home, sure: true });
+      let last = null, gap = false;
+      for (const q of seq) {
+        if (q.gap) { gap = true; continue; }
+        if (last) L.polyline([last.ll, q.ll], { color: ri ? '#f97316' : '#ef4444', weight: ri ? 2.5 : 4, opacity: ri ? .55 : .9,
+          dashArray: gap || !q.sure || !last.sure ? '6 7' : null, renderer: rend }).addTo(layer);
+        if (q.hp) { L.circleMarker(q.ll, { radius: 7, color: '#ef4444', fillColor: '#ffffff', fillOpacity: 1, weight: 2.5, renderer: rend })
+          .bindTooltip(`<b>${esc(q.hp.name || q.hp.h)}</b> (${esc(q.hp.h)})${q.sure ? '' : `<br><small>${EN ? 'uncertain – also possible: ' : 'unsicher – möglich wären auch: '}${esc((q.hp.alt || []).join(', ') || '?')}</small>`}`, tip).addTo(layer); rp.push(q.ll); }
+        last = q; gap = false;
+      }
+      if (ri === 0) lines.push(rt.path.map(hp => hp.lat != null ? (hp.name || hp.h) + (hp.sure ? '' : '?') : `${hp.h} (${EN ? 'position unknown' : 'Position unbekannt'})`).join(' → '));
+    });
+    if (home) rp.push(home);
+    return { rp, lines };
   }
+  // Karte im Steckbrief (1.8.158): statt zur Stationskarte zu springen – man bleibt im MeshCore-Block
+  async function nodeMap(box, key, routeN) {
+    try { await loadLeaflet(); } catch (e) { box.innerHTML = `<p class="muted">${EN ? 'Map not available – the browser cannot reach the map service.' : 'Karte nicht verfügbar – der Browser erreicht den Kartendienst nicht.'}</p>`; return; }
+    let r; try { r = await api(`/api/mesh/route?key=${encodeURIComponent(key)}&n=${routeN || 1}`); } catch (e) { r = {}; }
+    const n = r.node;
+    if (!n || n.lat == null) { box.innerHTML = `<p class="muted">${EN ? 'No position known for this node.' : 'Für diesen Node ist keine Position bekannt.'}</p>`; return; }
+    if (box._map) { box._map.remove(); box._map = null; }
+    box.innerHTML = '<div class="node-map-canvas"></div><p class="hint node-map-note"></p>';
+    const m = L.map(box.querySelector('.node-map-canvas'), { zoomSnap: 0.25, zoomDelta: 0.5, wheelPxPerZoomLevel: 160 });
+    box._map = m;
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18, attribution: '© OpenStreetMap' }).addTo(m);
+    const rend = L.canvas({ padding: 0.3 }), tip = { direction: 'top', offset: [0, -6], className: 'map-tip no-i18n' }, layer = L.layerGroup().addTo(m);
+    const fp = [n.lat, n.lon];
+    if (r.qth) L.circleMarker(r.qth, { radius: 7, color: '#ffffff', fillColor: '#ef4444', fillOpacity: 1, weight: 2, renderer: rend }).bindTooltip('QTH', tip).addTo(layer);
+    L.circleMarker(fp, { radius: 10, color: '#ffffff', fillColor: '#2dd4bf', fillOpacity: 1, weight: 3, renderer: rend })
+      .bindTooltip(`<b>${esc(n.name || n.key)}</b>`, Object.assign({}, tip, { permanent: true })).addTo(layer);
+    const note = box.querySelector('.node-map-note');
+    if (routeN) {
+      const { rp, lines } = drawMeshRoutes(layer, fp, r.qth, r.routes || [], rend, tip);
+      note.textContent = !(r.routes || []).length ? (EN ? 'No route stored for this node yet (its adverts came directly or without a path).' : 'Für diesen Node ist noch kein Weg gespeichert (Adverts kamen direkt oder ohne Weg).')
+        : (EN ? 'Route of the last advert: ' : 'Weg des letzten Adverts: ') + `${n.name || n.key} → ${lines[0] || ''} → QTH`
+          + (EN ? ' · dashed = uncertain or position unknown.' : ' · gestrichelt = unsicher oder Position unbekannt.');
+      setTimeout(() => { m.invalidateSize(); m.fitBounds(rp, { padding: [25, 25], maxZoom: 13 }); }, 60);
+    } else {
+      note.textContent = r.qth ? (EN ? 'Red: your QTH (locator).' : 'Rot: dein QTH (Locator).') : '';
+      setTimeout(() => { m.invalidateSize(); if (r.qth) m.fitBounds([fp, r.qth], { padding: [25, 25], maxZoom: 13 }); else m.setView(fp, 12); }, 60);
+    }
+  }
+  // MeshCore-Node auf der Stationskarte (1.8.155): per Klick auf den Punkt ausgewählt
+  let meshMapFocus = null;
   ['mapRoute', 'mapRouteN'].forEach(id => $(id).addEventListener('change', () => drawMap(true)));
   $('mapMeshClear').addEventListener('click', () => { meshMapFocus = null; drawMap(true); });
   mapMode();
@@ -3711,10 +3761,11 @@
   // ⚙ Einstellungen als eigener Reiter (1.8.126): Node, Kanäle, Bot, Webseite, Anschluss – getrennt vom Inhalt
   // ✎ Senden als eigener Reiter (1.8.150): der Schreibkasten über den Reitern ließ die Liste beim Umschalten springen
   function meshTab(tab) {
-    if (!['msgs', 'send', 'nodes', 'adv', 'find', 'set'].includes(tab)) tab = 'msgs';
+    if (!['msgs', 'send', 'nodes', 'adv', 'find', 'contacts', 'set'].includes(tab)) tab = 'msgs';
     if (tab === 'send' && $('meshTabSendBtn').hidden) tab = 'msgs';          // Schreiben nur mit verbundenem Node (1.8.150)
     $('panel-mesh').classList.toggle('mesh-set-mode', tab === 'set');
     if (tab === 'set') setTimeout(() => { wpMeshLoad(); meshBotLoad(); }, 0);
+    if (tab === 'contacts') setTimeout(() => meshContactsLoad(), 0);
     document.querySelectorAll('#meshTabs [data-meshtab]').forEach(b => { const on = b.dataset.meshtab === tab; b.classList.toggle('on', on); b.setAttribute('aria-selected', on ? 'true' : 'false'); });
     document.querySelectorAll('#panel-mesh [data-meshpane]').forEach(p => { p.hidden = p.dataset.meshpane !== tab; });
     return tab;
@@ -3790,13 +3841,29 @@
         ${meshCanSend ? `<button type="button" class="btn btn-small" data-nc="node">${EN ? 'Save as contact on the node' : 'Als Kontakt am Node speichern'}</button>` : ''}
         ${meshCanSend && d.type === 'Companion' ? `<button type="button" class="btn btn-small" data-nc="dm">✉ ${EN ? 'Direct message' : 'Direktnachricht'}</button>` : ''}
         ${meshCanSend ? `<button type="button" class="btn btn-small" data-nc="telem">📡 ${EN ? 'Request telemetry' : 'Telemetrie abfragen'}</button>` : ''}
-        ${d.has_pos ? `<button type="button" class="btn btn-small" data-nc="map">🗺 ${EN ? 'Show on map' : 'Auf Karte anzeigen'}</button>` : ''}
+        ${d.has_pos ? `<button type="button" class="btn btn-small" data-nc="map">🗺 ${EN ? 'Map' : 'Karte'}</button>` : ''}
         ${d.watched ? `<span class="muted">${EN ? '✓ on the watchlist' : '✓ in der Beobachtungsliste'}</span>` : `<button type="button" class="btn btn-small" data-nc="watch">${EN ? 'Report when he is heard' : 'Melden, wenn er sich meldet'}</button>`}
       </div>
       ${c ? `<label class="field"><span>${EN ? 'Note' : 'Notiz'}</span><input type="text" class="node-note" maxlength="120" value="${esc(c.note || '')}" autocomplete="off"></label>` : ''}
-      <div class="save-note node-msg" aria-live="polite"></div></div>`;
+      <div class="save-note node-msg" aria-live="polite"></div>
+      <div class="node-mapwrap" hidden><div class="mesh-set-row node-map-ctl"><label class="check"><input type="checkbox" class="nm-route"> <span>${EN ? 'Show radio route' : 'Funkroute zeigen'}</span></label>
+        <select class="nm-n" aria-label="${EN ? 'Which routes' : 'Welche Routen'}"><option value="1">${EN ? 'last advert' : 'letztes Advert'}</option><option value="5">${EN ? 'last 5 adverts' : 'letzte 5 Adverts'}</option></select>
+        <button type="button" class="btn btn-small" data-nc="mapclose">✕ ${EN ? 'Close map' : 'Karte schließen'}</button></div><div class="node-map"></div></div></div>`;
   }
-  function mountFinder(host) {
+  // ★ Kontakte als eigener Reiter (1.8.158): eigene Liste mit Notiz; Klick öffnet den Steckbrief unter „🔍 Suche“
+  async function meshContactsLoad() {
+    let d; try { d = await api('/api/mesh/search?q='); } catch (e) { return; }
+    const cs = d.contacts || [];
+    $('meshTabContacts').textContent = cs.length || '';
+    $('meshContacts').innerHTML = cs.length ? `<div class="mesh-contacts">${cs.map(c => `<button type="button" class="mesh-contact" data-key="${esc(c.key)}">
+        <b class="no-i18n">★ ${esc(c.name)}</b>${c.note ? ` <span class="muted no-i18n">${esc(c.note)}</span>` : ''}</button>`).join('')}</div>`
+      : `<p class="muted">${EN ? 'No contacts yet – search a node under “🔍 Search” and use “☆ Add to my contacts”.' : 'Noch keine Kontakte – unter „🔍 Suche“ einen Node suchen und „☆ Zu meinen Kontakten“ wählen.'}</p>`;
+  }
+  $('meshContacts').addEventListener('click', e => {
+    const b = e.target.closest('.mesh-contact'); if (!b) return;
+    localStorage.setItem('mesh.tab', meshTab('find')); $('meshFinder')._open(b.dataset.key);
+  });
+  function mountFinder(host, opt = {}) {
     if (!host || host.dataset.mounted) return;
     host.dataset.mounted = '1';
     host.innerHTML = `<div class="mesh-set-row"><label class="field mesh-text"><span>${EN ? 'Find a node (name or start of the key)' : 'Node suchen (Name oder Anfang des Schlüssels)'}</span>
@@ -3808,6 +3875,9 @@
     async function search() {
       const v = q.value.trim();
       let d; try { d = await api('/api/mesh/search?q=' + encodeURIComponent(v)); } catch (e) { return; }
+      if (v.length < 2 && opt.noContacts) {
+        list.innerHTML = `<p class="muted">${EN ? 'Type at least 2 characters of the name or key.' : 'Mindestens 2 Zeichen des Namens oder Schlüssels eingeben.'}</p>`; return;
+      }
       if (v.length < 2) {
         const cs = d.contacts || [];
         list.innerHTML = `<h4 class="sub">${EN ? 'My contacts' : 'Meine Kontakte'} <small class="muted">· ${cs.length}</small></h4>`
@@ -3825,9 +3895,18 @@
       catch (e) { card.innerHTML = `<p class="muted">${EN ? 'Node unknown.' : 'Node unbekannt.'}</p>`; }
     }
     host._open = open;
+    host._unknown = async name => {                              // Name nur aus Nachrichten: Suche damit, klarer Hinweis
+      q.value = name; await search(); cur = null;
+      card.innerHTML = `<p class="muted">${EN ? `No node named “${esc(name)}” has been heard – the name is only known from messages (no advert received yet). Nodes with a similar name are listed above, if any.`
+        : `Kein Node mit dem Namen „${esc(name)}“ gehört – der Name ist nur aus Nachrichten bekannt (noch kein Advert empfangen). Nodes mit ähnlichem Namen stehen oben, falls es welche gibt.`}</p>`;
+    };
     q.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(search, 350); });
     list.addEventListener('click', e => { const b = e.target.closest('.mf-hit'); if (b) open(b.dataset.key); });
     card.addEventListener('change', async e => {
+      if (e.target.matches('.nm-route, .nm-n')) {                  // Funkroute in der Karte im Steckbrief
+        const w = card.querySelector('.node-mapwrap');
+        nodeMap(w.querySelector('.node-map'), cur, w.querySelector('.nm-route').checked ? Number(w.querySelector('.nm-n').value) : 0); return;
+      }
       if (!e.target.classList.contains('node-note')) return;
       try { await post('/api/mesh/contacts', { action: 'note', key: cur, note: e.target.value }); note(card.querySelector('.node-msg'), EN ? '✓ note saved' : '✓ Notiz gespeichert'); }
       catch (err) { note(card.querySelector('.node-msg'), 'Fehler: ' + I18N.t(err.message), true); }
@@ -3837,7 +3916,11 @@
       const msg = card.querySelector('.node-msg'), d = nodeInfoCache.get(cur) && nodeInfoCache.get(cur).d;
       try {
         if (b.dataset.nc === 'dm') { meshStartDm(cur, d ? d.name : cur); return; }
-        if (b.dataset.nc === 'map') { meshShowOnMap(cur); return; }
+        if (b.dataset.nc === 'map' || b.dataset.nc === 'mapclose') {
+          const w = card.querySelector('.node-mapwrap'); w.hidden = b.dataset.nc === 'mapclose';
+          if (!w.hidden) { await nodeMap(w.querySelector('.node-map'), cur, w.querySelector('.nm-route').checked ? Number(w.querySelector('.nm-n').value) : 0); w.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
+          return;
+        }
         if (b.dataset.nc === 'telem') {
           b.disabled = true; msg.classList.add('wait');
           note(msg, EN ? 'asking the node – up to 40 s …' : 'frage den Node an – bis zu 40 s …');
@@ -3863,7 +3946,7 @@
     });
     search();
   }
-  mountFinder($('meshFinder'));
+  mountFinder($('meshFinder'), { noContacts: true });
   // Namen in den Listen: Kurzinfo beim Darüberfahren (nur mit Maus), Klick/Antippen öffnet den Steckbrief
   const meshTip = document.createElement('div'); meshTip.className = 'mesh-tip'; meshTip.hidden = true; document.body.appendChild(meshTip);
   let tipTimer = null, tipFor = null;
@@ -3886,11 +3969,12 @@
     const srv = el.closest('.mesh-server');                    // Room-Server: Steckbrief in dessen eigener Suche (1.8.155)
     if (!srv && !el.closest('#panel-mesh')) return;
     meshTip.hidden = true;
-    const k = await nodeKeyOf(el); if (!k) return;
+    const k = await nodeKeyOf(el);
     const host = srv ? srv.querySelector('.mesh-finder') : $('meshFinder');
     if (!host || !host._open) return;
     if (srv) srv._svTab('find'); else localStorage.setItem('mesh.tab', meshTab('find'));
-    host._open(k); host.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    if (k) host._open(k); else host._unknown(el.dataset.nn || el.textContent);   // nur aus Nachrichten bekannt (1.8.158)
+    host.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   });
 
   $('meshTabs').addEventListener('click', e => { const b = e.target.closest('[data-meshtab]'); if (b) localStorage.setItem('mesh.tab', meshTab(b.dataset.meshtab)); });
@@ -5624,7 +5708,10 @@
   // ---------- Sicherungsziel: USB-Stick/-Festplatte oder Netzwerkfreigabe ----------
   let stoData = null;
   async function loadStorage() {
-    try { stoData = await api('/api/storage'); } catch (e) { return; }
+    // die Liste der gespeicherten Sicherungen braucht etwas (Stick/Freigabe/Server): drehender VFO-Knopf (1.8.158)
+    $('stoLoading').hidden = false;
+    try { stoData = await api('/api/storage'); } catch (e) { $('stoLoading').hidden = true; return; }
+    $('stoLoading').hidden = true;
     renderStorage();
   }
   function renderStorage() {

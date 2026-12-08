@@ -463,6 +463,7 @@ window.addEventListener('load', function () { setTimeout(function () { try { ses
       <button type="button" class="chip" role="tab" aria-selected="false" data-meshtab="nodes">Gehörte Nodes <span class="n no-i18n" id="meshTabNodes"></span></button>
       <button type="button" class="chip" role="tab" aria-selected="false" data-meshtab="adv">Adverts <span class="n no-i18n" id="meshTabAdv"></span></button>
       <button type="button" class="chip" role="tab" aria-selected="false" data-meshtab="find">🔍 Suche</button>
+      <button type="button" class="chip" role="tab" aria-selected="false" data-meshtab="contacts">★ Kontakte <span class="n no-i18n" id="meshTabContacts"></span></button>
       <button type="button" class="chip chip-set" role="tab" aria-selected="false" data-meshtab="set">⚙ Einstellungen</button>
     </div>
     <div class="mesh-pane" data-meshpane="send" hidden>
@@ -478,6 +479,9 @@ window.addEventListener('load', function () { setTimeout(function () { try { ses
           <span class="save-note" id="meshSendNote" aria-live="polite"></span>
         </div>
       </div>
+    </div>
+    <div class="mesh-pane" data-meshpane="contacts" hidden>
+      <div id="meshContacts"></div>
     </div>
     <div class="mesh-pane" data-meshpane="find" hidden>
       <div class="mesh-finder" id="meshFinder"></div>
@@ -1000,6 +1004,7 @@ window.addEventListener('load', function () { setTimeout(function () { try { ses
         <div class="save-note" id="abNote" aria-live="polite"></div>
         <p class="hint" id="abState"></p>
         <h3>Wiederherstellen</h3>
+        <p class="hint wait wait-big" id="stoLoading" hidden>Gespeicherte Sicherungen werden gesucht …</p>
         <div id="stoBackupsWrap" hidden><p class="hint">Auf USB-Stick bzw. Freigabe:</p><div class="table-wrap"><table class="table"><tbody id="stoBackups"></tbody></table></div><p class="hint">oder eine Datei vom PC/Handy:</p></div>
         <div class="row"><input type="file" id="bkFile" accept=".gz,.tgz,application/gzip"><button class="btn" id="bkUpload" type="button">Hochladen und prüfen</button></div>
         <div class="save-note" id="bkNote" aria-live="polite"></div>

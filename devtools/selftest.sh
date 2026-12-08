@@ -4975,7 +4975,7 @@ from pathlib import Path
 src = Path(sys.argv[1])
 html, js, prefs, head = ((src / f).read_text() for f in ("web/index.html", "web/app.js", "web/prefs.js", "devtools/publish_head.sh"))
 mesh = html[html.index('id="panel-mesh"'):html.index('<section class="view" data-view="live"')]   # letzte Karte der Ansicht MeshCore (1.8.137)
-assert mesh.count("data-meshtab=") == 6 and mesh.count("data-meshpane=") == 6      # 1.8.126: + ⚙ Einstellungen, 1.8.150: + ✎ Senden, 1.8.154: + 🔍 Suche
+assert mesh.count("data-meshtab=") == 7 and mesh.count("data-meshpane=") == 7      # 1.8.126: + ⚙ Einstellungen, 1.8.150: + ✎ Senden, 1.8.154: + 🔍 Suche, 1.8.158: + ★ Kontakte
 assert '<h3 class="sub">Gehörte Nodes</h3>' not in mesh and '<h3 class="sub">Empfangene Adverts</h3>' not in mesh
 for pane, ids in (("msgs", ("meshChan", "meshMsgs", "meshMsgsPer")), ("nodes", ("meshNodes", "meshNodesPer")), ("adv", ("meshAdverts", "meshAdvPer"))):
     p = mesh[mesh.index(f'data-meshpane="{pane}"'):]
@@ -7255,7 +7255,7 @@ for i in ("meshPort", "meshSetup", "meshChannels", "meshBotBox", "wpMeshBox", "w
     assert f'id="{i}"' in pane, i
 assert panel.count("<details") == 1 and '<details class="sv-advbox" id="meshAdvBox">' in pane   # nur „Erweitert“ im Reiter (1.8.132)
 assert panel.index('data-meshtab="set"') < panel.index('data-meshpane="msgs"')
-assert "['msgs', 'send', 'nodes', 'adv', 'find', 'set'].includes(tab)" in js and "classList.toggle('mesh-set-mode', tab === 'set')" in js
+assert "['msgs', 'send', 'nodes', 'adv', 'find', 'contacts', 'set'].includes(tab)" in js and "classList.toggle('mesh-set-mode', tab === 'set')" in js
 assert "#panel-mesh.mesh-set-mode #meshCompose { display: none; }" in css
 assert "addEventListener('toggle'" not in js[js.index("function wpMeshRender"):js.index("function wpMeshRender") + 6000]
 srv = js[js.index("function renderMeshServers"):js.index("async function meshServerAction")]
@@ -8375,7 +8375,7 @@ PY
 (node - "$SRC/web/app.js" "$SRC/web/index.html" "$SRC/web/i18n.js" <<'JS') && ok "Dashboard: Reiter „🔍 Suche“ im Companion- und Room-Server-Block, Steckbrief mit Kontakt-Knöpfen, Namen in den Listen mit Kurzinfo und Klick zum Steckbrief" || bad "Node-Suche (Dashboard)"
 const fs = require('fs'); const [js, html, i18n] = [2, 3, 4].map(i => fs.readFileSync(process.argv[i], 'utf8'));
 for (const s of ['data-meshtab="find"', 'data-meshpane="find"', 'id="meshFinder"']) if (!html.includes(s)) throw new Error(s);
-for (const s of ["function mountFinder(host)", "function nodeCard(d)", "data-svtab=\"find\"", "mountFinder(el.querySelector('.mesh-finder'))", "class=\"no-i18n mesh-nn\" data-nk=", "data-nn=", "'/api/mesh/contacts'", "matchMedia('(pointer: fine)')", "['msgs', 'send', 'nodes', 'adv', 'find', 'set']"]) if (!js.includes(s)) throw new Error(s);
+for (const s of ["function mountFinder(host, opt = {})", "function nodeCard(d)", "data-svtab=\"find\"", "mountFinder(el.querySelector('.mesh-finder'))", "class=\"no-i18n mesh-nn\" data-nk=", "data-nn=", "'/api/mesh/contacts'", "matchMedia('(pointer: fine)')", "['msgs', 'send', 'nodes', 'adv', 'find', 'contacts', 'set']"]) if (!js.includes(s)) throw new Error(s);
 if (/toFixed\(4\)/.test(js.slice(js.indexOf('function nodeCard'), js.indexOf('function mountFinder')))) throw new Error('Koordinaten im Steckbrief');
 if (!i18n.includes('"🔍 Suche": "🔍 Search"')) throw new Error('i18n');
 JS
@@ -8412,7 +8412,7 @@ grep -q "timeout-minutes: 40" "$SRC/.github/workflows/selftest.yml" && ok "GitHu
 (node - "$SRC/web/app.js" "$SRC/web/index.html" <<'JS') && ok "Dashboard: „Auf Karte anzeigen“ im Steckbrief, Node auf der Karte wählbar, Funkroute (letztes/letzte 5 Adverts, unsicher gestrichelt), Namen am schwarzen Brett öffnen den Steckbrief in der Room-Server-Suche" || bad "Karte/Funkroute (Dashboard)"
 const fs = require('fs'); const [js, html] = [2, 3].map(i => fs.readFileSync(process.argv[i], 'utf8'));
 for (const s of ['id="mapMeshFocus"', 'id="mapRoute"', '<option value="5">letzte 5 Adverts</option>', 'id="mapMeshClear"']) if (!html.includes(s)) throw new Error(s);
-for (const s of ["function meshShowOnMap(key)", "data-nc=\"map\"", "/api/mesh/route?key=", "dashArray: gap || !q.sure || !last.sure", "meshMapFocus = { key: n.key }", "srv._svTab('find')", "class=\"no-i18n mesh-nn\" data-nn=\"${esc(m.sender)}\">${esc(m.sender)}</b>` : '<b>?</b>'}</td><td class=\"wrap no-i18n\">"]) if (!js.includes(s)) throw new Error(s);
+for (const s of ["function drawMeshRoutes(", "data-nc=\"map\"", "/api/mesh/route?key=", "dashArray: gap || !q.sure || !last.sure", "meshMapFocus = { key: n.key }", "srv._svTab('find')", "class=\"no-i18n mesh-nn\" data-nn=\"${esc(m.sender)}\">${esc(m.sender)}</b>` : '<b>?</b>'}</td><td class=\"wrap no-i18n\">"]) if (!js.includes(s)) throw new Error(s);
 JS
 
 echo "== 207 Steckbrief auch für Nodes nur aus Adverts, Jahr, erster Reiter beim Aufklappen, Datumsfeld per Klick, Wetterfax schärfer (1.8.156)"
@@ -8440,7 +8440,7 @@ for i in range(0, len(sig), 4000):
 row = dec.image().astype(float)[10:35].mean(0)
 assert row.std() > 60, row.std()                                       # vorher (1200 Bildpunkte, 600 Hz) ~18
 src = Path("webapp.py").read_text()
-assert '"node": node, "routes": MESH.node_routes(' in src
+assert '"node": node, "qth": qth, "routes": MESH.node_routes(' in src
 PY
 (node - "$SRC/web/app.js" <<'JS') && ok "Dashboard: Jahr bei zuerst/zuletzt gehört, Aufklappen beginnt beim ersten Reiter (Companion und Room-Server), Datumsfeld öffnet den Kalender per Klick, Karte findet auch Nodes nur aus Adverts" || bad "Dashboard 1.8.156"
 const js = require('fs').readFileSync(process.argv[2], 'utf8');
@@ -8496,6 +8496,18 @@ const js = require('fs').readFileSync(process.argv[2], 'utf8');
 for (const s of ["data-nc=\"telem\"", "function nodeTelem(t)", "'/api/mesh/telemetry'", "function schedDetail(r, sh, days)", "data-sdet=", "<summary class=\"btn btn-small\">", "const dn = (v, d) =>", "`${dn(me.freq_mhz, 3)} MHz · SF${me.sf} · ${dn(me.bw_khz)} kHz`", "`Position: ${dn(me.lat, 3)} / ${dn(me.lon, 3)}`", "function liveRetuned(r)", "() => liveRetune(true)", "d.live && d.live.retuned"]) if (!js.includes(s)) throw new Error(s);
 if (/me\.freq_mhz\.toFixed\(3\)|x\.freq_mhz\.toFixed\(3\)/.test(js)) throw new Error('Punkt statt Komma');
 JS
+
+echo "== 209 Browser-Zurück in Hesperos, ★ Kontakte als Reiter, Karte im Steckbrief, Namen nur aus Nachrichten, Favorit bleibt stehen, Ladeanzeige Sicherungen (1.8.158)"
+(node - "$SRC/web/app.js" "$SRC/web/index.html" <<'JS') && ok "Zurück-Pfeil: Ansichten im Verlauf, Starteintrag mit Hinweis; ★ Kontakte als eigener Reiter; Karte mit Funkroute im Steckbrief statt Sprung zur Stationskarte; Name ohne Node öffnet die Suche mit Hinweis; gewählter Live-Favorit bleibt angezeigt; großer VFO-Knopf beim Laden der Sicherungen" || bad "Dashboard 1.8.158"
+const fs = require('fs'); const [js, html] = [2, 3].map(i => fs.readFileSync(process.argv[i], 'utf8'));
+for (const s of ['data-meshtab="contacts"', 'id="meshContacts"', 'id="stoLoading" hidden', 'class="hint wait wait-big"']) if (!html.includes(s)) throw new Error(s);
+for (const s of ["function histPush(name, sub, fromHist)", "history.replaceState(Object.assign({ base: 1 }, st), '')", "window.addEventListener('popstate'", "showView(s.view, s.sub, true)",
+  "async function meshContactsLoad()", "mountFinder($('meshFinder'), { noContacts: true })", "async function nodeMap(box, key, routeN)", "function drawMeshRoutes(layer, fp, home, routes, rend, tip)",
+  "host._unknown = async name =>", "if (k) host._open(k); else host._unknown(", "$('liveFav').value = i >= 0 ? String(i) : ''", "$('stoLoading').hidden = false;"]) if (!js.includes(s)) throw new Error(s);
+if (js.includes("showView('stations', 'stationen'); $('mapBox').open = true")) throw new Error('Sprung zur Stationskarte noch da');
+if (/const x = liveFavs\[Number\(e\.target\.value\)\]; if \(!x\) return;\s*e\.target\.value = ''/.test(js)) throw new Error('Favorit wird zurückgesetzt');
+JS
+grep -q '"qth": qth, "routes": MESH.node_routes(' "$SRC/bin/webapp.py" && ok "Funkwege-Abfrage liefert das QTH (Mitte des Locator-Felds) für die Karte im Steckbrief" || bad "QTH für die Karte"
 
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

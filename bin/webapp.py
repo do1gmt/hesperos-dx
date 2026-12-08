@@ -3960,7 +3960,15 @@ class Handler(BaseHTTPRequestHandler):
                 nr = MESH.node_row(qq.get("key", [""])[0]) if len(qq.get("key", [""])[0]) >= 8 else None
                 node = ({"key": nr["key"][:12], "name": nr["name"], "type": MESH.NODE_TYPES.get(nr["type"], str(nr["type"])),
                          "lat": nr["lat"], "lon": nr["lon"]} if nr and nr.get("lat") is not None else None)   # auch nur aus Adverts bekannt
-                return self.send_json({"node": node, "routes": MESH.node_routes(qq.get("key", [""])[0], home, nn)})
+                qth = None                                       # Mitte des Locator-Felds (wie das QTH der Stationskarte)
+                try:
+                    g = str(read_json(SETTINGS, {}).get("my_locator") or "")
+                    if len(g) >= 4:
+                        import satellites as SAT
+                        qth = list(SAT.locator_to_latlon(g[:6]))
+                except Exception:
+                    qth = None
+                return self.send_json({"node": node, "qth": qth, "routes": MESH.node_routes(qq.get("key", [""])[0], home, nn)})
             if path == "/api/mesh/node":                         # Steckbrief eines Nodes (1.8.154)
                 d = mesh_node_info(parse_qs(urlparse(self.path).query).get("key", [""])[0])
                 return self.send_json(d or {"error": "Node unbekannt"}, 200 if d else 404)
