@@ -35,6 +35,7 @@ DB = BASE / "data" / "scanner.db"
 VENDORS = {"303a", "10c4", "1a86", "239a", "2886", "1915"}
 DEV_GLOB = os.environ.get("HSP_MESH_DEV_GLOB", "/dev/serial/by-id/*")
 SYS_TTY = os.environ.get("HSP_MESH_SYS_TTY", "/sys/class/tty")
+DEFAULT_PW = "hello"                # Standard-Gastpasswort von MeshCore (öffentlich bekannt, 1.8.160)
 NODE_TYPES = {1: "Companion", 2: "Repeater", 3: "Room", 4: "Sensor"}
 PAYLOAD_TYPES = ["REQ", "RESPONSE", "TEXT_MSG", "ACK", "ADVERT", "GRP_TXT", "GRP_DATA", "ANON_REQ", "PATH",
                  "TRACE", "MULTIPART", "CONTROL"]
@@ -421,6 +422,24 @@ class Session:
                 r.update(pending=False, failed=False, no_contact=True, logged_in=None)
                 sv["_advert"] = True
 
+    def _telemetry(self, n):
+        """Telemetrie anfragen und auf die Antwort warten (bis 40 s)."""
+        r = self.request(b"\x27\x00\x00\x00" + bytes.fromhex(n["key"]), (6, 1))
+        if not r or r[0] != 6:
+            return {"ok": False, "error": "Node hat die Anfrage abgelehnt"}
+        est = int.from_bytes(r[6:10], "little") / 1000 if len(r) >= 10 else 10.0
+        want, end = n["key"][:12], time.time() + max(8.0, min(40.0, est + 5))
+        while time.time() < end:
+            f = self.l.frame(end - time.time())
+            if f is None:
+                break
+            if f[0] == 0x8B and f[2:8].hex() == want:
+                vals = parse_lpp(f[8:])
+                store_telemetry(n["key"][:12], vals)
+                return {"ok": True, "values": vals}
+            self.handle(f)
+        return {"ok": False, "error": "Keine Antwort – der Node erlaubt Telemetrie vielleicht nur angemeldeten Nutzern", "no_answer": True}
+
     def refresh_self(self):
         f = self.request(b"\x01\x03      hesperos", (5,), timeout=5)
         if f:
@@ -497,21 +516,41 @@ class Session:
             n = node_row(kw.get("key"))
             if not n or len(n["key"]) != 64:
                 return {"ok": False, "error": "Node unbekannt oder Schlüssel unvollständig"}
-            r = self.request(b"\x27\x00\x00\x00" + bytes.fromhex(n["key"]), (6, 1))
-            if not r or r[0] != 6:
-                return {"ok": False, "error": "Node hat die Anfrage abgelehnt"}
-            est = int.from_bytes(r[6:10], "little") / 1000 if len(r) >= 10 else 10.0
-            want, end = n["key"][:12], time.time() + max(8.0, min(40.0, est + 5))
-            while time.time() < end:
-                f = self.l.frame(end - time.time())
-                if f is None:
-                    break
-                if f[0] == 0x8B and f[2:8].hex() == want:
-                    vals = parse_lpp(f[8:])
-                    store_telemetry(n["key"][:12], vals)
-                    return {"ok": True, "values": vals}
-                self.handle(f)
-            return {"ok": False, "error": "Keine Antwort – der Node erlaubt Telemetrie vielleicht nur angemeldeten Nutzern"}
+            if not kw.get("login"):
+                return self._telemetry(n)
+            # 1.8.160: vorher mit dem Standardpasswort von MeshCore anmelden – viele Repeater geben Telemetrie nur
+            # angemeldeten Nutzern. Fehlt der Node in den Kontakten des Companions (Anmelden geht nur an Kontakte),
+            # wird er dafür kurz eingetragen und danach wieder entfernt. Das Passwort wird nirgends gespeichert.
+            added = False
+            try:
+                if n["key"] not in self.contact_keys():
+                    r = self.request(contact_frame(n), (0, 1))
+                    if not r or r[0] != 0:
+                        return {"ok": False, "error": "Node ließ sich nicht als Kontakt eintragen (Liste voll?)"}
+                    added = True
+                r = self.request(b"\x1a" + bytes.fromhex(n["key"]) + DEFAULT_PW.encode(), (6, 1))
+                if not r or r[0] != 6:
+                    return {"ok": False, "error": "Anmeldung ließ sich nicht senden"}
+                est = int.from_bytes(r[6:10], "little") / 1000 if len(r) >= 10 else 10.0
+                want, end, res = n["key"][:12], time.time() + max(8.0, min(40.0, est + 5)), None
+                while time.time() < end:
+                    f = self.l.frame(end - time.time())
+                    if f is None:
+                        break
+                    if f[0] in (0x85, 0x86) and len(f) >= 8 and f[2:8].hex() == want:
+                        res = f[0]
+                        break
+                    self.handle(f)
+                if res is None:
+                    return {"ok": False, "error": "Keine Antwort auf die Anmeldung"}
+                if res == 0x86:
+                    return {"ok": False, "error": "Standardpasswort abgelehnt – der Node hat ein eigenes Passwort", "login": "refused"}
+                out = self._telemetry(n)
+                out["login"] = "ok"
+                return out
+            finally:
+                if added:
+                    self.request(b"\x0f" + bytes.fromhex(n["key"]), (0, 1))
         if name == "contact_add":                            # Kontakt am Node speichern (1.8.154)
             n = node_row(kw.get("key"))
             if not n or len(n["key"]) != 64:
@@ -1237,7 +1276,7 @@ def node_detail(prefix):
             if pp:                                           # letzter Repeater vor dem Pi
                 rep[pp[-1]] = rep.get(pp[-1], 0) + 1
         top = sorted(rep.items(), key=lambda x: -x[1])[:3]
-        via = [{"name": (_via(db, h) or [h.upper()])[0], "count": n} for h, n in top]
+        via = [{"name": (_via(db, h) or [h.upper()])[0], "count": n, "h": h.upper()} for h, n in top]
         names = [x[0] for x in db.execute("""SELECT name FROM mesh_advert WHERE key >= ? AND key < ? AND name IS NOT NULL
                                               AND name != '' GROUP BY name ORDER BY MAX(id) DESC LIMIT 6""", rng)]
         who = [x for x in {name, key[:12]} if x]
@@ -1260,6 +1299,42 @@ def node_detail(prefix):
             "telemetry": last_telemetry(key[:12])}
 
 
+def _reps(db):
+    """Repeater und Room-Server (auch nur aus Adverts bekannte): (Schlüssel, Name, Breite, Länge)."""
+    return db.execute("""SELECT key, name, lat, lon FROM mesh_node WHERE type IN (2, 3)
+                         UNION ALL
+                         SELECT a.key, a.name, a.lat, a.lon FROM mesh_advert a
+                           JOIN (SELECT key k, MAX(id) m FROM mesh_advert WHERE type IN (2, 3) GROUP BY key) x ON a.id = x.m
+                           WHERE substr(a.key, 1, 12) NOT IN (SELECT substr(key, 1, 12) FROM mesh_node)""").fetchall()
+
+
+def _dist(a, b):
+    import math
+    rad = math.pi / 180
+    c = (math.sin(a[0] * rad) * math.sin(b[0] * rad)
+         + math.cos(a[0] * rad) * math.cos(b[0] * rad) * math.cos((b[1] - a[1]) * rad))
+    return 6371 * math.acos(max(-1.0, min(1.0, c)))
+
+
+def hop_name(h, home):
+    """Name des Repeaters, dessen Schlüssel mit h beginnt und der dem Pi am nächsten liegt (der letzte Sprung vor
+    dem Pi, 1.8.160). (Name, sicher) – sicher nur bei genau einem Kandidaten; (None, False) ohne Kandidaten."""
+    h = str(h or "").lower()
+    if not h or any(c not in "0123456789abcdef" for c in h):
+        return None, False
+    db = _db()
+    try:
+        ensure_tables(db)
+        cands = [x for x in _reps(db) if x[0].startswith(h)]
+    finally:
+        db.close()
+    if not cands:
+        return None, False
+    pos = [x for x in cands if x[2] is not None and x[3] is not None and (x[2] or x[3])]
+    pick = (min(pos, key=lambda x: _dist(tuple(home[:2]), (x[2], x[3]))) if home else pos[0]) if pos else cands[0]
+    return pick[1] or pick[0][:8], len(cands) == 1
+
+
 def node_routes(prefix, home, n=1):
     """Funkwege der letzten n Adverts eines Nodes für die Karte (1.8.155). Im Weg steht je Repeater nur der Anfang
     seines Schlüssels (meist 1 Byte) – bei vielen Nodes teilen sich mehrere Repeater denselben. Aufgelöst wird vom Pi
@@ -1277,19 +1352,10 @@ def node_routes(prefix, home, n=1):
         rows = db.execute("""SELECT time, path, snr, hops FROM mesh_advert WHERE key >= ? AND key < ?
                              AND path IS NOT NULL AND path != '' ORDER BY id DESC LIMIT ?""",
                           (k, k + "g", max(1, min(int(n), 10)))).fetchall()
-        reps = db.execute("""SELECT key, name, lat, lon FROM mesh_node WHERE type IN (2, 3)
-                              UNION ALL
-                              SELECT a.key, a.name, a.lat, a.lon FROM mesh_advert a
-                                JOIN (SELECT key k, MAX(id) m FROM mesh_advert WHERE type IN (2, 3) GROUP BY key) x ON a.id = x.m
-                                WHERE substr(a.key, 1, 12) NOT IN (SELECT substr(key, 1, 12) FROM mesh_node)""").fetchall()
+        reps = _reps(db)
     finally:
         db.close()
-    rad = math.pi / 180
-
-    def dist(a, b):
-        c = (math.sin(a[0] * rad) * math.sin(b[0] * rad)
-             + math.cos(a[0] * rad) * math.cos(b[0] * rad) * math.cos((b[1] - a[1]) * rad))
-        return 6371 * math.acos(max(-1.0, min(1.0, c)))
+    dist = _dist
     out = []
     for t, path, snr, hops in rows:
         hs = [h.lower() for h in path.split() if h]

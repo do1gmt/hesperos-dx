@@ -1332,7 +1332,7 @@ tr.sat-never td b { text-decoration: line-through; text-decoration-thickness: 1p
 .node-inline-x { position: absolute; right: .5rem; top: .6rem; z-index: 1; }
 .mesh-nn-none { font-weight: 600; }
 .node-card { margin-top: .6rem; padding: .6rem .8rem; border: 1px solid var(--line); border-radius: 10px; background: var(--panel-2); }
-.node-card .kv { width: 100%; border-collapse: collapse; }
+.node-card .kv { display: table; width: 100%; border-collapse: collapse; }
 .node-card .kv th { text-align: left; font-weight: 600; color: var(--muted); padding: .15rem .8rem .15rem 0; white-space: nowrap; vertical-align: top; width: 1%; }
 .node-card .kv td { padding: .15rem 0; overflow-wrap: anywhere; }
 .node-card .node-msgs { margin: .5rem 0; font-size: .88rem; display: grid; gap: .2rem; }
@@ -1354,9 +1354,10 @@ tr.sat-never td b { text-decoration: line-through; text-decoration-thickness: 1p
 @media (max-width: 560px) { .sched-kv { grid-template-columns: minmax(0, 1fr); gap: 0; } .sched-kv .sk-k { margin-top: .3rem; } }
 
 /* ★ Kontakte (1.8.158) und Karte im Steckbrief */
-.mesh-contacts { display: grid; gap: .35rem; }
+.mesh-contacts { display: grid; gap: .35rem; grid-template-columns: minmax(0, 1fr); }
 .mesh-contact { text-align: left; padding: .45rem .7rem; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); color: var(--text); cursor: pointer; font: inherit; }
-.mesh-contact:hover { border-color: var(--accent); }
+.mesh-contact:hover, .mesh-contact.active { border-color: var(--accent); }
+.mesh-contacts > #meshContactCard .node-card { margin: 0 0 .4rem; }
 .node-mapwrap { margin-top: .5rem; }
 .node-map-canvas { height: 320px; border-radius: 8px; overflow: hidden; }
 @media (max-width: 560px) { .node-map-canvas { height: 260px; } }

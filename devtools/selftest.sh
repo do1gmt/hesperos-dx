@@ -8348,7 +8348,7 @@ assert [n["name"] for n in M.node_search("100%")] == ["Rep 100%_x"] and M.node_s
 d = M.node_detail("a1b2c3d4e5f0")
 a = d["adverts"]
 assert a["count"] == 5 and a["best_snr"] == 4.0 and a["last_snr"] == 4.0 and a["last_hops"] == 2 and a["usual_hops"] == 3 and a["min_hops"] == 2
-assert a["via"] == [{"name": "Rep 100%_x", "count": 5}] and d["names"][0] == "DO1XYZ-Mobil" and "Alt-Name" in d["names"]
+assert [{k: v[k] for k in ("name", "count")} for v in a["via"]] == [{"name": "Rep 100%_x", "count": 5}] and d["names"][0] == "DO1XYZ-Mobil" and "Alt-Name" in d["names"]
 assert d["messages"]["count"] == 2 and {m["kind"] for m in d["messages"]["recent"]} == {"chan", "dm"}
 assert M.node_detail("zz") is None and M.node_detail("deadbeef00") is None
 f = M.contact_frame(M.node_row("a1b2c3d4e5f0"))
@@ -8440,7 +8440,7 @@ for i in range(0, len(sig), 4000):
 row = dec.image().astype(float)[10:35].mean(0)
 assert row.std() > 60, row.std()                                       # vorher (1200 Bildpunkte, 600 Hz) ~18
 src = Path("webapp.py").read_text()
-assert '"node": node, "qth": qth, "routes": MESH.node_routes(' in src
+assert '"node": node, "qth": qth, "qth_src": home[2] if home else None,' in src
 PY
 (node - "$SRC/web/app.js" <<'JS') && ok "Dashboard: Jahr bei zuerst/zuletzt gehört, Aufklappen beginnt beim ersten Reiter (Companion und Room-Server), Datumsfeld öffnet den Kalender per Klick, Karte findet auch Nodes nur aus Adverts" || bad "Dashboard 1.8.156"
 const js = require('fs').readFileSync(process.argv[2], 'utf8');
@@ -8470,7 +8470,7 @@ class L:
     def __init__(s): s.q = [bytes([0x8B, 0]) + bytes.fromhex("a1b2c3d4e5f0") + lpp]
     def frame(s, t): return s.q.pop(0) if s.q else None
 class S: pass
-s = S(); s.l = L(); sent = []; s.handle = lambda f: None
+s = S(); s.l = L(); sent = []; s.handle = lambda f: None; s._telemetry = lambda n: M.Session._telemetry(s, n)
 s.request = lambda p, want, timeout=4: (sent.append(p), b"\x06\x01" + b"\x00" * 4 + (3000).to_bytes(4, "little"))[1]
 r = M.Session.run_command(s, "telemetry", {"key": "a1b2c3d4e5f0"})
 assert r["ok"] and sent[0][:4] == b"\x27\x00\x00\x00" and sent[0][4:] == bytes.fromhex(k) and len(r["values"]) == 4
@@ -8507,7 +8507,7 @@ for (const s of ["function histPush(name, sub, fromHist)", "history.replaceState
 if (js.includes("showView('stations', 'stationen'); $('mapBox').open = true")) throw new Error('Sprung zur Stationskarte noch da');
 if (/const x = liveFavs\[Number\(e\.target\.value\)\]; if \(!x\) return;\s*e\.target\.value = ''/.test(js)) throw new Error('Favorit wird zurückgesetzt');
 JS
-grep -q '"qth": qth, "routes": MESH.node_routes(' "$SRC/bin/webapp.py" && ok "Funkwege-Abfrage liefert das QTH (Mitte des Locator-Felds) für die Karte im Steckbrief" || bad "QTH für die Karte"
+grep -q '"qth": qth, "qth_src": home\[2\] if home else None,' "$SRC/bin/webapp.py" && ok "Funkwege-Abfrage liefert das QTH (seit 1.8.160 die Position des eigenen Nodes, sonst Locator-Mitte) für die Karte im Steckbrief" || bad "QTH für die Karte"
 
 echo "== 210 RTTY fortlaufend, Schreiblast aller Prozesse, Node-Steckbrief unter der Zeile (1.8.159)"
 (cd bin && timeout 300 python3 - <<'PY') && ok "RTTY mit Gedächtnis: ganze Berichte in einem Eintrag, neuer Eintrag nach Pause, 45,45/50/75 Bd vermessen, kein Zeichensalat aus Rauschen" || bad "RTTY fortlaufend"
@@ -8565,12 +8565,80 @@ PY
 (node - "$SRC/web/app.js" "$SRC/web/index.html" "$SRC/web/i18n.js" <<'JS') && ok "Klick auf einen Namen klappt den Steckbrief unter der Zeile auf (kein Sprung in die Suche), wandert beim Neuaufbau mit; Name ohne Daten nicht anklickbar; Telemetrie frischt nur ihren Teil auf" || bad "Node-Steckbrief unter der Zeile"
 const fs = require('fs'); const [js, html, i18n] = [2, 3, 4].map(i => fs.readFileSync(process.argv[i], 'utf8'));
 for (const s of ["async function nodePanel(box, key, onChange)", "row.className = 'node-inline'", "tr.after(row)", "function meshNameCheck()", "x.classList.add('mesh-nn-none')",
-  "const t = box.querySelector('.node-telem'); if (t) t.outerHTML = nodeTelem(nd.telemetry);", "nodePanel($('meshContactCard'), b.dataset.key, meshContactsLoad)",
+  "const t = box.querySelector('.node-telem'); if (t) t.outerHTML = nodeTelem(nd.telemetry);", "nodePanel(meshContactCard, b.dataset.key, meshContactsLoad)",
   "ns.find(n => String(n.name).toLowerCase() === lc)", "if (el) el.closest('tr').after(meshInline.row); else meshInline = null;"]) if (!js.includes(s)) throw new Error(s);
 for (const s of ["(d.nodes || [])[0]", "host._unknown", "meshTab('find')); $('meshFinder')._open"]) if (js.includes(s)) throw new Error('noch da: ' + s);
 if (!html.includes('id="meshContactCard"')) throw new Error('meshContactCard');
 if (!i18n.includes('"RTTY: fortlaufend – Tonpaar und Baudrate (45,45/50/75 Bd) werden beim ersten Signal vermessen"')) throw new Error('i18n RTTY');
 JS
 
+echo "== 211 Übersicht: nächste Überflüge ohne „nicht ausgewählt“/„nur Vorschau“, Kontakt-Steckbrief unter dem Kontakt, Telemetrie mit Standardpasswort, QTH vom eigenen Node, Route im Steckbrief (1.8.160)"
+(node - "$SRC/web/app.js" <<'JS') && ok "nächste Überflüge zeigen nur noch „wird aufgenommen“; Kontakt-Steckbrief direkt unter dem Kontakt, noch einmal klicken schließt" || bad "nächste Überflüge"
+const js = require('fs').readFileSync(process.argv[2], 'utf8');
+const i = js.indexOf("$('ovPassList').innerHTML"), part = js.slice(i, js.indexOf("$('ovPassNote')", i));
+if (!part.includes("<div class=\"ovp-rec\">${rec ? `<span class=\"ok\">${EN ? 'recorded' : 'wird aufgenommen'}</span>` : ''}</div>")) throw new Error('ovp-rec');
+for (const s of ["nicht ausgewählt", "nur Vorschau", "preview only", "not selected"]) if (part.includes(s)) throw new Error('noch da: ' + s);
+for (const s of ["if (e.classList.contains('wait')) waitCheck(e);", "if (b) b.after(meshContactCard);", "meshContactOpen = null; meshContactCard.innerHTML = ''", "contactCardPlace();\n  }"]) if (!js.includes(s)) throw new Error(s);
+JS
+
+(cd bin && timeout 60 python3 - <<'PY') && ok "Telemetrie mit Standardpasswort: Node kurz als Kontakt eintragen, Anmeldung 26 + Schlüssel + „hello“, nach 0x85 Abfrage, danach Kontakt wieder entfernen; abgelehnt (0x86) = klare Meldung; QTH der Karte = Position des eigenen Nodes; „Kommt meist über“ mit Namen, Route des letzten Adverts" || bad "Telemetrie mit Standardpasswort / QTH"
+import tempfile, time
+from pathlib import Path
+import mesh as M, webapp as W
+M.DB = Path(tempfile.mkdtemp()) / "t.db"
+db = M._db(); M.ensure_tables(db); now = time.time()
+k = "a1b2c3d4e5f0" + "22" * 26
+db.execute("INSERT INTO mesh_node VALUES (?,?,?,?,?,?,?,?)", (k, "Rpt Test", 2, 0.0, 0.0, 0, M._iso(now), M._iso(now)))
+db.commit(); db.close()
+pre = bytes.fromhex("a1b2c3d4e5f0")
+lpp = bytes([1, 116, 0x01, 0xA3])
+def sess(reply):
+    class L:
+        def __init__(s): s.q = [bytes([reply, 0]) + pre, bytes([0x8B, 0]) + pre + lpp]
+        def frame(s, t): return s.q.pop(0) if s.q else None
+    class S: pass
+    s = S(); s.l = L(); s.sent = []; s.handle = lambda f: None
+    s._telemetry = lambda n: M.Session._telemetry(s, n); s.contact_keys = lambda: set()
+    def req(p, want, timeout=4):
+        s.sent.append(p)
+        return b"\x00" if p[0] in (9, 15) else b"\x06\x01" + b"\x00" * 4 + (2000).to_bytes(4, "little")
+    s.request = req
+    return s
+s = sess(0x85)
+r = M.Session.run_command(s, "telemetry", {"key": "a1b2c3d4e5f0", "login": True})
+ops = [p[0] for p in s.sent]
+assert r["ok"] and r["login"] == "ok" and len(r["values"]) == 1 and ops == [9, 0x1a, 0x27, 15], (r, ops)
+assert s.sent[1] == b"\x1a" + bytes.fromhex(k) + b"hello" and s.sent[3] == b"\x0f" + bytes.fromhex(k)
+s = sess(0x86)
+r = M.Session.run_command(s, "telemetry", {"key": "a1b2c3d4e5f0", "login": True})
+assert not r["ok"] and r["login"] == "refused" and "Standardpasswort abgelehnt" in r["error"] and [p[0] for p in s.sent] == [9, 0x1a, 15], r
+s = sess(0x85); s.contact_keys = lambda: {k}                     # schon Kontakt: nichts eintragen, nichts entfernen
+r = M.Session.run_command(s, "telemetry", {"key": "a1b2c3d4e5f0", "login": True})
+assert r["ok"] and [p[0] for p in s.sent] == [0x1a, 0x27]
+src = open("webapp.py").read()
+assert 'r = MESH.command("telemetry", timeout=100 if lg else 50, key=key, login=lg)' in src and '"qth": qth, "qth_src": home[2] if home else None' in src
+ms = {"self": {"lat": 49.30071, "lon": 10.58963}, "servers": []}
+assert W._bot_home({"my_locator": "JN59nh"}, ms)[2] == "node" and W._bot_home({"my_locator": "JN59nh"}, {"self": {"lat": 0, "lon": 0}})[2] == "grid"
+# „Kommt meist über“ mit Namen (Kürzel F6 passt zu zwei Repeatern: der nähere zum Pi), Route des letzten Adverts
+db = M._db(); now = time.time()
+for kk, nm, la, lo in (("f6aa" + "00" * 30, "Rpt Nah", 49.31, 10.58), ("f6bb" + "00" * 30, "Rpt Fern", 50.5, 12.0), ("1c" + "00" * 31, "Rpt Mitte", 49.4, 10.7)):
+    db.execute("INSERT INTO mesh_node VALUES (?,?,?,?,?,?,?,?)", (kk, nm, 2, la, lo, 0, M._iso(now), M._iso(now)))
+kn = "beef00112233" + "33" * 26
+db.execute("INSERT INTO mesh_node VALUES (?,?,?,?,?,?,?,?)", (kn, "Fern-Node", 1, 49.6, 10.9, 0, M._iso(now), M._iso(now)))
+db.execute("INSERT INTO mesh_advert (time,key,adv_ts,name,type,lat,lon,snr,rssi,hops,path) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+           (M._iso(now), kn, 1, "Fern-Node", 1, 49.6, 10.9, 3.0, -90, 2, "1c f6"))
+db.commit(); db.close()
+assert M.hop_name("f6", (49.30, 10.59)) == ("Rpt Nah", False) and M.hop_name("1c", None) == ("Rpt Mitte", True) and M.hop_name("zz", None) == (None, False)
+W.MESH.status = lambda: ms
+info = W.mesh_node_info("beef00112233", {"my_locator": "JN59nh"})
+assert info["adverts"]["via"][0]["name"] == "Rpt Nah" and info["adverts"]["via"][0]["sure"] is False, info["adverts"]["via"]
+assert [x["name"] for x in info["route"]] == ["Rpt Mitte", "Rpt Nah"] and info["route"][0]["sure"] and not info["route"][1]["sure"], info["route"]
+assert "lat" not in str(info["route"])
+PY
+(node - "$SRC/web/app.js" "$SRC/web/i18n.js" <<'JS') && ok "Dashboard: Haken „Telemetrie mit Standardpasswort abfragen“ erscheint nach einer erfolglosen Abfrage; QTH-Hinweis nennt die Quelle" || bad "Dashboard Standardpasswort"
+const fs = require('fs'); const [js, i18n] = [2, 3].map(i => fs.readFileSync(process.argv[i], 'utf8'));
+for (const s of ["q.addEventListener('input', () => { clearTimeout(timer); card.innerHTML = ''; card._key = null;", "${row('Route', route ? `<span class=\"no-i18n\">${route}</span>` : '')}", "const telemPwBox = k =>", "telemPw.set(cur, false); b.insertAdjacentHTML('afterend', telemPwBox(cur));", "post('/api/mesh/telemetry', { key: cur, login })", "Rot: dein QTH (${qs})."]) if (!js.includes(s)) throw new Error(s);
+if (!i18n.includes('"Standardpasswort abgelehnt – der Node hat ein eigenes Passwort"')) throw new Error('i18n');
+JS
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

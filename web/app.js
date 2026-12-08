@@ -272,6 +272,8 @@
       if (m.type === 'characterData') { waitCheck(m.target.parentElement); continue; }
       waitCheck(m.target);
       m.addedNodes.forEach(waitScan);
+      // Inhalt gewachsen: Vorfahren mit Rad neu prüfen (sonst drehte es unter einem fertig geladenen Kasten weiter, 1.8.160)
+      for (let e = m.target.parentElement; e && e !== document.body; e = e.parentElement) if (e.classList.contains('wait')) waitCheck(e);
     }
   }).observe(document.body, { subtree: true, childList: true, characterData: true });
 
@@ -2120,7 +2122,8 @@
         + `<div class="ovp-sat"><b class="no-i18n">${esc(n.name)}</b><small class="no-i18n">${(n.mhz || []).map(DSn).join(' + ')}${(n.mhz || []).length ? ' MHz' : ''}</small></div>`
         + `<div class="ovp-time"><span>${esc(tfmt(new Date(n.aos * 1000).toISOString(), { date: 'auto', label: false }))}–${esc(hm(n.los))}</span><small class="${live ? 'teal' : ''}">${esc(when)}</small></div>`
         + `<div class="ovp-el"><span>${Math.round(n.max_el)}°</span><small>${n.aos_az != null ? `${n.aos_az}°→${n.los_az}°` : ''}${n.min_km ? ` · ↓ ${Number(n.min_km).toLocaleString(I18N.locale)} km` : ''}</small></div>`
-        + `<div class="ovp-rec"><span class="${rec ? 'ok' : 'muted'}">${rec ? (EN ? 'recorded' : 'wird aufgenommen') : n.planned ? (EN ? 'preview only' : 'nur Vorschau') : (EN ? 'not selected' : 'nicht ausgewählt')}</span></div></div>`;
+        // nur noch „wird aufgenommen“ – die beiden anderen Angaben brachten nichts und kosteten Platz (1.8.160)
+        + `<div class="ovp-rec">${rec ? `<span class="ok">${EN ? 'recorded' : 'wird aufgenommen'}</span>` : ''}</div></div>`;
     }).join('') + (sat.pending ? `<span class="ov-sub">${EN ? 'updating the other satellites …' : 'die übrigen Satelliten werden neu berechnet …'}</span>` : '')
       : `<span class="ov-sub">${!sat ? 'Satelliten nicht verfügbar' : sat.pending ? 'wird berechnet …' : 'kein Überflug geplant'}</span>`;
     $('ovPassNote').hidden = !(sat && sat.preview && ps.some(n => n.planned));
@@ -3629,7 +3632,8 @@
           + (EN ? ' · dashed = uncertain or position unknown.' : ' · gestrichelt = unsicher oder Position unbekannt.');
       setTimeout(() => { m.invalidateSize(); m.fitBounds(rp, { padding: [25, 25], maxZoom: 13 }); }, 60);
     } else {
-      note.textContent = r.qth ? (EN ? 'Red: your QTH (locator).' : 'Rot: dein QTH (Locator).') : '';
+      const qs = { node: EN ? 'position of your node' : 'Position deines Nodes', server: EN ? 'position of your room server' : 'Position deines Room-Servers', grid: EN ? 'centre of the locator square – set a position on the node for more accuracy' : 'Mitte des Locator-Felds – für mehr Genauigkeit am Node eine Position einstellen' }[r.qth_src] || '';
+      note.textContent = r.qth ? (EN ? `Red: your QTH (${qs}).` : `Rot: dein QTH (${qs}).`) : '';
       setTimeout(() => { m.invalidateSize(); if (r.qth) m.fitBounds([fp, r.qth], { padding: [25, 25], maxZoom: 13 }); else m.setView(fp, 12); }, 60);
     }
   }
@@ -3817,10 +3821,15 @@
     return `<div class="node-telem"><b>${EN ? 'Telemetry' : 'Telemetrie'}</b> <small class="muted">${tfmt(t.time, { date: true, year: true })}</small>
       <table class="kv"><tbody>${t.values.map(v => `<tr><th>${esc((TELEM[v.type] || [v.type, v.type])[EN ? 1 : 0])}${v.ch > 1 ? ` <small class="muted">(${EN ? 'ch.' : 'Kanal'} ${v.ch})</small>` : ''}</th><td>${esc(val(v))}</td></tr>`).join('')}</tbody></table></div>`;
   }
+  // „Telemetrie mit Standardpasswort abfragen“ (1.8.160): erscheint, sobald eine Abfrage ohne Anmeldung nichts brachte
+  const telemPw = new Map();                                   // Schlüssel -> Haken gesetzt?
+  const telemPwBox = k => telemPw.has(k) ? `<label class="check node-telem-pw"><input type="checkbox" class="nt-pw"${telemPw.get(k) ? ' checked' : ''}> <span>${EN ? 'Request telemetry with the default password' : 'Telemetrie mit Standardpasswort abfragen'}</span></label>` : '';
   function nodeCard(d) {
     const a = d.adverts || {}, m = d.messages || {}, c = d.contact;
     const row = (k, v) => v === '' || v == null ? '' : `<tr><th>${k}</th><td>${v}</td></tr>`;
-    const via = (a.via || []).map(v => `${esc(v.name)} (${v.count}×)`).join(', ');
+    const via = (a.via || []).map(v => `${esc(v.name)}${v.sure === false ? '?' : ''} (${v.count}×)`).join(', ');
+    // Weg des letzten Adverts (1.8.160): vom Node zum Pi, je Sprung der Name (? = Kürzel passt zu mehreren, geschätzt)
+    const route = (d.route || []).length ? [esc(d.name), ...d.route.map(h => h.name ? `${esc(h.name)}${h.sure ? '' : '?'}` : `${esc(h.h)} <small class="muted">(${EN ? 'unknown' : 'unbekannt'})</small>`), EN ? 'me' : 'ich'].join(' › ') : '';
     return `<div class="node-card"><h4 class="sub"><span class="no-i18n">${esc(d.name)}</span> <small class="muted">${esc(meshTypeT(d.type))} · <span class="mono-num">${esc(d.key)}</span></small></h4>
       <table class="kv"><tbody>
       ${row(EN ? 'Distance' : 'Entfernung', d.km != null ? `${d.km} km` : (!d.has_pos ? (EN ? 'announces no position' : 'kündigt keine Position an') : ''))}
@@ -3831,6 +3840,7 @@
       ${row('RSSI', a.last_rssi != null ? `${EN ? 'last' : 'zuletzt'} ${a.last_rssi} dBm · ${EN ? 'best' : 'bestes'} ${a.best_rssi} dBm` : '')}
       ${row(EN ? 'Hops' : 'Sprünge', a.count ? `${EN ? 'last' : 'zuletzt'} ${a.last_hops ?? '–'} · ${EN ? 'usually' : 'meist'} ${a.usual_hops ?? '–'} · ${EN ? 'fewest' : 'kürzester'} ${a.min_hops ?? '–'}` : '')}
       ${row(EN ? 'Heard via' : 'Kommt meist über', via ? `<span class="no-i18n">${via}</span>` : '')}
+      ${row('Route', route ? `<span class="no-i18n">${route}</span>` : '')}
       ${row(EN ? 'Other names' : 'Frühere Namen', (d.names || []).filter(n => n !== d.name).map(esc).join(', '))}
       ${row(EN ? 'Messages from him' : 'Nachrichten von ihm', m.count ? `${m.count} · ${EN ? 'last' : 'zuletzt'} ${tfmt(m.last, { date: true })}` : '0')}
       ${row(EN ? 'Answer bot' : 'Antwortbot', d.bot_blocked ? (EN ? 'blocked' : 'gesperrt') + (d.bot_blocked.until ? ` ${EN ? 'until' : 'bis'} ${tfmt(d.bot_blocked.until, { date: true })}` : ` (${EN ? 'permanently' : 'dauerhaft'})`) : '')}
@@ -3841,7 +3851,7 @@
         <button type="button" class="btn btn-small${c ? '' : ' btn-primary'}" data-nc="${c ? 'remove' : 'add'}">${c ? (EN ? '★ Remove from my contacts' : '★ Aus meinen Kontakten entfernen') : (EN ? '☆ Add to my contacts' : '☆ Zu meinen Kontakten')}</button>
         ${meshCanSend ? `<button type="button" class="btn btn-small" data-nc="node">${EN ? 'Save as contact on the node' : 'Als Kontakt am Node speichern'}</button>` : ''}
         ${meshCanSend && d.type === 'Companion' ? `<button type="button" class="btn btn-small" data-nc="dm">✉ ${EN ? 'Direct message' : 'Direktnachricht'}</button>` : ''}
-        ${meshCanSend ? `<button type="button" class="btn btn-small" data-nc="telem">📡 ${EN ? 'Request telemetry' : 'Telemetrie abfragen'}</button>` : ''}
+        ${meshCanSend ? `<button type="button" class="btn btn-small" data-nc="telem">📡 ${EN ? 'Request telemetry' : 'Telemetrie abfragen'}</button>${telemPwBox(d.key)}` : ''}
         ${d.has_pos ? `<button type="button" class="btn btn-small" data-nc="map">🗺 ${EN ? 'Map' : 'Karte'}</button>` : ''}
         ${d.watched ? `<span class="muted">${EN ? '✓ on the watchlist' : '✓ in der Beobachtungsliste'}</span>` : `<button type="button" class="btn btn-small" data-nc="watch">${EN ? 'Report when he is heard' : 'Melden, wenn er sich meldet'}</button>`}
       </div>
@@ -3851,18 +3861,32 @@
         <select class="nm-n" aria-label="${EN ? 'Which routes' : 'Welche Routen'}"><option value="1">${EN ? 'last advert' : 'letztes Advert'}</option><option value="5">${EN ? 'last 5 adverts' : 'letzte 5 Adverts'}</option></select>
         <button type="button" class="btn btn-small" data-nc="mapclose">✕ ${EN ? 'Close map' : 'Karte schließen'}</button></div><div class="node-map"></div></div></div>`;
   }
-  // ★ Kontakte als eigener Reiter (1.8.158): eigene Liste mit Notiz; Klick öffnet den Steckbrief darunter (1.8.159)
+  // ★ Kontakte als eigener Reiter (1.8.158): eigene Liste mit Notiz; Klick öffnet den Steckbrief direkt unter dem
+  // Kontakt (1.8.160), noch einmal klicken schließt ihn. Beim Neuaufbau der Liste wandert er mit.
+  const meshContactCard = $('meshContactCard');
+  let meshContactOpen = null;
+  function contactCardPlace() {
+    const b = meshContactOpen && [...$('meshContacts').querySelectorAll('.mesh-contact')].find(x => x.dataset.key === meshContactOpen);
+    if (b) b.after(meshContactCard); else if (meshContactOpen) $('meshContacts').after(meshContactCard);   // entfernt: bleibt unter der Liste
+  }
   async function meshContactsLoad() {
     let d; try { d = await api('/api/mesh/search?q='); } catch (e) { return; }
     const cs = d.contacts || [];
     $('meshTabContacts').textContent = cs.length || '';
-    $('meshContacts').innerHTML = cs.length ? `<div class="mesh-contacts">${cs.map(c => `<button type="button" class="mesh-contact" data-key="${esc(c.key)}">
+    $('meshContacts').innerHTML = cs.length ? `<div class="mesh-contacts">${cs.map(c => `<button type="button" class="mesh-contact${c.key === meshContactOpen ? ' active' : ''}" data-key="${esc(c.key)}" aria-expanded="${c.key === meshContactOpen}">
         <b class="no-i18n">★ ${esc(c.name)}</b>${c.note ? ` <span class="muted no-i18n">${esc(c.note)}</span>` : ''}</button>`).join('')}</div>`
       : `<p class="muted">${EN ? 'No contacts yet – search a node under “🔍 Search” and use “☆ Add to my contacts”.' : 'Noch keine Kontakte – unter „🔍 Suche“ einen Node suchen und „☆ Zu meinen Kontakten“ wählen.'}</p>`;
+    contactCardPlace();
   }
   $('meshContacts').addEventListener('click', e => {
     const b = e.target.closest('.mesh-contact'); if (!b) return;
-    nodePanel($('meshContactCard'), b.dataset.key, meshContactsLoad);     // Steckbrief gleich hier, kein Sprung (1.8.159)
+    $('meshContacts').querySelectorAll('.mesh-contact').forEach(x => { x.classList.remove('active'); x.setAttribute('aria-expanded', 'false'); });
+    if (meshContactOpen === b.dataset.key) {                       // noch einmal: zu
+      meshContactOpen = null; meshContactCard.innerHTML = ''; $('meshContacts').after(meshContactCard); return;
+    }
+    meshContactOpen = b.dataset.key; b.classList.add('active'); b.setAttribute('aria-expanded', 'true');
+    contactCardPlace();
+    nodePanel(meshContactCard, b.dataset.key, meshContactsLoad);
   });
   // Steckbrief eines Nodes in einem Kasten (1.8.159): unter „🔍 Suche“ und aufgeklappt unter dem angeklickten Namen.
   // Telemetrie und Notiz ändern nur ihren Teil – kein Neuaufbau des Kastens (die Karte bleibt offen).
@@ -3876,6 +3900,7 @@
     box.dataset.bound = '1';
     box.addEventListener('change', async e => {
       const cur = box._key;
+      if (e.target.classList.contains('nt-pw')) { telemPw.set(cur, e.target.checked); return; }
       if (e.target.matches('.nm-route, .nm-n')) {                  // Funkroute in der Karte im Steckbrief
         const w = box.querySelector('.node-mapwrap');
         nodeMap(w.querySelector('.node-map'), cur, w.querySelector('.nm-route').checked ? Number(w.querySelector('.nm-n').value) : 0); return;
@@ -3897,12 +3922,17 @@
         if (b.dataset.nc === 'telem') {                            // nur den Telemetrie-Teil auffrischen
           b.disabled = true; msg.classList.add('wait');
           note(msg, EN ? 'asking the node – up to 40 s …' : 'frage den Node an – bis zu 40 s …');
+          const pw = box.querySelector('.nt-pw'), login = !!(pw && pw.checked);
+          if (login) note(msg, EN ? 'logging in with the default password, then asking – up to 80 s …' : 'melde mit dem Standardpasswort an, dann Abfrage – bis zu 80 s …');
           try {
-            await post('/api/mesh/telemetry', { key: cur });
+            await post('/api/mesh/telemetry', { key: cur, login });
             nodeInfoCache.delete(cur); const nd = await nodeInfo(cur);
             const t = box.querySelector('.node-telem'); if (t) t.outerHTML = nodeTelem(nd.telemetry);
             b.disabled = false; msg.classList.remove('wait'); note(msg, EN ? '✓ telemetry received' : '✓ Telemetrie empfangen');
-          } catch (err) { b.disabled = false; msg.classList.remove('wait'); note(msg, I18N.t(err.message), true); }
+          } catch (err) {
+            b.disabled = false; msg.classList.remove('wait'); note(msg, I18N.t(err.message), true);
+            if (!login && !box.querySelector('.nt-pw')) { telemPw.set(cur, false); b.insertAdjacentHTML('afterend', telemPwBox(cur)); }
+          }
           return;
         }
         if (b.dataset.nc === 'watch') {
@@ -3951,7 +3981,8 @@
     }
     const open = key => nodePanel(card, key, search);
     host._open = open;
-    q.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(search, 350); });
+    // neue Suche: den Steckbrief der vorigen wegnehmen (sonst stand bei „Kein Node gefunden.“ noch der alte da, 1.8.160)
+    q.addEventListener('input', () => { clearTimeout(timer); card.innerHTML = ''; card._key = null; timer = setTimeout(search, 350); });
     list.addEventListener('click', e => { const b = e.target.closest('.mf-hit'); if (b) open(b.dataset.key); });
     search();
   }

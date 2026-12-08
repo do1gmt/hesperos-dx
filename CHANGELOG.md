@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.8.160 – 2026-12-08
+
+- Overview, next passes: "not selected" and "preview only" are gone – only "recorded" is still shown; the other two
+  said nothing useful and took space. The line below the list (preview) stays.
+- MeshCore ★ Contacts: the node card opens directly below the clicked contact (not below the whole list); clicking
+  it again closes it.
+- Node card on phones: the details table used the full width of the card again (long lines were cut off on the
+  right), and the turning VFO knob no longer stays behind under a card that has finished loading.
+- Node card: if a telemetry request brings nothing, a tick "Request telemetry with the default password" appears
+  next to the button. With it, Hesperos first logs in to the node with the MeshCore default guest password
+  (`hello`) – many repeaters only give telemetry to logged-in users – and then asks. Login only works for contacts
+  of the companion node, so a node that is not a contact is added for the login and removed again afterwards. If the
+  node has its own password, the card says so.
+- The map in the node card places your QTH at the position your own companion node announces (or a room server on
+  the Pi); the centre of the locator square was several km off. The locator is only used if no position is set,
+  and the note below the map says which one it is.
+- Node card: "Heard via" showed only the short key (e.g. "F6") when it fits several repeaters; now the name of the
+  matching repeater nearest to the Pi is shown (it is the last hop), marked with "?" when it is a best guess. A new
+  line "Route" shows the whole path of the last advert from the node to the Pi with the repeater names.
+- Search tab: typing a new search removes the card of the previous one (with "No node found." the old card stayed).
+- Self-test 211.
+
 ## 1.8.159 – 2026-12-08
 
 - Live RTTY decodes continuously: tone pair and baud rate are measured once, then a decoder with memory runs on

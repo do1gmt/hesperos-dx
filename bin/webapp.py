@@ -1756,6 +1756,22 @@ def mesh_node_info(key, st=None):
     import fnmatch
     d["watched"] = any(r.get("type") == "mesh_node" and fnmatch.fnmatch((d["name"] or "").lower(), str(r.get("value") or "").lower())
                        for r in st.get("watchlist") or [])
+    # 1.8.160: „Kommt meist über“ mit Namen statt nur dem Kürzel (mehrdeutig: der Repeater, der dem Pi am nächsten
+    # liegt – es ist der letzte Sprung), dazu der ganze Weg des letzten Adverts als eigene Zeile
+    try:
+        home = _bot_home(st)
+    except Exception:
+        home = None
+    for v in (d.get("adverts") or {}).get("via") or []:
+        if v.get("h") and v.get("name") == v["h"]:
+            nm, sure = MESH.hop_name(v["h"], home)
+            if nm:
+                v.update(name=nm, sure=sure)
+    try:
+        rt = MESH.node_routes(d["key"], home, 1)
+    except Exception:
+        rt = []
+    d["route"] = [{"h": x["h"], "name": x.get("name"), "sure": bool(x.get("sure"))} for x in (rt[0]["path"] if rt else [])]
     d.pop("key_full", None)
     for v in ((d.get("telemetry") or {}).get("values") or []):     # GPS aus der Telemetrie: nur „vorhanden“
         v.pop("lat", None); v.pop("lon", None)
@@ -3960,15 +3976,11 @@ class Handler(BaseHTTPRequestHandler):
                 nr = MESH.node_row(qq.get("key", [""])[0]) if len(qq.get("key", [""])[0]) >= 8 else None
                 node = ({"key": nr["key"][:12], "name": nr["name"], "type": MESH.NODE_TYPES.get(nr["type"], str(nr["type"])),
                          "lat": nr["lat"], "lon": nr["lon"]} if nr and nr.get("lat") is not None else None)   # auch nur aus Adverts bekannt
-                qth = None                                       # Mitte des Locator-Felds (wie das QTH der Stationskarte)
-                try:
-                    g = str(read_json(SETTINGS, {}).get("my_locator") or "")
-                    if len(g) >= 4:
-                        import satellites as SAT
-                        qth = list(SAT.locator_to_latlon(g[:6]))
-                except Exception:
-                    qth = None
-                return self.send_json({"node": node, "qth": qth, "routes": MESH.node_routes(qq.get("key", [""])[0], home, nn)})
+                # QTH (1.8.160): die Position, die der eigene Companion-Node aussendet (bzw. ein Room-Server am Pi) –
+                # die Mitte des Locator-Felds lag bis zu einige km daneben; der Locator nur, wenn keine Position eingestellt ist
+                qth = [round(home[0], 5), round(home[1], 5)] if home else None
+                return self.send_json({"node": node, "qth": qth, "qth_src": home[2] if home else None,
+                                       "routes": MESH.node_routes(qq.get("key", [""])[0], home, nn)})
             if path == "/api/mesh/node":                         # Steckbrief eines Nodes (1.8.154)
                 d = mesh_node_info(parse_qs(urlparse(self.path).query).get("key", [""])[0])
                 return self.send_json(d or {"error": "Node unbekannt"}, 200 if d else 404)
@@ -4608,11 +4620,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json({"ok": True, "config": c, "state": WPM.status(), "site": bool(WPM.site(read_json(SETTINGS, {})))})
             if path == "/api/mesh/telemetry":                 # Telemetrie eines Nodes abfragen (1.8.157)
                 key = str(data.get("key") or "").lower()[:12]
-                r = MESH.command("telemetry", timeout=50, key=key)
+                lg = bool(data.get("login"))                  # vorher mit dem Standardpasswort anmelden (1.8.160)
+                r = MESH.command("telemetry", timeout=100 if lg else 50, key=key, login=lg)
                 for v in r.get("values") or []:
                     v.pop("lat", None); v.pop("lon", None)
                 APPLOG.log("INFO" if r.get("ok") else "WARN", "webapp", "mesh_telemetry", key=key[:8], ok=bool(r.get("ok")),
-                           values=len(r.get("values") or []), error=r.get("error"))
+                           values=len(r.get("values") or []), error=r.get("error"), **({"login": r.get("login") or "no"} if lg else {}))
                 return self.send_json(r, 200 if r.get("ok") else 400)
             if path == "/api/mesh/contacts":                  # eigene Kontaktliste / Kontakt am Node (1.8.154)
                 act, key = str(data.get("action") or ""), str(data.get("key") or "").lower()[:12]

@@ -887,7 +887,7 @@ and restarts the server.
 
 **Node search** (since 1.8.154): the tab *🔍 Search* in the companion and room server blocks finds a node by name or
 key and shows everything the Pi knows about it (distance, first/last heard, adverts, SNR/RSSI, hops, usual repeater,
-earlier names, its messages, a block by the answer bot); its telemetry can be requested on demand. It can be added to *my contacts* (a list in Hesperos with a
+earlier names, its messages, a block by the answer bot); its telemetry can be requested on demand – if that brings nothing, a tick lets Hesperos log in with the MeshCore default guest password (`hello`) first (a node that is not a contact of the companion is added for the login and removed again). "Heard via" names the repeater (a short key that fits several repeaters is resolved to the one nearest the Pi, marked "?"), and "Route" shows the whole path of the last advert. The map in the card shows your QTH at the position your companion node announces (or a room server on the Pi), the locator centre only if no position is set. It can be added to *my contacts* (a list in Hesperos with a
 note), saved as a contact on the companion node, messaged directly, put on the watchlist or shown on a map inside the card –
 optionally with its radio route (the path of its last or last 5 adverts via the repeaters; hops whose short key
 fits several repeaters are resolved geographically and drawn dashed). Node names in the lists
