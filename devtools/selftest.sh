@@ -5077,19 +5077,11 @@ echo "== 134 Status-Karte bleibt aktuell: NTP über die 5-s-Abfrage, Stand und �
 import os, stat, sys, tempfile, time
 from pathlib import Path
 import sysmon as SM
-d = Path(tempfile.mkdtemp()); f = d / "state"; f.write_text("no\n")
-tool = d / "timedatectl"; tool.write_text(f"#!/bin/sh\ncat {f}\n"); tool.chmod(0o755)
-os.environ["PATH"] = f"{d}:{os.environ['PATH']}"
-calls = []
-import subprocess
-real = subprocess.run
-def counting(*a, **k):
-    if a and a[0] and a[0][0] == "timedatectl":
-        calls.append(1)
-    return real(*a, **k)
-subprocess.run = counting
+import ntpsync                                              # seit 1.8.167 direkt beim Kernel (adjtimex) statt timedatectl
+state, calls = [False], []
+ntpsync.synced = lambda: (calls.append(1), state[0])[1]
 assert SM.time_sync() is False
-f.write_text("yes\n")
+state[0] = True
 assert SM.time_sync() is False and len(calls) == 1          # 15 s zwischengespeichert
 SM._ts_cache["t"] -= 16
 assert SM.time_sync() is True and len(calls) == 2
@@ -8863,6 +8855,56 @@ PY
 const fs = require('fs'); const [js, css] = [2, 3].map(i => fs.readFileSync(process.argv[i], 'utf8'));
 for (const s of ["${esc(d.pubkey.slice(0, 15))}…</span>", "await copyText(k.dataset.full)", "<h5 class=\"node-sec-h\">📡 ${EN ? 'Telemetry' : 'Telemetrie'} <span class=\"node-sec-t\">", "<h5 class=\"node-sec-h\">📊 Status", "<h5 class=\"node-sec-h\">🕸 "]) if (!js.includes(s)) throw new Error(s);
 if (!css.includes('.node-sec-h {')) throw new Error('css');
+JS
+
+echo "== 218 Ping (Trace) zu Repeatern, Uhr-Synchronisierung ohne timedatectl (1.8.167)"
+(cd bin && timeout 60 python3 - <<'PY') && ok "Ping: Trace über den Weg des letzten Adverts hin und zurück (Befehl 36, Antwort 0x89 mit derselben Kennung), SNR je Sprung mit Namen, Laufzeit; Companion abgelehnt; 3-Byte-Wege mit dem ersten Byte; NTP-Zustand direkt beim Kernel (adjtimex)" || bad "Ping/NTP"
+import struct, tempfile, time
+from pathlib import Path
+import mesh as M, ntpsync
+M.DB = Path(tempfile.mkdtemp()) / "t.db"
+db = M._db(); M.ensure_tables(db); now = time.time()
+k = "a1b2c3d4e5f0" + "88" * 26
+for kk, nm in (("1c" + "00" * 31, "Rpt Nah"), ("f6" + "00" * 31, "Rpt Pi"), (k, "Ziel")):
+    db.execute("INSERT INTO mesh_node VALUES (?,?,?,?,?,?,?,?)", (kk, nm, 2, 49.4, 10.6, 0, M._iso(now), M._iso(now)))
+db.execute("INSERT INTO mesh_node VALUES (?,?,?,?,?,?,?,?)", ("c0" + "11" * 31, "Handy", 1, None, None, 0, M._iso(now), M._iso(now)))
+db.execute("INSERT INTO mesh_advert (time,key,adv_ts,name,type,lat,lon,snr,rssi,hops,path) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+           (M._iso(now), k, 1, "Ziel", 2, None, None, 1.0, -90, 2, "1c f6"))
+db.commit(); db.close()
+class S: pass
+def sess(frames):
+    s = S(); s.sent = []; s.handle = lambda f: None
+    class L:
+        def __init__(l): l.q = list(frames)
+        def frame(l, t): return l.q.pop(0) if l.q else None
+    s.l = L()
+    def req(p, want, timeout=4):
+        s.sent.append(p)
+        if p[0] == 0x24:
+            tag = p[1:5]
+            way = p[10:]
+            snrs = bytes([24, 236 & 0xFF, 12, 40, 20])
+            s.l.q.append(bytes([0x89, 0, len(way), 0]) + tag + bytes(4) + way + snrs + bytes([32]))
+            return b"\x06\x00" + tag + (3000).to_bytes(4, "little")
+        return b"\x01"
+    s.request = req
+    for m in ("_await", "_trace"):
+        setattr(s, m, getattr(M.Session, m).__get__(s))
+    return s
+s = sess([])
+r = M.Session.run_command(s, "trace", {"key": "a1b2c3d4e5f0"})
+assert r["ok"] and r["reached"] and s.sent[0][9] == 0 and s.sent[0][10:].hex() == "f61ca11cf6", (r, s.sent[0].hex())
+assert [(h["name"], h["snr"]) for h in r["path"]] == [("Rpt Pi", 6.0), ("Rpt Nah", -5.0), ("Ziel", 3.0), ("Rpt Nah", 10.0), ("Rpt Pi", 5.0)] and r["final_snr"] == 8.0, r
+d = M.node_detail("a1b2c3d4e5f0"); assert d["trace"]["ok"] and len(d["trace"]["path"]) == 5
+assert not M.Session.run_command(sess([]), "trace", {"key": "c0" + "11" * 5})["ok"]               # Companion
+assert M.parse_trace(bytes([0x89, 0, 4, 1]) + bytes(8) + bytes.fromhex("1c00f600") + bytes([8, 4]) + bytes([2]))["path"][1]["snr"] == 1.0
+assert ntpsync.synced() in (True, False, None)
+for f in ("health.py", "housekeeping.py", "sysmon.py"):
+    assert '"timedatectl", "show"' not in Path(f).read_text(), f
+PY
+(node - "$SRC/web/app.js" <<'JS') && ok "Dashboard: Knopf „📶 Ping“ bei Repeatern/Room-Servern, Ergebnis als Abschnitt (erreichbar, Laufzeit, SNR je Sprung)" || bad "Dashboard Ping"
+const js = require('fs').readFileSync(process.argv[2], 'utf8');
+for (const s of ["data-nc=\"ping\">📶 Ping</button>", "function nodeTrace(t)", "await post('/api/mesh/trace', { key: cur })", "'mesh_trace': 'Mesh: Ping (Trace)'"]) if (!js.includes(s)) throw new Error(s);
 JS
 
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt

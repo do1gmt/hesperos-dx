@@ -412,10 +412,9 @@ def time_sync():
     if time.time() - _ts_cache["t"] < 15:
         return _ts_cache["v"]
     v = None
-    try:
-        import subprocess
-        r = subprocess.run(["timedatectl", "show", "-p", "NTPSynchronized", "--value"], capture_output=True, text=True, timeout=3)
-        v = {"yes": True, "no": False}.get(r.stdout.strip())
+    try:                                                  # direkt beim Kernel statt timedatectl (1.8.167)
+        import ntpsync
+        v = ntpsync.synced()
     except Exception:
         pass
     _ts_cache.update(t=time.time(), v=v)

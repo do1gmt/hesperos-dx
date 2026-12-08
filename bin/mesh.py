@@ -500,6 +500,38 @@ class Session:
         store_query(n["key"][:12], "neighbours", {"total": total, "items": out})
         return {"ok": True, "neighbours": out, "total": total}
 
+    def _trace(self, n):
+        """Ist der Node gerade erreichbar? (1.8.167) MeshCore-Trace: ein Paket läuft den angegebenen Weg ab – vom Pi
+        über die Repeater zum Node und denselben Weg zurück – und sammelt an jedem Sprung das SNR. Den Weg dorthin
+        kennt der Pi aus dem letzten Advert des Nodes (dessen Weg rückwärts). Weiterleiten können nur Repeater und
+        Room-Server; ein Companion lässt sich so nicht anpingen. Befehl 36: Kennung (4), Prüfcode (4, hier 0),
+        Flags (Bit 0–1: Kennungsgröße 1 << n Bytes), Weg. Antwort 0x89 mit derselben Kennung."""
+        import os as _os
+        if n.get("type") not in (2, 3):
+            return {"ok": False, "error": "Ping geht nur zu Repeatern und Room-Servern – ein Companion leitet nichts weiter"}
+        hops = last_path(n["key"][:12])
+        if hops is None:
+            return {"ok": False, "error": "Kein Weg zu diesem Node bekannt (noch kein Advert empfangen)"}
+        size = len(hops[0]) // 2 if hops else 1
+        if size not in (1, 2) or any(len(h) != size * 2 for h in hops):
+            size, hops = 1, [h[:2] for h in hops]                 # 3-Byte-Kennungen kennt Trace nicht: das erste Byte reicht
+        bits = {1: 0, 2: 1}[size]
+        way = list(reversed(hops)) + [n["key"][:size * 2]] + hops      # hin (vom Pi aus), der Node, zurück
+        tag = _os.urandom(4)
+        t0 = time.time()
+        r = self.request(b"\x24" + tag + bytes(4) + bytes([bits]) + bytes.fromhex("".join(way)), (6, 1))
+        if not r or r[0] != 6:
+            return {"ok": False, "error": "Node hat den Ping abgelehnt"}
+        f = self._await(r, lambda f: f[0] == 0x89 and len(f) >= 12 and f[4:8] == tag, lo=10.0, hi=60.0)
+        rtt = round(time.time() - t0, 1)
+        if f is None:
+            store_query(n["key"][:12], "trace", {"ok": False, "hops": len(way)})
+            return {"ok": True, "reached": False, "hops": len(way)}
+        res = parse_trace(f)
+        res.update(ok=True, reached=True, rtt_s=rtt)
+        store_query(n["key"][:12], "trace", {"ok": True, "rtt_s": rtt, "path": res["path"], "final_snr": res["final_snr"]})
+        return res
+
     def refresh_self(self):
         f = self.request(b"\x01\x03      hesperos", (5,), timeout=5)
         if f:
@@ -624,6 +656,11 @@ class Session:
             finally:
                 if added:
                     self.request(b"\x0f" + bytes.fromhex(n["key"]), (0, 1))
+        if name == "trace":                                  # „Ping“ (1.8.167): Trace den Weg hin und zurück
+            n = node_row(kw.get("key"))
+            if not n or len(n["key"]) != 64:
+                return {"ok": False, "error": "Node unbekannt oder Schlüssel unvollständig"}
+            return self._trace(n)
         if name == "path_hash":                              # Kennung im Weg 1/2/3 Byte (1.8.165): Befehl 61, [61, 0, Modus]
             try:
                 mode = int(kw.get("mode"))
@@ -1405,7 +1442,8 @@ def node_detail(prefix):
             "names": names, "messages": {"count": mt[0], "last": mt[1], "recent": msgs},
             "telemetry": last_telemetry(key[:12]), "telem_login": telem_login(key[:12]),
             "clock": clock, "history": hist, "per_day": [[d, per_day.get(d, 0)] for d in days],
-            "status": last_query(key[:12], "status"), "neighbours": last_query(key[:12], "neighbours")}
+            "status": last_query(key[:12], "status"), "neighbours": last_query(key[:12], "neighbours"),
+            "trace": last_query(key[:12], "trace")}
 
 
 def _reps(db):
@@ -1591,6 +1629,46 @@ def parse_neighbours(d, plen=6):
         nr = node_row(pre)
         items.append({"key": pre, "name": nr["name"] if nr else None, "ago_s": int.from_bytes(e[plen:plen + 4], "little"), "snr": snr})
     return {"total": total, "items": items}
+
+
+def last_path(key12):
+    """Weg des letzten Adverts eines Nodes (Liste der Kürzel, vom Node zum Pi; [] = direkt gehört) oder None."""
+    db = _db()
+    try:
+        ensure_tables(db)
+        r = db.execute("SELECT path FROM mesh_advert WHERE key >= ? AND key < ? ORDER BY id DESC LIMIT 1",
+                       (key12, key12 + "g")).fetchone()
+    finally:
+        db.close()
+    return None if r is None else [h.lower() for h in (r[0] or "").split() if h]
+
+
+def parse_trace(f):
+    """Antwort 0x89: reserviert, Weglänge in Bytes, Flags (Kennungsgröße 1 << n), Kennung (4), Prüfcode (4),
+    Kennungen, je Sprung ein SNR (int8 ·4), zuletzt das SNR hier am Pi. Namen aus der Node-Liste."""
+    plen, bits = f[2], f[3] & 3
+    size = 1 << bits
+    hs = f[12:12 + plen]
+    nh = plen // size
+    snrs = f[12 + plen:12 + plen + nh]
+    fin = f[12 + plen + nh:12 + plen + nh + 1]
+    path = []
+    for i in range(nh):
+        h = hs[i * size:(i + 1) * size].hex()
+        path.append({"h": h.upper(), "name": _hop_guess(h),
+                     "snr": int.from_bytes(snrs[i:i + 1], "little", signed=True) / 4 if i < len(snrs) else None})
+    return {"path": path, "final_snr": int.from_bytes(fin, "little", signed=True) / 4 if fin else None}
+
+
+def _hop_guess(h):
+    """Name zu einer kurzen Kennung, nur wenn sie eindeutig ist."""
+    db = _db()
+    try:
+        ensure_tables(db)
+        c = [x for x in _reps(db) if x[0].startswith(h)]
+    finally:
+        db.close()
+    return (c[0][1] or None) if len(c) == 1 else None
 
 
 def store_query(key12, kind, data):

@@ -4625,6 +4625,12 @@ class Handler(BaseHTTPRequestHandler):
                 c = SIO.update(SETTINGS, _set)
                 APPLOG.log("INFO", "webapp", "wp_mesh_set", enabled=c["enabled"], what=",".join(c["what"]) or None)
                 return self.send_json({"ok": True, "config": c, "state": WPM.status(), "site": bool(WPM.site(read_json(SETTINGS, {})))})
+            if path == "/api/mesh/trace":                     # „Ping“ eines Repeaters/Room-Servers (1.8.167)
+                key = str(data.get("key") or "").lower()[:12]
+                r = MESH.command("trace", timeout=80, key=key)
+                APPLOG.log("INFO" if r.get("ok") else "WARN", "webapp", "mesh_trace", key=key[:8], reached=r.get("reached"),
+                           rtt_s=r.get("rtt_s"), error=r.get("error"))
+                return self.send_json(r, 200 if r.get("ok") else 400)
             if path in ("/api/mesh/telemetry", "/api/mesh/status", "/api/mesh/neighbours"):   # Abfragen (1.8.157, 1.8.165)
                 what = path.rsplit("/", 1)[1]
                 key = str(data.get("key") or "").lower()[:12]

@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.8.167 – 2026-12-08
+
+- MeshCore node card of a repeater or room server: **📶 Ping** – is it reachable right now? A MeshCore trace runs
+  along the path of its last advert to the node and back; the card shows reachable or not, the round trip time and
+  the SNR at every hop with the repeater names. Companions cannot be pinged this way (they do not relay).
+- Fewer journal entries: whether the clock is synchronised is now asked directly from the kernel (adjtimex) instead
+  of `timedatectl`, which started the systemd-timedated service via D-Bus about 60 times an hour, each time with
+  three lines in the system journal.
+- Self-test 218.
+
 ## 1.8.166 – 2026-12-08
 
 - MeshCore: messages the companion hands over after (re)connecting – queued while the Pi or the node was away, older

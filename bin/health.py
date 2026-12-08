@@ -349,8 +349,8 @@ def check_power(st):
 
 
 def check_clock(st):
-    code, out = _run(["timedatectl", "show", "-p", "NTPSynchronized", "--value"], timeout=5)
-    if code == 0 and out.strip() == "no":
+    import ntpsync                                       # direkt beim Kernel statt timedatectl (1.8.167)
+    if ntpsync.synced() is False:
         st.setdefault("ntp_bad_since", time.time())
         if time.time() - st["ntp_bad_since"] > 900:
             NT.raise_("ntp", "warn", "system", "Uhr nicht synchron",

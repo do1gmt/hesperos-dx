@@ -205,13 +205,11 @@ def system_status():
     up = _read("/proc/uptime")
     st["uptime_h"] = round(float(up.split()[0]) / 3600, 1) if up else None
     st["time_sync"] = None
-    if shutil.which("timedatectl"):
-        try:
-            r = subprocess.run(["timedatectl", "show", "-p", "NTPSynchronized", "--value"],
-                               capture_output=True, text=True, timeout=3)
-            st["time_sync"] = r.stdout.strip() == "yes"
-        except Exception:
-            pass
+    try:                                                  # direkt beim Kernel statt timedatectl (1.8.167)
+        import ntpsync
+        st["time_sync"] = ntpsync.synced()
+    except Exception:
+        pass
     services = {}
     for u in ("hesperosdx-web", "hesperosdx-scheduler", "pmsdr-control"):
         try:
