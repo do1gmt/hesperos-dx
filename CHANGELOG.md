@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.8.194 – 2026-12-09
+
+- Overview, tile *Now*: the latest hits now include what Live decodes (continuous watch too), not only scan hits –
+  one line per band and mode with the number of callsigns, marked *Live*, mixed with the scan hits by time; a click
+  opens Live.
+- Self-test 244.
+
 ## 1.8.193 – 2026-12-09
 
 - MeshCore: new tab *📡 Range* – the nodes your companion heard directly (adverts with 0 hops) in the last 24 h, 7 or

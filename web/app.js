@@ -2230,8 +2230,10 @@
     $('ovProp').hidden = !pp.length;
     // neueste Treffer (im Feld „Jetzt“)
     const hs = d.hits || [];
-    $('ovHitList').innerHTML = hs.length ? hs.map(h => `<button type="button" class="ov-row" data-hit="${h.id}">`
-      + `<span class="mono">${(h.rf_hz / 1e6).toFixed(3).replace('.', DS)} MHz</span><span>${esc(h.band || '')}${h.mode && h.mode !== 'unknown' ? ' · ' + esc(I18N.t((modes && modes[h.mode]) || h.mode)) : ''}${h.protected ? ' ★' : ''}</span>`
+    // 1.8.194: auch Live-Dekodierungen (je Band und Betriebsart eine Zeile mit Zahl der Rufzeichen) – Klick führt zu Live
+    $('ovHitList').innerHTML = hs.length ? hs.map(h => `<button type="button" class="ov-row${h.live ? ' ov-row-live' : ''}" ${h.live ? 'data-ovlive="1"' : `data-hit="${h.id}"`}>`
+      + `<span class="mono">${(h.rf_hz / 1e6).toFixed(3).replace('.', DS)} MHz</span><span>${esc(h.band || '')}${h.mode && h.mode !== 'unknown' ? ' · ' + esc(I18N.t((modes && modes[h.mode]) || h.mode.toUpperCase())) : ''}${h.protected ? ' ★' : ''}`
+      + `${h.live ? ` <b class="ov-live-tag">Live</b> <small class="muted">${h.calls} ${EN ? (h.calls === 1 ? 'callsign' : 'callsigns') : 'Rufzeichen'}</small>` : ''}</span>`
       + `<span class="muted">${esc(fmtRel(h.time))}</span></button>`).join('') : `<div class="hint">${EN ? 'No hits in the last 3 h.' : 'In den letzten 3 h keine Treffer.'}</div>`;
     // Stand der Übersicht (1.8.127): älter als 1 min = der Pi rechnet gerade nicht nach – sichtbar machen
     $('ovAge').hidden = !(d.age > 60);
@@ -2274,6 +2276,7 @@
     if (tb) { e.stopPropagation(); ovTabSet(tb.dataset.ovtab); return; }       // Reiter der Kachel: nicht weiterspringen
     const pk = e.target.closest('#ovDecList [data-peak]');
     if (pk) { filter.id = pk.dataset.peak; $('hits').innerHTML = ''; showView('hits'); loadHits(); return; }   // zum Treffer
+    if (e.target.closest('[data-ovlive]')) { showView('live'); return; }
     const h = e.target.closest('[data-hit]');
     if (h) { $('stDetail').hidden = true; filter.id = h.dataset.hit; $('hits').innerHTML = ''; showView('hits'); loadHits(); return; }
     const t = e.target.closest('[data-ov]'); if (!t) return;

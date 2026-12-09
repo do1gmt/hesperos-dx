@@ -154,7 +154,7 @@ shortwave.
   EiBi, MeshCore) are remembered in the view profile on the Pi (`data-keep`, key `f.<name>`), like the other display
   settings.
 - Tabs by task, each with sections as buttons below it – mobile first, no page reloads:
-  *Overview* (start tab: the Pi with the *Now* and *Hesperos DX* blocks from *System → State* at the top; *Now* – what is running, the next scan, a propagation line (MUF and foF2 from afu.tools if radio weather is on, and *heard (1 h)*: the lowest and highest shortwave band with decoded stations in the last hour – measured, not a calculated LUF) and the latest hits; the next 3 passes of all
+  *Overview* (start tab: the Pi with the *Now* and *Hesperos DX* blocks from *System → State* at the top; *Now* – what is running, the next scan, a propagation line (MUF and foF2 from afu.tools if radio weather is on, and *heard (1 h)*: the lowest and highest shortwave band with decoded stations in the last hour – measured, not a calculated LUF) and the latest hits of the last 3 hours – scan hits and, since 1.8.194, what Live is decoding, one line per band and mode with the number of callsigns, marked *Live*, a click opens Live; the next 3 passes of all
   amateur satellites, the selected ones (recorded) in colour – since 1.8.181 in the same tile behind the tab *Next passes*;
   its first tab *Decodes* shows what the scans decoded (FT8/FT4, APRS, POCSAG, CW, RTTY, SSTV …, newest first, refreshed
   every 15 s while a scan runs, a click opens the hit; the chosen tab is remembered – since 1.8.185 also what a

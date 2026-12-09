@@ -3345,6 +3345,32 @@ OV_HITS_H = 3
 OV_SLOW_S = 120
 
 
+def _ov_live_hits(recent):
+    """Live-Dekodierungen der letzten 3 h für „Jetzt“ (1.8.194): je Band und Betriebsart eine Zeile mit Zahl der
+    Rufzeichen und letzter Zeit. Live steht in heard mit negativem peak_id (ein Eintrag je Takt/Paket)."""
+    db = db_connect()
+    try:
+        rows = db.execute("""SELECT band, mode, MIN(freq_hz) f, MAX(time) t, COUNT(DISTINCT call) n FROM heard
+                             WHERE time >= ? AND peak_id < 0 GROUP BY band, mode ORDER BY t DESC LIMIT 5""", (recent,)).fetchall()
+    except sqlite3.OperationalError:                              # Tabelle gibt es noch nicht
+        return []
+    finally:
+        db.close()
+    return [{"live": True, "time": r[3], "band": r[0], "rf_hz": r[2], "mode": (r[1] or "").lower(), "calls": r[4]} for r in rows]
+
+
+def _ov_merge_live(hits, recent):
+    """Scan-Treffer und Live-Zeilen nach Zeit gemischt, die neuesten 5."""
+    return sorted(list(hits) + _ov_live_hits(recent), key=lambda h: _iso_key(h.get("time")), reverse=True)[:5]
+
+
+def _iso_key(t):
+    try:
+        return datetime.fromisoformat(str(t).replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return 0
+
+
 def _overview_build():
     """Alle Teile der Übersicht rechnen; dauert es länger als 3 s, einmal je 10 min ins Protokoll, welcher Teil
     wie lange brauchte (zur Fehlersuche)."""
@@ -3367,6 +3393,10 @@ def _overview_build():
                            for h in list_hits({"limit": 5}) if str(h.get("time") or "") >= recent]
         except Exception:
             out["hits"] = []
+        try:                                                     # 1.8.194: auch was Live gerade dekodiert
+            out["hits"] = _ov_merge_live(out["hits"], recent)
+        except Exception:
+            pass
         mark("hits")
         # Schwere Teile (Stationen 24 h, Logbuch, Überflüge, Ausbreitung) nur alle 2 min (1.8.128): auf dem Pi
         # brauchten sie 5–7 s – alle 15 s neu gerechnet war das rund ein halber Prozessorkern, die Dauerwache stockte.

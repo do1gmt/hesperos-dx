@@ -5341,7 +5341,7 @@ try:
     for k in ("hits", "sat", "heard", "mesh", "notices"):
         assert k in d, k
     assert "day" not in d and "pi" not in d                                    # 1.8.95: „letzte 24 h“ weg, der Pi aus /api/system/live
-    assert pid in [h["id"] for h in d["hits"]] and all(h["id"] != pint for h in d["hits"]), d["hits"]   # Störlinie wie in der Liste ausgeblendet
+    assert pid in [h["id"] for h in d["hits"] if not h.get("live")] and all(h.get("id") != pint for h in d["hits"]), d["hits"]   # Störlinie wie in der Liste ausgeblendet
     assert d["heard"]["calls"] >= 1 and "T140XX" in [c["call"] for c in d["heard"]["last"]]
     assert d["mesh"] is None                                                   # ohne Node keine Kachel
     assert d["notices"]["active"] >= 0
@@ -7294,7 +7294,7 @@ now = datetime.now(timezone.utc)
 fake = [{"id": 1, "time": (now - timedelta(minutes=10)).isoformat(timespec="seconds")}, {"id": 2, "time": (now - timedelta(hours=13)).isoformat(timespec="seconds")}]
 W.list_hits = lambda p, with_total=False: fake
 W._overview_build()
-assert [h["id"] for h in W._ov_cache["data"]["hits"]] == [1]
+assert [h["id"] for h in W._ov_cache["data"]["hits"] if not h.get("live")] == [1]
 # schwere Teile (Stationen, Logbuch, Überflüge, Ausbreitung) nur alle 2 min, leichte jedes Mal
 heavy = []
 op = W.prop_now; W.prop_now = lambda: heavy.append(1) or {"muf": 7}
@@ -9655,6 +9655,34 @@ PY
 const fs = require('fs'); const [js, html] = [2, 3].map(i => fs.readFileSync(process.argv[i], 'utf8'));
 for (const s of ["async function meshReachLoad()", "'reach', 'find', 'contacts', 'set'", "if (tab === 'reach') setTimeout(() => meshReachLoad(), 0);", "const ns = (d.nodes || []).filter(x => !x.own)"]) if (!js.includes(s)) throw new Error(s);
 for (const s of ['data-meshtab="reach"', 'data-meshpane="reach"', 'id="meshReachDays"']) if (!html.includes(s)) throw new Error(s);
+JS
+
+echo "== 244 Übersicht „Jetzt“: auch Live-Dekodierungen, nicht nur Scan-Treffer (1.8.194)"
+(cd bin && timeout 60 python3 - <<'PY') && ok "Live (heard mit negativem peak_id) je Band und Betriebsart zusammengefasst, Zahl der Rufzeichen, mit Scan-Treffern nach Zeit gemischt, höchstens 5, älter als 3 h weg" || bad "Jetzt mit Live"
+import tempfile
+from datetime import datetime, timezone, timedelta
+from pathlib import Path
+import webapp as W, stations as ST
+W.DB = Path(tempfile.mkdtemp()) / "t.db"; W.ensure_schema(); db = W.db_connect(); ST.ensure_tables(db)
+now = datetime.now(timezone.utc)
+iso = lambda m: (now - timedelta(minutes=m)).isoformat(timespec="seconds")
+for i, (c, m) in enumerate([("DL1AA", 2), ("DL2BB", 3), ("DL1AA", 4), ("F5XX", 300)]):
+    db.execute("INSERT INTO heard (peak_id, time, call, band, freq_hz, mode, snr) VALUES (?,?,?,?,?,?,?)", (-1000 - i, iso(m), c, "15m", 21075200 + i, "FT8", -5))
+db.execute("INSERT INTO heard (peak_id, time, call, band, freq_hz, mode, snr) VALUES (?,?,?,?,?,?,?)", (77, iso(1), "G1SC", "20m", 14075000, "FT8", -3))
+db.commit(); db.close()
+recent = iso(180)
+lv = W._ov_live_hits(recent)
+assert len(lv) == 1 and lv[0]["live"] and lv[0]["calls"] == 2 and lv[0]["mode"] == "ft8" and lv[0]["band"] == "15m" and lv[0]["rf_hz"] == 21075200, lv
+scan = [{"id": i, "time": iso(m), "band": "30m", "rf_hz": 10137000, "mode": "ft8"} for i, m in enumerate([1, 10, 20, 30, 40])]
+mx = W._ov_merge_live(scan, recent)
+assert len(mx) == 5 and mx[0]["id"] == 0 and mx[1].get("live") and not any(h.get("id") == 4 for h in mx), mx
+W.DB = Path(tempfile.mkdtemp()) / "leer.db"
+assert W._ov_merge_live(scan[:2], recent) == scan[:2]
+assert "out[\"hits\"] = _ov_merge_live(out[\"hits\"], recent)" in open("webapp.py").read()
+PY
+(node - "$SRC/web/app.js" <<'JS') && ok "Dashboard: Live-Zeilen mit Kennzeichen „Live“ und Zahl der Rufzeichen, Klick führt zu Live" || bad "Dashboard Jetzt mit Live"
+const js = require('fs').readFileSync(process.argv[2], 'utf8');
+for (const s of ["data-ovlive=\"1\"", "<b class=\"ov-live-tag\">Live</b>", "if (e.target.closest('[data-ovlive]')) { showView('live'); return; }"]) if (!js.includes(s)) throw new Error(s);
 JS
 
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt

@@ -1436,3 +1436,6 @@ p.node-telem { background: none; border-left-color: var(--line); padding: .2rem 
 .mesh-reach-map.no-map { height: auto; }
 .snr-dot { display: inline-block; width: .65rem; height: .65rem; border-radius: 50%; margin-right: .35rem; vertical-align: middle; }
 @media (max-width: 600px) { .mesh-reach-map { height: 280px; } }
+
+/* 1.8.194: Live-Zeilen in „Jetzt“ */
+.ov-live-tag { font-size: .72rem; padding: 0 .35rem; border-radius: 6px; background: rgba(45, 212, 191, .18); color: var(--teal, #2dd4bf); margin-left: .3rem; }
