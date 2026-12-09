@@ -1430,3 +1430,9 @@ p.node-telem { background: none; border-left-color: var(--line); padding: .2rem 
 /* Schreiblast (1.8.192): Kurve im Verlauf, Balken je Tag in der Kachel */
 .l-wr { stroke: var(--teal, #2ec4b6); }
 .sys-bars rect { fill: var(--accent); opacity: .8; }
+
+/* MeshCore Reichweite (1.8.193) */
+.mesh-reach-map { height: 360px; border-radius: 10px; margin: .4rem 0; }
+.mesh-reach-map.no-map { height: auto; }
+.snr-dot { display: inline-block; width: .65rem; height: .65rem; border-radius: 50%; margin-right: .35rem; vertical-align: middle; }
+@media (max-width: 600px) { .mesh-reach-map { height: 280px; } }

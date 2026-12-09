@@ -3992,6 +3992,25 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(hit_sat_info(qs.get("peak_id", 0)))
             if path == "/api/scan/decodes":                  # Dekodierungen aus dem Scan (1.8.169)
                 return self.send_json({"items": scan_decodes()})
+            if path == "/api/mesh/reach":                     # Reichweite des Companions (1.8.193)
+                try:
+                    days = int(qs.get("days", 7))
+                except ValueError:
+                    days = 7
+                days = days if days in (1, 7, 30) else 7
+                r = MESH.reach(days)
+                home = _bot_home(read_json(SETTINGS, {}))
+                import math
+                for x in r["nodes"]:
+                    if home and x["lat"] is not None:
+                        rr = math.pi / 180
+                        c = math.sin(home[0] * rr) * math.sin(x["lat"] * rr) + math.cos(home[0] * rr) * math.cos(x["lat"] * rr) * math.cos((x["lon"] - home[1]) * rr)
+                        x["km"] = round(6371 * math.acos(max(-1.0, min(1.0, c))), 3)
+                    else:
+                        x["km"] = None
+                r["home"] = [round(home[0], 5), round(home[1], 5)] if home else None
+                r["home_src"] = home[2] if home else None
+                return self.send_json(r)
             if path == "/api/mesh/regions":                   # gefundene Regionen (nur Datenbank, für den Room-Server)
                 return self.send_json({"ok": True, **MESH.region_summary()})
             if path == "/api/mesh/scope":                     # Region (Scope): aktuell, gefunden, Suche (1.8.186)

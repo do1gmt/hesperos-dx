@@ -4975,7 +4975,7 @@ from pathlib import Path
 src = Path(sys.argv[1])
 html, js, prefs, head = ((src / f).read_text() for f in ("web/index.html", "web/app.js", "web/prefs.js", "devtools/publish_head.sh"))
 mesh = html[html.index('id="panel-mesh"'):html.index('<section class="view" data-view="live"')]   # letzte Karte der Ansicht MeshCore (1.8.137)
-assert mesh.count("data-meshtab=") == 7 and mesh.count("data-meshpane=") == 7      # 1.8.126: + ⚙ Einstellungen, 1.8.150: + ✎ Senden, 1.8.154: + 🔍 Suche, 1.8.158: + ★ Kontakte
+assert mesh.count("data-meshtab=") == 8 and mesh.count("data-meshpane=") == 8      # 1.8.126: + ⚙ Einstellungen, 1.8.150: + ✎ Senden, 1.8.154: + 🔍 Suche, 1.8.158: + ★ Kontakte, 1.8.193: + 📡 Reichweite
 assert '<h3 class="sub">Gehörte Nodes</h3>' not in mesh and '<h3 class="sub">Empfangene Adverts</h3>' not in mesh
 for pane, ids in (("msgs", ("meshChan", "meshMsgs", "meshMsgsPer")), ("nodes", ("meshNodes", "meshNodesPer")), ("adv", ("meshAdverts", "meshAdvPer"))):
     p = mesh[mesh.index(f'data-meshpane="{pane}"'):]
@@ -7247,7 +7247,7 @@ for i in ("meshPort", "meshSetup", "meshChannels", "meshBotBox", "wpMeshBox", "w
     assert f'id="{i}"' in pane, i
 assert panel.count("<details") == 1 and '<details class="sv-advbox" id="meshAdvBox">' in pane   # nur „Erweitert“ im Reiter (1.8.132)
 assert panel.index('data-meshtab="set"') < panel.index('data-meshpane="msgs"')
-assert "['msgs', 'send', 'nodes', 'adv', 'find', 'contacts', 'set'].includes(tab)" in js and "classList.toggle('mesh-set-mode', tab === 'set')" in js
+assert "['msgs', 'send', 'nodes', 'adv', 'reach', 'find', 'contacts', 'set'].includes(tab)" in js and "classList.toggle('mesh-set-mode', tab === 'set')" in js
 assert "#panel-mesh.mesh-set-mode #meshCompose { display: none; }" in css
 assert "addEventListener('toggle'" not in js[js.index("function wpMeshRender"):js.index("function wpMeshRender") + 6000]
 srv = js[js.index("function renderMeshServers"):js.index("async function meshServerAction")]
@@ -8367,7 +8367,7 @@ PY
 (node - "$SRC/web/app.js" "$SRC/web/index.html" "$SRC/web/i18n.js" <<'JS') && ok "Dashboard: Reiter „🔍 Suche“ im Companion- und Room-Server-Block, Steckbrief mit Kontakt-Knöpfen, Namen in den Listen mit Kurzinfo und Klick zum Steckbrief" || bad "Node-Suche (Dashboard)"
 const fs = require('fs'); const [js, html, i18n] = [2, 3, 4].map(i => fs.readFileSync(process.argv[i], 'utf8'));
 for (const s of ['data-meshtab="find"', 'data-meshpane="find"', 'id="meshFinder"']) if (!html.includes(s)) throw new Error(s);
-for (const s of ["function mountFinder(host, opt = {})", "function nodeCard(d)", "data-svtab=\"find\"", "mountFinder(el.querySelector('.mesh-finder'))", "class=\"no-i18n mesh-nn\" data-nk=", "data-nn=", "'/api/mesh/contacts'", "matchMedia('(pointer: fine)')", "['msgs', 'send', 'nodes', 'adv', 'find', 'contacts', 'set']"]) if (!js.includes(s)) throw new Error(s);
+for (const s of ["function mountFinder(host, opt = {})", "function nodeCard(d)", "data-svtab=\"find\"", "mountFinder(el.querySelector('.mesh-finder'))", "class=\"no-i18n mesh-nn\" data-nk=", "data-nn=", "'/api/mesh/contacts'", "matchMedia('(pointer: fine)')", "['msgs', 'send', 'nodes', 'adv', 'reach', 'find', 'contacts', 'set']"]) if (!js.includes(s)) throw new Error(s);
 if (/toFixed\(4\)/.test(js.slice(js.indexOf('function nodeCard'), js.indexOf('function mountFinder')))) throw new Error('Koordinaten im Steckbrief');
 if (!i18n.includes('"🔍 Suche": "🔍 Search"')) throw new Error('i18n');
 JS
@@ -9623,6 +9623,38 @@ PY
 (node - "$SRC/web/app.js" <<'JS') && ok "Dashboard: Kurve „Aufs Systemlaufwerk geschrieben (MB je Stunde)“, Kachel Summe seit Beginn mit Balken, Kachel Speicherkarte" || bad "Dashboard Schreiblast/Karte"
 const js = require('fs').readFileSync(process.argv[2], 'utf8');
 for (const s of ["[{ key: 'wr_mbh', cls: 'l-wr' }]", "const lf = sto.life || {};", "const cd = sto.card || {};", "Verschleiß meldet die Karte nicht (bei SD-Karten üblich)"]) if (!js.includes(s)) throw new Error(s);
+JS
+
+echo "== 243 Reichweite des Companions (1.8.193)"
+(cd bin && timeout 60 python3 - <<'PY') && ok "Nur direkt gehörte Nodes (0 Sprünge) im Zeitraum, je Node Zahl, bestes/mittleres SNR, Position aus Advert oder Node-Liste, eigener Room-Server markiert, Anzahl aller gehörten" || bad "Reichweite"
+import tempfile, time
+from pathlib import Path
+import mesh as M
+M.DB = Path(tempfile.mkdtemp()) / "t.db"
+db = M._db(); M.ensure_tables(db); now = time.time()
+ka, kb, kc, kd = ("a1" * 32, "b2" * 32, "c3" * 32, "d4" * 32)
+db.execute("INSERT INTO mesh_node VALUES (?,?,?,?,?,?,?,?)", (kb, "Weit", 2, 49.07, 10.53, 0, M._iso(now), M._iso(now)))
+def adv(k, nm, hops, snr, age_h, lat=None, lon=None):
+    db.execute("INSERT INTO mesh_advert (time,key,adv_ts,name,type,lat,lon,snr,rssi,hops,path) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+               (M._iso(now - age_h * 3600), k, int(now - age_h * 3600), nm, 2, lat, lon, snr, -90, hops, ""))
+adv(ka, "Nah", 0, 4.5, 1, 49.30, 10.59); adv(ka, "Nah", 0, -2.5, 2)
+adv(kb, "Weit", 0, -7.5, 3)
+adv(kc, "Über Repeater", 2, 9.0, 1, 49.5, 10.6)
+adv(kd, "Alt", 0, 3.0, 48)
+db.commit(); db.close()
+M.SERVERS.clear(); M.SERVERS["/dev/x"] = {"_key": ka}
+r = M.reach(1)
+ns = {x["name"]: x for x in r["nodes"]}
+assert set(ns) == {"Nah", "Weit"} and r["heard"] == 3, (ns, r["heard"])
+assert ns["Nah"]["count"] == 2 and ns["Nah"]["snr_best"] == 4.5 and ns["Nah"]["snr_avg"] == 1.0 and ns["Nah"]["own"] and ns["Nah"]["lat"] == 49.30
+assert ns["Weit"]["lat"] == 49.07 and not ns["Weit"]["own"]
+assert {x["name"] for x in M.reach(7)["nodes"]} == {"Nah", "Weit", "Alt"}
+assert 'if path == "/api/mesh/reach":' in open("webapp.py").read()
+PY
+(node - "$SRC/web/app.js" "$SRC/web/index.html" <<'JS') && ok "Dashboard: Reiter „📡 Reichweite“ mit Zeitraum, Karte (Farbe nach SNR), Tabelle nach Entfernung" || bad "Dashboard Reichweite"
+const fs = require('fs'); const [js, html] = [2, 3].map(i => fs.readFileSync(process.argv[i], 'utf8'));
+for (const s of ["async function meshReachLoad()", "'reach', 'find', 'contacts', 'set'", "if (tab === 'reach') setTimeout(() => meshReachLoad(), 0);", "const ns = (d.nodes || []).filter(x => !x.own)"]) if (!js.includes(s)) throw new Error(s);
+for (const s of ['data-meshtab="reach"', 'data-meshpane="reach"', 'id="meshReachDays"']) if (!html.includes(s)) throw new Error(s);
 JS
 
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt

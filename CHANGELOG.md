@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.8.193 – 2026-12-09
+
+- MeshCore: new tab *📡 Range* – the nodes your companion heard directly (adverts with 0 hops) in the last 24 h, 7 or
+  30 days: map with lines from your QTH coloured by the best SNR, table by distance (best/mean SNR, best RSSI, adverts,
+  last heard), summary (how many of all nodes heard, the farthest, median SNR). Own room server left out.
+- Self-test 243.
+
 ## 1.8.192 – 2026-12-09
 
 - Write load: the system history gets a curve "written to the system drive (MB per hour)". The amount written is

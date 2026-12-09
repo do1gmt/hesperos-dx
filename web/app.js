@@ -3869,11 +3869,12 @@
   // ⚙ Einstellungen als eigener Reiter (1.8.126): Node, Kanäle, Bot, Webseite, Anschluss – getrennt vom Inhalt
   // ✎ Senden als eigener Reiter (1.8.150): der Schreibkasten über den Reitern ließ die Liste beim Umschalten springen
   function meshTab(tab) {
-    if (!['msgs', 'send', 'nodes', 'adv', 'find', 'contacts', 'set'].includes(tab)) tab = 'msgs';
+    if (!['msgs', 'send', 'nodes', 'adv', 'reach', 'find', 'contacts', 'set'].includes(tab)) tab = 'msgs';
     if (tab === 'send' && $('meshTabSendBtn').hidden) tab = 'msgs';          // Schreiben nur mit verbundenem Node (1.8.150)
     $('panel-mesh').classList.toggle('mesh-set-mode', tab === 'set');
     if (tab === 'set') setTimeout(() => { wpMeshLoad(); meshBotLoad(); meshScopeLoad(); }, 0);
     if (tab === 'contacts') setTimeout(() => meshContactsLoad(), 0);
+    if (tab === 'reach') setTimeout(() => meshReachLoad(), 0);
     if (tab === 'find') setTimeout(() => { const q = document.querySelector('#meshFinder .mf-q'); if (q && q.offsetParent) q.focus(); }, 0);   // gleich tippen (1.8.161)
     document.querySelectorAll('#meshTabs [data-meshtab]').forEach(b => { const on = b.dataset.meshtab === tab; b.classList.toggle('on', on); b.setAttribute('aria-selected', on ? 'true' : 'false'); });
     document.querySelectorAll('#panel-mesh [data-meshpane]').forEach(p => { p.hidden = p.dataset.meshpane !== tab; });
@@ -4633,6 +4634,47 @@
       : rc.state === 'ok' ? (EN ? '✓ After the radio change the node hears the mesh.' : '✓ Nach dem Funkwechsel hört der Node das Mesh.')
       : (EN ? '⚠ After the radio change the node heard nothing for 10 minutes – the other nodes probably use the other profile. Switch back?' : '⚠ Nach dem Funkwechsel hat der Node 10 Minuten lang nichts gehört – die anderen Nodes haben wohl das andere Profil. Zurückstellen?');
   }
+  // Reichweite des Companions (1.8.193): Nodes, die direkt (ohne Repeater) gehört wurden – Karte mit Farbe nach dem
+  // besten SNR, Tabelle nach Entfernung. Zeitraum fest wählbar (1/7/30 Tage), gemerkt.
+  const SNR_COL = s => s == null ? '#94a3b8' : s >= 5 ? '#22c55e' : s >= 0 ? '#a3e635' : s >= -5 ? '#f59e0b' : '#ef4444';
+  let meshReachMapObj = null;
+  async function meshReachLoad() {
+    const sel = $('meshReachDays');
+    let d; try { d = await api('/api/mesh/reach?days=' + sel.value); } catch (e) { $('meshReachSum').textContent = I18N.t(e.message); return; }
+    const ns = (d.nodes || []).filter(x => !x.own).sort((a, b) => (b.km ?? -1) - (a.km ?? -1));
+    const wp = ns.filter(x => x.km != null), far = wp[0], snrs = ns.map(x => x.snr_best).filter(x => x != null).sort((a, b) => a - b);
+    const med = snrs.length ? snrs[snrs.length >> 1] : null;
+    $('meshReachSum').innerHTML = ns.length
+      ? (EN ? `<b>${ns.length}</b> nodes heard directly (of ${d.heard} heard at all)${far ? ` · farthest <b class="no-i18n">${esc(far.name)}</b> ${meshDistT(far.km)}` : ''}${med != null ? ` · median of the best SNR ${dn(med, 1)} dB` : ''}`
+        : `<b>${ns.length}</b> Nodes direkt gehört (von ${d.heard} überhaupt gehörten)${far ? ` · am weitesten <b class="no-i18n">${esc(far.name)}</b> ${meshDistT(far.km)}` : ''}${med != null ? ` · Median des besten SNR ${dn(med, 1)} dB` : ''}`)
+      : (EN ? 'No node heard directly in this period.' : 'In diesem Zeitraum kein Node direkt gehört.');
+    $('meshReachList').innerHTML = ns.map(x => `<tr><td><b class="mesh-nn no-i18n" data-nk="${esc(x.key)}">${esc(x.name)}</b></td><td>${esc(meshTypeT(x.type))}</td>`
+      + `<td class="mono-num">${x.km != null ? meshDistT(x.km) : '–'}</td><td class="mono-num"><span class="snr-dot" style="background:${SNR_COL(x.snr_best)}"></span>${x.snr_best != null ? dn(x.snr_best, 1) + ' dB' : '–'}</td>`
+      + `<td class="mono-num">${x.snr_avg != null ? dn(x.snr_avg, 1) + ' dB' : '–'}</td><td class="mono-num">${x.rssi_best != null ? x.rssi_best + ' dBm' : '–'}</td>`
+      + `<td class="mono-num">${x.count}</td><td>${esc(tfmt(x.last, { date: true }))}</td></tr>`).join('')
+      || `<tr><td colspan="8" class="muted">–</td></tr>`;
+    const box = $('meshReachMap');
+    if (!wp.length) { box.hidden = true; $('meshReachLegend').textContent = ''; return; }
+    box.hidden = false;
+    try { await loadLeaflet(); } catch (e) { box.classList.add('no-map'); box.innerHTML = `<p class="muted">${EN ? 'Map not available – the browser cannot reach the map service.' : 'Karte nicht verfügbar – der Browser erreicht den Kartendienst nicht.'}</p>`; return; }
+    box.classList.remove('no-map');
+    if (meshReachMapObj) { meshReachMapObj.remove(); meshReachMapObj = null; }
+    box.innerHTML = '';
+    const m = meshReachMapObj = L.map(box, { zoomSnap: 0.25, zoomDelta: 0.5, wheelPxPerZoomLevel: 160 });
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18, attribution: '© OpenStreetMap' }).addTo(m);
+    const rend = L.canvas({ padding: 0.3 }), tip = { direction: 'top', offset: [0, -6], className: 'map-tip no-i18n' }, pts = [];
+    if (d.home) { L.circleMarker(d.home, { radius: 7, color: '#ffffff', fillColor: '#ef4444', fillOpacity: 1, weight: 2, renderer: rend }).bindTooltip('QTH', tip).addTo(m); pts.push(d.home); }
+    for (const x of wp) {
+      const p = [x.lat, x.lon]; pts.push(p);
+      if (d.home) L.polyline([d.home, p], { color: SNR_COL(x.snr_best), weight: 1.5, opacity: .55, renderer: rend }).addTo(m);
+      L.circleMarker(p, { radius: 6, color: '#ffffff', fillColor: SNR_COL(x.snr_best), fillOpacity: 1, weight: 1.5, renderer: rend })
+        .bindTooltip(`<b>${esc(x.name)}</b> · ${meshDistT(x.km)} · SNR ${x.snr_best != null ? dn(x.snr_best, 1) : '–'} dB`, tip).addTo(m);
+    }
+    setTimeout(() => { m.invalidateSize(); m.fitBounds(pts, { padding: [25, 25], maxZoom: 13 }); }, 60);
+    $('meshReachLegend').textContent = EN ? 'Colour = best SNR: green ≥ 5 dB · light green 0–5 · orange −5–0 · red below −5 (close to the limit). Red dot: your QTH.'
+      : 'Farbe = bestes SNR: grün ab 5 dB · hellgrün 0–5 · orange −5 bis 0 · rot unter −5 (nahe an der Grenze). Roter Punkt: dein QTH.';
+  }
+  $('meshReachDays').addEventListener('change', meshReachLoad);
   // Region (Scope) des Companions (1.8.186): feste Auswahl aus den Regionen, die die Repeater in der Nähe weiterleiten –
   // gefunden mit „Mesh nach Regionen absuchen“ (die nächsten Repeater werden nacheinander gefragt). Gilt für alles,
   // was der Companion per Flood sendet; einen eigenen Scope nur für den Antwortbot kennt die Firmware nicht.

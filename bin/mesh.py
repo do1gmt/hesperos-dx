@@ -1854,6 +1854,35 @@ def parse_neighbours(d, plen=6):
     return {"total": total, "items": items}
 
 
+def reach(days=7):
+    """Reichweite des eigenen Companions (1.8.193): Nodes, deren Adverts direkt ankamen (0 Sprünge, kein Repeater
+    dazwischen) – je Node Zahl, bestes und mittleres SNR, bester RSSI, zuletzt, Position (Advert, sonst Node-Liste).
+    Dazu, wie viele Nodes im selben Zeitraum überhaupt gehört wurden."""
+    since = _iso(time.time() - max(1, min(int(days), 30)) * 86400)
+    db = _db()
+    try:
+        ensure_tables(db)
+        rows = db.execute("""SELECT key, MAX(name), MAX(type), COUNT(*), MAX(snr), AVG(snr), MAX(rssi), MAX(time)
+                             FROM mesh_advert WHERE hops = 0 AND time >= ? GROUP BY key""", (since,)).fetchall()
+        heard = db.execute("SELECT COUNT(DISTINCT key) FROM mesh_advert WHERE time >= ?", (since,)).fetchone()[0]
+        pos = {k: (la, lo) for k, la, lo in db.execute(
+            "SELECT key, lat, lon FROM mesh_node WHERE lat IS NOT NULL AND (lat != 0 OR lon != 0)")}
+        for k, la, lo in db.execute("""SELECT a.key, a.lat, a.lon FROM mesh_advert a JOIN (SELECT key, MAX(id) m FROM mesh_advert
+                                       WHERE lat IS NOT NULL AND (lat != 0 OR lon != 0) AND hops = 0 AND time >= ? GROUP BY key) x
+                                       ON a.id = x.m""", (since,)):
+            pos[k] = (la, lo)
+    finally:
+        db.close()
+    own = {(STATUS.get("self") or {}).get("key", "")[:12]} | {(sv.get("_key") or "")[:12] for sv in SERVERS.values()}
+    out = []
+    for k, nm, ty, n, best, avg, rssi, last in rows:
+        p = pos.get(k)
+        out.append({"key": k[:12], "name": nm or k[:8], "type": NODE_TYPES.get(ty, str(ty)), "count": n,
+                    "snr_best": best, "snr_avg": round(avg, 1) if avg is not None else None, "rssi_best": rssi, "last": last,
+                    "lat": p[0] if p else None, "lon": p[1] if p else None, "own": k[:12] in own})
+    return {"days": days, "nodes": out, "heard": heard}
+
+
 REGION_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,28}")
 
 

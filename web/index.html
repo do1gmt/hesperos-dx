@@ -471,6 +471,7 @@ window.addEventListener('load', function () { setTimeout(function () { try { ses
       <button type="button" class="chip" role="tab" aria-selected="false" data-meshtab="send" id="meshTabSendBtn" hidden>✎ Senden</button>
       <button type="button" class="chip" role="tab" aria-selected="false" data-meshtab="nodes">Gehörte Nodes <span class="n no-i18n" id="meshTabNodes"></span></button>
       <button type="button" class="chip" role="tab" aria-selected="false" data-meshtab="adv">Adverts <span class="n no-i18n" id="meshTabAdv"></span></button>
+      <button type="button" class="chip" role="tab" aria-selected="false" data-meshtab="reach">📡 Reichweite</button>
       <button type="button" class="chip" role="tab" aria-selected="false" data-meshtab="find">🔍 Suche</button>
       <button type="button" class="chip" role="tab" aria-selected="false" data-meshtab="contacts">★ Kontakte <span class="n no-i18n" id="meshTabContacts"></span></button>
       <button type="button" class="chip chip-set" role="tab" aria-selected="false" data-meshtab="set">⚙ Einstellungen</button>
@@ -526,6 +527,16 @@ window.addEventListener('load', function () { setTimeout(function () { try { ses
         <button type="button" class="btn btn-small" id="meshAdvPrev">◀</button><span class="hint" id="meshAdvPos"></span><button type="button" class="btn btn-small" id="meshAdvNext">▶</button>
       </div>
       <p class="hint">Jede Ankündigung (Advert), die der Node empfängt: Name, Art, Position, Signal und Weg – „direkt“ oder über welche Repeater (Name, wenn bekannt, sonst ihr Kürzel). Dieselbe Ankündigung über einen weiteren Weg zählt nicht noch einmal. Bleiben 30 Tage. Braucht eine Companion-Firmware, die empfangene Pakete meldet.</p>
+    </div>
+    <div class="mesh-pane" data-meshpane="reach" hidden>
+      <div class="mesh-set-row"><label class="field"><span>Zeitraum</span><select id="meshReachDays"><option value="1">letzte 24 Stunden</option><option value="7" selected>letzte 7 Tage</option><option value="30">letzte 30 Tage</option></select></label></div>
+      <p id="meshReachSum" class="mesh-reach-sum"></p>
+      <div class="mesh-reach-map" id="meshReachMap"></div>
+      <p class="hint" id="meshReachLegend"></p>
+      <div class="table-wrap"><table class="table mesh-reach">
+        <thead><tr><th>Name</th><th>Art</th><th>Entfernung</th><th>SNR bestes</th><th>SNR Mittel</th><th>RSSI bestes</th><th>Adverts</th><th>Zuletzt (<span class="tzl">UTC</span>)</th></tr></thead>
+        <tbody id="meshReachList"></tbody></table></div>
+      <p class="hint">Nodes, deren Ankündigung (Advert) direkt bei deinem Companion ankam – ohne Repeater dazwischen. Das zeigt, was deine Antenne am jetzigen Standort wirklich schafft. Nach einem Umzug den Zeitraum kurz wählen, sonst mischen sich alter und neuer Standort. Grenze für den Empfang bei SF8 ungefähr −10 dB SNR.</p>
     </div>
     <div class="mesh-pane mesh-settings" data-meshpane="set" hidden>
       <section class="mesh-sec"><h3 class="sub">Anschluss</h3>
