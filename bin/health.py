@@ -269,6 +269,31 @@ def check_kernel(st):
 
 
 # ---------------------------------------------------------------- Speicher, Strom, Uhr, Dienste
+def check_card(st, card):
+    """Gesundheit der Speicherkarte (1.8.192), zusätzlich zu den Kernel-Meldungen (check_kernel):
+      * Fehlerzähler des Dateisystems (ext4) – steigt er, hat das Dateisystem Fehler bemerkt;
+      * Verschleiß, wenn die Karte ihn meldet (eMMC: pre_eol_info 2/3, life_time ab 80 %)."""
+    fe = card.get("fs_errors")
+    if fe is not None:
+        old = st.get("fs_errors_seen")
+        if old is None:
+            st["fs_errors_seen"] = fe                         # erster Blick: alte Fehler nur merken, nicht melden
+        elif fe > old:
+            NT.raise_("fs_errors", "warn", "storage", "Dateisystem meldet Fehler",
+                      f"Das Dateisystem der Speicherkarte hat {fe - old} neue Fehler gezählt (insgesamt {fe}) – oft das "
+                      "erste Zeichen einer müden Karte.",
+                      fix="Sicherung prüfen bzw. jetzt sichern (System → Sicherung) und eine Ersatzkarte bereitlegen.", key="storage")
+            st["fs_errors_seen"] = fe
+    pe, lp = card.get("pre_eol"), card.get("life_pct")
+    if (pe and pe >= 2) or (lp is not None and lp >= 80):
+        NT.raise_("card_wear", "error" if (pe or 0) >= 3 or (lp or 0) >= 100 else "warn", "storage", "Speicherkarte verschlissen",
+                  "Die Karte meldet " + ", ".join(x for x in (f"{lp} % ihrer Lebensdauer verbraucht" if lp is not None else "",
+                                                               {2: "Reserve fast aufgebraucht", 3: "Reserve aufgebraucht"}.get(pe, "")) if x) + ".",
+                  fix="Sicherung herunterladen und die Karte tauschen (oder auf eine SSD umziehen).", key="storage")
+    elif pe is not None or lp is not None:
+        NT.clear("card_wear")
+
+
 def check_storage(st):
     ro = False
     try:
@@ -302,6 +327,7 @@ def check_storage(st):
                       fix="Auf eine SSD umziehen (README „SD card or SSD“) oder Aufnahmen seltener behalten.")
         elif w is not None and w < 15360:
             NT.clear("sd_write_load")
+        check_card(st, sto.get("card") or {})
         swaps = sto.get("swap") or []
         if swaps and all(s["zram"] for s in swaps):
             tot = sum(s["size_mb"] for s in swaps)

@@ -5595,6 +5595,25 @@
       const wr = (sto.writers_24h || []).filter(x => x[1] >= 1).map(x => `${esc(x[0])} ${gb(x[1])}`).join(' · ');
       tile(gb(sto.written_24h_mb), `geschrieben in 24 h · ${sto.kind}${perDay != null && days >= 2 ? ` (Ø ${gb(perDay)}/Tag)` : ''}${wr ? `<br><small>${EN ? 'of which' : 'davon'}: ${wr}</small>` : ''}`,
            sd && sto.written_24h_mb > 20480 ? 'warn' : '');
+      // 1.8.192: Summe über die Lebenszeit der Karte (je Tag gemerkt, zwei Jahre), letzte 30 Tage als Balken
+      const lf = sto.life || {};
+      if (lf.total_mb != null && lf.days) {
+        const l30 = lf.last30 || [], mx = Math.max(1, ...l30.map(x => x[1])), bw = 120 / Math.max(1, l30.length);
+        const bars = l30.length > 1 ? `<svg class="sys-bars" viewBox="0 0 120 22" width="120" height="22" role="img" aria-label="${EN ? 'written per day' : 'geschrieben je Tag'}">`
+          + l30.map((x, i) => `<rect x="${(i * bw + .5).toFixed(1)}" y="${(22 - Math.max(1, x[1] / mx * 21)).toFixed(1)}" width="${Math.max(1, bw - 1).toFixed(1)}" height="${Math.max(1, x[1] / mx * 21).toFixed(1)}"><title>${esc(x[0])}: ${gb(x[1])}</title></rect>`).join('') + '</svg>' : '';
+        const cap = sto.card && sto.card.size_gb ? lf.total_mb / 1024 / sto.card.size_gb : null;
+        tile(gb(lf.total_mb), `${EN ? 'written since' : 'geschrieben seit'} ${esc(EN ? lf.since : lf.since.split('-').reverse().join('.'))} (${lf.days} ${EN ? 'days' : 'Tage'}, Ø ${gb(lf.total_mb / lf.days)}/${EN ? 'day' : 'Tag'})${cap != null && cap >= 0.1 ? `<br><small>${EN ? 'that is' : 'das ist'} ${cap.toFixed(1).replace('.', DS)} × ${EN ? 'the card size' : 'die Kartengröße'}</small>` : ''}${bars ? '<br>' + bars : ''}`, '');
+      }
+      // Speicherkarte: Typ, Datum, Fehler des Dateisystems, Verschleiß (wenn sie ihn meldet)
+      const cd = sto.card || {};
+      if (cd.name || cd.size_gb) {
+        const wear = cd.life_pct != null ? `${cd.life_pct} % ${EN ? 'used' : 'verbraucht'}` : cd.pre_eol ? `${EN ? 'reserve' : 'Reserve'}: ${['', EN ? 'normal' : 'normal', EN ? 'low' : 'knapp', EN ? 'used up' : 'aufgebraucht'][cd.pre_eol] || cd.pre_eol}` : '';
+        const bad = (cd.pre_eol || 0) >= 2 || (cd.life_pct || 0) >= 80;
+        tile(`${esc(cd.name || '?')}${cd.size_gb ? ` · ${String(cd.size_gb).replace('.', DS)} GB` : ''}`,
+          `${EN ? 'memory card' : 'Speicherkarte'}${cd.date ? ` · ${EN ? 'made' : 'hergestellt'} ${esc(cd.date)}` : ''}${cd.fs_errors != null ? ` · ${EN ? 'file system errors' : 'Fehler im Dateisystem'}: ${cd.fs_errors}` : ''}${wear ? `<br><small>${esc(wear)}</small>` : `<br><small>${EN ? 'the card reports no wear level (normal for SD cards)' : 'Verschleiß meldet die Karte nicht (bei SD-Karten üblich)'}</small>`}`,
+          bad ? 'bad' : cd.fs_errors ? 'warn' : '');
+        if (bad) warn.push(EN ? 'The memory card reports wear – download a backup and replace the card.' : 'Die Speicherkarte meldet Verschleiß – Sicherung herunterladen und die Karte tauschen.');
+      }
       const swOn = (sto.swap || []).filter(x => !x.zram).map(x => x.name);
       const swZ = (sto.swap || []).some(x => x.zram);
       tile(swZ && swOn.length ? 'zram + Datei' : swZ ? 'zram' : swOn.length ? (sd ? 'SD-Karte' : 'Laufwerk') : 'keiner', swZ && swOn.length ? 'Swap: zuerst im RAM, Datei nur als Reserve' : 'Swap liegt in', sd && swOn.length && !swZ ? 'warn' : '');
@@ -6669,6 +6688,11 @@
     let html = chart('Prozessor (Mittel je Minute, dünn: Spitze)', 0, 100, '%', [{ key: 'cpu_peak', cls: 'l-peak' }, { key: 'cpu', cls: 'l-cpu' }], [0, 50, 100])
       + chart('Arbeitsspeicher verfügbar · Swap belegt (MB)', 0, memTop, '', [{ key: 'mem_avail', cls: 'l-mem' }, { key: 'swap', cls: 'l-swap' }], memTicks)
       + chart('CPU-Temperatur', tLo, tHi, '°', [{ key: 'temp', cls: 'l-temp' }], [tLo, Math.round((tLo + tHi) / 2), tHi]);
+    if (pts.some(p => p.wr_mbh != null)) {                 // Schreiblast aufs Systemlaufwerk (1.8.192), MB je Stunde
+      const wTop = Math.max(50, ...pts.map(p => p.wr_mbh || 0));
+      const wHi = wTop <= 50 ? 50 : wTop <= 100 ? 100 : wTop <= 250 ? 250 : wTop <= 500 ? 500 : Math.ceil(wTop / 500) * 500;
+      html += chart(EN ? 'Written to the system drive (MB per hour)' : 'Aufs Systemlaufwerk geschrieben (MB je Stunde)', 0, wHi, '', [{ key: 'wr_mbh', cls: 'l-wr' }], [0, wHi / 2, wHi]);
+    }
     if (pts.some(p => p.wifi_dbm != null))                  // nur wenn der Pi über WLAN hängt
       html += chart('WLAN-Empfang (dBm, schwächster Wert)', -90, -30, '', [{ key: 'wifi_dbm', cls: 'l-wifi' }], [-90, -75, -60, -45, -30]);
     // Zeitachse
@@ -6685,7 +6709,7 @@
       if (Math.abs(best.t - t) > GAP) { $('histRead').textContent = histTime(t) + ' · keine Daten'; return; }
       box.querySelectorAll('.cursor').forEach(l => { l.setAttribute('x1', x(best.t)); l.setAttribute('x2', x(best.t)); });
       const f = (v, u, k = 0) => v == null ? '–' : v.toFixed(k) + u;
-      $('histRead').textContent = `${histTime(best.t)} · CPU ${f(best.cpu, ' %')} (Spitze ${f(best.cpu_peak, ' %')}) · verfügbar ${f(best.mem_avail, ' MB')} · Swap ${f(best.swap, ' MB')} · ${f(best.temp, ' °C', 1)}${best.wifi_dbm != null ? ` · WLAN ${best.wifi_dbm} dBm` : ''} · ${ACT_NAME[best.act || 0]}${best.throttled ? ' · gedrosselt' : ''}${best.top_name ? ` · größter Prozess ${best.top_name} ${best.top_mb} MB` : ''}`;
+      $('histRead').textContent = `${histTime(best.t)} · CPU ${f(best.cpu, ' %')} (Spitze ${f(best.cpu_peak, ' %')}) · verfügbar ${f(best.mem_avail, ' MB')} · Swap ${f(best.swap, ' MB')} · ${f(best.temp, ' °C', 1)}${best.wr_mbh != null ? ` · ${EN ? 'written' : 'geschrieben'} ${f(best.wr_mbh, ' MB/h')}` : ''}${best.wifi_dbm != null ? ` · WLAN ${best.wifi_dbm} dBm` : ''} · ${ACT_NAME[best.act || 0]}${best.throttled ? ' · gedrosselt' : ''}${best.top_name ? ` · größter Prozess ${best.top_name} ${best.top_mb} MB` : ''}`;
     };
     box.onpointermove = pick; box.onpointerdown = pick;
     const maxSwap = Math.max(...pts.map(p => p.swap || 0));

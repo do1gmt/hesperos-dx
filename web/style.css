@@ -1426,3 +1426,7 @@ p.node-telem { background: none; border-left-color: var(--line); padding: .2rem 
 /* Vollbild-Knopf in der Kopfzeile (1.8.190): Symbol „aufziehen“, im Vollbild „zusammenziehen“ */
 #fsBtn .fs-off { display: none; } #fsBtn.fs-active .fs-on { display: none; } #fsBtn.fs-active .fs-off { display: inline; }
 #fsBtn { margin-right: .3rem; }
+
+/* Schreiblast (1.8.192): Kurve im Verlauf, Balken je Tag in der Kachel */
+.l-wr { stroke: var(--teal, #2ec4b6); }
+.sys-bars rect { fill: var(--accent); opacity: .8; }

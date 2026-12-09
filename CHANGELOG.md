@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.8.192 – 2026-12-09
+
+- Write load: the system history gets a curve "written to the system drive (MB per hour)". The amount written is
+  kept per day for two years (`daily` in `data/sysmon.db`, one row a day); *System → State* shows the total since
+  recording began, the average per day, the last 30 days as bars and the total as a multiple of the card size.
+- Memory card health: a tile with name, size and date of manufacture of the card, the error counter of the ext4 file
+  system and – where the card reports it (eMMC) – its wear. Notices when the file system counts new errors (old ones
+  are only remembered) and when the card reports wear (eMMC pre-EOL warning or 80 % lifetime used). Card errors in the
+  kernel log were already reported.
+- Self-test 242.
+
 ## 1.8.191 – 2026-12-09
 
 - Automatic backup in a thread of its own: it ran in the scheduler's loop, and with the upload taking over 5 minutes

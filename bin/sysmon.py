@@ -30,6 +30,7 @@ SCAN_LOCK = BASE / "data" / "scan.lock"
 LIVE_LOCK = BASE / "data" / "live.lock"
 SAT_PID = BASE / "data" / "sat_pass.pid"
 KEEP_S = 7 * 86400
+DAILY_KEEP_S = 2 * 365 * 86400   # Schreiblast je Tag (1.8.192)
 FLUSH_S = 600                   # Messpunkte im RAM sammeln, alle 10 min gesammelt in die Datenbank (schont die Karte)
 COLS = ("t", "cpu", "cpu_peak", "mem_avail", "swap", "temp", "throttled", "act", "top_name", "top_mb", "wr_mb",
         "wifi_dbm", "wr_by")
@@ -64,9 +65,19 @@ def flush(db=None, now=None):
     own = db is None
     db = db or _db()
     try:
-        db.executemany("INSERT OR REPLACE INTO samples (" + ", ".join(COLS) + ") VALUES (" + ",".join("?" * len(COLS)) + ")",
-                       [r for r in rows if len(r) == len(COLS)])
+        good = [r for r in rows if len(r) == len(COLS)]
+        have = {t for (t,) in db.execute("SELECT t FROM samples WHERE t >= ?", (min((r[0] for r in good), default=0),))}
+        db.executemany("INSERT OR REPLACE INTO samples (" + ", ".join(COLS) + ") VALUES (" + ",".join("?" * len(COLS)) + ")", good)
+        per_day = {}                                                    # je Tag dazuzählen (schon gespeicherte nicht doppelt)
+        iw = COLS.index("wr_mb")
+        for r in good:
+            if r[0] not in have and r[iw] is not None:
+                d = time.strftime("%Y-%m-%d", time.localtime(r[0]))
+                per_day[d] = per_day.get(d, 0.0) + float(r[iw])
+        db.executemany("INSERT INTO daily (day, wr_mb) VALUES (?, ?) ON CONFLICT(day) DO UPDATE SET wr_mb = wr_mb + excluded.wr_mb",
+                       list(per_day.items()))
         db.execute("DELETE FROM samples WHERE t < ?", (int((now or time.time()) - KEEP_S),))
+        db.execute("DELETE FROM daily WHERE day < ?", (time.strftime("%Y-%m-%d", time.localtime((now or time.time()) - DAILY_KEEP_S)),))
         db.commit()
     finally:
         if own:
@@ -485,14 +496,68 @@ def storage_info(now=None):
                         pass
         finally:
             db.close()
+    life = {}
+    if DB.exists():
+        db = _db()
+        try:
+            r = db.execute("SELECT SUM(wr_mb), MIN(day), COUNT(*) FROM daily").fetchone()
+            life = {"total_mb": round(r[0]) if r[0] is not None else None, "since": r[1], "days": r[2],
+                    "last30": [[d, round(v or 0)] for d, v in db.execute("SELECT day, wr_mb FROM daily ORDER BY day DESC LIMIT 30")][::-1]}
+        finally:
+            db.close()
     sw = swap_info()
-    return {"disk": disk, "kind": kind, "swap": sw,
+    return {"disk": disk, "kind": kind, "swap": sw, "card": card_info(disk), "life": life,
             "swap_on_disk": any(not s["zram"] for s in sw),
             "written_24h_mb": round(w24) if w24 is not None else None,
             "written_7d_mb": round(w7[0]) if w7 and w7[0] is not None else None,
             "written_since": w7[1] if w7 else None,
             # wer am meisten geschrieben hat (eigene Programme, 24 h) – der Rest ist System, Protokoll, Dateisystem
             "writers_24h": [[k, round(v)] for k, v in sorted(by.items(), key=lambda x: -x[1])[:3]]}
+
+
+def card_info(disk=None):
+    """Speicherkarte (1.8.192): Name, Hersteller-Nr., Herstellungsdatum, Größe aus /sys – ohne root. Verschleiß nur,
+    wenn die Karte ihn meldet (eMMC: life_time, pre_eol_info; normale SD-Karten melden ihn nicht). Dazu die Fehler,
+    die das Dateisystem (ext4) seit dem Anlegen gezählt hat."""
+    disk = disk or root_disk()
+    out = {}
+    if not disk or not disk.startswith("mmcblk"):
+        return out
+    dev = Path("/sys/block") / disk / "device"
+    for k in ("name", "manfid", "oemid", "date", "type"):
+        v = _read(dev / k)
+        if v:
+            out[k] = v.strip()
+    try:
+        out["size_gb"] = round(int(_read(Path("/sys/block") / disk / "size") or 0) * 512 / 1e9, 1)
+    except ValueError:
+        pass
+    lt = _read(dev / "life_time")                                 # eMMC: zwei Werte 0x01–0x0B (je 10 % verbraucht)
+    if lt:
+        try:
+            a, b_ = (int(x, 16) for x in lt.split()[:2])
+            out["life_pct"] = min(100, max(a, b_) * 10)
+        except ValueError:
+            pass
+    pe = _read(dev / "pre_eol_info")                              # eMMC: 1 normal, 2 Warnung, 3 dringend
+    if pe:
+        try:
+            out["pre_eol"] = int(pe.strip(), 16)
+        except ValueError:
+            pass
+    out["fs_errors"] = fs_errors()
+    return out
+
+
+def fs_errors():
+    """Fehlerzähler des ext4-Dateisystems unter / (/sys/fs/ext4/<Partition>/errors_count) oder None."""
+    try:
+        st = os.stat("/")
+        part = os.path.basename(os.path.realpath(f"/sys/dev/block/{os.major(st.st_dev)}:{os.minor(st.st_dev)}"))
+        v = _read(Path("/sys/fs/ext4") / part / "errors_count")
+        return int(v) if v is not None and v.strip().isdigit() else None
+    except Exception:
+        return None
 
 
 def wifi_dbm(full=False):
@@ -527,6 +592,12 @@ def _db():
         db.execute("ALTER TABLE samples ADD COLUMN wifi_dbm INTEGER")
     if "wr_by" not in cols:                                             # ab 1.8.02: wer hat geschrieben
         db.execute("ALTER TABLE samples ADD COLUMN wr_by TEXT")
+    # ab 1.8.192: geschrieben je Tag, zwei Jahre lang (eine Zeile je Tag) – für die Summe über die Lebenszeit der Karte
+    if not db.execute("SELECT 1 FROM sqlite_master WHERE name='daily'").fetchone():
+        db.execute("CREATE TABLE daily (day TEXT PRIMARY KEY, wr_mb REAL)")
+        db.execute("""INSERT INTO daily (day, wr_mb) SELECT date(t, 'unixepoch', 'localtime'), SUM(wr_mb) FROM samples
+                      WHERE wr_mb IS NOT NULL GROUP BY 1""")                # was die 7 Tage Verlauf schon wissen
+        db.commit()
     return db
 
 
@@ -675,8 +746,9 @@ def history(hours=24, now=None):
         src = "samples"
     try:
         rows = db.execute("SELECT (t / ?) * ? AS tb, ROUND(AVG(cpu), 1), ROUND(MAX(cpu_peak), 1), MIN(mem_avail), MAX(swap), "
-                          "MAX(temp), MAX(throttled), MAX(act), MIN(wifi_dbm) FROM " + src + " WHERE t >= ? GROUP BY tb ORDER BY tb",
-                          (b, b, since)).fetchall()
+                          "MAX(temp), MAX(throttled), MAX(act), MIN(wifi_dbm), ROUND(SUM(wr_mb) * 3600.0 / ?, 1) FROM " + src
+                          + " WHERE t >= ? GROUP BY tb ORDER BY tb",
+                          (b, b, b, since)).fetchall()
         total = db.execute("SELECT COUNT(*), MIN(t) FROM " + src).fetchone()
         # größter Prozess je Raster: der Eintrag mit dem meisten Speicher
         tops = {}
@@ -686,7 +758,7 @@ def history(hours=24, now=None):
                 tops[tb] = (name, mb)
     finally:
         db.close()
-    keys = ("t", "cpu", "cpu_peak", "mem_avail", "swap", "temp", "throttled", "act", "wifi_dbm")
+    keys = ("t", "cpu", "cpu_peak", "mem_avail", "swap", "temp", "throttled", "act", "wifi_dbm", "wr_mbh")   # wr_mbh: MB je Stunde
     pts = []
     for r in rows:
         p = dict(zip(keys, r))

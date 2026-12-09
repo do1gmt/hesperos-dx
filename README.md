@@ -450,7 +450,14 @@ the scan runs and the scheduler), kernel and service messages of the last 2 days
 processes hold the scan locks, and the settings without credentials into one file. It also contains
 `io_files.txt` – which file was written how often since the web server started (counted via inotify, costs
 practically nothing) – and `webapp_mem.txt`, what the web server holds in memory (by library, loaded packages,
-Python objects). To spare the SD card, the system history is collected in RAM and written to `data/sysmon.db`
+Python objects) – and since 1.8.183 `io_threads.txt`, the bytes written per thread of the web server.
+**Write load and card health** (since 1.8.192): *System → State* shows what was written to the system drive in 24 h,
+the total since recording began (kept per day for two years, with the last 30 days as bars and as a multiple of the
+card size) and a tile for the memory card (name, size, date of manufacture, errors counted by the ext4 file system,
+and the wear level where the card reports it – eMMC does, ordinary SD cards do not). The system history has a curve
+*written to the system drive (MB per hour)*. A notice comes when the file system counts new errors or the card
+reports wear; card errors in the kernel log were already reported before.
+To spare the SD card, the system history is collected in RAM and written to `data/sysmon.db`
 every 10 minutes, the health check's "alive" stamp is saved every 10 minutes (instead of every minute), and
 unchanged notices are not rewritten. Since 1.8.28 files are written only when their content changes (driver
 cache `data/sdr_tools.json`, mDNS and health state, scan progress), the WSJT-X output state lives in RAM, the

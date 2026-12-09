@@ -9585,5 +9585,45 @@ n0 = db.total_changes
 assert ST.ingest(db) == [] and db.total_changes == n0 and not db.in_transaction
 PY
 
+echo "== 242 Schreiblast als Kurve und über die Lebenszeit der Karte, Gesundheit der Speicherkarte (1.8.192)"
+(cd bin && timeout 60 python3 - <<'PY') && ok "Schreiblast je Tag (zwei Jahre, nicht doppelt gezählt), Kurve MB/h im Verlauf, Summe seit Beginn und 30 Tage; Karte: Name, Größe, Verschleiß, Fehler des Dateisystems; Hinweise bei neuen Dateisystem-Fehlern und Verschleiß" || bad "Schreiblast/Kartengesundheit"
+import json, tempfile, time
+from pathlib import Path
+import sysmon as S, health as H
+S.DB = Path(tempfile.mkdtemp()) / "sysmon.db"
+pend = Path(tempfile.mkdtemp()) / "p.jsonl"
+S._pending_file = lambda: pend
+now = int(time.time()) // 60 * 60
+def row(t, wr):
+    r = [None] * len(S.COLS); r[0] = t; r[S.COLS.index("wr_mb")] = wr; return r
+rows = [row(now - 3600 + i * 60, 0.5) for i in range(60)]
+pend.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+assert S.flush(now=now) == 60
+pend.write_text("\n".join(json.dumps(r) for r in rows[-10:]) + "\n")    # dieselben noch einmal: nicht doppelt
+S.flush(now=now)
+db = S._db(); tot = db.execute("SELECT SUM(wr_mb) FROM daily").fetchone()[0]; db.close()
+assert abs(tot - 30.0) < 1e-6, tot
+h = S.history(hours=2, now=now + 60)
+assert any(p.get("wr_mbh") for p in h["points"]), h["points"][:2]
+si = S.storage_info(now=now + 60)
+assert si["life"]["total_mb"] == 30 and si["life"]["days"] >= 1 and si["life"]["last30"]
+files = {"name": "SD64G", "manfid": "0x000003", "date": "05/2024", "life_time": "0x03 0x02", "pre_eol_info": "0x01"}
+S._read = lambda p: files.get(Path(p).name) if Path(p).name in files else ("124735488" if Path(p).name == "size" else None)
+S.fs_errors = lambda: 2
+c = S.card_info("mmcblk0")
+assert c["name"] == "SD64G" and c["size_gb"] == 63.9 and c["life_pct"] == 30 and c["pre_eol"] == 1 and c["fs_errors"] == 2, c
+raised = []
+H.NT.raise_ = lambda nid, *a, **k: raised.append(nid); H.NT.clear = lambda nid, *a, **k: None
+st = {}
+H.check_card(st, {"fs_errors": 2}); assert not raised and st["fs_errors_seen"] == 2      # alte Fehler nur merken
+H.check_card(st, {"fs_errors": 3}); assert raised == ["fs_errors"]
+raised.clear(); H.check_card(st, {"fs_errors": 3, "pre_eol": 2}); assert raised == ["card_wear"]
+raised.clear(); H.check_card(st, {"fs_errors": 3, "life_pct": 50, "pre_eol": 1}); assert not raised
+PY
+(node - "$SRC/web/app.js" <<'JS') && ok "Dashboard: Kurve „Aufs Systemlaufwerk geschrieben (MB je Stunde)“, Kachel Summe seit Beginn mit Balken, Kachel Speicherkarte" || bad "Dashboard Schreiblast/Karte"
+const js = require('fs').readFileSync(process.argv[2], 'utf8');
+for (const s of ["[{ key: 'wr_mbh', cls: 'l-wr' }]", "const lf = sto.life || {};", "const cd = sto.card || {};", "Verschleiß meldet die Karte nicht (bei SD-Karten üblich)"]) if (!js.includes(s)) throw new Error(s);
+JS
+
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi
