@@ -959,7 +959,8 @@ BW62,5 CR8 10dBm · !ping !status !sat !wetter !dx · !ping = SNR/RSSI/Weg/km`).
 (`ping`, `status?`), never a sentence that merely starts with it. `!ping` (since 1.8.153 with the distance right after
 the signal and only the number of hops, no repeater chain) measures the distance from the position set
 on the companion node (else a room server, else the locator) as great-circle distance (since 1.8.182 below 1 km in metres, otherwise km with one decimal), says when the sender announces no position
-(in a channel, where only the sender's name comes along, since 1.8.174 by the name – left out if several nodes share it), and gives
+(in a channel, where only the sender's name comes along, since 1.8.174 by the name; since 1.8.195 the node heard last counts if
+several share the name, and *km ? (no advert from you)* when no advert under that name was heard; the reason is in the log), and gives
 the time received in the Pi's local time. It answers
 direct messages only, or in addition in channels you tick (up to 8; the answer always goes into the channel where
 it was asked). Public is never offered and never answered – everyone reads there. Answers are in

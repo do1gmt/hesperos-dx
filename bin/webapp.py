@@ -1739,9 +1739,11 @@ def _bot_dist(key, st, ms=None, name=None):
     if key:
         pos = MESH.node_pos(key)
     else:
-        pos = MESH.node_pos_by_name(name)
-        if pos is None:
+        if not name:
             return None
+        pos = MESH.node_pos_by_name(name)
+        if pos is None:                          # Name unbekannt/unklar: in der Antwort sagen statt still weglassen (1.8.195)
+            return {"unknown": True}
         pos = None if pos == "nopos" else pos
     if not pos or not (pos[0] or pos[1]):
         return {"missing": True}

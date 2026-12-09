@@ -1407,21 +1407,25 @@ def node_pos(prefix):
 
 def node_pos_by_name(name):
     """Position eines Nodes über seinen Namen (1.8.174, !ping im Kanal – dort kommt nur der Name mit).
-    Rückgabe: (Breite, Länge); "nopos", wenn es genau einen Node mit dem Namen gibt, der keine Position ankündigt;
-    None, wenn der Name unbekannt ist oder mehrere Nodes so heißen (dann lieber keine Entfernung als eine falsche)."""
+    Rückgabe: (Breite, Länge); "nopos", wenn der Node mit dem Namen keine Position ankündigt; None, wenn der Name
+    unbekannt ist oder mehrere gleichnamige Nodes zuletzt zur selben Zeit gehört wurden."""
     name = str(name or "").strip()
     if not name:
         return None
     db = _db()
     try:
         ensure_tables(db)
-        keys = {k for (k,) in db.execute("SELECT key FROM mesh_node WHERE name = ?", (name,))}
-        keys |= {k for (k,) in db.execute("SELECT DISTINCT key FROM mesh_advert WHERE name = ?", (name,))}
+        # je Schlüssel der letzte Kontakt (1.8.195): heißen mehrere Nodes gleich – etwa ein neu aufgesetztes Gerät oder ein
+        # zweites mit demselben Namen –, ist der zuletzt gehörte der, der gerade schreibt. Nur bei gleichem Zeitpunkt
+        # bleibt es unklar (dann keine Entfernung statt einer falschen).
+        rows = db.execute("""SELECT key, MAX(t) FROM (SELECT key, last_seen t FROM mesh_node WHERE name = ?
+                             UNION ALL SELECT key, time t FROM mesh_advert WHERE name = ?) GROUP BY key ORDER BY 2 DESC""",
+                          (name, name)).fetchall()
     finally:
         db.close()
-    if len(keys) != 1:
+    if not rows or (len(rows) > 1 and rows[0][1] == rows[1][1]):
         return None
-    return node_pos(next(iter(keys))) or "nopos"
+    return node_pos(rows[0][0]) or "nopos"
 
 
 def _node_by_prefix(prefix):

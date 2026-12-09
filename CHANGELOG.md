@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.8.195 – 2026-12-09
+
+- MeshCore answer bot, `!ping` in a channel: if several nodes share the sender's name (for example a re-flashed
+  T1000-E with a new key), the distance is now taken to the node heard last instead of being left out silently. If no
+  advert under the name was heard, the answer says *km ? (no advert from you)*. The log of each answer now shows
+  whether a distance was given or why not (no position, no advert, error).
+- Self-test 245.
+
 ## 1.8.194 – 2026-12-09
 
 - Overview, tile *Now*: the latest hits now include what Live decodes (continuous watch too), not only scan hits –

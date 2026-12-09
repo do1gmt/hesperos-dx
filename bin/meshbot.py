@@ -359,6 +359,8 @@ def ping_text(msg, p, en=False, now=None, grid="", km=None):
         parts.append(T(f"{dist} entfernt", f"{dist} away"))
     elif d.get("missing"):
         parts.append(T("km ? (deine Position fehlt)", "km ? (no position from you)"))
+    elif d.get("unknown"):                                 # 1.8.195: kein Advert unter dem Namen gehört
+        parts.append(T("km ? (kein Advert von dir)", "km ? (no advert from you)"))
     # Sprünge nur als Zahl (1.8.153): die Kette der Repeater wurde zu lang, das Gerät schnitt den Rest ab
     hops = rx.get("hops") if rx else msg.get("hops")
     if hops is not None:
@@ -436,8 +438,12 @@ def answer(cmd, msg, c, p, en=False):
                 km = p["dist"](msg["sender_key"])
             elif p.get("dist") and msg.get("kind") == "chan" and msg.get("sender"):   # Kanal: nur der Name (1.8.174)
                 km = p["dist"](None, name=msg["sender"])
-        except Exception:
+            d = km if isinstance(km, dict) else ({"km": km} if km is not None else {})
+            msg["_dist"] = ("ok" if d.get("km") is not None else "keine Position" if d.get("missing")
+                            else "kein Advert" if d.get("unknown") else "kein eigener Standort" if p.get("dist") else "aus")
+        except Exception as e:                             # 1.8.195: Grund ins Protokoll statt still ohne Entfernung
             km = None
+            msg["_dist"] = f"Fehler: {type(e).__name__}: {e}"[:160]
         return ping_text(msg, p, en, grid=p.get("grid") or "", km=km)
     if cmd == "status":
         s = p["status"]() or {}
@@ -535,5 +541,6 @@ def handle(msg, settings, channels, providers, send, log=None, limit_dm=150, lim
         log("INFO" if r.get("ok") else "WARN", "mesh", "mesh_bot_reply" if r.get("ok") else "mesh_bot_failed",
             cmd=cmd, sender=None if msg.get("private") else msg.get("sender"),
             where="dm" if "to" in target else ("privat" if msg.get("private") else "channel"),
+            **({"dist": msg["_dist"]} if msg.get("_dist") else {}),           # !ping: Entfernung oder warum nicht (1.8.195)
             **({} if r.get("ok") else {"error": r.get("error")}))
     return text if r.get("ok") else None

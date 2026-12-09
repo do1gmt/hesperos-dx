@@ -9179,7 +9179,7 @@ for (const s of ["if (t.kind === 'discover') {", "<th>${EN ? 'There' : 'Hin'}</t
 JS
 
 echo "== 226 !ping im Kanal mit Entfernung über den Namen (1.8.174)"
-(cd bin && timeout 60 python3 - <<'PY') && ok "Kanal: Absender über den Namen (genau ein Node → km, ohne Position → „Position fehlt“, mehrere gleichnamige oder unbekannt → keine Entfernung); Direktnachricht weiter über den Schlüssel" || bad "!ping Kanal Entfernung"
+(cd bin && timeout 60 python3 - <<'PY') && ok "Kanal: Absender über den Namen (genau ein Node → km, ohne Position → „Position fehlt“, mehrere gleichnamige zur selben Zeit oder unbekannt → keine Entfernung); Direktnachricht weiter über den Schlüssel" || bad "!ping Kanal Entfernung"
 import tempfile, time
 from pathlib import Path
 import mesh as M, meshbot as B, webapp as W
@@ -9193,13 +9193,13 @@ assert M.node_pos_by_name("Anna") == (49.5, 10.6) and M.node_pos_by_name("Doppel
 assert M.node_pos_by_name("Fremd") is None and M.node_pos_by_name("") is None and M.node_pos_by_name("NurAdvert") == (49.4, 10.6)
 st, ms = {}, {"self": {"lat": 49.3, "lon": 10.6}, "servers": []}
 _d = W._bot_dist(None, st, ms, "Anna"); assert _d["km"] == 22 and _d["from"] == "node" and abs(_d["km_exact"] - 22.239) < 0.01, _d
-assert W._bot_dist(None, st, ms, "Doppelt") is None and W._bot_dist(None, st, ms, "Ohne") == {"missing": True} and W._bot_dist(None, st, ms, "Fremd") is None
+assert W._bot_dist(None, st, ms, "Doppelt") == {"unknown": True} and W._bot_dist(None, st, ms, "Ohne") == {"missing": True} and W._bot_dist(None, st, ms, "Fremd") == {"unknown": True}   # 1.8.195: unklar/unbekannt wird gesagt
 assert W._bot_dist("a1a1a1a1a1a1", st, ms)["km"] == 22
 p = {"dist": lambda k, name=None: W._bot_dist(k, st, ms, name), "grid": ""}
 t = B.answer("ping", {"kind": "chan", "sender": "Anna", "snr": 5.0, "hops": 1, "time": now}, {}, p)
 assert "22,2 km entfernt" in t, t
 t = B.answer("ping", {"kind": "chan", "sender": "Doppelt", "snr": 5.0, "hops": 1, "time": now}, {}, p)
-assert "km" not in t, t
+assert "km ? (kein Advert von dir)" in t and "entfernt" not in t, t
 t = B.answer("ping", {"kind": "dm", "sender": "Anna", "sender_key": "a1a1a1a1a1a1", "snr": 5.0, "time": now}, {}, p)
 assert "22,2 km entfernt" in t, t
 PY
@@ -9683,6 +9683,37 @@ PY
 (node - "$SRC/web/app.js" <<'JS') && ok "Dashboard: Live-Zeilen mit Kennzeichen „Live“ und Zahl der Rufzeichen, Klick führt zu Live" || bad "Dashboard Jetzt mit Live"
 const js = require('fs').readFileSync(process.argv[2], 'utf8');
 for (const s of ["data-ovlive=\"1\"", "<b class=\"ov-live-tag\">Live</b>", "if (e.target.closest('[data-ovlive]')) { showView('live'); return; }"]) if (!js.includes(s)) throw new Error(s);
+JS
+
+echo "== 245 !ping: gleichnamige Nodes – der zuletzt gehörte zählt; fehlende Entfernung wird gesagt und protokolliert (1.8.195)"
+(cd bin && timeout 60 python3 - <<'PY') && ok "Zwei Nodes mit gleichem Namen (z. B. neu aufgesetzter T1000-E): Entfernung zum zuletzt gehörten; unbekannter Name → „km ? (kein Advert von dir)“; Grund (ok/keine Position/kein Advert/Fehler) im Protokoll der Antwort" || bad "!ping gleichnamig"
+import tempfile, time
+from pathlib import Path
+import mesh as M, meshbot as B, webapp as W
+M.DB = Path(tempfile.mkdtemp()) / "t.db"
+db = M._db(); M.ensure_tables(db); now = time.time()
+db.execute("INSERT INTO mesh_node VALUES (?,?,?,?,?,?,?,?)", ("a1" * 32, "Tom T1000", 1, 48.0, 11.0, 0, M._iso(now - 86400 * 20), M._iso(now - 86400 * 20)))
+db.execute("INSERT INTO mesh_advert (time,key,adv_ts,name,type,lat,lon,snr,rssi,hops,path) VALUES (?,?,?,?,?,?,?,?,?,?,?)", (M._iso(now - 600), "b2" * 32, 1, "Tom T1000", 1, 49.5, 10.6, 1, -90, 0, ""))
+db.commit(); db.close()
+assert M.node_pos_by_name("Tom T1000") == (49.5, 10.6)
+st, ms = {}, {"self": {"lat": 49.3, "lon": 10.6}, "servers": []}
+p = {"dist": lambda k, name=None: W._bot_dist(k, st, ms, name), "grid": "JN59hh"}
+m = {"kind": "chan", "sender": "Tom T1000", "snr": 5.0, "hops": 1, "time": now}
+t = B.answer("ping", m, {}, p); assert "22,2 km entfernt" in t and m["_dist"] == "ok", t
+m = {"kind": "chan", "sender": "Niemand", "snr": 5.0, "hops": 1, "time": now}
+t = B.answer("ping", m, {}, p); assert "km ? (kein Advert von dir)" in t and m["_dist"] == "kein Advert", t
+def boom(k, name=None): raise RuntimeError("x")
+m = {"kind": "chan", "sender": "Tom T1000", "snr": 5.0, "time": now}
+t = B.answer("ping", m, {}, {"dist": boom, "grid": ""}); assert m["_dist"].startswith("Fehler: RuntimeError") and "pong" in t
+logs = []
+c = {"mesh_bot": {"enabled": True, "where": "dm", "commands": ["ping"], "channels": []}}
+B.handle({"kind": "dm", "sender": "Tom T1000", "sender_key": "b2b2b2b2b2b2", "text": "!ping", "snr": 5.0, "time": now}, c, {}, p,
+         lambda x: {"ok": True}, log=lambda *a, **k: logs.append((a, k)))
+assert logs and logs[-1][1].get("dist") == "ok", logs
+PY
+(node - "$SRC/web/app.js" <<'JS') && ok "Protokoll: Feld „Entfernung“" || bad "Protokoll Entfernung"
+const js = require('fs').readFileSync(process.argv[2], 'utf8');
+if (!js.includes("const KEY_TEXT = { dist: 'Entfernung',")) throw new Error('dist');
 JS
 
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt

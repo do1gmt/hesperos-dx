@@ -244,7 +244,7 @@
     'Push ist nicht eingerichtet': 'Push is not set up',
     // Stationen, Beobachtungsliste
     'Stationen': 'Stations', 'Gehörte Stationen': 'Heard stations', 'Rufzeichen': 'Callsign', 'Zeitraum': 'Period', '1 Jahr': '1 year', 'alles': 'all',
-    '↓ ADIF-Export': '↓ ADIF export', 'Locator': 'Locator', 'Entfernung': 'Distance', 'Zuletzt (UTC)': 'Last (UTC)', 'Anzahl Aussendungen': 'Number of transmissions',
+    '↓ ADIF-Export': '↓ ADIF export', 'Locator': 'Locator', 'Entfernung': 'Distance', 'keine Position': 'no position', 'kein Advert': 'no advert', 'kein eigener Standort': 'no own location', 'Zuletzt (UTC)': 'Last (UTC)', 'Anzahl Aussendungen': 'Number of transmissions',
     'DL1ABC oder DL*': 'DL1ABC or DL*', 'z. B. DL1ABC': 'e.g. DL1ABC', 'Mein Rufzeichen (für den ADIF-Export)': 'My callsign (for the ADIF export)',
     '✓ Rufzeichen gespeichert': '✓ Callsign saved',
     'Rufzeichen aus FT8/FT4, APRS, CW und RTTY – nur sendende Stationen. Entfernung und Richtung aus dem Locator der Station (FT8, APRS-Position) und deinem eigenen Locator.':
