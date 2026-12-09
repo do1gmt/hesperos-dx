@@ -22,6 +22,8 @@ cd "$T"
 FAIL=0
 ok()  { echo "   $1: ok"; }
 bad() { echo "   $1: FEHLER"; FAIL=$((FAIL + 1)); }
+# nachgebildeten MeshCore-Node abwarten, statt pauschal 1 s zu schlafen (Selbsttest schneller, 1.8.196)
+mfwait() { for _i in $(seq 50); do [ "$(ls "$1"/sys/*/device/idVendor 2>/dev/null | wc -l)" -ge "${2:-1}" ] && return 0; sleep 0.1; done; }
 # pysstv (MIT, reines Python) erzeugt nur die SSTV-Testsignale – liegt bei, muss nicht installiert werden
 export PYTHONPATH="$T/devtools/vendor${PYTHONPATH:+:$PYTHONPATH}"
 python3 -c "import pysstv" 2>/dev/null || { echo "pysstv fehlt (devtools/vendor)"; exit 1; }
@@ -847,6 +849,8 @@ os.environ["NOTIFY_SOCKET"] = p; os.environ["WATCHDOG_USEC"] = "180000000"
 assert sdnotify.watchdog_enabled() and sdnotify.notify("WATCHDOG=1") and srv.recv(100) == b"WATCHDOG=1"
 ws = json.load(open("../config/web_settings.json")); ws.setdefault("notify", {})["tg_token"] = "GEHEIM-TOKEN"
 json.dump(ws, open("../config/web_settings.json", "w"))
+os.environ.pop("NOTIFY_SOCKET"); os.environ.pop("WATCHDOG_USEC")     # sonst warten systemctl/journalctl hier je 20 s
+_ios = diag.io_sample; diag.io_sample = lambda secs=10: _ios(0.5)        # Schreiblast-Probe: 0,5 statt 10 s (1.8.196)
 buf = io.BytesIO(); diag.write(buf, stream=False); buf.seek(0)
 t = tarfile.open(fileobj=buf)
 names = t.getnames()
@@ -910,7 +914,11 @@ p.wait(5)
 # 3) unhöflicher Scan: Zwangsende über die Prozessgruppe
 p = subprocess.Popen([sys.executable, "-c", dummy], start_new_session=True)
 time.sleep(1.0)
+# Wartezeiten des Schedulers zehnfach schneller (20 s Bedenkzeit, dann SIGTERM) – gezählt wird in Schritten (1.8.196)
+import types
+g["time"] = types.SimpleNamespace(time=time.time, sleep=lambda x: time.sleep(x / 10))
 t = time.time(); assert g["stop_running_scan"]("Überflug Test 2")
+g["time"] = time
 assert "scan_stopped" in logs and time.time() - t < 40
 p.wait(5)
 # 4) Wächter: Lebenszeichen 11 min alt -> Lauf wird beendet, Hinweis
@@ -4070,7 +4078,7 @@ assert "AUTH.request_ip(self.client_address[0], self.headers)" in (src / "bin" /
 PY
 
 echo "== 104 Mesh: MeshCore-Node am USB (nachgebildet) – Kanäle, Nachrichten, Direktnachricht, Knoten, Paketzählung"
-MF=$(mktemp -d); (python3 "$SRC/devtools/mesh_fake.py" "$MF" > "$MF/out" 2>&1 &); sleep 1
+MF=$(mktemp -d); (python3 "$SRC/devtools/mesh_fake.py" "$MF" > "$MF/out" 2>&1 &); mfwait "$MF" 1
 (cd bin && HSP_MESH_DEV_GLOB="$MF/by-id/*" HSP_MESH_SYS_TTY="$MF/sys" timeout 60 python3 - "$SRC" <<'PY') && ok "Knoten gefunden (nur bekannte USB-Hersteller), Name/Modell/Funkdaten gelesen, Kanal- und Direktnachrichten gespeichert (ohne Doppel), Nodes mit Position, Pakete gezählt; Dashboard-Karte, Kartenmodus „Mesh“, Protokoll und Englisch vorhanden" || bad "Mesh (MeshCore)"
 import sys, time, threading, tempfile, os
 from pathlib import Path
@@ -4124,7 +4132,7 @@ assert "HSPPrefs.save() : Promise.resolve()).then(function () { location.reload(
 PY
 
 echo "== 106 Mesh-Beobachtung: Knoten meldet sich, Stichwort, Direktnachricht – Regeln, Ruhezeit-Schlüssel, Eingabeprüfung"
-MF=$(mktemp -d); (python3 "$SRC/devtools/mesh_fake.py" "$MF" > "$MF/out" 2>&1 &); sleep 1
+MF=$(mktemp -d); (python3 "$SRC/devtools/mesh_fake.py" "$MF" > "$MF/out" 2>&1 &); mfwait "$MF" 1
 (cd bin && HSP_MESH_DEV_GLOB="$MF/by-id/*" HSP_MESH_SYS_TTY="$MF/sys" timeout 60 python3 - "$SRC" <<'PY') && ok "Knoten-Regel (Name mit *), Stichwort, Direktnachricht melden sich mit lesbarem Text; alte Knoten beim ersten Abgleich still; Regeln geprüft; Mail-Text nennt Stationen → Mesh" || bad "Mesh-Beobachtung"
 import sys, time, threading, tempfile
 from pathlib import Path
@@ -4172,7 +4180,7 @@ for bad in ({"type": "mesh_node", "value": "x" * 40}, {"type": "mesh_text", "val
 PY
 
 echo "== 107 Mesh-Node einstellen: Uhr, Statistik, Name, Position, #Kanäle (nachgebildeter Knoten)"
-MF=$(mktemp -d); (python3 "$SRC/devtools/mesh_fake.py" "$MF" > "$MF/out" 2>&1 &); sleep 1
+MF=$(mktemp -d); (python3 "$SRC/devtools/mesh_fake.py" "$MF" > "$MF/out" 2>&1 &); mfwait "$MF" 1
 (cd bin && HSP_MESH_DEV_GLOB="$MF/by-id/*" HSP_MESH_SYS_TTY="$MF/sys" timeout 60 python3 - "$SRC" <<'PY') && ok "Uhr gestellt (5 min nach), Akku/Laufzeit/Rauschen/Sendezeit gelesen, Name und Position gesetzt und gelöscht, #Kanal mit Schlüssel aus dem Namen angelegt und entfernt, Public bleibt; Dashboard-Weg vorhanden" || bad "Mesh-Node einstellen"
 import sys, time, threading, tempfile, hashlib
 from pathlib import Path
@@ -4221,7 +4229,7 @@ assert "const stPage = { offset: 0, per: 100 }" not in js
 PY
 
 echo "== 109 Room-Server/Repeater am USB (Text-Konsole) neben dem Companion; Protokoll merkt „pro Seite“"
-MF=$(mktemp -d); (python3 "$SRC/devtools/mesh_fake.py" "$MF" > "$MF/o1" 2>&1 &); (python3 "$SRC/devtools/mesh_fake.py" "$MF" room > "$MF/o2" 2>&1 &); sleep 1
+MF=$(mktemp -d); (python3 "$SRC/devtools/mesh_fake.py" "$MF" > "$MF/o1" 2>&1 &); (python3 "$SRC/devtools/mesh_fake.py" "$MF" room > "$MF/o2" 2>&1 &); mfwait "$MF" 2
 (cd bin && HSP_MESH_DEV_GLOB="$MF/by-id/*" HSP_MESH_SYS_TTY="$MF/sys" timeout 60 python3 - "$SRC" <<'PY') && ok "Companion und Room-Server gleichzeitig erkannt; Room-Server: Rolle, Name, Firmware, Funkdaten, Statistik, Uhr vorgestellt (3 h nach); Companion-Zustand bleibt „verbunden“; Dashboard zeigt ihn" || bad "Room-Server am USB"
 import sys, time, threading, tempfile
 from pathlib import Path
@@ -4250,7 +4258,7 @@ PY
 pkill -f "mesh_fake.py $MF" 2>/dev/null; rm -rf "$MF"
 
 echo "== 110 Schwarzes Brett: Companion meldet sich am eigenen Room-Server an, Beiträge kommen an und melden sich; Room-Server verwalten"
-MF=$(mktemp -d); (python3 "$SRC/devtools/mesh_fake.py" "$MF" > "$MF/o1" 2>&1 &); (python3 "$SRC/devtools/mesh_fake.py" "$MF" room > "$MF/o2" 2>&1 &); sleep 1
+MF=$(mktemp -d); (python3 "$SRC/devtools/mesh_fake.py" "$MF" > "$MF/o1" 2>&1 &); (python3 "$SRC/devtools/mesh_fake.py" "$MF" room > "$MF/o2" 2>&1 &); mfwait "$MF" 2
 (cd bin && HSP_MESH_DEV_GLOB="$MF/by-id/*" HSP_MESH_SYS_TTY="$MF/sys" timeout 80 python3 - "$SRC" <<'PY') && ok "Anmeldung mit dem Gast-Passwort aus der Konsole (nie angezeigt), Beitrag mit Autor am Brett gespeichert und als Ereignis gemeldet, Brett-Regel greift; Verwalten: Zugriffsliste mit „dieser Pi“, Betreiber-Angaben, Gast-Passwort, nur-lesen, Ankündigung, Beitrag als Server; Passwort nicht im Zustand" || bad "Schwarzes Brett / Room-Server verwalten"
 import sys, time, threading, tempfile, json
 from pathlib import Path
@@ -4292,7 +4300,7 @@ PY
 pkill -f "mesh_fake.py $MF" 2>/dev/null; rm -rf "$MF"
 
 echo "== 111 Mesh: fester Anschluss lässt weitere Geräte erkennbar ungenutzt; abgelehnte Geräte nach 15 min neu versucht"
-MF=$(mktemp -d); (python3 "$SRC/devtools/mesh_fake.py" "$MF" > "$MF/o1" 2>&1 &); (python3 "$SRC/devtools/mesh_fake.py" "$MF" room > "$MF/o2" 2>&1 &); sleep 1
+MF=$(mktemp -d); (python3 "$SRC/devtools/mesh_fake.py" "$MF" > "$MF/o1" 2>&1 &); (python3 "$SRC/devtools/mesh_fake.py" "$MF" room > "$MF/o2" 2>&1 &); mfwait "$MF" 2
 (cd bin && HSP_MESH_DEV_GLOB="$MF/by-id/*" HSP_MESH_SYS_TTY="$MF/sys" timeout 60 python3 - "$SRC" "$MF" <<'PY') && ok "„Node am USB“ fest auf den Room-Server: Companion wird nicht benutzt und als ungenutzt gemeldet (Hinweis im Dashboard); nicht antwortende Geräte nach 15 min erneut versucht" || bad "Mesh fester Anschluss"
 import sys, time, threading, tempfile, glob
 from pathlib import Path
@@ -4480,7 +4488,7 @@ assert "const nothing = !!st.checked && !st.error && !pk.length" in js and "|| n
 PY
 
 echo "== 120 MeshCore: empfangene Adverts auswerten (Name, Art, Position, Signal, Weg) und je Node zählen"
-MF=$(mktemp -d); (python3 "$SRC/devtools/mesh_fake.py" "$MF" > "$MF/out" 2>&1 &); sleep 1
+MF=$(mktemp -d); (python3 "$SRC/devtools/mesh_fake.py" "$MF" > "$MF/out" 2>&1 &); mfwait "$MF" 1
 (cd bin && HSP_MESH_DEV_GLOB="$MF/by-id/*" HSP_MESH_SYS_TTY="$MF/sys" timeout 60 python3 - "$SRC" <<'PY') && ok "Advert aus dem Paket-Log gelesen (Flood über 2 Repeater, Position, Name), über einen zweiten Weg nicht doppelt, Repeater-Kürzel als Name; kaputte Pakete verworfen; Node-Liste mit Anzahl, SNR und Weg; Karte seitenweise" || bad "MeshCore-Adverts"
 import sys, time, threading, tempfile
 from pathlib import Path
@@ -4515,7 +4523,7 @@ PY
 pkill -f "mesh_fake.py $MF" 2>/dev/null; rm -rf "$MF"
 
 echo "== 121 MeshCore: schreiben (Kanal, direkt mit Bestätigung), antworten, jetzt ankündigen; unlesbare Nachrichten markiert"
-MF=$(mktemp -d); (python3 "$SRC/devtools/mesh_fake.py" "$MF" > "$MF/out" 2>&1 &); sleep 1
+MF=$(mktemp -d); (python3 "$SRC/devtools/mesh_fake.py" "$MF" > "$MF/out" 2>&1 &); mfwait "$MF" 1
 (cd bin && HSP_MESH_DEV_GLOB="$MF/by-id/*" HSP_MESH_SYS_TTY="$MF/sys" timeout 60 python3 - "$SRC" <<'PY') && ok "Kanalnachricht gesendet und als eigene eingetragen, Direktnachricht vom Empfänger bestätigt (✓✓), unbekannter Empfänger/zu lang/leer abgelehnt, Ankündigung direkt und übers Mesh, Protokoll; Zeichensalat als „nicht lesbar“; Dashboard: Eingabe, ↩, ✉" || bad "MeshCore schreiben"
 import sys, time, threading, tempfile
 from pathlib import Path
@@ -7086,7 +7094,7 @@ assert "'&dl=' + tok" in blk and "document.cookie.includes('hsp_dl=' + tok)" in 
 PY
 
 echo "== 176 Private MeshCore-Kanäle: anlegen, beitreten, Schlüssel nur auf Passwort, nichts verlässt den Pi (1.8.124)"
-MF=$(mktemp -d); (HSP_FAKE_PRIV=1 python3 "$SRC/devtools/mesh_fake.py" "$MF" > "$MF/out" 2>&1 &); sleep 1
+MF=$(mktemp -d); (HSP_FAKE_PRIV=1 python3 "$SRC/devtools/mesh_fake.py" "$MF" > "$MF/out" 2>&1 &); mfwait "$MF" 1
 (cd bin && SRC="$SRC" HSP_MESH_DEV_GLOB="$MF/by-id/*" HSP_MESH_SYS_TTY="$MF/sys" timeout 120 python3 - <<'PY') && ok "Public/#Kanal öffentlich, zufälliger Schlüssel privat (auch „#…“-Namen); Nachricht im privaten Kanal gekennzeichnet, ohne Name/Absender/Text im Protokoll, nicht an Webseite/Beobachtungsliste, nicht in der Sicherung (überschrieben); ohne Dashboard-Passwort ausgeblendet und gesperrt; Schlüssel nur nach Passwort, nie im Protokoll" || bad "private Kanäle"
 import os, re, time, threading, tempfile, sqlite3, hashlib, json
 from pathlib import Path
@@ -7315,7 +7323,7 @@ assert "$('ovAge').hidden = !(d.age > 60);" in js and "In den letzten 3 h keine 
 PY
 
 echo "== 180 Room-Server-Einstellungen: Verhalten/Erweitert aus fester Auswahl, Funkprofil nur mit Passwort und Kontrolle, Position von der Karte (1.8.129)"
-MF=$(mktemp -d); (python3 "$SRC/devtools/mesh_fake.py" "$MF" room > "$MF/o" 2>&1 &); sleep 1
+MF=$(mktemp -d); (python3 "$SRC/devtools/mesh_fake.py" "$MF" room > "$MF/o" 2>&1 &); mfwait "$MF" 1
 (cd bin && SRC="$SRC" HSP_MESH_DEV_GLOB="$MF/by-id/*" HSP_MESH_SYS_TTY="$MF/sys" timeout 120 python3 - <<'PY') && ok "Werte gelesen und vereinheitlicht (0.50 → 0.5), nur Auswahlwerte setzbar, Profil erkannt; Funkwechsel schreibt set radio, startet neu, prüft 10 min den Empfang (hört/taub); Webserver: Funkprofil nur mit Dashboard-Passwort, Karte rundet auf 1/10 km; Dashboard mit Abschnitten, Hinweis zum Advert" || bad "Room-Server-Einstellungen"
 import os, time, threading
 import mesh as M
@@ -7437,7 +7445,7 @@ assert ".mesh-board tr.row-sel td {" in css and "classList.toggle('row-sel', c.c
 PY
 
 echo "== 183 Companion-Einstellungen: Verhalten aus fester Auswahl, Funkprofil mit Kontrolle, Neustart, Position von der Karte (1.8.132)"
-MF=$(mktemp -d); (python3 "$SRC/devtools/mesh_fake.py" "$MF" > "$MF/o" 2>&1 &); sleep 1
+MF=$(mktemp -d); (python3 "$SRC/devtools/mesh_fake.py" "$MF" > "$MF/o" 2>&1 &); mfwait "$MF" 1
 (cd bin && SRC="$SRC" HSP_MESH_DEV_GLOB="$MF/by-id/*" HSP_MESH_SYS_TTY="$MF/sys" timeout 120 python3 - <<'PY') && ok "Selbstauskunft mit Kontakten/Position im Advert/Telemetrie/Mehrfachbestätigung gelesen, eine Einstellung geändert ohne die anderen zu verstellen, nur Auswahlwerte; Funkprofil EU alt erkannt, Wechsel schreibt die Funkwerte (kHz × 1000) und startet neu, Kontrolle wie beim Room-Server; Webserver: Profil nur mit Passwort, Karte gerundet; Dashboard mit Abschnitten" || bad "Companion-Einstellungen"
 import os, time, threading, tempfile
 from pathlib import Path
@@ -9273,7 +9281,7 @@ JS
 echo "== 231 Übersicht: Kachel „Nächste Überflüge“ mit Reiter Dekodierungen (1.8.181)"
 (node - "$SRC/web/app.js" "$SRC/web/index.html" "$SRC/web/i18n.js" <<'JS') && ok "Dashboard: Reiter Dekodierungen (Standard) und Nächste Überflüge, gemerkt, Abfrage nur auf der Übersicht (15 s im Scan, sonst 60 s), Klick öffnet den Treffer, Kachel führt zur passenden Karte" || bad "Übersicht Dekodierungen"
 const fs = require('fs'); const [js, html, i18n] = [2, 3, 4].map(i => fs.readFileSync(process.argv[i], 'utf8'));
-for (const s of ["function ovTabSet(t)", "async function ovDecLoad()", "ovDecTimer = setTimeout(ovDecLoad, passOn ? 8000 : busy ? 15000 : 60000);", "if (curView !== 'overview' || ovTab !== 'dec') return;",
+for (const s of ["function ovTabSet(t)", "async function ovDecLoad()", "ovDecTimer = setTimeout(ovDecLoad, passOn ? 8000 : busy || liveOn ? 15000 : 60000);", "if (curView !== 'overview' || ovTab !== 'dec') return;",
   "tile.dataset.ov = t === 'dec' ? 'scan:scan:panel-scandec' : 'scan:sat';", "localStorage.setItem('ov.passtab', t)", "const pk = e.target.closest('#ovDecList [data-peak]');", "$('scanDecList').innerHTML = scanDecHtml(it);"]) if (!js.includes(s)) throw new Error(s);
 for (const s of ['data-ovtab="dec">Dekodierungen</button>', 'data-ovtab="pass">Nächste Überflüge</button>', 'id="ovDecList"', 'id="ovPassBox"']) if (!html.includes(s)) throw new Error(s);
 if (!i18n.includes("'Dekodierungen': 'Decodes'")) throw new Error('i18n');
@@ -9332,7 +9340,7 @@ if (!css.includes('.node-allprog')) throw new Error('css');
 JS
 
 echo "== 235 Dekodieren während des Überflugs (1.8.185)"
-python3 devtools/sim_pass.py /tmp/hsp_iss.u8 $T0 75 437675000 437550000:sstv:0.3 437800000:tone:0.2 >/dev/null
+[ -s /tmp/hsp_iss.u8 ] || python3 devtools/sim_pass.py /tmp/hsp_iss.u8 $T0 75 437675000 437550000:sstv:0.3 437800000:tone:0.2 >/dev/null   # aus Abschnitt 2 (1.8.196)
 HSP_PASS_LIVE=1 HSP_PASS_LIVE_WAIT=120 python3 bin/sat_pass.py --sats iss_sstv70,iss_rpt --test /tmp/hsp_iss.u8 --start $T0 --until $((T0+75)) >/dev/null
 (cd bin && python3 - <<'PY') && ok "SSTV-Vorschau während des Überflugs im RAM-Ordner (Robot 36, vollständig), Überflug als beendet markiert, keine Ton-Zwischendatei übrig" || bad "SSTV-Vorschau beim Überflug"
 from pathlib import Path
@@ -9362,7 +9370,7 @@ PY
 rm -rf /tmp/hsp_fakemm
 (node - "$SRC/web/app.js" "$SRC/web/index.html" <<'JS') && ok "Dashboard: Überflug oben in „Dekodierungen“ (Vorschaubild, APRS-Pakete), alle 8 s während des Überflugs" || bad "Dashboard Überflug live"
 const fs = require('fs'); const [js, html] = [2, 3].map(i => fs.readFileSync(process.argv[i], 'utf8'));
-for (const s of ["function ovPassLive(L)", "passOn = ovPassLive((await api('/api/sat/live')).live);", "ovDecTimer = setTimeout(ovDecLoad, passOn ? 8000 : busy ? 15000 : 60000);", "/api/sat/live/img?f="]) if (!js.includes(s)) throw new Error(s);
+for (const s of ["function ovPassLive(L)", "passOn = ovPassLive((await api('/api/sat/live')).live);", "ovDecTimer = setTimeout(ovDecLoad, passOn ? 8000 : busy || liveOn ? 15000 : 60000);", "/api/sat/live/img?f="]) if (!js.includes(s)) throw new Error(s);
 if (!html.includes('id="ovPassLive"')) throw new Error('html');
 JS
 
@@ -9714,6 +9722,12 @@ PY
 (node - "$SRC/web/app.js" <<'JS') && ok "Protokoll: Feld „Entfernung“" || bad "Protokoll Entfernung"
 const js = require('fs').readFileSync(process.argv[2], 'utf8');
 if (!js.includes("const KEY_TEXT = { dist: 'Entfernung',")) throw new Error('dist');
+JS
+
+echo "== 246 Übersicht „Dekodierungen“: auch was Live gerade dekodiert (1.8.196)"
+(node - "$SRC/web/app.js" <<'JS') && ok "Live-Dekodierungen (auch Dauerwache) nach Zeit mit den Scan-Dekodierungen gemischt, höchstens 12, Kennzeichen „Live“, Klick führt zu Live, alle 15 s solange Live läuft" || bad "Dekodierungen mit Live"
+const js = require('fs').readFileSync(process.argv[2], 'utf8');
+for (const s of ["api('/api/live/status').catch(() => null)", "const liveDecRow = e =>", "data-ovlive=\"1\" role=\"button\"", ".sort((a, b) => b.ts - a.ts).slice(0, 12)", "passOn ? 8000 : busy || liveOn ? 15000 : 60000", "e.live ? liveDecRow(e.x) : scanDecHtml([e.x])"]) if (!js.includes(s)) throw new Error(s);
 JS
 
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt

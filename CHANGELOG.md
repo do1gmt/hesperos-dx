@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.8.196 – 2026-12-09
+
+- Overview, tile *Decodes*: now also shows what Live decodes (continuous watch too), marked *Live*, mixed with the
+  scan decodes by time (newest 12); refreshed every 15 s while Live runs; a click on a Live line opens Live. Live
+  decodes are kept in memory only, so after Live stops the tile shows the scan decodes again.
+- Self-test about 30 % faster (about 7 instead of 10 minutes here): the diagnostics test no longer waits for
+  `systemctl`/`journalctl` (20 s each) and takes a short write-load sample, the scheduler's waits in the forced-stop
+  test run ten times faster, the simulated MeshCore node is awaited instead of a fixed second, the ISS recording of
+  section 2 is reused. Nothing changed in the program itself.
+- Self-test 246.
+
 ## 1.8.195 – 2026-12-09
 
 - MeshCore answer bot, `!ping` in a channel: if several nodes share the sender's name (for example a re-flashed

@@ -893,6 +893,14 @@
     tile.title = t === 'dec' ? (EN ? 'To Reception → Scan' : 'Zu Empfang → Scan') : (EN ? 'To Reception → Satellites' : 'Zu Empfang → Satelliten');
     if (t === 'dec') ovDecLoad();
   }
+  // eine Live-Dekodierung in der Übersicht (1.8.196): wie im Live-Reiter, mit Kennzeichen „Live“ – Klick führt zu Live
+  const liveDecRow = e => `<div class="live-dec-ev ov-dec-live" data-ovlive="1" role="button" tabindex="0"><small class="muted">${esc(tfmt(new Date(e.t * 1000).toISOString(), { date: 'auto' }))}</small>`
+    + (e.band || e.freq_hz ? ` <span class="badge badge-band px" title="${e.freq_hz ? fmtMHz(e.freq_hz) + ' MHz' : ''}">${esc(e.band || fmtMHz(e.freq_hz) + ' MHz')}</span>` : '')
+    + ` <b class="px">${esc(e.type || '')}</b> <b class="ov-live-tag">Live</b>`
+    + (e.snr != null ? ` <small class="muted">${e.snr > 0 ? '+' : ''}${e.snr} dB</small>` : '')
+    + ` <span class="no-i18n scan-dec-text">${esc(e.text || '')}</span>${e.detail ? ` <small class="muted">${esc(e.detail)}</small>` : ''}`
+    + (e.img ? `<br><img class="live-sstv" src="${esc(e.img)}" alt="SSTV-Bild" loading="lazy">` : '') + '</div>';
+  let liveOn = false;
   async function ovDecLoad() {
     clearTimeout(ovDecTimer); ovDecTimer = null;
     if (curView !== 'overview' || ovTab !== 'dec') return;
@@ -900,16 +908,23 @@
     let passOn = false;
     if (!document.hidden) {
       try { passOn = ovPassLive((await api('/api/sat/live')).live); } catch (e) { /* ältere Version oder nichts */ }
-      let d; try { d = await api('/api/scan/decodes'); } catch (e) { d = null; }
-      if (d) {
-        const it = (d.items || []).slice(0, 12), w = $('ovDecWait');
+      // 1.8.196: dazu, was Live gerade dekodiert (auch Dauerwache) – nach Zeit mit den Scan-Dekodierungen gemischt
+      const [d, lv] = await Promise.all([api('/api/scan/decodes').catch(() => null), api('/api/live/status').catch(() => null)]);
+      liveOn = !!(lv && lv.active);
+      const lev = liveOn && lv.decode ? (lv.decode.events || []) : [];
+      if (d || lev.length) {
+        const it = [...((d && d.items) || []).map(x => ({ x, ts: Date.parse(x.time) || 0 })), ...lev.map(x => ({ x, ts: (x.t || 0) * 1000, live: true }))]
+          .sort((a, b) => b.ts - a.ts).slice(0, 12), w = $('ovDecWait');
         w.hidden = !busy;
         if (busy) w.textContent = EN ? 'Scan running – new decodes appear as soon as a window has been analysed …' : 'Scan läuft – neue Dekodierungen erscheinen, sobald ein Fenster ausgewertet ist …';
-        const sig = it.map(x => x.peak_id + x.type).join(',');
-        if (sig !== ovDecSig) { ovDecSig = sig; $('ovDecList').innerHTML = scanDecHtml(it); }
+        const sig = it.map(e => e.live ? 'L' + e.x.seq : e.x.peak_id + e.x.type).join(',');
+        if (sig !== ovDecSig) {
+          ovDecSig = sig;
+          $('ovDecList').innerHTML = it.length ? it.map(e => e.live ? liveDecRow(e.x) : scanDecHtml([e.x])).join('') : scanDecHtml([]);
+        }
       }
     }
-    ovDecTimer = setTimeout(ovDecLoad, passOn ? 8000 : busy ? 15000 : 60000);
+    ovDecTimer = setTimeout(ovDecLoad, passOn ? 8000 : busy || liveOn ? 15000 : 60000);
   }
   // Satelliten-Überflug (1.8.185): was schon während des Überflugs dekodiert wurde – APRS-Pakete sofort, SSTV als
   // wachsende Vorschau. Steht oben in „Dekodierungen“, bis eine Stunde nach dem Überflug. Rückgabe: läuft gerade.
