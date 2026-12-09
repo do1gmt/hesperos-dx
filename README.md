@@ -164,6 +164,8 @@ shortwave.
   *System* (State · Devices & network · Maintenance · Log) and *Settings*. The last section of every tab is kept in
   the view profile; a link to a card (e.g. from a notice) opens its tab and section.
   If a section has cards in one column only, that column takes the full width.
+  The button with the four corners at the top right (since 1.8.190) switches the whole dashboard to full screen – e.g.
+  for a monitor on the wall; Esc or the button again ends it. It is missing where the browser cannot do it (iPhone Safari).
   Folded cards load nothing from the Pi; a card loads when it is unfolded, and refreshes only while it is open
   (cards that show a summary in their title line load once when their tab opens).
   *Settings* has four sections – *Station*, *Alerts*, *Services & sharing*, *Access & view* – and a search field on

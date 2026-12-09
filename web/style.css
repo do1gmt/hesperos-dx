@@ -1422,3 +1422,7 @@ p.node-telem { background: none; border-left-color: var(--line); padding: .2rem 
 .ovpl-img img { max-width: 100%; max-height: 12rem; display: block; border-radius: 4px; }
 .ovpl-img small { display: block; }
 .ovpl-ev { max-height: 10rem; overflow-y: auto; }
+
+/* Vollbild-Knopf in der Kopfzeile (1.8.190): Symbol „aufziehen“, im Vollbild „zusammenziehen“ */
+#fsBtn .fs-off { display: none; } #fsBtn.fs-active .fs-on { display: none; } #fsBtn.fs-active .fs-off { display: inline; }
+#fsBtn { margin-right: .3rem; }

@@ -6822,6 +6822,19 @@
     tsel.addEventListener('change', e => { T.set(e.target.value); toast('✓ Design: ' + T.label(T.get()) + ' (nur dieser Browser)'); });
     $('themeBtn').addEventListener('click', () => { T.set(T.next()); tsel.value = T.get(); toast('Design: ' + T.label(T.get())); });
   } else { $('themeBtn').hidden = true; }
+  // Vollbild fürs ganze Dashboard (1.8.190) – z. B. für einen Monitor an der Wand. Nur wo der Browser es kann
+  // (iPhone-Safari kennt es nicht: Knopf bleibt weg). Esc oder der Knopf beendet es.
+  (() => {
+    const b = $('fsBtn'), de = document.documentElement;
+    const req = de.requestFullscreen || de.webkitRequestFullscreen, cur = () => document.fullscreenElement || document.webkitFullscreenElement;
+    const exit = document.exitFullscreen || document.webkitExitFullscreen;
+    if (!req || !(document.fullscreenEnabled || document.webkitFullscreenEnabled)) return;
+    b.hidden = false;
+    const upd = () => { const on = !!cur(); b.classList.toggle('fs-active', on); b.setAttribute('aria-pressed', on ? 'true' : 'false');
+      b.title = on ? (EN ? 'Leave full screen (Esc)' : 'Vollbild beenden (Esc)') : (EN ? 'Full screen' : 'Vollbild'); };
+    b.addEventListener('click', () => { try { const r = cur() ? exit.call(document) : req.call(de); if (r && r.catch) r.catch(() => toast(EN ? 'Full screen not possible here' : 'Vollbild hier nicht möglich')); } catch (e) { toast(EN ? 'Full screen not possible here' : 'Vollbild hier nicht möglich'); } });
+    document.addEventListener('fullscreenchange', upd); document.addEventListener('webkitfullscreenchange', upd); upd();
+  })();
 
   // ---------- Start ----------
   (async () => {

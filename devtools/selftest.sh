@@ -9553,5 +9553,14 @@ assert "need=need, progress=PROGRESS, log=log)" in src and "als Datenstrom" in s
 PY
 rm -rf /tmp/hsp_fakerc
 
+echo "== 240 Vollbild-Knopf oben rechts (1.8.190)"
+(node - "$SRC/web/app.js" "$SRC/web/index.html" "$SRC/web/style.css" <<'JS') && ok "Dashboard: Knopf ⛶ neben dem Design-Knopf, schaltet das ganze Dashboard ins Vollbild und zurück, fehlt ohne Vollbild im Browser" || bad "Vollbild-Knopf"
+const fs = require('fs'); const [js, html, css] = [2, 3, 4].map(i => fs.readFileSync(process.argv[i], 'utf8'));
+if (!html.includes('id="fsBtn" hidden')) throw new Error('html');
+for (const s of ["const req = de.requestFullscreen || de.webkitRequestFullscreen", "if (!req || !(document.fullscreenEnabled || document.webkitFullscreenEnabled)) return;", "document.addEventListener('fullscreenchange', upd);"]) if (!js.includes(s)) throw new Error(s);
+if (js.indexOf("Vollbild fürs ganze Dashboard") < js.indexOf("} else { $('themeBtn').hidden = true; }")) throw new Error('liegt im Design-Block');
+if (!css.includes('#fsBtn.fs-active .fs-off')) throw new Error('css');
+JS
+
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

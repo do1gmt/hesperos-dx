@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.8.190 – 2026-12-09
+
+- Full screen button at the top right (next to the design button): the whole dashboard in full screen, e.g. for a
+  monitor on the wall; Esc or the button ends it. Hidden where the browser has no full screen (iPhone Safari).
+- Self-test 240.
+
 ## 1.8.189 – 2026-12-08
 
 - Backup to Nextcloud as a stream, without the temporary file: rclone talks to the same address as ownCloud WebDAV
