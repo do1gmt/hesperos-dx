@@ -9516,7 +9516,7 @@ esac
 exit 0
 SH
 chmod +x /tmp/hsp_fakerc/rclone
-(cd bin && PATH="/tmp/hsp_fakerc:$PATH" timeout 120 python3 - <<'PY') && ok "Nextcloud: erst Datenstrom (als ownCloud, ohne Zwischenspeicher); lehnt der Server ab, sofort mit Zwischenspeicher, Datenstrom 7 Tage gesperrt; andere Arten unverändert" || bad "Nextcloud Datenstrom"
+(cd bin && PATH="/tmp/hsp_fakerc:$PATH" timeout 120 python3 - <<'PY') && ok "Nextcloud: erst Datenstrom (als ownCloud, ohne Zwischenspeicher); lehnt der Server ab, sofort mit Zwischenspeicher und für dieses Ziel dabei bleiben; andere Arten unverändert" || bad "Nextcloud Datenstrom"
 import json, os, tempfile, time
 from pathlib import Path
 import remote as RM
@@ -9542,9 +9542,12 @@ assert size == 5000 and prog["mode"] == "spool" and len(rc) == 2 and "owncloud" 
 st = json.loads(RM.STREAM_STATE.read_text())
 assert st["ok"] is False and "413" in st["error"] and log and "Zwischenspeicher" in log[0], (st, log)
 calls.unlink()
-assert not RM.stream_allowed(t)                         # 7 Tage gesperrt …
-st["time"] = time.time() - 8 * 86400; RM.STREAM_STATE.write_text(json.dumps(st))
-assert RM.stream_allowed(t)                             # … danach neuer Versuch
+assert not RM.stream_allowed(t)                         # 1.8.191: für dieses Ziel dauerhaft Zwischenspeicher …
+st["time"] = time.time() - 30 * 86400; RM.STREAM_STATE.write_text(json.dumps(st))
+assert not RM.stream_allowed(t)
+assert RM.stream_allowed(dict(t, host="anderer"))       # … ein anderes Ziel bekommt wieder einen Versuch
+del st["fp"]; RM.STREAM_STATE.write_text(json.dumps(st))
+assert not RM.stream_allowed(t)                         # alter Merker (1.8.189) ohne Kennung: wie abgelehnt
 assert not RM.stream_allowed({"rtype": "sftp"})
 prog = {}; RM.upload(w, "s.tar.gz", {"rtype": "sftp", "folder": "x", "host": "h", "user": "u"}, progress=prog)
 assert prog["mode"] == "direct" and "owncloud" not in calls.read_text()
@@ -9561,6 +9564,26 @@ for (const s of ["const req = de.requestFullscreen || de.webkitRequestFullscreen
 if (js.indexOf("Vollbild fürs ganze Dashboard") < js.indexOf("} else { $('themeBtn').hidden = true; }")) throw new Error('liegt im Design-Block');
 if (!css.includes('#fsBtn.fs-active .fs-off')) throw new Error('css');
 JS
+
+echo "== 241 Sicherung im eigenen Faden (Wachhund), keine leeren COMMITs beim Auswerten (1.8.191)"
+(cd bin && timeout 60 python3 - <<'PY') && ok "automatische Sicherung läuft neben dem Takt des Zeitplaners (zweiter Aufruf startet keine zweite); Auswerten ohne neue Treffer schreibt nichts" || bad "Sicherung im Faden / leere COMMITs"
+import sqlite3, threading, time
+import health as H, backup as BK, stations as ST
+calls = []
+def slow(log=None):
+    calls.append(1); time.sleep(1.0)
+BK.auto_tick = slow
+t0 = time.time(); H._backup_tick(); H._backup_tick()
+assert time.time() - t0 < 0.5 and H._BK_THREAD[0].is_alive()
+H._BK_THREAD[0].join(3)
+assert calls == [1], calls
+db = sqlite3.connect(":memory:")
+db.execute("CREATE TABLE scan (id INTEGER PRIMARY KEY, time TEXT, band TEXT, antenna TEXT)")
+db.execute("CREATE TABLE peak (id INTEGER PRIMARY KEY, scan_id INT, rf_hz INT, mode TEXT, segment_id INT, recording_path TEXT, snr_db REAL, audio INT)")
+ST.ensure_tables(db); db.commit()
+n0 = db.total_changes
+assert ST.ingest(db) == [] and db.total_changes == n0 and not db.in_transaction
+PY
 
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

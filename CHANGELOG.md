@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.8.191 – 2026-12-09
+
+- Automatic backup in a thread of its own: it ran in the scheduler's loop, and with the upload taking over 5 minutes
+  systemd's watchdog killed the scheduler in the middle of it (9 Dec: scheduler restarted, backup made again).
+- Nextcloud stream: if the server refuses it once, this target stays with the temporary file (before: a new try every
+  7 days, each time making the backup twice). Another target gets a new try. Your server refused it on 9 Dec
+  ("problem writing to the storage on the server side").
+- Evaluating new hits wrote and committed its bookmark every minute even with nothing new – now only when there is
+  something (about 45 SD writes per hour less).
+- Self-test 241.
+
 ## 1.8.190 – 2026-12-09
 
 - Full screen button at the top right (next to the design button): the whole dashboard in full screen, e.g. for a

@@ -730,12 +730,30 @@ def run_all():
         N.log_send_due()
     except Exception:
         pass
-    try:                                                       # automatische Sicherung (System → Sicherung)
-        import backup as BK
-        from applog import log as _log
-        BK.auto_tick(log=_log)
-    except Exception:
-        pass
+    _backup_tick()
+
+
+# Automatische Sicherung in einem eigenen Faden (1.8.191): sie dauert mit Hochladen leicht über 5 Minuten – lief sie
+# im Takt des Zeitplaners mit, meldete der sich so lange nicht bei systemd, und dessen Wachhund (5 min) beendete ihn
+# mitten in der Sicherung (9.12.: Neustart des Zeitplaners, Sicherung lief danach noch einmal).
+_BK_THREAD = [None]
+
+
+def _backup_tick():
+    t = _BK_THREAD[0]
+    if t is not None and t.is_alive():
+        return                                                 # läuft noch
+
+    def run():
+        try:
+            import backup as BK
+            from applog import log as _log
+            BK.auto_tick(log=_log)
+        except Exception:
+            pass
+    import threading
+    _BK_THREAD[0] = threading.Thread(target=run, daemon=True, name="autobackup")
+    _BK_THREAD[0].start()
 
 
 if __name__ == "__main__":

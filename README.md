@@ -665,7 +665,8 @@ always included; ticks add the rest, each with its current size:
 
 Left out on purpose: lock and pending files, the stop after a power cut, afu.tools caches (fetched again) and the
 line-of-sight result (it reveals your exact location). The automatic backup has the same ticks; the former choice
-(*settings / + data / + recordings*) is taken over. The databases are copied consistently even while a scan is
+(*settings / + data / + recordings*) is taken over. The automatic backup runs in a thread of its own (since 1.8.191), so the scheduler keeps reporting to
+systemd's watchdog while it uploads. The databases are copied consistently even while a scan is
 writing. Since 1.8.188 that copy goes into RAM if it needs at most 40 % of the free memory, otherwise onto the backup
 USB stick if it is mounted, and only then onto the SD card as before – the log line of every backup says where.
 **Credentials** (mail password, Telegram/ntfy token, website application password, dashboard password) are
@@ -699,8 +700,8 @@ use* creates the folder, writes a small test file and deletes it again – only 
 connection* repeats this test later. The backup is streamed straight to the server (`rclone rcat`, first as
 `….uploading`, renamed when complete; Nextcloud forbids `.part` names) – nothing is written to the SD card. Nextcloud
 (since 1.8.189) is streamed too: rclone talks to it as ownCloud WebDAV, which needs no size in advance. If the server
-refuses that (some limit a single upload), the same backup is made again right away the old way, and streaming is
-not tried for 7 days (`data/backup_stream.json`; the log says so). The old way: with the Nextcloud setting rclone
+refuses that (some limit a single upload), the same backup is made again right away the old way, and for this target
+it stays that way (since 1.8.191; another target gets a new try – `data/backup_stream.json`; the log says so). The old way: with the Nextcloud setting rclone
 cannot stream to WebDAV without knowing the size and keeps the whole backup in a temporary file first. That file goes onto the
 backup USB stick if there is one (since 1.8.183 also when the target is Server / Cloud: the stick chosen earlier is
 mounted for the backup and unmounted afterwards, unless it was ejected), otherwise onto the SD card (`data/.rclone-spool`, deleted after the

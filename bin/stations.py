@@ -321,8 +321,9 @@ def ingest(db, limit=2000):
         img = REPORTS / f"{Path(rec).stem}_sstv.png" if rec else None
         out.append({"id": pid, "rf_hz": rf, "mode": mode, "segment_id": seg, "time": t, "band": band, "snr_db": snr,
                     "decode": dec, "calls": calls, "image": str(img) if img and img.exists() else None})
-    db.execute("INSERT OR REPLACE INTO meta (k, v) VALUES ('heard_last_peak', ?)", (str(last),))
-    db.commit()
+    if rows:                                   # 1.8.191: nichts Neues – nichts schreiben (vorher jede Minute ein COMMIT)
+        db.execute("INSERT OR REPLACE INTO meta (k, v) VALUES ('heard_last_peak', ?)", (str(last),))
+        db.commit()
     return out
 
 

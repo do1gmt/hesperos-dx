@@ -285,26 +285,36 @@ def parse_stats(line):
 # Nextcloud als Datenstrom (1.8.189): Mit „vendor = nextcloud“ will rclone die Größe vorher wissen und speichert die
 # ganze Sicherung erst zwischen. Als „owncloud“ kann es dieselbe Adresse (/remote.php/dav/files/USER) ohne Größe
 # beschicken (chunked transfer) – laut rclone nimmt Nextcloud das an. Manche Server begrenzen aber einen einzelnen
-# Upload: Scheitert der Datenstrom, folgt sofort ein zweiter Versuch mit Zwischenspeicher wie bisher, und der
-# Datenstrom wird 7 Tage nicht mehr versucht (gemerkt in data/backup_stream.json, ohne Adresse oder Zugangsdaten).
+# Upload: Scheitert der Datenstrom, folgt sofort ein zweiter Versuch mit Zwischenspeicher wie bisher, und für dieses
+# Ziel bleibt es dabei (1.8.191; gemerkt in data/backup_stream.json, ohne Adresse oder Zugangsdaten).
 STREAM_STATE = BASE / "data" / "backup_stream.json"
 STREAM_RETRY_S = 7 * 86400
 
 
+def _target_fp(t):
+    """Kennung des Ziels ohne Adresse im Klartext – ein anderes Ziel bekommt wieder einen Versuch."""
+    import hashlib
+    return hashlib.sha1("|".join(str(t.get(k) or "") for k in ("rtype", "host", "port", "user", "folder")).encode()).hexdigest()[:12]
+
+
 def stream_allowed(t):
+    """1.8.191: Hat ein Server den Datenstrom einmal abgelehnt, bleibt es für dieses Ziel beim Zwischenspeicher – ein
+    neuer Versuch alle 7 Tage hätte jedes Mal die Sicherung doppelt gemacht. Anderes Ziel: neuer Versuch."""
     if t.get("rtype") not in SPOOLING:
         return False
     try:
         st = json.loads(STREAM_STATE.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return True
-    return st.get("ok") is not False or time.time() - float(st.get("time") or 0) > STREAM_RETRY_S
+    if st.get("ok") is not False:
+        return True
+    return bool(st.get("fp")) and st["fp"] != _target_fp(t)
 
 
-def _stream_note(ok, err=""):
+def _stream_note(ok, err="", t=None):
     try:
         tmp = STREAM_STATE.with_suffix(".tmp")
-        tmp.write_text(json.dumps({"ok": ok, "time": time.time(), "error": err[:200]}), encoding="utf-8")
+        tmp.write_text(json.dumps({"ok": ok, "time": time.time(), "error": err[:200], "fp": _target_fp(t or {})}), encoding="utf-8")
         os.replace(tmp, STREAM_STATE)
     except OSError:
         pass
@@ -318,13 +328,13 @@ def upload(write, name, t, timeout=6 * 3600, need=0, progress=None, log=None):
         try:
             progress["mode"] = "stream"
             r = _upload(write, name, t, timeout, need, progress, stream=True)
-            _stream_note(True)
+            _stream_note(True, t=t)
             return r
         except RuntimeError as e:
-            _stream_note(False, str(e))
+            _stream_note(False, str(e), t=t)
             if log:
-                log(f"Sicherung: Nextcloud nimmt den Datenstrom nicht an ({str(e)[:120]}) – noch einmal mit Zwischenspeicher, "
-                    f"Datenstrom erst in 7 Tagen wieder")
+                log(f"Sicherung: Nextcloud nimmt den Datenstrom nicht an ({str(e)[:120]}) – noch einmal mit Zwischenspeicher; "
+                    f"für dieses Ziel ab jetzt immer mit Zwischenspeicher")
             progress.update(phase="pack", out=0, raw_done=0, files_done=0, sent=0, total=0, pct=0)
     progress["mode"] = "spool" if t.get("rtype") in SPOOLING else "direct"
     return _upload(write, name, t, timeout, need, progress, stream=False)
