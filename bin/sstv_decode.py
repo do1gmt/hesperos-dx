@@ -171,10 +171,14 @@ def _find_vis_block(f, rate, start, length):
     return None
 
 
-def find_nvis(f, rate, start=0, chunk_s=60.0):
+def find_nvis(f, rate, start=0, chunk_s=60.0, shift=0.0):
     """Kopf der schmalen Modi (N-VIS) ab Abtastwert start suchen. Rückgabe (vis, bild_beginn, verstimmung) oder None.
     24 Zellen zu 22 ms: 1 = 1900 Hz, 0 = 2100 Hz; die ersten beiden Gruppen stehen fest (101101 010101), die vierte ist
-    010101 XOR Code – so fällt Rauschen sicher heraus. Bitfolge je Gruppe in beiden Richtungen geprüft."""
+    010101 XOR Code – so fällt Rauschen sicher heraus. Bitfolge je Gruppe in beiden Richtungen geprüft.
+    shift (1.8.200): um so viel wurde f schon verschoben (f = Tonhöhe − shift, die Verstimmung der breiten Modi aus
+    den 1200-Hz-Synchrontönen) – hier wieder zurückgerechnet: diese Schätzung gilt für die schmalen Modi nicht
+    (sie haben keinen 1200-Hz-Ton, auf einer Aufnahme nur mit ihnen kommt sie aus dem Rauschen und lag bis über
+    100 Hz daneben); die Verstimmung misst N-VIS selbst. Die zurückgegebene Verstimmung gilt für die Tonhöhe ohne shift."""
     ms = rate / 1000.0
     n = len(f)
     C, cell = int(chunk_s * rate), 22.0 * ms
@@ -182,10 +186,11 @@ def find_nvis(f, rate, start=0, chunk_s=60.0):
     c0 = int(start)
     while c0 < n - int(30 * cell):
         a, b = c0, min(n, c0 + C + int(26 * cell))
-        r = _find_nvis_block(f[a:b], rate, cell, fixed, min(C, n - c0))
+        blk = f[a:b] + shift if shift else f[a:b]
+        r = _find_nvis_block(blk, rate, cell, fixed, min(C, n - c0))
         if r:
             vis, t_end, off = r
-            t0 = _first_sync(f, rate, a + t_end, 1900.0 + off)
+            t0 = _first_sync(f, rate, a + t_end, 1900.0 + off - shift)
             return vis, t0, off
         c0 += C
     return None
@@ -480,12 +485,13 @@ def decode_all(audio, rate, min_lines=0.3, auto_offset=False, headless=False):
     out, pos = [], 0
     while True:
         v = find_vis(f, rate, pos)
-        nv = find_nvis(f, rate, pos)                       # schmale MMSSTV-Modi (1.8.93)
+        nv = find_nvis(f, rate, pos, shift=off)            # schmale MMSSTV-Modi (1.8.93), ohne die Schätzung oben (1.8.200)
         if nv and (not v or nv[1] < v[1]):
             vis, t0, noff = nv
             mode = dict(MODES[vis])
+            adj = noff if keep is not None else noff - off   # eigener enger Filter rechnet ohne, f hier mit Verschiebung
             for k in ("f_sync", "f_black", "f_white"):    # Verstimmung aus den Kopftönen ausgleichen
-                mode[k] += noff
+                mode[k] += adj
         elif v:
             vis, t0 = v
             mode = MODES[vis]
@@ -504,6 +510,8 @@ def decode_all(audio, rate, min_lines=0.3, auto_offset=False, headless=False):
         if complete >= min_lines:
             out.append(dict(mode=mode["name"], image=img, sync=round(sync, 2),
                             complete=round(complete, 2), start_s=round(t0 / rate, 1)))
+            if mode.get("narrow"):                         # schmal: die Verstimmung aus dem N-VIS (1.8.200)
+                out[-1]["offset_hz"] = round(noff)
         T = sum(d for _, d in mode["segs"]) * rate / 1000.0
         pos = int(t0 + T * complete * mode["height"] / mode.get("lines_per", 1)) + 1
     if headless:
@@ -513,7 +521,7 @@ def decode_all(audio, rate, min_lines=0.3, auto_offset=False, headless=False):
             if h and h["complete"] >= 0.15:
                 out.insert(0, h)
     for o in out:
-        o["offset_hz"] = round(off)
+        o.setdefault("offset_hz", round(off))
     return out
 
 

@@ -4920,13 +4920,16 @@
   // ein Klick speicherte das leere Formular über die echten Einstellungen). Gespeichert wird erst, wenn er gefüllt
   // ist, und nur das geänderte Feld.
   let meshBotReady = false;
+  // 1.8.200: auf „Direktnachrichten und gewählte Kanäle“ umgestellt, aber noch kein Kanal angekreuzt – bis dahin
+  // nichts gespeichert; die Auswahl bleibt trotzdem stehen (vorher sprang sie beim nächsten Auffrischen zurück)
+  let meshBotPending = null;
   function renderMeshBot(st) {
     const c = settings && settings.mesh_bot;
     if (!c) return;                                    // Einstellungen noch nicht da: nichts zeigen, nichts speichern
     const linked = !!(st && st.state === 'connected');
     $('meshBotNoNode').hidden = linked || !st;
     if (document.activeElement && document.activeElement.closest && document.activeElement.closest('#meshBotBox') && meshBotReady) return;
-    $('meshBotOn').checked = !!c.enabled; $('meshBotBare').checked = !!c.bare; $('meshBotCap').value = String(c.cap || 20); $('meshBotWhere').value = c.where || 'dm'; $('meshBotLang').value = c.lang || 'auto';
+    $('meshBotOn').checked = !!c.enabled; $('meshBotBare').checked = !!c.bare; $('meshBotCap').value = String(c.cap || 20); $('meshBotWhere').value = meshBotPending || c.where || 'dm'; $('meshBotLang').value = c.lang || 'auto';
     // Kanäle des Nodes zum Ankreuzen (1.8.112: mehrere), Public nie; die gespeicherten bleiben auch ohne Node stehen
     const isPub = n => String(n || '').replace(/^#/, '').trim().toLowerCase() === 'public';
     const chans = Object.values((linked && st.channels) || {}).filter(n => n && !isPub(n));
@@ -4962,8 +4965,12 @@
       body = $('meshBotWhere').value === 'dm_channel' ? { where: 'dm_channel', channels: ticked('[data-mbch]').map(x => x.dataset.mbch) } : { where: 'dm' };
     else if (ds.mbc != null) body = { commands: ticked('[data-mbc]').map(x => x.dataset.mbc) };
     else return;
-    if (body.where === 'dm_channel' && !body.channels.length) { note($('meshBotNote'), EN ? 'Error: tick at least one channel' : 'Fehler: mindestens einen Kanal ankreuzen', true); return; }
-    try { const d = await post('/api/mesh/bot', body); settings.mesh_bot = d.mesh_bot; meshBotLive(d); note($('meshBotNote'), EN ? '✓ saved' : '✓ gespeichert');
+    if (body.where === 'dm_channel' && !body.channels.length) {       // Zwischenschritt, kein Fehler (1.8.200)
+      meshBotPending = 'dm_channel';
+      note($('meshBotNote'), EN ? 'Now tick at least one channel – it is saved with the first tick.' : 'Jetzt mindestens einen Kanal ankreuzen – gespeichert wird mit dem ersten Haken.');
+      return;
+    }
+    try { const d = await post('/api/mesh/bot', body); settings.mesh_bot = d.mesh_bot; if ('where' in body) meshBotPending = null; meshBotLive(d); note($('meshBotNote'), EN ? '✓ saved' : '✓ gespeichert');
           meshBotSum(d.mesh_bot); }
     catch (err) { note($('meshBotNote'), 'Fehler: ' + err.message, true); }
   }

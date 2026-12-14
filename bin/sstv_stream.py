@@ -172,7 +172,7 @@ class SstvStream:
         res = None
         if complete >= MIN_LINES:
             res = dict(mode=mode["name"], image=img, sync=round(sync, 2), complete=round(complete, 2),
-                       offset_hz=round(off), start_abs=int(t0), final=final)
+                       offset_hz=round(im["noff"] if im["narrow"] else off), start_abs=int(t0), final=final)
             im["last"] = res
         if final:
             self.search = max(self.search, im["end_abs"])

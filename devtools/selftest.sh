@@ -9974,5 +9974,72 @@ src_ld = open("live_decode.py", encoding="utf-8").read()
 assert "SS.SstvStream(RATE)" in src_ld and "SD.decode_all(a, RATE" not in src_ld and 'self._sstv_img[0] != im["start_abs"]' in src_ld
 PY
 
+echo "== 251 Antwortbot: Kanäle ankreuzen ohne Fehlermeldung; schmale SSTV-Modi ohne falsche Verstimmung aus dem Rauschen (1.8.200)"
+if command -v node >/dev/null && node -e "require('jsdom')" 2>/dev/null; then
+    node - "$SRC/web/app.js" "$SRC/web/index.html" <<'JS' && ok "Umstellen auf „gewählte Kanäle“ ohne Haken: Hinweis statt Fehler, nichts gespeichert, Auswahl springt beim Auffrischen nicht zurück; erster Haken speichert Ort und Kanal; zurück auf „nur DMs“ geht weiter (jsdom)" || bad "Antwortbot Kanal-Hinweis"
+const { JSDOM } = require('jsdom'); const fs = require('fs');
+const src = fs.readFileSync(process.argv[2], 'utf8'), html = fs.readFileSync(process.argv[3], 'utf8');
+const a = src.indexOf('  // ---------- Antwortbot (1.8.100)'), b = src.indexOf('  // Testbetrieb und gesperrte Absender (1.8.152)');
+const h0 = html.indexOf('<section class="mesh-setup mesh-sec" id="meshBotBox">'), h1 = html.indexOf('</section>', h0);
+const dom = new JSDOM('<body>' + html.slice(h0, h1 + 10) + '<button id="elsewhere"></button></body>', { runScripts: 'outside-only', url: 'http://x/' });
+const w = dom.window, doc = w.document, sent = [];
+w.eval(`var EN = false, settings = null; const $ = id => document.getElementById(id); const esc = s => String(s);
+  const note = (el, t, bad) => { el.textContent = t; el.dataset.bad = bad ? '1' : ''; };
+  const meshBotLive = () => {}; let SENT; const post = async (u, body) => { SENT.push(body); return { mesh_bot: Object.assign({}, settings.mesh_bot, body) }; };
+  ${src.slice(a, b)}
+  window.T = { renderMeshBot, set: s => { settings = s; }, sent: x => { SENT = x; } };`);
+w.T.sent(sent);
+const fire = el => el.dispatchEvent(new w.Event('change', { bubbles: true }));
+const tick = () => new Promise(r => setTimeout(r, 0));
+const t = (c, m) => { if (!c) { console.log('FEHLER: ' + m); process.exitCode = 1; } };
+const st = { state: 'connected', channels: { 0: 'Public', 1: '#ping', 2: '#hesperosdx' } };
+(async () => {
+  w.T.set({ mesh_bot: { enabled: true, where: 'dm', channels: [], commands: ['ping'], cap: 10, lang: 'auto', bare: false } });
+  w.T.renderMeshBot(st);
+  t(doc.getElementById('meshBotChanWrap').hidden, 'Liste bei „nur DMs“ sichtbar');
+  const wh = doc.getElementById('meshBotWhere'); wh.value = 'dm_channel'; fire(wh); await tick();
+  const n = doc.getElementById('meshBotNote');
+  t(sent.length === 0 && n.dataset.bad === '' && n.textContent.includes('mit dem ersten Haken'), 'Hinweis/gespeichert: ' + n.textContent + JSON.stringify(sent));
+  doc.getElementById('elsewhere').focus(); w.T.renderMeshBot(st);                       // Auffrischen, Fokus woanders
+  t(wh.value === 'dm_channel' && !doc.getElementById('meshBotChanWrap').hidden, 'Auswahl zurückgesprungen');
+  const p = doc.querySelector('[data-mbch="#ping"]'); p.checked = true; fire(p); await tick();
+  t(JSON.stringify(sent[0]) === '{"where":"dm_channel","channels":["#ping"]}', 'gespeichert: ' + JSON.stringify(sent));
+  doc.getElementById('elsewhere').focus(); w.T.renderMeshBot(st);
+  t(wh.value === 'dm_channel' && doc.querySelector('[data-mbch="#ping"]').checked, 'nach dem Speichern');
+  wh.value = 'dm'; fire(wh); await tick();
+  t(JSON.stringify(sent[1]) === '{"where":"dm"}', 'zurück: ' + JSON.stringify(sent[1]));
+  doc.getElementById('elsewhere').focus(); w.T.renderMeshBot(st);
+  t(wh.value === 'dm' && doc.getElementById('meshBotChanWrap').hidden, 'nur DMs bleibt');
+})();
+JS
+else
+    bad "Antwortbot Kanal-Hinweis (jsdom fehlt)"
+fi
+(cd bin && timeout 300 python3 - "$SRC" <<'PY') && ok "Aufnahme mit 20 s Rauschen davor und danach (wie im Scan): MP73-N/MP110-N/MC110-N/MP140-N erkannt und nah am Original, Verstimmung aus dem N-VIS gemeldet; breite Modi unverändert verstimmt erkannt; Live-SSTV gleich" || bad "SSTV schmal mit Rauschen"
+import sys, warnings
+from pathlib import Path
+warnings.simplefilter("ignore")
+src = Path(sys.argv[1]); sys.path.insert(0, str(src / "devtools"))
+import numpy as np
+import narrow_sstv as N, pd_sstv as P, sstv_decode as SD, sstv_stream as SS
+R = 24000
+rng = np.random.default_rng(11)
+for name, off in (("MP73-N", 0), ("MP110-N", -25), ("MC110-N", 20), ("MP140-N", 35)):
+    a, truth = N.encode(name, offset=off, noise=0.0)
+    a = np.concatenate([np.zeros(20 * R), a, np.zeros(20 * R)]).astype(np.float32)
+    a += rng.normal(0, 0.08, len(a)).astype(np.float32)          # wie eine Scan-Aufnahme: viel Rauschen drumherum
+    r = SD.decode_all(a, R, min_lines=0.2, auto_offset=True, headless=True)       # so ruft sstv_watch auf
+    assert [x["mode"] for x in r] == [name], (name, [x["mode"] for x in r])
+    err = float(np.abs(r[0]["image"].astype(float) - truth).mean())
+    assert err < 12 and abs(r[0]["offset_hz"] - off) <= 15, (name, err, r[0]["offset_hz"])
+    st = SS.SstvStream(R); got = []
+    for p in range(0, len(a), 15 * R):
+        got += st.feed(a[p:p + 15 * R])
+    assert got and got[-1]["mode"] == name and abs(got[-1]["offset_hz"] - off) <= 15, (name, [(g["mode"], g["offset_hz"]) for g in got])
+a, img = P.encode("PD 90", offset=60, noise=0.08)
+r = SD.decode_all(a, R, min_lines=0.2, auto_offset=True)
+assert [x["mode"] for x in r] == ["PD 90"] and 50 <= r[0]["offset_hz"] <= 70 and float(np.abs(r[0]["image"].astype(float) - img).mean()) < 10, [(x["mode"], x["offset_hz"]) for x in r]
+PY
+
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

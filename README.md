@@ -107,7 +107,9 @@ shortwave.
   and SSTV CubeSats (UmKA-1, VIZARD-meteo, Lobachevsky, QMR-KWT-2, SONATE-2, …).
 - SSTV decoder: Robot 36/72, Martin 1/2, Scottie 1/2/DX, PD 90–290 and the narrow MMSSTV modes MP73-N, MP110-N,
   MP140-N, MC110-N, MC140-N, MC180-N (video 2044–2300 Hz, sync 1900 Hz, N-VIS header; a mistuned station is
-  corrected from the header tones, the picture is read through a narrow 1800–2400 Hz filter). 30 m gets the
+  corrected from the header tones, the picture is read through a narrow 1800–2400 Hz filter; since 1.8.200 the
+  detuning estimate of the wide modes – from their 1200 Hz sync, which the narrow modes do not have – is no longer
+  applied to them: on a noisy scan recording it came from the noise and spoiled or hid narrow pictures). 30 m gets the
   segment *SSTV 10.132 (narrow)* – only the narrow modes are allowed there – recorded for 150 s so MP140-N fits;
   existing band plans get it with the update.
 - SSTV events: when the ISS and other satellites send pictures – read once a day from the Libre Space forum and
@@ -977,7 +979,8 @@ on the companion node (else a room server, else the locator) as great-circle dis
 several share the name, and *km ? (no advert from you)* when no advert under that name was heard; the reason is in the log), and gives
 the time received in the Pi's local time. It answers
 direct messages only, or in addition in channels you tick (up to 8; the answer always goes into the channel where
-it was asked). Public is never offered and never answered – everyone reads there. Answers are in
+it was asked; since 1.8.200 switching to *direct messages and chosen channels* without a channel ticked shows a hint
+instead of an error and keeps the choice until the first tick, which saves both). Public is never offered and never answered – everyone reads there. Answers are in
 the language chosen under *Language of the answers* (like the dashboard, German or English) with times in UTC. Limits (since 1.8.152): at most 5 answers per sender and command per hour (at least a minute
 apart) and 10/20/30/60 answers per hour overall (*Answers per hour*, default 20); *Test mode 1 h* lifts both for an
 hour and switches back by itself. Anyone asking over their limit three times within 10 minutes is blocked – 1 h,

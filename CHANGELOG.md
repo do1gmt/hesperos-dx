@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.8.200 – 2026-12-14
+
+- MeshCore, *Answer bot*: switching *Where to answer* to *direct messages and chosen channels* without a channel ticked
+  showed a red error, and the next refresh switched the choice back to *direct messages only* and hid the channel list.
+  Now a hint says to tick at least one channel – it is saved with the first tick, together with the choice – and the
+  choice stays until then.
+- SSTV, narrow MMSSTV modes (MP73-N, MP110-N, MP140-N, MC110-N …) in scans and the satellite preview: the detuning
+  estimate of the wide modes (from their 1200 Hz sync tones) was also applied to the narrow modes, which have no such
+  tone – on a recording with much noise around the picture it came from the noise (up to 118 Hz off) and spoiled the
+  picture or hid it entirely (MP73-N was not found at all). Now the narrow modes take only the detuning measured from
+  their own N-VIS header, and the picture details on the website show that value. Measured with 20 s of noise before
+  and after: mean pixel error 6–9 instead of 19–100. Wide modes are unchanged.
+- Self-test 251.
+
 ## 1.8.199 – 2026-12-14
 
 - SSTV in Live is decoded continuously: every 15 s only the new audio is turned into tone frequencies, the picture
