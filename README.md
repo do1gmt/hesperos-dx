@@ -972,7 +972,11 @@ search; click again or ✕ to close; it stays open while the list refreshes with
 / `!test` (a signal report: SNR and RSSI as the Pi heard it, hops with the names of the repeaters in between, the Pi's
 locator from *Settings → Station* (6 characters) and the distance if the sender's node announces a position, flood
 or direct route, time in transit (only if plausible: at most 5 s per hop and 5 s direct – more means one of the clocks is wrong, so it is left out) and time received – e.g. `pong DL1ABC · SNR +6,5 dB · RSSI -98 dBm · 2 Sprünge über
-Rpt Hesselberg>KATIT R3 · Flood · 3 s unterwegs · empfangen 21:40z`), `!status` (what Hesperos is doing, how many hops the request took, next scan and pass), `!sat` /
+Rpt Hesselberg>KATIT R3 · Flood · 3 s unterwegs · empfangen 21:40z`), `!status` (since 1.8.202 what the Pi is doing right now – Live or continuous watch with frequency, mode and decoder,
+the scan with band and progress, or the pass with satellite and end –, what came of it today (SSTV pictures, scan hits,
+callsigns heard), the next scan (unless scans are paused), the next pass, the Pi's temperature and the hops of the
+request; whole parts are dropped from the end if the 150 bytes are not enough, e.g. `Dauerwache 14,230 USB, SSTV ·
+heute 3 Bilder, 12 Treffer, 41 Rufz. · Überflug ISS 15:12z 54° · Pi 51°C`), `!sat` /
 `!pass` (next 3 passes), `!wetter` / `!wx` (radio weather from afu.tools, if switched on: SFI, Kp, A, MUF, foF2, the band span heard in the last hour, good bands), `!dx` (DX stations heard
 in the last 24 h, `*` = new for the logbook) and `help` / `hilfe` / `info` / `?` (with or without `!`): one short
 message with the locator, the radio data (frequency in MHz, SF, bandwidth, CR, TX power), the commands and what

@@ -1655,15 +1655,77 @@ def mesh_notice(kind, port):
 _mesh_alert_seen = {}
 
 
-def _bot_status():
+def _bot_status(now=None):
+    """Für !status (1.8.202: was der Pi gerade treibt, nicht nur der nächste Scan und Überflug): Tätigkeit mit
+    Einzelheiten (Live/Dauerwache mit Frequenz, Betriebsart und Dekoder; Scan mit Band und Fortschritt; Überflug mit
+    Satellit und Ende), was heute dabei herauskam, nächster Scan, Temperatur. Jeder Teil einzeln – fehlt einer, bleibt
+    er einfach weg."""
+    now = now or time.time()
     act = {3: "sat", 2: "live", 1: "scan", 0: "idle"}.get(SYSMON.activity(), "idle")
-    nxt = None
+    out = {"activity": act, "next_scan": None}
+    st = {}
     try:
-        n = load_status().get("next_scan_at")
-        nxt = datetime.fromisoformat(n).timestamp() if n else None
+        st = load_status()
+        n = st.get("next_scan_at")
+        out["next_scan"] = datetime.fromisoformat(n).timestamp() if n else None
     except Exception:
         pass
-    return {"activity": act, "next_scan": nxt}
+    try:
+        lv = _live
+        if lv is not None and getattr(lv, "running", False):
+            dec = getattr(getattr(lv, "dec", None), "active", None)
+            out["live"] = {"freq_hz": int(getattr(lv, "active_hz", 0) or lv.freq_hz), "mode": lv.mode,
+                           "watch": bool(getattr(lv, "keep_alive", False)), "decoder": dec or None}
+    except Exception:
+        pass
+    if act == "scan":
+        m = re.match(r"^(.+?) scannt (\d+)/(\d+)$", str(st.get("message") or ""))
+        out["scan"] = {"phase": st.get("phase"), **({"band": m.group(1), "done": int(m.group(2)), "total": int(m.group(3))} if m else {})}
+    if act == "sat":
+        try:                                             # laufender Überflug: Name aus dem Status, Ende und Kanäle aus dem Plan
+            import satellites as SAT
+            m = re.match(r"^Satellit (.+?):", str(st.get("message") or ""))
+            name = m.group(1) if m else None
+            ps = [x for x in sat_passes().get("passes", []) if x.get("aos", 0) - 120 <= now < x.get("los", 0) + 60]
+            cur = (next((x for x in ps if (x.get("result") or {}).get("state") == "running"), None)
+                   or next((x for x in ps if name and x.get("name") and x["name"] in name), None)
+                   or next((x for x in ps if x.get("status") not in ("skipped", "joined")), None) or {})
+            ch = [SAT.BY_ID[c] for c in cur.get("channels") or [] if c in SAT.BY_ID]
+            name = name or cur.get("name")
+            out["pass"] = {"name": re.sub(r" \([^)]*\)", "", name) if name else None, "los": cur.get("los"),
+                           "decoder": "SSTV" if any(c.get("sstv") for c in ch) else "APRS" if any(c.get("aprs") for c in ch) else None}
+        except Exception:
+            pass
+    try:                                                 # heute (Ortszeit des Pi) – Scan, Überflüge und Live zusammen
+        lt = time.localtime(now)
+        t0 = time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday, 0, 0, 0, 0, 0, -1))
+        since = datetime.fromtimestamp(t0, timezone.utc).isoformat(timespec="seconds")
+        db = db_connect()
+        try:
+            ST.ensure_tables(db)
+            calls = db.execute("SELECT COUNT(DISTINCT call) FROM heard WHERE time >= ?", (since,)).fetchone()[0]
+            hits, sstv = db.execute("""SELECT SUM(s.band != 'Satelliten'), SUM(p.mode = 'sstv') FROM peak p
+                                       JOIN scan s ON s.id = p.scan_id WHERE s.time >= ?""", (since,)).fetchone()
+        finally:
+            db.close()
+        import calendar
+        import liveimages as LI                          # Live-SSTV-Bilder (keine Treffer in der Datenbank): Name mit UTC-Zeit
+        live_sstv = 0
+        for f in LI.REPORTS.glob("live_sstv_*.png"):
+            mm = LI.NAME_RE.match(f.name)
+            try:
+                if mm and calendar.timegm(time.strptime(mm.group(2) + mm.group(3), "%Y%m%d%H%M%S")) >= t0:
+                    live_sstv += 1
+            except ValueError:
+                pass
+        out["today"] = {"calls": int(calls or 0), "hits": int(hits or 0), "sstv": int(sstv or 0) + live_sstv}
+    except Exception:
+        pass
+    try:
+        out["temp_c"] = SYSMON.cpu_temp()
+    except Exception:
+        pass
+    return out
 
 
 def _bot_dx(n):

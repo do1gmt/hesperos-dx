@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.8.202 – 2026-12-14
+
+- MeshCore, *Answer bot*, `!status`: the answer said little more than the next scan and the next satellite pass. Now
+  it tells what the Pi is doing right now – Live or continuous watch with frequency, mode and running decoder
+  (`Dauerwache 14,230 USB, SSTV`), the scan with band and tuning step (`Scan 2m (3/18)`, later `Scan: Auswertung`),
+  or the pass being recorded with satellite, end and SSTV channel (`Überflug ISS bis 14:31z, SSTV`), otherwise
+  `Bereit` –, what came of it today since local midnight (SSTV pictures from scans, passes and Live, scan hits
+  without passes, different callsigns heard; zeros are left out), the next scan (only while neither a scan nor Live
+  is running), the next pass and the Pi's temperature; the hops of the request come last. When idle, what comes next
+  is listed before today's numbers. If the 150 bytes of a message are not enough (in channels minus the node name),
+  whole parts are dropped from the end instead of cutting the last one in half. English answers likewise. Telegram
+  is unchanged.
+- Self-test 253.
+
 ## 1.8.201 – 2026-12-14
 
 - Memory limits of the services now really apply on Raspberry Pi OS: the firmware switches the kernel's memory control

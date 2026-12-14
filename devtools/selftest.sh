@@ -6286,9 +6286,9 @@ pkt = bytes([0x01 | (2 << 2), 0x02, 0xA1, 0xB2]) + b"payload"                   
 assert ME.parse_header(pkt) == {"route": "flood", "path": ["a1", "b2"]}
 ME._RXTXT.clear(); ME._RXTXT.append(dict(ME.parse_header(pkt), t=time.time(), pt=2, snr=6.5, rssi=-98))
 assert ME.rx_meta("dm") == {"snr": 6.5, "rssi": -98, "route": "flood", "hops": 2, "path": ["a1", "b2"]} and ME.rx_meta("chan") is None
-assert a("status").startswith("Scan läuft · ") and " · nächster Scan " in a("status") and "Überflug ISS" in a("status") and "Hesperos" not in a("status")
+assert a("status") == "Scan läuft · Überflug ISS " + MB._hm(now + 900) + " 54° · 2 Hops", a("status")   # 1.8.202: während des Scans kein „nächster Scan“, Sprünge zuletzt
 assert MB.hops_text(dict(dm, rx={"hops": 2})) == "2 Hops" and MB.hops_text(dict(dm, rx={"hops": 0})) == "direkt" and MB.hops_text({}) == ""
-assert MB.answer("status", dict(dm, rx={"hops": 3}), c, P).startswith("Scan läuft · 3 Hops · nächster Scan")
+assert MB.answer("status", dict(dm, rx={"hops": 3}), c, P) == a("status").replace("2 Hops", "3 Hops")
 assert a("sat").count("°") == 3 and a("sat").startswith("ISS ")
 assert a("wx") == "SFI 152 · Kp 2 · A 8 · MUF 14,2 MHz · gut: 20m", a("wx")
 assert "MUF 14.2 MHz · good: 20m" in a("wx", en=True)
@@ -10118,6 +10118,112 @@ js = open(src + "/web/app.js", encoding="utf-8").read()
 assert "'Speichergrenzen der Dienste'" in js and "if (ml.ignored) warn.push(" in js and "ml.pending ? (EN ? 'after restart' : 'nach Neustart')" in js
 w = open(src + "/bin/webapp.py", encoding="utf-8").read(); assert 'st["memlimit"]' in w
 dg = open(src + "/bin/diag.py", encoding="utf-8").read(); assert 'add("memcg.json"' in dg
+PY
+
+echo "== 253 MeshCore-Bot !status: was der Pi gerade treibt, heute, als Nächstes, Temperatur (1.8.202)"
+(cd bin && timeout 120 python3 - <<'PY') && ok "Antwort je Tätigkeit (Dauerwache/Live mit Frequenz, Betriebsart, Dekoder; Scan mit Band und Schritt oder Auswertung; Überflug mit Ende und SSTV; Bereit), Nullwerte fehlen, Einzahl, in Ruhe das Kommende zuerst, Sprünge zuletzt, Englisch; zu lang: ganze Teile fallen hinten weg" || bad "Bot !status Antwort"
+import time, meshbot as MB
+now = time.time()
+ps = [{"name": "ISS", "aos": now + 900, "max_el": 54.2}, {"name": "SO-50", "aos": now + 3000, "max_el": 21}]
+def st(s, en=False, msg=None, passes=ps):
+    return MB.status_text(msg or {}, {"status": lambda: s, "passes": lambda n: passes[:n]}, en=en, now=now)
+today = {"sstv": 3, "hits": 12, "calls": 41}
+iss = "Überflug ISS " + MB._hm(now + 900) + " 54°"
+w = {"activity": "live", "live": {"freq_hz": 14230000, "mode": "usb", "watch": True, "decoder": "sstv"}, "today": today, "temp_c": 51.4,
+     "next_scan": now + 600}
+assert st(w) == "Dauerwache 14,230 USB, SSTV · heute 3 Bilder, 12 Treffer, 41 Rufz. · " + iss + " · Pi 51°C", st(w)
+assert st(w, en=True) == "continuous watch 14.230 USB, SSTV · today 3 pictures, 12 hits, 41 calls · pass ISS " + MB._hm(now + 900) + " 54° · Pi 51°C", st(w, en=True)
+lv = dict(w, live={"freq_hz": 439987500, "mode": "nfm", "watch": False, "decoder": None}, today={"sstv": 1, "hits": 0, "calls": 1})
+assert st(lv) == "Live 439,9875 NFM · heute 1 Bild, 1 Rufz. · " + iss + " · Pi 51°C", st(lv)
+assert st(dict(w, live={"freq_hz": 7074000, "mode": "usb", "watch": False, "decoder": "ft8"}, today={})).startswith("Live 7,074 USB, FT8 · Überflug ISS")
+assert st({"activity": "live"}, passes=[]) == "Live-Empfang"
+sc = {"activity": "scan", "scan": {"phase": "scan", "band": "2m", "done": 3, "total": 18}, "today": {"hits": 12, "calls": 41},
+      "next_scan": now + 600, "temp_c": 50.6}
+assert st(sc) == "Scan 2m (3/18) · heute 12 Treffer, 41 Rufz. · " + iss + " · Pi 51°C", st(sc)
+assert st(dict(sc, scan={"phase": "scan", "band": "Scan", "done": 1, "total": 9})).startswith("Scan (1/9) · ")
+assert st(dict(sc, scan={"phase": "decode"})).startswith("Scan: Auswertung · ") and st(dict(sc, scan={"phase": "prepare"})).startswith("Scan läuft · ")
+sat = {"activity": "sat", "pass": {"name": "ISS", "los": now + 400, "decoder": "SSTV"}, "today": {"sstv": 2}, "next_scan": now + 1800, "temp_c": 51}
+assert st(sat, passes=ps[1:]) == ("Überflug ISS bis " + MB._hm(now + 400) + ", SSTV · heute 2 Bilder · nächster Scan " + MB._hm(now + 1800)
+                                  + " · Überflug SO-50 " + MB._hm(now + 3000) + " 21° · Pi 51°C"), st(sat, passes=ps[1:])
+assert st({"activity": "sat", "pass": {"name": "NOAA 19"}}, passes=[]) == "Überflug NOAA 19"
+idle = {"activity": "idle", "today": {"hits": 12}, "next_scan": now + 600, "temp_c": 51}
+assert st(idle) == "Bereit · nächster Scan " + MB._hm(now + 600) + " · " + iss + " · heute 12 Treffer · Pi 51°C", st(idle)
+assert st(dict(idle, next_scan=now - 3600), passes=[]) == "Bereit · heute 12 Treffer · Pi 51°C"   # veraltet: weglassen
+assert st({"activity": "idle"}, passes=[]) == "Bereit" and st({"activity": "idle"}, en=True, passes=[]) == "Ready"
+assert st(idle, msg={"rx": {"hops": 2}}).endswith(" · Pi 51°C · 2 Hops")
+assert st({"activity": "idle", "today": {"sstv": 0, "hits": 0, "calls": 0}}, passes=[]) == "Bereit"
+# zu lang (Kanal: 150 Byte minus Name): ganze Teile fallen hinten weg, die Tätigkeit bleibt
+long = dict(w, today={"sstv": 123, "hits": 4567, "calls": 890}, temp_c=51)
+full = st(long, msg={"rx": {"hops": 3}}, passes=[{"name": "PO-101 (Diwata-2)", "aos": now + 900, "max_el": 12}])
+lim = 150 - len("Hesperos-Tom") - 2
+f = MB.fit(full, lim)
+assert len(full.encode()) > lim and len(f.encode()) <= lim and full.startswith(f + " · ") and "…" not in f and f.startswith("Dauerwache 14,230 USB, SSTV · heute"), (full, f)
+assert MB.fit("a" * 200 + " · b", 150).endswith("…") and len(MB.fit("a" * 200 + " · b", 150).encode()) <= 150   # erster Teil allein zu lang
+assert MB.fit("eins zwei drei", 150) == "eins zwei drei"
+assert MB.answer("status", {}, MB.cfg({}), {"status": lambda: idle, "passes": lambda n: []}).startswith("Bereit · nächster Scan ")
+PY
+(cd bin && timeout 120 python3 - <<'PY') && ok "Webserver liefert dem Bot: Live/Dauerwache mit Frequenz, Betriebsart, Dekoder; Scan mit Band und Schritt aus dem Status; laufender Überflug mit Ende und SSTV-Kanal (Name ohne Klammerzusatz); heute seit Mitternacht: Treffer ohne Überflüge, SSTV aus Scan, Überflug und Live, verschiedene Rufzeichen; Temperatur" || bad "Bot !status Daten"
+import time
+from datetime import datetime, timezone
+import webapp as W, liveimages as LI, stations as ST
+now = time.time()
+W.SYSMON.cpu_temp = lambda: 51.4
+W.load_status = lambda: {"phase": "scan", "message": "40m scannt 3/18", "next_scan_at": None}
+W.SYSMON.activity = lambda: 1
+b = W._bot_status()
+assert b["activity"] == "scan" and b["scan"] == {"phase": "scan", "band": "40m", "done": 3, "total": 18} and b["temp_c"] == 51.4 and "live" not in b, b
+W.load_status = lambda: {"phase": "decode", "message": "Bekannte Signale werden dekodiert"}
+assert W._bot_status()["scan"] == {"phase": "decode"}
+class Dec: active = "sstv"
+class Lv: running, freq_hz, active_hz, mode, keep_alive, dec = True, 14230000, 14230000, "usb", True, Dec()
+W._live = Lv(); W.SYSMON.activity = lambda: 2
+assert W._bot_status()["live"] == {"freq_hz": 14230000, "mode": "usb", "watch": True, "decoder": "sstv"}
+Lv.running = False
+assert "live" not in W._bot_status()
+W._live = None
+W.SYSMON.activity = lambda: 3
+W.load_status = lambda: {"phase": "satellite", "message": "Satellit PO-101 (Diwata-2): Aufnahme 145.900 MHz, Elevation PO-101 30° (900 km)"}
+W.sat_passes = lambda: {"passes": [{"name": "ISS", "aos": now - 100, "los": now + 400, "channels": ["iss"], "status": "skipped"},
+                                   {"name": "PO-101 (Diwata-2)", "aos": now - 100, "los": now + 300, "channels": [], "result": {"state": "running"}}]}
+assert W._bot_status()["pass"] == {"name": "PO-101", "los": now + 300, "decoder": None}, W._bot_status()["pass"]
+W.load_status = lambda: {"phase": "satellite", "message": "Satellit ISS: Aufnahme 145.800 MHz"}
+W.sat_passes = lambda: {"passes": [{"name": "ISS", "aos": now - 100, "los": now + 400, "channels": ["iss"]}]}
+assert W._bot_status()["pass"] == {"name": "ISS", "los": now + 400, "decoder": "SSTV"}
+# heute: Differenz zu vorher (andere Abschnitte haben schon Treffer angelegt)
+W.SYSMON.activity = lambda: 0; W.load_status = lambda: {}
+base = W._bot_status()["today"]
+lt = time.localtime(now); t0 = time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday, 0, 0, 0, 0, 0, -1))
+iso = lambda t: datetime.fromtimestamp(t, timezone.utc).isoformat(timespec="seconds")
+db = W.db_connect(); ST.ensure_tables(db)
+def hit(t, band, mode=None):
+    sid = db.execute("INSERT INTO scan (time, band, center_hz, noise_db, rms_i, rms_q) VALUES (?,?,?,?,?,?)", (iso(t), band, 145e6, -100, 0, 0)).lastrowid
+    db.execute("INSERT INTO peak (scan_id, rf_hz, offset_hz, level_db, snr_db, mode) VALUES (?,?,?,?,?,?)", (sid, 145.5e6, 0, -60, 10, mode))
+    return sid
+sids = [hit(now - 5, "2m", "sstv"), hit(now - 5, "2m", "fm"), hit(now - 5, "Satelliten", "sstv"), hit(t0 - 120, "2m", "sstv")]
+for i, (t, call) in enumerate([(now - 5, "ZZ9AAA"), (now - 4, "ZZ9AAA"), (now - 3, "ZZ9BBB"), (t0 - 120, "ZZ9CCC")]):
+    db.execute("INSERT INTO heard (peak_id, time, call, band) VALUES (?,?,?,?)", (-900 - i, iso(t), call, "20m"))
+db.commit()
+LI.REPORTS.mkdir(parents=True, exist_ok=True)
+fn = [LI.REPORTS / time.strftime("live_sstv_%Y%m%d_%H%M%S.png", time.gmtime(t)) for t in (now - 2, t0 - 60)]
+for f in fn:
+    f.write_bytes(b"x")
+try:
+    d = W._bot_status()["today"]
+    assert d == {"hits": base["hits"] + 2, "sstv": base["sstv"] + 3, "calls": base["calls"] + 2}, (base, d)
+finally:
+    for f in fn:
+        f.unlink()
+    db.execute("DELETE FROM heard WHERE call LIKE 'ZZ9%'")
+    db.execute(f"DELETE FROM peak WHERE scan_id IN ({','.join(map(str, sids))})")
+    db.execute(f"DELETE FROM scan WHERE id IN ({','.join(map(str, sids))})"); db.commit(); db.close()
+PY
+(python3 - "$SRC" <<'PY') && ok "Dashboard und englische Oberfläche beschreiben das neue !status" || bad "Bot !status Beschreibung"
+import sys
+src = sys.argv[1]
+h = open(src + "/web/index.html", encoding="utf-8").read(); i = open(src + "/web/i18n.js", encoding="utf-8").read()
+t = "– was der Pi gerade treibt (Live oder Dauerwache mit Frequenz und Dekoder, Scan mit Band, Überflug), heute Bilder, Treffer und Rufzeichen, nächster Scan und Überflug, Temperatur"
+assert ("<b>!status</b> " + t + "</span>") in h and ("'" + t + "': '– what the Pi is doing right now") in i
+assert "was Hesperos gerade macht" not in h + i
 PY
 
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt

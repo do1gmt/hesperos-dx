@@ -4,7 +4,8 @@
 Befehle (deutsch und englisch, Groß-/Kleinschreibung egal, nur am Anfang der Nachricht):
   !ping, !test            pong – und wie der Pi die Nachricht gehört hat: SNR, RSSI, Sprünge samt Repeatern, Wegart,
                           Laufzeit, Empfangszeit (1.8.103)
-  !status                 was Hesperos gerade macht, nächster Scan, nächster Überflug
+  !status                 was der Pi gerade treibt (Live/Dauerwache mit Frequenz und Dekoder, Scan mit Band, Überflug),
+                          heute Bilder/Treffer/Rufzeichen, nächster Scan und Überflug, Temperatur (1.8.202)
   !sat, !pass             die nächsten 3 Überflüge
   !wetter, !wx            Funkwetter (afu.tools, wenn eingeschaltet)
   !dx                     zuletzt gehörte DX-Stationen (andere Länder), Neues fürs Logbuch zuerst
@@ -284,10 +285,19 @@ def allowed(sender, cmd, now=None, c=None):
 
 
 def fit(text, limit):
-    """Auf limit Bytes kürzen (UTF-8, an einer Wortgrenze, mit „…“)."""
+    """Auf limit Bytes kürzen (UTF-8, an einer Wortgrenze, mit „…“). Besteht die Antwort aus Teilen „ · “, fallen
+    hinten ganze Teile weg (1.8.202) – das Wichtigste steht vorn, und kein Teil endet halb."""
     text = " ".join(str(text).split())
     if len(text.encode("utf-8")) <= limit:
         return text
+    parts = text.split(" · ")
+    if len(parts) > 1 and len(parts[0].encode("utf-8")) <= limit:
+        out = parts[0]
+        for x in parts[1:]:
+            if len((out + " · " + x).encode("utf-8")) > limit:
+                break
+            out += " · " + x
+        return out
     cut = text.encode("utf-8")[:limit - 3].decode("utf-8", "ignore")
     cut = cut.rsplit(" ", 1)[0] if " " in cut[-20:] else cut
     return cut.rstrip(" ·,;") + "…"
@@ -426,6 +436,64 @@ def hops_text(msg, en=False):
     return ("direct" if en else "direkt") if h == 0 else f"{h} Hop" + ("" if h == 1 else "s")
 
 
+DECODERS = {"ft8": "FT8", "ft4": "FT4", "packet": "APRS", "pocsag": "POCSAG", "cw": "CW", "rtty": "RTTY", "sstv": "SSTV",
+            "navtex": "NAVTEX"}
+
+
+def _mhz(hz, en):
+    """14230000 → „14,230“, 439987500 → „439,9875“ (mindestens 3 Nachkommastellen)."""
+    t = f"{hz / 1e6:.4f}"
+    t = t[:-1] if t.endswith("0") else t
+    return t if en else t.replace(".", ",")
+
+
+def status_text(msg, p, en=False, now=None):
+    """!status (1.8.202): was der Pi gerade treibt – das Wichtigste vorn, weil eine Nachricht höchstens 150 Byte hat
+    (fit schneidet ganze Teile hinten ab): gerade (Live/Dauerwache mit Frequenz, Betriebsart, Dekoder; Scan mit Band
+    und Fortschritt; Überflug mit Satellit und Ende), heute (SSTV-Bilder, Scan-Treffer, gehörte Rufzeichen), nächster
+    Scan (nur wenn weder Scan noch Live läuft), nächster Überflug, Temperatur des Pi, zuletzt die Sprünge der Anfrage.
+    In Ruhe („Bereit“) steht, was als Nächstes kommt, vor dem Heute."""
+    T = (lambda de, e: e) if en else (lambda de, e: de)
+    now = now or time.time()
+    s = p["status"]() or {}
+    act, lv, sc, ps = s.get("activity"), s.get("live") or {}, s.get("scan") or {}, s.get("pass") or {}
+    if act == "sat":
+        cur = (T("Überflug ", "pass ") + (ps.get("name") or "?") + (T(" bis ", " until ") + _hm(ps["los"]) if ps.get("los") else "")
+               + (f", {ps['decoder']}" if ps.get("decoder") else ""))
+    elif act == "live" and lv.get("freq_hz"):
+        dec = lv.get("decoder")
+        dec = DECODERS.get(dec) or (T("Wetterfax", "weather fax") if dec == "wefax" else dec)
+        cur = ((T("Dauerwache ", "continuous watch ") if lv.get("watch") else "Live ")
+               + f"{_mhz(lv['freq_hz'], en)} {str(lv.get('mode') or '').upper()}".rstrip() + (f", {dec}" if dec else ""))
+    elif act == "live":
+        cur = T("Live-Empfang", "Live")
+    elif act == "scan":
+        cur = (T("Scan ", "scan ") + (f"{sc['band']} " if sc["band"] != "Scan" else "") + f"({sc['done']}/{sc['total']})"
+               if sc.get("band")
+               else T("Scan: Auswertung", "scan: analysing") if sc.get("phase") in ("analyze", "fm", "decode", "rds", "ft8decode")
+               else T("Scan läuft", "scanning"))
+    else:
+        cur = T("Bereit", "Ready")
+    td = s.get("today") or {}
+    n = lambda k, one, many: f"{td[k]} {one if td[k] == 1 else many}"
+    today = [x for x in (n("sstv", T("Bild", "picture"), T("Bilder", "pictures")) if td.get("sstv") else "",
+                         n("hits", T("Treffer", "hit"), T("Treffer", "hits")) if td.get("hits") else "",
+                         n("calls", T("Rufz.", "call"), T("Rufz.", "calls")) if td.get("calls") else "") if x]
+    today = [T("heute ", "today ") + ", ".join(today)] if today else []
+    nxt = []
+    if s.get("next_scan") and act in ("idle", "sat") and s["next_scan"] > now - 60:   # während Scan/Live nicht
+        nxt.append(T("nächster Scan ", "next scan ") + _hm(s["next_scan"]))
+    ps1 = next((x for x in (p["passes"](3) or []) if x.get("aos", 0) > now), None)
+    if ps1:
+        nxt.append(T("Überflug ", "pass ") + f"{ps1['name']} {_hm(ps1['aos'])} {round(ps1['max_el'])}°")
+    out = [cur] + (nxt + today if act == "idle" else today + nxt)   # in Ruhe zählt zuerst, was als Nächstes kommt
+    if s.get("temp_c") is not None:
+        out.append(f"Pi {round(s['temp_c'])}°C")
+    if hops_text(msg, en):
+        out.append(hops_text(msg, en))
+    return " · ".join(out)
+
+
 def answer(cmd, msg, c, p, en=False):
     """Antworttext. p: providers (Funktionen des Webservers) – status(), passes(n), wx(), dx(n)."""
     T = (lambda de, e: e) if en else (lambda de, e: de)
@@ -446,16 +514,7 @@ def answer(cmd, msg, c, p, en=False):
             msg["_dist"] = f"Fehler: {type(e).__name__}: {e}"[:160]
         return ping_text(msg, p, en, grid=p.get("grid") or "", km=km)
     if cmd == "status":
-        s = p["status"]() or {}
-        act = {"idle": T("Bereit", "Ready"), "scan": T("Scan läuft", "scanning"), "live": T("Live-Empfang", "Live"),
-               "sat": T("Überflug läuft", "pass recording")}.get(s.get("activity"), s.get("activity") or "?")
-        out = [act] + ([hops_text(msg, en)] if hops_text(msg, en) else [])
-        if s.get("next_scan"):
-            out.append(T("nächster Scan ", "next scan ") + _hm(s["next_scan"]))
-        ps = p["passes"](1)
-        if ps:
-            out.append(T("Überflug ", "pass ") + f"{ps[0]['name']} {_hm(ps[0]['aos'])} {round(ps[0]['max_el'])}°")
-        return " · ".join(out)
+        return status_text(msg, p, en)
     if cmd == "sat":
         ps = p["passes"](3)
         if not ps:
