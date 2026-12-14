@@ -44,20 +44,39 @@ def log(level, component, event, **data):
     return rec
 
 
-def read(limit=500, level=None, component=None, since=None, q=None, offset=0):
-    """Neueste Einträge zuerst; offset überspringt so viele passende Einträge (Blättern)."""
-    out = []
-    skip = int(offset or 0)
-    files = [LOGFILE, LOGFILE.with_suffix(".1.jsonl")]
+def _rev_lines(fp, block=256 * 1024):
+    """Zeilen einer Datei von hinten nach vorn, blockweise gelesen (1.8.205: vorher die ganze Datei auf einmal – bis
+    zu 2 × 8 MB Text und als Zeilenliste ein Vielfaches davon im Webserver, bei jedem Öffnen von System → Protokoll)."""
+    try:
+        f = open(fp, "rb")
+    except OSError:
+        return
+    with f:
+        f.seek(0, 2)
+        pos, rest = f.tell(), b""
+        while pos > 0:
+            n = min(block, pos)
+            pos -= n
+            f.seek(pos)
+            parts = (f.read(n) + rest).split(b"\n")
+            rest = parts[0]                                   # Anfang der Zeile steht ggf. im Block davor
+            for ln in reversed(parts[1:]):
+                if ln:
+                    yield ln.decode("utf-8", errors="replace")
+        if rest:
+            yield rest.decode("utf-8", errors="replace")
+
+
+def _iter(level=None, component=None, since=None, q=None):
+    """Passende Einträge, neueste zuerst (aktuelle Datei, dann die alte Fassung)."""
     min_idx = LEVELS.index(level) if level in LEVELS else 0
-    for fp in files:
-        if not fp.exists():
-            continue
-        try:
-            lines = fp.read_text(encoding="utf-8", errors="replace").splitlines()
-        except Exception:
-            continue
-        for line in reversed(lines):
+    ql = q.lower() if q else None
+    for fp in (LOGFILE, LOGFILE.with_suffix(".1.jsonl")):
+        for line in _rev_lines(fp):
+            if since and line.startswith('{"ts": "') and line[8:33] < since:   # Zeit ohne JSON-Auswertung prüfen
+                continue
+            if ql and ql not in line.lower():
+                continue
             try:
                 r = json.loads(line)
             except Exception:
@@ -68,30 +87,41 @@ def read(limit=500, level=None, component=None, since=None, q=None, offset=0):
                 continue
             if since and r.get("ts", "") < since:
                 continue
-            if q and q.lower() not in line.lower():
-                continue
-            if skip:
-                skip -= 1
-                continue
-            out.append(r)
-            if len(out) >= limit:
-                return out
+            yield r
+
+
+def read(limit=500, level=None, component=None, since=None, q=None, offset=0):
+    """Neueste Einträge zuerst; offset überspringt so viele passende Einträge (Blättern)."""
+    out = []
+    skip = int(offset or 0)
+    for r in _iter(level, component, since, q):
+        if skip:
+            skip -= 1
+            continue
+        out.append(r)
+        if len(out) >= limit:
+            break
     return out
 
 
-def summary(hours=24):
+def summary(hours=24, limit=20000):
+    """Zählung der letzten Stunden – im Durchlauf gezählt, ohne alle Einträge im Speicher zu halten (1.8.205)."""
     since = datetime.fromtimestamp(time.time() - hours * 3600, timezone.utc).isoformat(timespec="seconds")
-    rows = read(limit=20000, since=since)
     by_level = {l: 0 for l in LEVELS}
     by_component = {}
     errors = []
-    for r in rows:
-        by_level[r["level"]] = by_level.get(r["level"], 0) + 1
-        c = by_component.setdefault(r["component"], {l: 0 for l in LEVELS})
-        c[r["level"]] += 1
-        if r["level"] in ("ERROR", "WARN") and len(errors) < 20:
+    total = 0
+    for r in _iter(since=since):
+        total += 1
+        lv = r.get("level", "INFO") if r.get("level") in LEVELS else "INFO"
+        by_level[lv] += 1
+        c = by_component.setdefault(r.get("component"), {l: 0 for l in LEVELS})
+        c[lv] += 1
+        if lv in ("ERROR", "WARN") and len(errors) < 20:
             errors.append(r)
-    return {"hours": hours, "since": since, "total": len(rows), "by_level": by_level,
+        if total >= limit:
+            break
+    return {"hours": hours, "since": since, "total": total, "by_level": by_level,
             "by_component": by_component, "recent_problems": errors}
 
 

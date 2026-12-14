@@ -327,6 +327,20 @@ def known_ssids():
     return [x for x in out if x]
 
 
+def file_sizes():
+    """Größe der Protokolle und Datenbanken (1.8.205) – z. B. ob log/scan-cycle.log schon gekürzt wurde, wie groß die
+    Kopie der Datenbanken für die Sicherung wird."""
+    out = []
+    for pat in ("log/*", "data/*.db", "data/*.db-wal"):
+        for p in sorted(BASE.glob(pat)):
+            try:
+                if p.is_file():
+                    out.append(f"{p.stat().st_size / 1e6:10.2f} MB  {p.relative_to(BASE)}")
+            except OSError:
+                pass
+    return "\n".join(out) + "\n"
+
+
 def filename():
     """Mit dem Namen des Pi im Netz (z. B. hesperos-diagnose-do1gmt-devpi-20261117-1355.tar.gz): bei mehreren Stationen
     ist sofort klar, von welchem Pi das Paket stammt."""
@@ -357,7 +371,8 @@ def write(fileobj, stream=True, scrub=None):
             + _run(["uptime"]) + "\n" + _run(["free", "-m"]) + "\n" + _run(["df", "-h", str(BASE)])
             + "\n" + _run(["swapon", "--show"]) + "\n" + _run(["vcgencmd", "get_throttled"])
             + "\n" + _run(["vcgencmd", "measure_temp"]) + "\n" + _run(["python3", str(BASE / "bin" / "lockinfo.py")]) + "\n" + _run(["journalctl", "--list-boots", "--no-pager"])[-3000:]
-            + "\n" + _run(["ps", "aux", "--sort=-rss"])[:20000])
+            + "\n" + _run(["ps", "aux", "--sort=-rss"])[:20000]
+            + "\nDateien:\n" + file_sizes())
         ioa = {}                                                                      # alle Prozesse (1.8.159), gleichzeitig
         th = threading.Thread(target=lambda: ioa.update(t=io_all(10)), daemon=True)   # mit der eigenen Messung: +0 s
         th.start()

@@ -10443,5 +10443,91 @@ room[0] = 400 * M; assert BK.snapshot_dir()[1] == "RAM"
 room[0] = 100 * M; assert BK.snapshot_dir()[1] == "Speicherkarte"                     # 150 MB Rest passen nicht
 PY
 
+echo "== 256 Kernel-Meldungen genau einmal, Protokoll von hinten gelesen, Dateigrößen im Diagnosepaket (1.8.205)"
+(cd bin && timeout 120 python3 - <<'PY') && ok "ein Abschuss → eine Meldung, auch wenn jeder Lauf den Zustand neu von der Karte liest (nach einer Meldung sofort gespeichert, sonst nicht); Zeilen bis zum Lesestand sekundengenau übersprungen; ohne Lesestand wie bisher" || bad "Kernel-Meldungen einmal"
+import json, tempfile, time
+from pathlib import Path
+import health as HE, notices as NT
+HE.STATE = Path(tempfile.mkdtemp()) / "health_state.json"
+ev = []
+NT.event = lambda key, level, area, title, detail="", **k: ev.append((key, title, detail))
+NT.clear = lambda *a, **k: None
+now = time.time()
+kill = [f"{now - 30:.6f} pi kernel: oom-kill:constraint=CONSTRAINT_MEMCG,nodemask=(null),cpuset=/,mems_allowed=0-3,oom_memcg=/system.slice/hesperosdx-web.service,task_memcg=/system.slice/hesperosdx-web.service,task=python3,pid=73319,uid=1000",
+        f"{now - 30:.6f} pi kernel: Memory cgroup out of memory: Killed process 73319 (python3) total-vm:2646304kB, anon-rss:508336kB"]
+journal = list(kill)
+HE._run = lambda cmd, timeout=15: (0, "\n".join(journal) + "\n")      # gibt alles ab der ganzen Sekunde zurück
+HE._save({"alive": now - 60, "kernel_since": now - 300})
+def one_run():                                                          # wie run_all: laden, prüfen, nur bei Änderung speichern
+    st = HE._state(); before = HE._sig(st)
+    HE.check_kernel(st)
+    if HE._sig(st) != before:
+        HE._save(st)
+for _ in range(5):
+    one_run()
+assert len(ev) == 1 and ev[0][0] == "oom" and ev[0][2].startswith("Webserver – 1×"), ev
+st = HE._state(); assert st["kernel_since"] >= now - 30 and st["kernel_reported"] >= now - 30
+written = HE.STATE.stat().st_mtime_ns
+one_run(); assert HE.STATE.stat().st_mtime_ns == written                # nichts Neues: keine Schreibvorgänge
+# neue Zeile in derselben Sekunde wie der Lesestand: kommt, die alte nicht noch einmal
+st = HE._state(); ks = st["kernel_since"]
+journal = kill + [f"{ks + 0.0005:.6f} pi kernel: python3 invoked oom-killer: gfp_mask=0xcc0(GFP_KERNEL), order=0",
+                  f"{ks + 0.0006:.6f} pi kernel: Memory cgroup out of memory: Killed process 81234 (python3) total-vm:1kB"]
+HE.check_kernel(st)
+assert len(ev) == 2 and "Killed process 81234" in ev[1][2] and ev[1][2].startswith("Webserver – 1×") is False, ev[1]
+assert "1× im Kernel-Protokoll" in ev[1][2]
+# ohne Lesestand (erster Lauf): Zeilen nur über journalctl --since begrenzt, wie bisher
+ev.clear(); HE.check_kernel({}); assert len(ev) == 1, ev
+PY
+(cd bin && timeout 120 python3 - <<'PY') && ok "System → Protokoll: 16 MB Protokoll blockweise von hinten (wenige MB statt eines Vielfachen der Datei), neueste zuerst über beide Dateien, Blättern, Stufe, Bereich, Zeit, Suche, kaputte Zeilen übersprungen; Übersicht im Durchlauf gezählt" || bad "Protokoll von hinten"
+import json, tempfile, tracemalloc
+from datetime import datetime, timezone
+from pathlib import Path
+import applog as AL
+d = Path(tempfile.mkdtemp()); AL.LOGFILE = d / "app.jsonl"
+def rec(i):
+    lv = ("DEBUG", "INFO", "WARN", "ERROR")[i % 4]
+    return json.dumps({"ts": datetime.fromtimestamp(1893456000 + i, timezone.utc).isoformat(timespec="seconds"), "level": lv,
+                       "component": "mesh" if i % 3 == 0 else "live", "event": f"e{i}", "data": {"text": "Grüße " + "x" * 120}}, ensure_ascii=False)
+N = 100000
+with open(d / "app.1.jsonl", "w", encoding="utf-8") as f:
+    for i in range(N):
+        f.write(rec(i) + "\n")
+    f.write("kaputt{\n")
+with open(d / "app.jsonl", "w", encoding="utf-8") as f:
+    for i in range(N, 2 * N):
+        f.write(rec(i) + "\n")
+assert (d / "app.jsonl").stat().st_size > 8e6
+tracemalloc.start(); r = AL.read(limit=50); pk = tracemalloc.get_traced_memory()[1]; tracemalloc.stop()
+assert [x["event"] for x in r[:2]] == ["e199999", "e199998"] and len(r) == 50 and pk < 3e6, pk
+r = AL.read(limit=4, offset=N - 2)                                       # über die Grenze zur alten Fassung
+assert [x["event"] for x in r] == ["e100001", "e100000", "e99999", "e99998"], [x["event"] for x in r]
+assert [x["event"] for x in AL.read(limit=3, level="ERROR")] == ["e199999", "e199995", "e199991"]
+assert [x["event"] for x in AL.read(limit=2, component="mesh", level="WARN")] == ["e199998", "e199995"]   # ab WARN
+assert [x["event"] for x in AL.read(limit=2, q="E199997")] == ["e199997"]
+since = json.loads(rec(2 * N - 10))["ts"]
+assert len(AL.read(limit=1000, since=since)) == 10
+assert len(AL.read(limit=10 ** 6)) == 2 * N                               # kaputte Zeile übersprungen
+tracemalloc.start(); s = AL.summary(10 ** 6, limit=60000); pk = tracemalloc.get_traced_memory()[1]; tracemalloc.stop()
+assert s["total"] == 60000 and s["by_level"] == {"DEBUG": 15000, "INFO": 15000, "WARN": 15000, "ERROR": 15000}, s["by_level"]
+assert len(s["recent_problems"]) == 20 and s["recent_problems"][0]["event"] == "e199999" and pk < 5e6, pk
+assert s["by_component"]["mesh"]["ERROR"] + s["by_component"]["live"]["ERROR"] == 15000
+PY
+(cd bin && timeout 120 python3 - "$SRC" <<'PY') && ok "Diagnosepaket nennt die Größe von Protokollen und Datenbanken" || bad "Dateigrößen im Diagnosepaket"
+import sys
+from pathlib import Path
+import diag as D
+(D.BASE / "log").mkdir(exist_ok=True); (D.BASE / "data").mkdir(exist_ok=True)
+lp = D.BASE / "log" / "zz-test.log"; lp.write_bytes(b"x" * 2_500_000)
+try:
+    t = D.file_sizes()
+    assert "      2.50 MB  log/zz-test.log" in t, t
+    assert any(l.endswith("data/scanner.db") for l in t.splitlines()) or not (D.BASE / "data" / "scanner.db").exists(), t
+finally:
+    lp.unlink()
+src = (Path(sys.argv[1]) / "bin" / "diag.py").read_text(encoding="utf-8")
+assert '+ "\\nDateien:\\n" + file_sizes())' in src
+PY
+
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

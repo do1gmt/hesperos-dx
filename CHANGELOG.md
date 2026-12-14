@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.8.205 – 2026-12-14
+
+- Kernel notices (memory limit, card errors, undervoltage) were reported again every minute – one kill of the web
+  server sent up to ten Telegram messages. The read position in the kernel log is written to the state file only
+  every 10 minutes (to spare the card), and every check read the old position from there. Now the state is saved at
+  once when something was reported (otherwise still every 10 minutes), and lines up to the read position are skipped
+  to the exact time (`journalctl --since` only takes whole seconds).
+- *System → Log* reads the application log from the end in blocks instead of loading both files (up to 2 × 8 MB, as a
+  list of lines a multiple of that in the web server) each time; the 24-hour summary counts while reading instead of
+  keeping all entries. Same results.
+- Diagnostics: `info.txt` lists the sizes of the log files and databases.
+- Self-test 256.
+
 ## 1.8.204 – 2026-12-14
 
 - Memory peaks of the web server: with the memory limits active since 1.8.201 the diagnostics showed it at its 500 MB

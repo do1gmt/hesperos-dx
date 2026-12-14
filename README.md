@@ -455,8 +455,10 @@ contains `root=`, with a copy `cmdline.txt.hesperosdx-bak` of the first version 
 again. It takes effect after the next reboot, which the Pi does at night by itself (notice *Restart needed*). Besides
 the RAM limit the web server and the scheduler get a swap limit of 250 MB – otherwise a service would simply keep
 swapping at its limit. *System → Status* shows *Memory limits of the services: on / after restart / off*; if a service
-hits its limit, the notice names it, the service restarts by itself and the rest of the Pi keeps running; the
-diagnostics contain `memcg.json` (memory, swap and kills per service). Since 1.8.198 the web
+hits its limit, the notice names it (once per kill since 1.8.205 – before, the same kill could be reported every
+minute for up to ten minutes), the service restarts by itself and the rest of the Pi keeps running; the
+diagnostics contain `memcg.json` (memory, swap and kills per service) and, since 1.8.205, the sizes of the log files
+and databases in `info.txt`. Since 1.8.198 the web
 server and the scheduler hand freed memory back to the system after every Live decoder run and once a minute
 (`malloc_trim`; without it memory piled up unused in the allocator of the many threads and was swapped out – the web
 server once grew to 1.1 GB during a continuous watch with the SSTV decoder), and *System → Hesperos DX* shows the

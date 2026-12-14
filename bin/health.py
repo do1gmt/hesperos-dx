@@ -225,7 +225,14 @@ def _root_disk():
 
 
 def check_kernel(st):
-    since = st.get("kernel_since") or (time.time() - 600)
+    """Neue Kernel-Meldungen seit dem letzten Lesestand (kernel_since) auswerten.
+    1.8.205: jede Meldung genau einmal – der Lesestand kam zur Schonung der Karte nur alle 10 min in die Zustandsdatei,
+    jeder Lauf (jede Minute) las ihn neu von dort und meldete dieselbe Zeile wieder (ein Abschuss → bis zu zehn
+    Telegram-Nachrichten). Jetzt wird sofort gespeichert, wenn etwas gemeldet wurde (kernel_reported), und Zeilen bis
+    zum Lesestand fallen sekundengenau weg (journalctl --since nimmt nur ganze Sekunden)."""
+    known = st.get("kernel_since")
+    since = known or (time.time() - 600)
+    t0 = time.time()
     code, out = _run(["journalctl", "-k", "--no-pager", "-o", "short-unix", "--since", f"@{int(since)}"], timeout=15)
     if code != 0:
         NT.raise_("kernel_log", "info", "software", "Kernel-Protokoll nicht lesbar",
@@ -234,9 +241,16 @@ def check_kernel(st):
                   notify=False)
         return
     NT.clear("kernel_log")
-    st["kernel_since"] = time.time()
-    seen = {}
+    seen, newest = {}, max(since, t0)
     for line in out.splitlines():
+        try:
+            ts = float(line.split(" ", 1)[0])
+        except ValueError:
+            ts = None
+        if ts is not None:
+            if known and ts <= known:                       # schon im letzten Lauf gelesen
+                continue
+            newest = max(newest, ts)
         for rx, area, level, title in KERNEL_PATTERNS:
             if rx.search(line):
                 seen.setdefault(title, (area, level, []))[2].append(line.split(" ", 2)[-1][:200])
@@ -282,6 +296,9 @@ def check_kernel(st):
         if "Unterspannung" in title:
             fix = "Offizielles Netzteil 5,1 V/3 A verwenden, USB-Geräte über einen aktiven Hub versorgen."
         NT.event(key or ("oom" if "Prozess" in title else area), level, area, title, detail, fix=fix)
+    st["kernel_since"] = newest
+    if seen:                                                # gemeldet: Lesestand gleich speichern (zählt für _sig)
+        st["kernel_reported"] = round(newest, 3)
 
 
 # ---------------------------------------------------------------- Speicher, Strom, Uhr, Dienste
