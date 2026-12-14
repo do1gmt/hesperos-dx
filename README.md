@@ -447,7 +447,14 @@ can block access from other devices.
 systemd's watchdog – if one of them stops responding for 3 or 5 minutes, systemd restarts it (shown as a notice).
 Memory limits per service (web 500 MB, scheduler with scans and analysis 750 MB) make an outlier hit only its
 own service instead of the whole Pi – but only if the kernel's memory controller is on; Raspberry Pi OS switches it
-off (`cgroup_disable=memory` in the kernel command line), so there the limits have no effect. Since 1.8.198 the web
+off (the firmware puts `cgroup_disable=memory` into the kernel command line). Since 1.8.201 the update switches it on
+by appending `cgroup_enable=memory` to `/boot/firmware/cmdline.txt` – only if it is off, only to the single line that
+contains `root=`, with a copy `cmdline.txt.hesperosdx-bak` of the first version next to it; to undo, remove the word
+again. It takes effect after the next reboot, which the Pi does at night by itself (notice *Restart needed*). Besides
+the RAM limit the web server and the scheduler get a swap limit of 250 MB – otherwise a service would simply keep
+swapping at its limit. *System → Status* shows *Memory limits of the services: on / after restart / off*; if a service
+hits its limit, the notice names it, the service restarts by itself and the rest of the Pi keeps running; the
+diagnostics contain `memcg.json` (memory, swap and kills per service). Since 1.8.198 the web
 server and the scheduler hand freed memory back to the system after every Live decoder run and once a minute
 (`malloc_trim`; without it memory piled up unused in the allocator of the many threads and was swapped out – the web
 server once grew to 1.1 GB during a continuous watch with the SSTV decoder), and *System → Hesperos DX* shows the

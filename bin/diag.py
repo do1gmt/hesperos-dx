@@ -298,6 +298,11 @@ def write(fileobj, stream=True):
             add("io_files.txt", writewatch.report())
         except Exception as e:
             add("io_files.txt", f"{type(e).__name__}: {e}")
+        try:                                                                          # Speichergrenzen der Dienste (1.8.201)
+            import memcg
+            add("memcg.json", json.dumps(dict(memcg.status(), services=memcg.service_usage()), ensure_ascii=False, indent=1))
+        except Exception as e:
+            add("memcg.json", json.dumps({"error": str(e)}))
         add("webapp_mem.txt", mem_report())                                           # Speicher des Webservers
         add("log/app.jsonl", _tail(BASE / "log" / "app.jsonl", 5_000_000))
         add("log/satellite.log", _tail(BASE / "log" / "satellite.log", 1_000_000))

@@ -173,8 +173,10 @@ unit hesperosdx-web "Hesperos DX web dashboard" "/usr/bin/python3 $DIR/bin/webap
 "# Wächter: der Webserver prüft sich alle 30 s selbst; antwortet er 3 min nicht, startet systemd ihn neu
 NotifyAccess=main
 WatchdogSec=180
-# Speichergrenze: ein Ausreißer trifft nur den Webserver (Neustart) statt den ganzen Pi
-MemoryMax=500M"
+# Speichergrenze: ein Ausreißer trifft nur den Webserver (Neustart) statt den ganzen Pi – mit Grenze fürs Auslagern,
+# sonst lagert er beim Erreichen der Grenze einfach weiter aus und der Pi läuft doch voll (1.8.201)
+MemoryMax=500M
+MemorySwapMax=250M"
 unit hesperosdx-scheduler "Hesperos DX scheduler (scans and satellite passes)" "/usr/bin/python3 $DIR/bin/scheduler.py" \
 "# Wächter: Meldung bei jedem Durchlauf (10 s); hängt die Schleife 5 min, Neustart
 NotifyAccess=main
@@ -182,11 +184,14 @@ WatchdogSec=300
 # Scans, Überflüge und Auswertung laufen in dieser Gruppe: bei Speichermangel trifft es den größten Prozess
 # (meist eine Auswertung), der Zeitplaner selbst läuft weiter
 MemoryMax=750M
+MemorySwapMax=250M
 OOMPolicy=continue"
 unit hesperosdx-rescue "Hesperos DX rescue page (restart services, reboot, diagnostics)" \
-     "/usr/bin/python3 $DIR/bin/rescue.py $((PORT + 1))" "MemoryMax=120M"
+     "/usr/bin/python3 $DIR/bin/rescue.py $((PORT + 1))" "MemoryMax=120M
+MemorySwapMax=60M"
 unit hesperosdx-mdns "Hesperos DX name in the network (hesperosdx.local)" "/usr/bin/python3 $DIR/bin/mdns_alias.py $PORT" \
-     "MemoryMax=60M"
+     "MemoryMax=60M
+MemorySwapMax=30M"
 # Update (Knopf im Dashboard): läuft als root, holt den neuen Stand als $U und richtet dann das System ein
 cat > /etc/systemd/system/hesperosdx-update.service <<UNIT
 [Unit]
@@ -302,6 +307,23 @@ if command -v nmcli >/dev/null 2>&1 && [ ! -f /etc/NetworkManager/conf.d/hespero
 fi
 for w in $(ls /sys/class/net 2>/dev/null | grep '^wl'); do iw dev "$w" set power_save off 2>/dev/null || true; done
 ok "$(t "WLAN-Stromsparen aus" "Wi-Fi power saving off")"
+# Speichergrenzen der Dienste wirksam machen (1.8.201): Raspberry Pi OS schaltet die Speicherverwaltung des Kernels
+# für Prozessgruppen beim Start ab – dann gelten MemoryMax/MemorySwapMax oben nicht, und ein Ausreißer lässt den ganzen
+# Pi auslagern, bis der Kernel den größten Prozess beendet. bin/memcg.py hängt cgroup_enable=memory an cmdline.txt an
+# (vorsichtig, mit Sicherungskopie); wirksam nach dem nächsten Neustart, den der Zeitplaner nachts von selbst macht.
+MC="$(python3 "$DIR/bin/memcg.py" enable 2>&1 | tail -1 || true)"
+case "$MC" in
+    changed|already)
+        asuser python3 "$DIR/bin/memcg.py" mark-reboot >/dev/null 2>&1 || true
+        ok "$(t "Speicherverwaltung für die Dienste eingetragen (cmdline.txt) – wirkt nach dem nächsten Neustart (nachts von selbst)" \
+                "memory control for the services entered (cmdline.txt) – takes effect after the next reboot (at night by itself)")";;
+    active)
+        ok "$(t "Speicherverwaltung für die Dienste ist an – Speichergrenzen wirken" "memory control for the services is on – memory limits apply")";;
+    not_needed) ;;
+    *)
+        warn "$(t "Speicherverwaltung nicht eingeschaltet ($MC) – Speichergrenzen der Dienste wirken nicht" \
+                  "memory control not switched on ($MC) – the services' memory limits have no effect")";;
+esac
 
 systemctl enable --now avahi-daemon >/dev/null 2>&1 || true
 start_services || true                 # Übergang von hamscanpi-*: bei Problemen laufen die alten weiter (Hinweis)

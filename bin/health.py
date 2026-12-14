@@ -32,6 +32,9 @@ KERNEL_PATTERNS = [
      "Dateisystem meldet Fehler"),
     (re.compile(r"(Buffer )?I/O error.*(dev|sector)|blk_update_request: I/O error|(FAT|exFAT)-fs \(\w+\): .*(error|failed|read-only)", re.I),
      "storage", "error", "Lese-/Schreibfehler auf einem Laufwerk"),
+    # 1.8.201: Speichergrenze eines Dienstes (cgroup) – nur dieser Dienst ist betroffen, der Pi läuft weiter
+    (re.compile(r"Memory cgroup out of memory|CONSTRAINT_MEMCG", re.I), "system", "warn",
+     "Speichergrenze eines Dienstes erreicht – Prozess beendet"),
     (re.compile(r"Out of memory: Kill|oom-kill:|Killed process \d+", re.I), "system", "error",
      "Speicher voll – der Kernel hat einen Prozess beendet"),
     (re.compile(r"Under-?voltage detected", re.I), "system", "warn", "Unterspannung erkannt"),
@@ -262,10 +265,23 @@ def check_kernel(st):
                "system": ""}.get(area, "")
         if "Prozess beendet" in title:
             fix = "Im Systemverlauf den größten Prozess zu dieser Zeit ansehen; Webserver neu starten gibt Speicher frei."
+        if "Speichergrenze" in title:
+            fix = ("Der Dienst startet von selbst neu, der Rest des Pi lief weiter. Kommt das öfter vor: im Systemverlauf "
+                   "nachsehen, welcher Prozess wächst, und die Diagnose schicken.")
+        n = len(lines)
+        if "Prozess beendet" in title:                  # je Abschuss mehrere Zeilen – gezählt werden die Abschüsse
+            n = sum(1 for l in lines if re.search(r"Killed process \d+", l)) or n
+        detail = f"{n}× im Kernel-Protokoll, zuletzt: {lines[-1]}"
+        if "Speichergrenze" in title:
+            svc = sorted({m.group(1) for l in lines for m in [re.search(r"task_memcg=/system\.slice/([\w.-]+)\.service", l)] if m})
+            if svc:                                         # welcher Dienst – steht in der oom-kill-Zeile
+                names = {"hesperosdx-web": "Webserver", "hesperosdx-scheduler": "Zeitplaner (Scans, Überflüge, Auswertung)",
+                         "hesperosdx-rescue": "Notfall-Seite", "hesperosdx-mdns": "Name im Netz"}
+                last = [l for l in lines if "Killed process" in l] or lines
+                detail = f"{', '.join(names.get(x, x) for x in svc)} – {n}× im Kernel-Protokoll, zuletzt: {last[-1]}"
         if "Unterspannung" in title:
             fix = "Offizielles Netzteil 5,1 V/3 A verwenden, USB-Geräte über einen aktiven Hub versorgen."
-        NT.event(key or ("oom" if "Prozess" in title else area), level, area, title,
-                 f"{len(lines)}× im Kernel-Protokoll, zuletzt: {lines[-1]}", fix=fix)
+        NT.event(key or ("oom" if "Prozess" in title else area), level, area, title, detail, fix=fix)
 
 
 # ---------------------------------------------------------------- Speicher, Strom, Uhr, Dienste

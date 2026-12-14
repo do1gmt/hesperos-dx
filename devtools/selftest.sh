@@ -10041,5 +10041,84 @@ r = SD.decode_all(a, R, min_lines=0.2, auto_offset=True)
 assert [x["mode"] for x in r] == ["PD 90"] and 50 <= r[0]["offset_hz"] <= 70 and float(np.abs(r[0]["image"].astype(float) - img).mean()) < 10, [(x["mode"], x["offset_hz"]) for x in r]
 PY
 
+echo "== 252 Speicherverwaltung des Kernels für die Dienste: cmdline.txt vorsichtig ergänzen, Neustart vormerken, Anzeige (1.8.201)"
+(cd bin && timeout 120 python3 - <<'PY') && ok "nur bei abgeschalteter Verwaltung: Wort hinten an die eine Zeile, Sicherungskopie der ersten Fassung, Zeilenende wie vorher, zweimal = einmal; mehrere Zeilen, ohne root=, schon an, kein Pi: nichts angefasst; Neustart vorgemerkt mit Grund (DE/EN); Verbrauch je Dienst; Abschuss an der Grenze nennt den Dienst, gezählt werden Abschüsse" || bad "Speicherverwaltung"
+import os, tempfile, time
+from pathlib import Path
+import memcg as M, sysupdate as SU, notices as NT, health as H
+d = Path(tempfile.mkdtemp(prefix="hsp252_"))
+proc, ctl, cmd = d / "proc_cmdline", d / "controllers", d / "cmdline.txt"
+proc.write_text("reboot=w cgroup_disable=memory numa=fake=4 console=tty1 root=PARTUUID=1-02 rootwait\n")
+ctl.write_text("cpuset cpu io pids\n")
+line = "console=serial0,115200 console=tty1 root=PARTUUID=54fbd1ef-02 rootfstype=ext4 fsck.repair=yes rootwait"
+cmd.write_text(line + "\n")
+kw = dict(paths=(str(d / "fehlt.txt"), str(cmd)), proc=str(proc), controllers=str(ctl))
+assert M.enable(**kw) == "changed"
+assert cmd.read_text() == line + " cgroup_enable=memory\n" and (d / "cmdline.txt.hesperosdx-bak").read_text() == line + "\n"
+assert M.enable(**kw) == "already" and cmd.read_text().count("cgroup_enable=memory") == 1
+assert (d / "cmdline.txt.hesperosdx-bak").read_text() == line + "\n"                 # die erste Fassung bleibt
+st = M.status(**kw); assert st["pending"] and st["in_cmdline"] and not st["active"] and st["disabled_by_boot"], st
+assert not list(d.glob("*.hesperosdx-new"))
+cmd.write_text(line)                                                                    # ohne Zeilenende: bleibt so
+os.remove(d / "cmdline.txt.hesperosdx-bak")
+assert M.enable(**kw) == "changed" and cmd.read_text() == line + " cgroup_enable=memory"
+for bad, why in ((line + "\n" + line + "\n", "Zeilen"), ("console=tty1 rootwait\n", "root=")):
+    cmd.write_text(bad)
+    r = M.enable(**kw); assert r.startswith("refused") and why in r and cmd.read_text() == bad, r
+cmd.write_text(line + "\n")
+ctl.write_text("cpuset cpu io memory pids\n"); assert M.enable(**kw) == "active" and cmd.read_text() == line + "\n"
+assert M.status(**kw)["active"] and not M.status(**kw)["pending"]
+ctl.write_text("cpuset cpu io pids\n"); proc.write_text("console=tty1 root=/dev/sda2\n")
+assert M.enable(**kw) == "not_needed" and cmd.read_text() == line + "\n"
+assert M.enable(paths=(str(d / "fehlt.txt"),), proc=str(d / "p2"), controllers=str(ctl)) == "not_needed"
+proc.write_text("cgroup_disable=memory\n")
+assert M.enable(paths=(str(d / "fehlt.txt"),), proc=str(proc), controllers=str(ctl)).startswith("refused: keine cmdline.txt")
+proc.write_text("cgroup_disable=memory root=/dev/x cgroup_enable=memory\n")             # damit gestartet, trotzdem aus
+cmd.write_text(line + " cgroup_enable=memory\n")
+assert M.enable(**kw).startswith("refused: der Kernel übergeht") and M.status(**kw)["ignored"] and not M.status(**kw)["pending"]
+# Neustart vormerken (einmal), Hinweis mit Grund
+SU.REBOOT = d / "reboot_pending.json"; SU.boot_time = lambda: time.time() - 600
+assert M.mark_reboot() is True and SU.reboot_pending()["reason"] == "Speichergrenze" and M.mark_reboot() is False
+got = []
+NT.raise_ = lambda nid, level, area, title, detail="", **k: got.append((nid, title, detail))
+SU._notice_cache["t"] = 0; SU.reboot_notice()
+assert got and got[0][0] == "reboot_needed" and "Speicherverwaltung für die Dienste ist eingetragen" in got[0][2], got
+assert NT.english(got[0][2]).startswith("Memory control for the services is entered"), NT.english(got[0][2])
+# Verbrauch je Dienst (für die Diagnose)
+sd = d / "system.slice" / "hesperosdx-web.service"; sd.mkdir(parents=True)
+(sd / "memory.current").write_text("524288000\n"); (sd / "memory.max").write_text("524288000\n"); (sd / "memory.swap.max").write_text("max\n")
+(sd / "memory.events").write_text("low 0\nhigh 0\nmax 7\noom 1\noom_kill 1\n")
+u = M.service_usage(root=str(d / "system.slice"))
+assert u == {"hesperosdx-web": {"memory.current": 500.0, "memory.max": 500.0, "memory.swap.max": "max", "events.max": 7, "events.oom": 1, "events.oom_kill": 1}}, u
+# Abschuss an der Grenze: eigener Hinweis mit Dienst; voller Speicher wie bisher, je Abschuss einmal gezählt
+ev = []
+NT.event = lambda key, level, area, title, detail="", fix="", **k: ev.append((key, level, title, detail, fix))
+NT.clear = lambda *a, **k: None
+kl = ["1797246060.1 pi kernel: python3 invoked oom-killer: gfp_mask=0x140dca, order=0, oom_score_adj=0",
+      "1797246060.2 pi kernel: oom-kill:constraint=CONSTRAINT_MEMCG,nodemask=(null),cpuset=/,mems_allowed=0-3,oom_memcg=/system.slice/hesperosdx-web.service,task_memcg=/system.slice/hesperosdx-web.service,task=python3,pid=1087,uid=1000",
+      "1797246060.3 pi kernel: Memory cgroup out of memory: Killed process 1087 (python3) total-vm:3176144kB, anon-rss:510000kB",
+      "1797246090.1 pi kernel: oom-kill:constraint=CONSTRAINT_NONE,nodemask=(null),cpuset=/,mems_allowed=0-3,global_oom,task_memcg=/,task=python3,pid=999,uid=1000",
+      "1797246090.2 pi kernel: Out of memory: Killed process 999 (python3) total-vm:1000kB, anon-rss:265376kB"]
+H._run = lambda c, timeout=10: (0, "\n".join(kl))
+H.check_kernel({})
+cg = [e for e in ev if e[2].startswith("Speichergrenze eines Dienstes")]
+glob_ = [e for e in ev if e[2].startswith("Speicher voll")]
+assert len(cg) == 1 and cg[0][1] == "warn" and cg[0][3].startswith("Webserver – 1× im Kernel-Protokoll, zuletzt: kernel: Memory cgroup out of memory"), cg
+assert "startet von selbst neu" in cg[0][4] and NT.english(cg[0][3]).startswith("Web server – 1× in the kernel log")
+assert len(glob_) == 1 and glob_[0][3].startswith("1× im Kernel-Protokoll"), glob_
+PY
+(python3 - "$SRC" <<'PY') && ok "Dienste: Webserver und Zeitplaner mit Grenze fürs Auslagern (250 MB), Update ruft die Speicherverwaltung auf und merkt den Neustart vor; Anzeige unter System und im Diagnosepaket" || bad "Speicherverwaltung Einrichtung/Anzeige"
+import sys
+src = sys.argv[1]
+s = open(src + "/bin/setup_system.sh", encoding="utf-8").read()
+assert "MemoryMax=500M\nMemorySwapMax=250M" in s and "MemoryMax=750M\nMemorySwapMax=250M\nOOMPolicy=continue" in s
+i = s.index('MC="$(python3 "$DIR/bin/memcg.py" enable'); j = s.index("start_services || true")
+assert i < j and 'asuser python3 "$DIR/bin/memcg.py" mark-reboot' in s[i:j] and "changed|already)" in s[i:j]
+js = open(src + "/web/app.js", encoding="utf-8").read()
+assert "'Speichergrenzen der Dienste'" in js and "if (ml.ignored) warn.push(" in js and "ml.pending ? (EN ? 'after restart' : 'nach Neustart')" in js
+w = open(src + "/bin/webapp.py", encoding="utf-8").read(); assert 'st["memlimit"]' in w
+dg = open(src + "/bin/diag.py", encoding="utf-8").read(); assert 'add("memcg.json"' in dg
+PY
+
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

@@ -277,7 +277,11 @@ def reboot_notice(every=600):
             when = (f"Er startet heute Nacht um {c['reboot_hour']:02d}:00 Uhr von selbst neu, wenn nichts läuft."
                     if c["reboot_auto"] and reboot_pending() else "Ein automatischer Neustart ist dafür nicht vorgesehen.")
             what = (f"Neuer Kernel {rb['kernel']} ist installiert, es läuft noch {rb.get('running')}."
-                    if rb.get("reason") == "Kernel" else "Das Systemupdate hat Kernel, Firmware oder Systembibliotheken erneuert.")
+                    if rb.get("reason") == "Kernel"
+                    else "Die Speicherverwaltung für die Dienste ist eingetragen (Startzeile des Kernels) – die Speichergrenzen "
+                         "von Webserver und Zeitplaner wirken erst nach dem Neustart."
+                    if rb.get("reason") == "Speichergrenze"
+                    else "Das Systemupdate hat Kernel, Firmware oder Systembibliotheken erneuert.")
             NT.raise_("reboot_needed", "warn", "system", "Neustart nötig", f"{what} {when}",
                       fix="System → Systemupdates: „Jetzt neu starten“.", notify=False)
         else:

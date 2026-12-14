@@ -231,6 +231,9 @@ EN_EXACT = {
     "Hängender Überflug beendet": "Hanging pass ended", "Speicherkarte meldet Fehler": "SD card reports errors",
     "Dateisystem meldet Fehler": "File system reports errors", "Lese-/Schreibfehler auf einem Laufwerk": "Read/write errors on a drive",
     "Speicher voll – der Kernel hat einen Prozess beendet": "Out of memory – the kernel ended a process",
+    "Speichergrenze eines Dienstes erreicht – Prozess beendet": "A service reached its memory limit – process ended",
+    "Der Dienst startet von selbst neu, der Rest des Pi lief weiter. Kommt das öfter vor: im Systemverlauf nachsehen, welcher Prozess wächst, und die Diagnose schicken.":
+        "The service restarts by itself, the rest of the Pi kept running. If it happens more often: look in the system history which process grows, and send the diagnostics.",
     "Unterspannung erkannt": "Undervoltage detected", "Automatische Sicherung fehlgeschlagen": "Automatic backup failed",
     "Programm rtl_sdr fehlt – ohne geht kein RTL-Empfang": "Program rtl_sdr missing – no RTL reception without it",
     "multimon-ng fehlt – APRS und POCSAG werden nicht dekodiert": "multimon-ng missing – APRS and POCSAG are not decoded",
@@ -271,9 +274,13 @@ EN_RX = [
     (r"^Wavelog antwortet mit (\d+)$", r"Wavelog answers with \1"),
     (r"^(.+) – Hesperos DX darf die serielle Schnittstelle nicht öffnen\.$", r"\1 – Hesperos DX may not open the serial port."),
     # 1.8.41: Neustart, SSTV-Termine, Stickwechsel, Update-Prüfung, USB-Datenträger, WLAN
-    (r"^(Neuer Kernel (\S+) ist installiert, es läuft noch (\S+)\.|Das Systemupdate hat Kernel, Firmware oder Systembibliotheken erneuert\.) "
+    (r"^(Neuer Kernel (\S+) ist installiert, es läuft noch (\S+)\.|Das Systemupdate hat Kernel, Firmware oder Systembibliotheken erneuert\."
+     r"|Die Speicherverwaltung für die Dienste ist eingetragen \(Startzeile des Kernels\) – die Speichergrenzen von Webserver "
+     r"und Zeitplaner wirken erst nach dem Neustart\.) "
      r"(Er startet heute Nacht um (\d\d):00 Uhr von selbst neu, wenn nichts läuft\.|Ein automatischer Neustart ist dafür nicht vorgesehen\.)$",
      lambda m: (f"New kernel {m[2]} is installed, {m[3]} is still running." if m[2] else
+                "Memory control for the services is entered (kernel command line) – the memory limits of the web server and "
+                "the scheduler take effect only after the restart." if m[1].startswith("Die Speicher") else
                 "The system update renewed the kernel, firmware or system libraries.") + " "
                + (f"It restarts by itself tonight at {m[5]}:00 if nothing is running." if m[5] else "No automatic restart is planned for this.")),
     (r"^(?:(.+?) · )?bis ((?:Mo|Di|Mi|Do|Fr|Sa|So) \d\d\.\d\d\.(?: \d\d:\d\d UTC(?: \(\d\d:\d\d Ortszeit\))?)?)\.?( Achtung: „Satelliten“ ist bei Bänder & Betriebsarten aus – Hesperos DX nimmt so nichts auf\.)?$",
@@ -292,6 +299,8 @@ EN_RX = [
      lambda m: f"Since {m[1]} the Pi cannot reach GitHub ({m[2]}). " + (f"Last success: {m[3]}. " if m[3] else "")
                + f"Installed is {m[4]} – newer versions would never arrive this way."),
     (r"^(\d+)× im Kernel-Protokoll, zuletzt: (.+)$", r"\1× in the kernel log, last: \2"),
+    (r"^(Webserver|Zeitplaner \(Scans, Überflüge, Auswertung\)|Notfall-Seite|Name im Netz|[\w., -]+) – (\d+)× im Kernel-Protokoll, zuletzt: (.+)$",
+     lambda m: f"{ {'Webserver': 'Web server', 'Zeitplaner (Scans, Überflüge, Auswertung)': 'Scheduler (scans, passes, analysis)', 'Notfall-Seite': 'Rescue page', 'Name im Netz': 'Name in the network'}.get(m[1], m[1])} – {m[2]}× in the kernel log, last: {m[3]}"),
     (r"^Der Pi empfängt das WLAN „(.*)“ seit 15 min nur mit etwa (-?\d+) dBm – unter (-?\d+) dBm reißt die Verbindung leicht ab\.$",
      r"The Pi has been receiving the Wi-Fi “\1” for 15 min at only about \2 dBm – below \3 dBm the connection drops easily."),
     (r"^SSTV läuft jetzt: (.+)$", r"SSTV running now: \1"), (r"^SSTV in (\d+) min: (.+)$", r"SSTV in \1 min: \2"),

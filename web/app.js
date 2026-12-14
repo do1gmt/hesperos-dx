@@ -5699,6 +5699,14 @@
       if (t.undervoltage) warn.push('Unterspannung erkannt – Netzteil prüfen (der RTL-Stick zieht zusätzlich Strom).');
     }
     if (s.time_sync != null) { tile(s.time_sync ? 'ja' : 'nein', 'Uhr synchron (NTP)', s.time_sync ? '' : 'bad'); if (!s.time_sync) warn.push('Die Uhr des Pi ist nicht synchron – Satellitenzeiten und Doppler werden ungenau.'); }
+    // Speichergrenzen der Dienste (1.8.201): wirken nur mit der Speicherverwaltung des Kernels – Raspberry Pi OS schaltet sie ab
+    const ml = s.memlimit;
+    if (ml && (ml.active || ml.disabled_by_boot || ml.in_cmdline)) {
+      tile(ml.active ? (EN ? 'on' : 'aktiv') : ml.pending ? (EN ? 'after restart' : 'nach Neustart') : (EN ? 'off' : 'aus'),
+           EN ? 'Memory limits of the services' : 'Speichergrenzen der Dienste', ml.active ? '' : 'warn');
+      if (ml.ignored) warn.push(EN ? 'The kernel ignores cgroup_enable=memory – the services’ memory limits have no effect. Please send the diagnostics.' : 'Der Kernel übergeht cgroup_enable=memory – die Speichergrenzen der Dienste wirken nicht. Bitte die Diagnose schicken.');
+      else if (!ml.active && !ml.pending) warn.push(EN ? 'The kernel’s memory control is off – the services’ memory limits have no effect; the next update enters it.' : 'Die Speicherverwaltung des Kernels ist aus – die Speichergrenzen der Dienste wirken nicht; das nächste Update trägt sie ein.');
+    }
     const svc = s.services || {};
     // die PMSDR-Steuerung steht unter System → Dienste (mit „Neu starten“), nicht hier
     for (const [u, st] of Object.entries(svc)) { if (u === 'pmsdr-control') continue; tile(st === 'active' ? 'läuft' : st, u, st === 'active' ? '' : 'warn'); }

@@ -4231,6 +4231,11 @@ class Handler(BaseHTTPRequestHandler):
                     st["storage"] = SYSMON.storage_info()
                 except Exception:
                     pass
+                try:                                     # wirken die Speichergrenzen der Dienste? (1.8.201)
+                    import memcg
+                    st["memlimit"] = {k: v for k, v in memcg.status().items() if k != "path"}
+                except Exception:
+                    pass
                 return self.send_json(st)
             if path == "/api/system/live":
                 lv = SYSMON.live()

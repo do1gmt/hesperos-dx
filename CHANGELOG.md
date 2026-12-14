@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.8.201 – 2026-12-14
+
+- Memory limits of the services now really apply on Raspberry Pi OS: the firmware switches the kernel's memory control
+  for process groups off (`cgroup_disable=memory`), so `MemoryMax` had no effect – on 14.12. the web server grew to
+  1.1 GB and the whole Pi swapped until the kernel killed it. The update now appends `cgroup_enable=memory` to
+  `/boot/firmware/cmdline.txt` (the later word wins) – only if the control is off, only to the single line with
+  `root=`, with a copy `cmdline.txt.hesperosdx-bak` of the first version, written via a new file and read back; a
+  second update changes nothing. It takes effect after the next reboot, which is noted (*Restart needed*, with the
+  reason) and done at night by itself. If the kernel still ignores the word after a reboot, no further reboot is
+  requested and *System* says so.
+- Web server and scheduler also get a swap limit (250 MB; rescue page 60 MB, name in the network 30 MB): with only a
+  RAM limit a service would keep swapping at its limit and the Pi would fill up anyway.
+- *System → Status*: tile *Memory limits of the services* (on / after restart / off). A kill at a service's limit gets
+  its own notice naming the service (*A service reached its memory limit – process ended*, warning instead of error –
+  the service restarts and the rest of the Pi keeps running); kernel notices count kills instead of log lines (one
+  kill used to show as "2×"). The diagnostics contain `memcg.json` with memory, swap, limits and kills per service.
+- Self-test 252.
+
 ## 1.8.200 – 2026-12-14
 
 - MeshCore, *Answer bot*: switching *Where to answer* to *direct messages and chosen channels* without a channel ticked
