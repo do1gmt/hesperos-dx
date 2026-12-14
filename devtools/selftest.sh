@@ -9905,5 +9905,74 @@ const js = require('fs').readFileSync(process.argv[2], 'utf8');
 for (const s of ["${EN ? 'swapped out' : 'ausgelagert'}", "lvl(p.rss_mb + (p.swap_mb || 0), 250, 450)", "swap_mb: 'ausgelagert (MB)'", "${ownSum.toFixed(0)} MB${swapTxt(swapSum)}"]) if (!js.includes(s)) throw new Error(s);
 JS
 
+echo "== 250 Live-SSTV fortlaufend: nur der neue Ton, Bilder über 150 s vollständig, sparsame Bilddekodierung (1.8.199)"
+(cd bin && timeout 300 python3 - "$SRC" <<'PY') && ok "PD 160 (160 s, länger als der alte 150-s-Puffer) in 15-s-Stücken vollständig und so gut wie am Stück, fertig gemeldet; 70 Hz verstimmt; zwei Bilder hintereinander; schmaler Modus mit eigenem engem Filter nah am Original; abgebrochenes Bild nach 30 s fertig; 5 min Rauschen ohne Bild, höchstens 75 s aufbewahrt; Bilddekodierung braucht ein Achtel des Speichers" || bad "Live-SSTV fortlaufend"
+import sys, time, tracemalloc, warnings
+from pathlib import Path
+warnings.simplefilter("ignore")
+src = Path(sys.argv[1]); sys.path.insert(0, str(src / "devtools"))
+import numpy as np
+import sstv_decode as SD, sstv_stream as SS, pd_sstv as P, narrow_sstv as N
+R = 24000
+mae = lambda a, b: float(np.abs(a.astype(float) - b).mean())
+def stream(a, chunks=(15,)):
+    st, got, p, i, mx = SS.SstvStream(R), {}, 0, 0, 0
+    while p < len(a):
+        c = int(chunks[i % len(chunks)] * R); i += 1
+        for im in st.feed(a[p:p + c]):
+            got[im["start_abs"]] = im
+        p += c; mx = max(mx, len(st.f), len(st.raw))
+    return st, list(got.values()), mx / R
+# 1) PD 160 länger als 150 s: vollständig, Fehler wie bei der Auswertung am Stück, fertig gemeldet
+a, img = P.encode("PD 160")
+st, got, _ = stream(a, (15, 7, 23))
+ref = SD.decode_all(a, R, min_lines=0.05, auto_offset=True)
+assert [g["mode"] for g in got] == ["PD 160"] and got[0]["complete"] == 1.0 and got[0]["final"], [(g["mode"], g["complete"]) for g in got]
+assert abs(mae(got[0]["image"], img) - mae(ref[0]["image"], img)) < 0.5 and mae(got[0]["image"], img) < 8, (mae(got[0]["image"], img), mae(ref[0]["image"], img))
+old = SD.decode_all(a[-175 * R:-25 * R], R, min_lines=0.05, auto_offset=True)      # alter Puffer: Kopf schon draußen
+assert old == [], [(x["mode"], x["complete"]) for x in old]
+# 2) Bilddekodierung sparsam: Spitze unter 30 MB (vorher gut 100 MB für dieses Bild)
+f = SD.tone_frequency(a, R); v = SD.find_vis(f, R, 0)
+tracemalloc.start(); r = SD.decode_image(f, R, SD.MODES[v[0]], v[1]); pk = tracemalloc.get_traced_memory()[1] / 2**20; tracemalloc.stop()
+assert pk < 30 and r[2] == 1.0 and mae(r[0], img) < 8, (pk, r[2])
+del f
+# 3) Gegenstation 70 Hz verstimmt
+a, img = P.encode("PD 90", offset=70, noise=0.08)
+st, got, _ = stream(a)
+ref = SD.decode_all(a, R, auto_offset=True)
+assert [g["mode"] for g in got] == ["PD 90"] and got[0]["complete"] == 1.0 and 60 <= got[0]["offset_hz"] <= 80, [(g["mode"], g["complete"], g["offset_hz"]) for g in got]
+assert mae(got[0]["image"], img) < 10 and abs(mae(got[0]["image"], img) - mae(ref[0]["image"], img)) < 0.5, (mae(got[0]["image"], img), mae(ref[0]["image"], img))
+# 4) zwei Bilder hintereinander: beide, beide fertig
+b, _ = P.encode("PD 90", lead_s=5, tail_s=0, seed=2); c, _ = P.encode("PD 90", lead_s=4, tail_s=20, seed=3)
+st, got, _ = stream(np.concatenate([b, c]))
+assert [(g["mode"], g["complete"], g["final"]) for g in got] == [("PD 90", 1.0, True)] * 2, [(g["mode"], g["complete"], g["final"]) for g in got]
+# 5) schmaler Modus (eigener enger Filter): nah am Original
+a, truth = N.encode("MP110-N", offset=-25, noise=0.0)
+a = np.concatenate([np.random.default_rng(4).normal(0, 0.08, 20 * R), a, np.random.default_rng(5).normal(0, 0.08, 20 * R)]).astype(np.float32)
+a[20 * R:-20 * R] += np.random.default_rng(6).normal(0, 0.08, len(a) - 40 * R).astype(np.float32)
+st, got, _ = stream(a)
+assert [g["mode"] for g in got] == ["MP110-N"] and got[0]["complete"] > 0.95 and mae(got[0]["image"], truth) < 16, [(g["mode"], g["complete"]) for g in got]
+# 6) abgebrochen: nach 30 s ohne neue Zeile fertig, kein Bild mehr offen
+a, _ = P.encode("PD 120", tail_s=0)
+a = np.concatenate([a[: int(len(a) * 0.5)], np.random.default_rng(7).normal(0, 0.05, 60 * R).astype(np.float32)])
+st, got, _ = stream(a)
+assert len(got) == 1 and 0.3 < got[0]["complete"] < 0.7 and got[0]["final"] and st.img is None, [(g["complete"], g["final"]) for g in got]
+# 7) 5 min Rauschen: kein Bild, Speicher begrenzt
+st, got, mx = stream(np.random.default_rng(8).normal(0, 0.3, 300 * R).astype(np.float32))
+assert got == [] and mx <= 75.5, (len(got), mx)
+# Live-Dekoder benutzt den Strom und erkennt dasselbe Bild am Anfang im Ton (auch wenn die Uhrzeit springt)
+import live_decode as LD, tempfile
+LD.REPORTS = Path(tempfile.mkdtemp())
+d = LD.LiveDecoders(); d.running = False; d.active = "sstv"; d.freq_hz = 14_230_000
+a, _ = P.encode("PD 90", lead_s=3, tail_s=5)
+tt = 1_800_000_000.0
+for k, p in enumerate(range(0, len(a), 15 * R)):
+    d._busy = True; d._sstv_run(a[p:p + 15 * R], tt + 15 * (k + 1) + (8 if k == 3 else 0))   # einmal 8 s Sprung
+ev = [e for e in d.status()["events"] if e["type"] == "SSTV"]
+assert len(ev) == 1 and "PD 90 – 100 %" in ev[0]["text"] and len(list(LD.REPORTS.glob("live_sstv_*.png"))) == 1, [e["text"] for e in ev]
+src_ld = open("live_decode.py", encoding="utf-8").read()
+assert "SS.SstvStream(RATE)" in src_ld and "SD.decode_all(a, RATE" not in src_ld and 'self._sstv_img[0] != im["start_abs"]' in src_ld
+PY
+
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

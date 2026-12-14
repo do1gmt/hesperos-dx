@@ -341,7 +341,8 @@ class LiveDecoders:
         self.rec = None                       # (wave-Datei, Pfad, Start)
         self._blk, self._blk_n, self._busy = [], 0, False         # CW/RTTY-Abschnitte, SSTV-Puffer
         self._sstv_last = 0.0
-        self._sstv_img = None                                     # (Bild-Start, Datei, Ereignis-seq)
+        self._sstv_img = None                                     # (Bildanfang im Ton, Datei, Ereignis-seq, Zeit)
+        self._sstv = None                                         # fortlaufender SSTV-Dekoder (1.8.199)
         self.recordings = []
         threading.Thread(target=self._worker, daemon=True).start()
 
@@ -473,7 +474,7 @@ class LiveDecoders:
         self._ring_n = 0
         self._next_slot = None
         self._blk, self._blk_n = [], 0
-        self._sstv_img = None
+        self._sstv_img, self._sstv = None, None
         self.active, self.note = kind, ""
         if kind == "cw":
             self.note = "CW: alle 8 s wird der letzte Abschnitt dekodiert (stärkster Ton 300–1200 Hz)"
@@ -615,13 +616,16 @@ class LiveDecoders:
         if self.active == "rtty":
             return self._rtty_feed(t, x)
         if self.active == "sstv":
-            while self._blk_n > RATE * 150 and len(self._blk) > 1:
-                self._blk_n -= len(self._blk.pop(0))
+            # 1.8.199: alle 15 s nur der neue Ton an den fortlaufenden Dekoder (sstv_stream) – vorher wurden jedes Mal
+            # die letzten 150 s komplett neu ausgewertet (je Lauf ~90 MB, und Bilder über 150 s blieben unvollständig)
             if t - self._sstv_last >= 15 and not self._busy:
                 self._sstv_last = t
                 a = np.concatenate(self._blk)
+                self._blk, self._blk_n = [], 0
                 self._busy = True
                 self._bg(self._sstv_run, a, t)
+            elif self._blk_n > RATE * 120:                           # Dekoder hängt: Ton verwerfen, neu anfangen
+                self._blk, self._blk_n, self._sstv, self._sstv_img = [], 0, None, None
             return
         if self._blk_n < RATE * 8 or self._busy:
             if self._blk_n > RATE * 30:                               # Dekoder zu langsam: ältestes verwerfen
@@ -813,44 +817,43 @@ class LiveDecoders:
             pass
 
     def _sstv_run(self, a, t):
+        """Neuen Ton (seit dem letzten Lauf) an den fortlaufenden Dekoder; jedes geänderte Bild zeigen (1.8.199)."""
         try:
-            band = a[-RATE * 15:]
-            S = np.abs(np.fft.rfft(band * np.hanning(len(band)))) ** 2
-            f = np.fft.rfftfreq(len(band), 1 / RATE)
-            share = float(S[(f >= 1100) & (f <= 2400)].sum() / max(S[(f >= 200) & (f <= 4000)].sum(), 1e-12))
-            if share < 0.55 and not self._sstv_img:
-                return                                                # kein SSTV-Ton: nichts tun
-            import sstv_decode as SD
-            imgs = SD.decode_all(a, RATE, min_lines=0.05, auto_offset=True)
-            if not imgs:
-                return
-            im = imgs[-1]
-            start = t - (len(a) / RATE) + im["start_s"]
-            if not self._sstv_img or abs(self._sstv_img[0] - start) > 5:  # neues Bild
-                name = f"live_sstv_{time.strftime('%Y%m%d_%H%M%S', time.gmtime(start))}.png"
-                self._sstv_img = (start, name, None)
-            name = self._sstv_img[1]
-            REPORTS.mkdir(parents=True, exist_ok=True)
-            SD.save_png(im["image"], REPORTS / name)
-            import liveimages as LI                          # Beschreibung für „Bilder aus Live“
-            LI.write_meta(REPORTS / name, kind="sstv", freq_hz=int(self.freq_hz), mode=self.mode, image_mode=im.get("mode"),
-                          complete=round(float(im.get("complete") or 0), 3), start=start, antenna=self.antenna)
-            self._publish(REPORTS / name, im, start)
-            text, img = f"{im['mode']} – {round(im['complete'] * 100)} % der Zeilen", f"/files/{name}?v={int(t)}"
-            ev = None
-            with self.lock:
-                if self._sstv_img[2] is not None:                      # dasselbe Bild: Eintrag auffrischen
-                    ev = next((e for e in self.events if e["seq"] == self._sstv_img[2]), None)
-                if ev:
-                    ev.update(text=text, img=img, t=time.time())
-                    self.seq += 1
-            if not ev:
-                self._add("SSTV", text, img=img)
-                self._sstv_img = (self._sstv_img[0], name, self.seq)
+            import sstv_stream as SS
+            st = self._sstv = self._sstv or SS.SstvStream(RATE)
+            for im in st.feed(a):
+                self._sstv_show(im, t - (st.n - im["start_abs"]) / RATE, t)
         except Exception as e:
             self.note = f"SSTV-Dekoder: {type(e).__name__}: {e}"
         finally:
             self._busy = False
+
+    def _sstv_show(self, im, start, t):
+        """Ein (wachsendes) Bild speichern, für die Webseite vormerken und als Ereignis zeigen bzw. auffrischen."""
+        import sstv_decode as SD
+        # dasselbe Bild erkennt man an seinem Anfang im Ton (Abtastwert) – die Uhrzeit verschiebt sich, wenn
+        # einmal Ton fehlt (Dekoder hinkte); Name und Zeit bleiben die der ersten Anzeige (1.8.199)
+        if not self._sstv_img or self._sstv_img[0] != im["start_abs"]:  # neues Bild
+            name = f"live_sstv_{time.strftime('%Y%m%d_%H%M%S', time.gmtime(start))}.png"
+            self._sstv_img = (im["start_abs"], name, None, start)
+        name, start = self._sstv_img[1], self._sstv_img[3]
+        REPORTS.mkdir(parents=True, exist_ok=True)
+        SD.save_png(im["image"], REPORTS / name)
+        import liveimages as LI                          # Beschreibung für „Bilder aus Live“
+        LI.write_meta(REPORTS / name, kind="sstv", freq_hz=int(self.freq_hz), mode=self.mode, image_mode=im.get("mode"),
+                      complete=round(float(im.get("complete") or 0), 3), start=start, antenna=self.antenna)
+        self._publish(REPORTS / name, im, start)
+        text, img = f"{im['mode']} – {round(im['complete'] * 100)} % der Zeilen", f"/files/{name}?v={int(t)}"
+        ev = None
+        with self.lock:
+            if self._sstv_img[2] is not None:                      # dasselbe Bild: Eintrag auffrischen
+                ev = next((e for e in self.events if e["seq"] == self._sstv_img[2]), None)
+            if ev:
+                ev.update(text=text, img=img, t=time.time())
+                self.seq += 1
+        if not ev:
+            self._add("SSTV", text, img=img)
+            self._sstv_img = (self._sstv_img[0], name, self.seq, start)
 
     # ---------------- FT8 / FT4
     def _ft8_feed(self, t_end, x):

@@ -266,8 +266,17 @@ def decode_image(f, rate, mode, t0):
     # nur den Zeitraum dieses Bildes betrachten (früher die ganze Aufnahme: bei 11 min ~450 MB)
     lo = max(0, int(t0 - T))
     hi = min(len(f), int(t0 + (nlines + 2) * T))
-    ind = np.convolve((np.abs(f[lo:hi] - F_SYNC) < tol).astype(np.float32),
-                      (np.ones(k) / k).astype(np.float32), mode="same")
+    # 1.8.199: Anteil Synchronton je Zeile nur im Suchfenster rechnen (vorher über das ganze Bild: bei PD290 gut
+    # 30 MB, und das Live-SSTV dekodiert ein wachsendes Bild alle 15 s neu) – Werte wie mit der Faltung über alles
+    kern = (np.ones(k) / k).astype(np.float32)
+    kc = (k - 1) // 2
+
+    def ind(a, b):
+        """Anteil Synchronton (gleitend über k Werte) für die Abtastwerte a..b-1 (Bereichskoordinaten)."""
+        x0, x1 = a - (k - 1 - kc), b + kc
+        x = (np.abs(f[lo + max(0, x0):lo + min(hi - lo, x1)] - F_SYNC) < tol).astype(np.float32)
+        x = np.concatenate([np.zeros(max(0, -x0), np.float32), x, np.zeros(max(0, x1 - (hi - lo)), np.float32)])
+        return np.convolve(x, kern, mode="valid")
     found = []
     win = int(min(T * 0.05, 15 * ms))
     drift = lambda L: 0.0                                  # laufende Schätzung der Abweichung
@@ -278,7 +287,7 @@ def decode_image(f, rate, mode, t0):
             break
         if a < lo:
             continue
-        seg = ind[a - lo:b - lo]
+        seg = ind(a - lo, b - lo)
         mx = seg.max()
         if mx > 0.6:
             top = np.flatnonzero(seg >= mx - 0.02)              # Mitte des Plateaus, nicht sein Anfang
@@ -308,19 +317,21 @@ def decode_image(f, rate, mode, t0):
     W = mode["width"]
     chans = {}
 
-    # nur der Zeitraum des Bildes (lo..hi), float64 – die kumulierte Summe wird groß
-    fc = np.clip(np.asarray(f[lo:hi], dtype=np.float64), 1000, 2600)
-    cs = np.concatenate([[0.0], np.cumsum(fc)])
+    # nur der Zeitraum des Bildes (lo..hi); kumulierte Summe je Abschnitt einer Zeile statt über das ganze Bild
+    # (1.8.199: vorher zwei float64-Felder über alles – bei PD290 gut 110 MB)
+    nf = hi - lo
 
     def sample(start, dur):
         # Mittelwert je Pixel über kumulierte Summe (schnell); 10 % Rand je Seite auslassen
         edges = (start - lo) + np.linspace(0, dur, W + 1)
         w = edges[1:] - edges[:-1]
-        a = np.clip(np.round(edges[:-1] + 0.1 * w).astype(int), 0, len(fc))
-        b = np.clip(np.round(edges[1:] - 0.1 * w).astype(int), 0, len(fc))
+        a = np.clip(np.round(edges[:-1] + 0.1 * w).astype(int), 0, nf)
+        b = np.clip(np.round(edges[1:] - 0.1 * w).astype(int), 0, nf)
         b = np.maximum(b, a + 1)
-        b = np.minimum(b, len(fc))
-        out = (cs[b] - cs[a]) / np.maximum(b - a, 1)
+        b = np.minimum(b, nf)
+        base, end = int(a.min()), int(b.max())
+        cs = np.concatenate([[0.0], np.cumsum(np.clip(np.asarray(f[lo + base:lo + end], dtype=np.float64), 1000, 2600))])
+        out = (cs[b - base] - cs[a - base]) / np.maximum(b - a, 1)
         return np.clip((out - F_BLACK) / (F_WHITE - F_BLACK) * 255.0, 0, 255)
 
     rows = {}

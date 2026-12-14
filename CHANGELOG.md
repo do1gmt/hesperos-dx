@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.8.199 – 2026-12-14
+
+- SSTV in Live is decoded continuously: every 15 s only the new audio is turned into tone frequencies, the picture
+  header is searched in the last 60 s (again only when the estimated detuning changed), and a running picture is
+  decoded from its own time span until its time is over, a new header comes or nothing new arrived for 30 s. Before,
+  the last 150 s were analysed completely every 15 s. Measured on 20 test signals (all wide modes, narrow modes,
+  detuned, noisy, two pictures in a row): the same pictures as when the whole recording is decoded at once, at half
+  to a fifth of the computing time (10 minutes of continuous SSTV: 7.7 instead of 35 s), about half the working
+  memory per run, and pictures longer than 150 s (PD 160/180/240/290, Scottie DX) are now complete – before
+  they stopped growing once their header had left the 150 s buffer (PD 290 at 50 %). Narrow modes get their own narrow
+  filter from the picture start and are no longer disturbed by a detuning estimated from noise.
+- The same picture is recognised by its start in the audio, not by the clock – an update after a gap (decoder
+  lagged) no longer starts a second entry.
+- SSTV picture decoding (all SSTV decoding: scans, satellites, Live) works line by line instead of over the whole
+  picture at once: pixel-identical results on all test signals, the memory peak of a PD 160 picture drops from about
+  105 to 13 MB (PD 290: from about 250 to 120 MB for the whole analysis).
+- Self-test 250 (with a fast generator for the wide PD modes, `devtools/pd_sstv.py`).
+
 ## 1.8.198 – 2026-12-14
 
 - Memory: during a continuous watch with the SSTV decoder the web server grew to 1.1 GB within about an hour (only

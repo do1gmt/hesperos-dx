@@ -288,7 +288,12 @@ subject and number appear as their own entries), **weather fax** (HF fax 120 lpm
 PNG in full width, 1809 pixels per line) and **weather RTTY** with 450/850 Hz shift (DWD 50 Bd). Since 1.8.159 RTTY is decoded **continuously**: tone pair and
 baud rate (45.45/50/75 Bd) are measured once from the first seconds of signal, then a decoder with memory runs on
 (no characters lost between chunks); the text of a transmission flows into one entry, a new entry starts after a
-pause in the signal or after a minute without new characters. Noise produces no text (the share of the two tones in
+pause in the signal or after a minute without new characters. Since 1.8.199 **SSTV in Live is decoded continuously
+as well**: every 15 s only the new audio is turned into tone frequencies (before, the last 150 s were analysed
+completely each time – about 90 MB and several seconds of computing per run), the picture header is searched in the
+last 60 s, and a running picture grows until its time is over, a new header comes or nothing new arrived for 30 s.
+Pictures longer than 150 s (PD 160/180/240/290, Scottie DX) are now complete; the narrow modes get their own narrow
+filter from the picture start. Noise produces no text (the share of the two tones in
 the passband decides whether there is a signal, independent of volume). For weather fax,
 RTTY and NAVTEX tune USB *below* the listed (centre) frequency – RTTY/NAVTEX 1.5 kHz, weather fax 1.9 kHz (e.g. DWD
 RTTY 7646 kHz → 7644.5 kHz) – otherwise half of the signal lies below the dial frequency and nothing readable comes
