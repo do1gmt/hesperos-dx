@@ -1987,7 +1987,7 @@
     channel_watch_failed: 'Kanalbeobachtung fehlgeschlagen', voice_watch_failed: 'Sprachbeobachtung fehlgeschlagen',
     live_start: 'Live-Empfang gestartet', login: 'Anmeldung', login_failed: 'Anmeldung fehlgeschlagen', login_blocked: 'Anmeldung gesperrt', password_set: 'Passwort gesetzt', auth_disabled: 'Zugangsschutz ausgeschaltet', run_summary: 'Scan-Zusammenfassung', phase_start: 'Auswertung', decode_done: 'Dekodierung fertig', live_stop: 'Live-Empfang beendet', notify_sent: 'Mail verschickt', notify_failed: 'Mail fehlgeschlagen',
   };
-  const KEY_TEXT = { dist: 'Entfernung', port: 'Anschluss', schedule: 'Zeitplan', name: 'Name', bands: 'Bänder', until: 'bis', run_id: 'Lauf', peaks: 'Treffer', rejected: 'verworfen', duration_s: 'Dauer s', band: 'Band', sat: 'Satellit', error: 'Fehler',
+  const KEY_TEXT = { dist: 'Entfernung', port: 'Anschluss', rss_mb: 'im RAM (MB)', swap_mb: 'ausgelagert (MB)', from_mb: 'vorher zusammen (MB)', schedule: 'Zeitplan', name: 'Name', bands: 'Bänder', until: 'bis', run_id: 'Lauf', peaks: 'Treffer', rejected: 'verworfen', duration_s: 'Dauer s', band: 'Band', sat: 'Satellit', error: 'Fehler',
     reason: 'Grund', hits: 'Treffer', channels: 'Kanäle', max_el: 'max. Höhe°', freq_hz: 'Frequenz', rf_hz: 'Frequenz', device: 'Gerät',
     problem: 'Problem', interval_min: 'Intervall min', rule: 'Regel', detail: 'Was', coverage: 'abgehört (MHz)', windows: 'Fenstermitten (MHz)', segments: 'Segmente', channels_n: 'Kanäle', digital: 'Digital (MHz)', freq_mhz: 'Frequenzen (MHz)', seconds_band: 'Dauer s', seconds: 'Sekunden', stack: 'Stelle', target: 'für', old: 'vorher', new: 'jetzt', where: 'Stand', silent_min: 'still seit min', tune_hz: 'Mitte', until: 'bis', per_channel: 'je Kanal', plan: 'Plan' };
   function fmtVal(k, v) {
@@ -6597,9 +6597,11 @@
     // Hesperos DX
     $('sysActivity').innerHTML = await sysActTiles(s);
     const procs = s.procs || [];
-    const ownSum = procs.reduce((a, p) => a + p.rss_mb, 0);
-    $('sysProcs').innerHTML = procs.map(p => `<tr><td>${p.label ? esc(p.label) + ' <small class="muted no-i18n">' + esc(p.name) + '</small>' : '<span class="no-i18n">' + esc(p.name) + '</span>'}</td><td class="num ${lvl(p.rss_mb, 250, 450)}">${p.rss_mb.toFixed(0)} MB</td><td class="num">${p.cpu == null ? '–' : p.cpu.toFixed(1) + ' %'}</td></tr>`).join('')
-      + `<tr class="muted"><td>Hesperos DX zusammen</td><td class="num">${ownSum.toFixed(0)} MB</td><td></td></tr><tr class="muted"><td>übrige Prozesse</td><td class="num">${s.other_rss_mb} MB</td><td></td></tr>`;
+    const ownSum = procs.reduce((a, p) => a + p.rss_mb, 0), swapSum = procs.reduce((a, p) => a + (p.swap_mb || 0), 0);
+    // ausgelagert (1.8.198): ohne diese Zeile sah der Webserver mit 300 MB harmlos aus, war aber 1,1 GB groß
+    const swapTxt = mb => mb >= 5 ? `<br><small class="muted">+ ${mb.toFixed(0)} MB ${EN ? 'swapped out' : 'ausgelagert'}</small>` : '';
+    $('sysProcs').innerHTML = procs.map(p => `<tr><td>${p.label ? esc(p.label) + ' <small class="muted no-i18n">' + esc(p.name) + '</small>' : '<span class="no-i18n">' + esc(p.name) + '</span>'}</td><td class="num ${lvl(p.rss_mb + (p.swap_mb || 0), 250, 450)}">${p.rss_mb.toFixed(0)} MB${swapTxt(p.swap_mb || 0)}</td><td class="num">${p.cpu == null ? '–' : p.cpu.toFixed(1) + ' %'}</td></tr>`).join('')
+      + `<tr class="muted"><td>Hesperos DX zusammen</td><td class="num">${ownSum.toFixed(0)} MB${swapTxt(swapSum)}</td><td></td></tr><tr class="muted"><td>übrige Prozesse</td><td class="num">${s.other_rss_mb} MB</td><td></td></tr>`;
     // Pi
     const pi = s.pi || {}, n = s.net || {};
     // Adresse zum Anklicken (für alle, die die schöne .local-Adresse übersehen haben), Netz-Einzelheiten mit MAC

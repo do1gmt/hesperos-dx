@@ -994,9 +994,15 @@ try:                                                            # Datenbank-Schr
 except Exception:
     _DBW = None
 _dbw_saved = [time.time()]
+try:                                                            # freien Speicher zurückgeben (1.8.198, siehe memtune)
+    import memtune as _MT
+except Exception:
+    _MT = None
 while True:
     if _sdn:
         _sdn.notify("WATCHDOG=1")
+    if _MT:
+        _MT.trim(min_gap_s=60)
     if _DBW and time.time() - _dbw_saved[0] >= 600:
         _dbw_saved[0] = time.time()
         _DBW.save_ram("scheduler")

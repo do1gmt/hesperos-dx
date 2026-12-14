@@ -2925,24 +2925,30 @@ def _mem_culprits():
     return reqs, sorted(where)[:12]
 
 
-def mem_watch_loop(every=2.0, jump_mb=80, quiet_s=600, rounds=None, read=None):
+def mem_watch_loop(every=2.0, jump_mb=80, quiet_s=600, rounds=None, read=None, trim_s=60.0):
     """Speicherspitzen des Webservers aufklären (1.8.110): alle 2 s den Speicher lesen (eine kleine Datei, kostet
     nichts). Liegt er 80 MB über dem Tiefstwert der letzten 30 s, einmal ins Protokoll, welche Anfrage und welche
-    Stelle im Programm gerade lief – höchstens alle 10 min ein Eintrag."""
-    page = os.sysconf("SC_PAGE_SIZE")
-    read = read or (lambda: int(open("/proc/self/statm").read().split()[1]) * page / 1048576)
+    Stelle im Programm gerade lief – höchstens alle 10 min ein Eintrag.
+    Ab 1.8.198 zählt der ausgelagerte Teil mit (vorher nur der im RAM: der Webserver wuchs so unbemerkt auf 1,1 GB,
+    880 MB davon ausgelagert), und einmal pro Minute geht freier Speicher ans System zurück (memtune)."""
+    import memtune
+    read = read or memtune.usage
     hist, last, n = [], 0.0, 0
     while rounds is None or n < rounds:
         n += 1
         try:
-            mb = read()
+            v = read()
+            rss, swap = (v, 0.0) if isinstance(v, (int, float)) else v
+            mb = rss + swap
             hist = hist[-14:] + [mb]
             low = min(hist)
             if mb - low >= jump_mb and time.time() - last > quiet_s:
                 last = time.time()
                 reqs, where = _mem_culprits()
-                APPLOG.log("INFO", "webapp", "mem_jump", rss_mb=round(mb), from_mb=round(low),
+                APPLOG.log("INFO", "webapp", "mem_jump", rss_mb=round(rss), swap_mb=round(swap), from_mb=round(low),
                            requests=", ".join(reqs) or "keine", where=" | ".join(where) or "?")
+            if trim_s:
+                memtune.trim(min_gap_s=trim_s)
         except Exception:
             pass
         time.sleep(every)

@@ -219,7 +219,9 @@ _OTHER_TOP = [None, 0.0]       # größter fremder Prozess beim letzten _proc_li
 
 
 def _proc_list():
-    """{pid: (name, label, rss_mb, jiffies)} für Hesperos-Prozesse, dazu RSS aller übrigen in MB."""
+    """{pid: (name, label, rss_mb, jiffies, swap_mb)} für Hesperos-Prozesse, dazu RSS aller übrigen in MB.
+    swap_mb (1.8.198): der ausgelagerte Teil – ohne ihn sah der Webserver mit 300 MB harmlos aus, war aber 1,1 GB groß."""
+    import memtune
     own, other = {}, 0
     _OTHER_TOP[0], _OTHER_TOP[1] = None, 0.0
     base = str(BASE)
@@ -256,7 +258,7 @@ def _proc_list():
         if mine:
             name = script or exe
             label = LABELS.get(name) or ("Auswertung" if name.startswith(("analyze_", "decode_")) else "")
-            own[int(d)] = (name, label, rss, jiff)
+            own[int(d)] = (name, label, rss, jiff, memtune.usage(d)[1])
         else:
             other += rss
             if rss > _OTHER_TOP[1]:
@@ -392,10 +394,10 @@ def live():
         dt = max(0.1, now - _live["t"])
         ncpu = max(1, len(cur) - 1)
         procs = []
-        for pid, (name, label, rss, jiff) in own.items():
+        for pid, (name, label, rss, jiff, swap) in own.items():
             prev = _live["procs"].get(pid)
             cpu = None if prev is None else round(100.0 * (jiff - prev) / CLK / dt / ncpu, 1)
-            procs.append({"pid": pid, "name": name, "label": label, "rss_mb": round(rss, 1), "cpu": cpu})
+            procs.append({"pid": pid, "name": name, "label": label, "rss_mb": round(rss, 1), "swap_mb": round(swap, 1), "cpu": cpu})
         procs.sort(key=lambda p: -p["rss_mb"])
         _live.update(t=now, cpu=cur, procs={p: v[3] for p, v in own.items()})
     fcur, fmax = cpu_freq()

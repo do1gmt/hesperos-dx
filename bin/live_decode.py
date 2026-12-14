@@ -410,6 +410,21 @@ class LiveDecoders:
                 pass
 
     # ---------------- Arbeitsschleife
+    @staticmethod
+    def _bg(fn, *args):
+        """Dekoderlauf im eigenen Faden; danach den freien Speicher ans System zurückgeben (1.8.198) – sonst
+        sammelt er sich in den Speicherbereichen der vielen Fäden an und wird ausgelagert (siehe memtune)."""
+        def run():
+            try:
+                fn(*args)
+            finally:
+                try:
+                    import memtune
+                    memtune.trim()
+                except Exception:
+                    pass
+        threading.Thread(target=run, daemon=True).start()
+
     def _worker(self):
         while self.running:
             try:
@@ -595,7 +610,7 @@ class LiveDecoders:
             if t - getattr(self, "_nav_last", 0) >= 10 and not self._busy and self._blk_n >= RATE * 10:
                 self._nav_last = t
                 self._busy = True
-                threading.Thread(target=self._navtex_run, args=(np.concatenate(self._blk), t), daemon=True).start()
+                self._bg(self._navtex_run, np.concatenate(self._blk), t)
             return
         if self.active == "rtty":
             return self._rtty_feed(t, x)
@@ -606,7 +621,7 @@ class LiveDecoders:
                 self._sstv_last = t
                 a = np.concatenate(self._blk)
                 self._busy = True
-                threading.Thread(target=self._sstv_run, args=(a, t), daemon=True).start()
+                self._bg(self._sstv_run, a, t)
             return
         if self._blk_n < RATE * 8 or self._busy:
             if self._blk_n > RATE * 30:                               # Dekoder zu langsam: ältestes verwerfen
@@ -638,7 +653,7 @@ class LiveDecoders:
         rest = a[cut:]
         self._blk, self._blk_n = ([rest], len(rest)) if len(rest) else ([], 0)
         self._busy = True
-        threading.Thread(target=self._text_run, args=(a[:cut], self.active), daemon=True).start()
+        self._bg(self._text_run, a[:cut], self.active)
 
     def _rtty_feed(self, t, x):
         """RTTY fortlaufend (1.8.159): 0,5-s-Stücke in den Dekoder mit Gedächtnis (bin/rtty_stream.py). Der Text
@@ -875,8 +890,7 @@ class LiveDecoders:
             return
         proto, dial = self.active, self.freq_hz
         from scipy.signal import resample_poly
-        threading.Thread(target=self._ft8_run, args=(resample_poly(audio, 1, 2).astype(np.float32), proto, T, dial),
-                         daemon=True).start()
+        self._bg(self._ft8_run, resample_poly(audio, 1, 2).astype(np.float32), proto, T, dial)
 
     def _ft8_run(self, audio12, proto, T, dial):
         import ft8_watch as FW

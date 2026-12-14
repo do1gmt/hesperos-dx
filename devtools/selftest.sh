@@ -9859,5 +9859,51 @@ src = open("webapp.py").read()
 i = src.index('if path == "/api/live/tune":'); assert "live_freq_check(data[\"freq_hz\"])" in src[i:i + 300]
 PY
 
+echo "== 249 Speicher: freier Speicher geht ans System zurück, Auslagerung sichtbar (1.8.198)"
+(cd bin && timeout 120 python3 - <<'PY') && ok "Faden behält 150 MB freien Speicher – trim gibt ihn zurück; jeder Live-Dekoderlauf gibt danach frei (auch bei Fehler); Webserver einmal pro Minute; Speichersprung zählt Ausgelagertes mit; Zeitplaner gibt jede Minute frei; Prozessliste mit Ausgelagertem" || bad "Speicher zurückgeben"
+import threading, time
+import numpy as np
+import memtune, live_decode as LD, webapp as W
+rss = lambda: memtune.usage()[0]
+assert rss() > 10 and memtune.usage(999999999) == (0.0, 0.0)
+a = np.ones(32 << 17); del a                                  # glibc hebt seine mmap-Schwelle an
+r0 = rss()
+def work():
+    xs = [np.ones(1 << 17) for _ in range(150)]               # 150 × 1 MB in der Arena dieses Fadens
+    del xs
+t = threading.Thread(target=work); t.start(); t.join()
+r1 = rss(); assert memtune.trim(); r2 = rss()
+assert r1 - r0 > 80 and r1 - r2 > 80, (r0, r1, r2)             # ohne trim bleibt er belegt
+assert memtune.trim(min_gap_s=60) is False                    # gerade eben schon: nicht öfter
+# Live-Dekoder: nach jedem Lauf (auch nach einem Fehler) zurückgeben
+n = []
+memtune.trim = lambda min_gap_s=0.0: n.append(min_gap_s) or True
+done = threading.Event(); threading.excepthook = lambda a: None       # absichtlicher Fehler: keine Ausgabe
+def boom(x):
+    done.set(); raise RuntimeError("x")
+LD.LiveDecoders._bg(boom, 1)
+for _ in range(50):
+    if n: break
+    time.sleep(0.02)
+assert done.is_set() and n == [0.0], n
+src = open("live_decode.py", encoding="utf-8").read()
+assert src.count("self._bg(self._") == 4 and "threading.Thread(target=self._sstv_run" not in src and "threading.Thread(target=self._ft8_run" not in src
+# Webserver: Sprung zählt Ausgelagertes mit, einmal pro Minute zurückgeben
+logs, n[:] = [], []
+W.APPLOG.log = lambda lvl, comp, ev, **d: logs.append((ev, d))
+seq = iter([(150, 10), (152, 10), (150, 100), (150, 10)])
+W.mem_watch_loop(every=0.001, rounds=4, read=lambda: next(seq))
+assert len(logs) == 1 and logs[0][1]["rss_mb"] == 150 and logs[0][1]["swap_mb"] == 100 and logs[0][1]["from_mb"] == 160, logs
+assert n == [60.0] * 4, n
+sch = open("scheduler.py", encoding="utf-8").read(); i = sch.index("while True:\n    if _sdn:")
+assert "_MT.trim(min_gap_s=60)" in sch[i:i + 200]
+sm = open("sysmon.py", encoding="utf-8").read()
+assert "memtune.usage(d)[1]" in sm and '"swap_mb": round(swap, 1)' in sm and "for pid, (name, label, rss, jiff, swap) in own.items():" in sm
+PY
+(node - "$SRC/web/app.js" <<'JS') && ok "Dashboard: Prozesse mit „+ … MB ausgelagert“, Farbe nach RAM und Ausgelagertem zusammen, Feldnamen im Protokoll" || bad "Dashboard ausgelagert"
+const js = require('fs').readFileSync(process.argv[2], 'utf8');
+for (const s of ["${EN ? 'swapped out' : 'ausgelagert'}", "lvl(p.rss_mb + (p.swap_mb || 0), 250, 450)", "swap_mb: 'ausgelagert (MB)'", "${ownSum.toFixed(0)} MB${swapTxt(swapSum)}"]) if (!js.includes(s)) throw new Error(s);
+JS
+
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.8.198 – 2026-12-14
+
+- Memory: during a continuous watch with the SSTV decoder the web server grew to 1.1 GB within about an hour (only
+  265 MB of it in RAM, 880 MB swapped out) until the kernel killed it; the Pi swapped heavily before. Cause: glibc
+  keeps freed memory in the allocation areas of the threads, and the web server starts a new thread for every
+  request and every decoder run – the decoders take several MB every few seconds, so freed but unreturned memory
+  piled up and was swapped out. Now every Live decoder run (SSTV, NAVTEX, CW/RTTY, FT8/FT4) hands freed memory back
+  afterwards (`malloc_trim`), the web server and the scheduler also once a minute. Measured with the SSTV decoder and
+  many short-lived threads: the process stays at about 180 MB instead of growing past 500 MB within 5 minutes; the
+  cost is about 5 % more computing time per decoder run.
+- Memory jumps in the log now count the swapped-out part (fields *in RAM*, *swapped out*, *total before*);
+  *System → Hesperos DX* shows "+ … MB swapped out" per process and in the total. Before, a web server of 300 MB in
+  RAM looked harmless while it was 1.1 GB in total.
+- Documentation: the memory limits of the services have no effect on Raspberry Pi OS (memory controller switched off
+  in the kernel command line).
+- Self-test 249.
+
 ## 1.8.197 – 2026-12-14
 
 - MeshCore, *Answer bot*: without a connected companion the card showed an empty form (bot off, no channels, no

@@ -439,7 +439,12 @@ can block access from other devices.
 **When something hangs:** the web server checks itself every 30 s and the scheduler reports every 10 s to
 systemd's watchdog – if one of them stops responding for 3 or 5 minutes, systemd restarts it (shown as a notice).
 Memory limits per service (web 500 MB, scheduler with scans and analysis 750 MB) make an outlier hit only its
-own service instead of the whole Pi. *System → Services* shows the services and restarts them or the Pi; if the
+own service instead of the whole Pi – but only if the kernel's memory controller is on; Raspberry Pi OS switches it
+off (`cgroup_disable=memory` in the kernel command line), so there the limits have no effect. Since 1.8.198 the web
+server and the scheduler hand freed memory back to the system after every Live decoder run and once a minute
+(`malloc_trim`; without it memory piled up unused in the allocator of the many threads and was swapped out – the web
+server once grew to 1.1 GB during a continuous watch with the SSTV decoder), and *System → Hesperos DX* shows the
+swapped-out part of each process. *System → Services* shows the services and restarts them or the Pi; if the
 dashboard itself does not answer, the **rescue page** on port 8081 (`http://<pi>:8081`, a separate tiny service,
 same password) does the same and shows memory and the latest log lines. Restarting needs root: the update
 installs `/etc/sudoers.d/hesperosdx`, which allows exactly `systemctl --no-block restart hesperosdx-web |
