@@ -10,6 +10,7 @@ import sys
 sys.path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent))
 from applog import log as applog
 import rundir as _RD                                       # Dateien im RAM (Lebenszeichen)
+import logcap                                              # Protokolle begrenzen (1.8.204)
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -25,6 +26,7 @@ DEFAULT_INTERVAL = 30
 
 def log(msg):
     ts = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    logcap.cap(LOG)                                       # ab 5 MB alte Fassung (1.8.204: wuchs bisher unbegrenzt)
     with open(LOG, "a", encoding="utf-8") as f:
         f.write(f"{ts} {msg}\n")
 
@@ -344,6 +346,7 @@ def run_scan(schedule=None):
     env.pop("HSP_SCHEDULE", None)
     if schedule:
         env["HSP_SCHEDULE"] = str(schedule)
+    logcap.cap(BASE / "log" / "scan-cycle.log")
     with open(BASE / "log" / "scan-cycle.log", "a", encoding="utf-8") as out:
         subprocess.Popen(
             cmd,
@@ -898,6 +901,7 @@ def start_sat_pass(p):
            # haben Schlüssel mit Minus am Anfang – getrennt geschrieben hielt argparse das für eine Option und die
            # Aufnahme startete nie („expected one argument“)
            "--keys=" + ",".join(p.get("keys", [p["key"]]))]
+    logcap.cap(BASE / "log" / "satellite.log")
     with open(BASE / "log" / "satellite.log", "a", encoding="utf-8") as out:
         pr = subprocess.Popen(cmd, stdout=out, stderr=subprocess.STDOUT, start_new_session=True)
     SAT_PID.write_text(str(pr.pid))

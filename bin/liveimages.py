@@ -20,6 +20,7 @@ NAME_RE = re.compile(r"^live_(sstv|wefax)_(\d{8})_(\d{6})\.png$")
 KEEP_DAYS = 30
 THUMB_W = 240
 _lock = threading.Lock()
+_thumb_lock = threading.Lock()   # Vorschaubilder nur eins nach dem anderen (1.8.204)
 
 
 def checked(name):
@@ -105,7 +106,10 @@ def delete(name):
 
 
 def thumb(name):
-    """Vorschaubild (PNG, 240 px breit) – im RAM-Ordner zwischengespeichert, neu, wenn das Bild gewachsen ist."""
+    """Vorschaubild (PNG, 240 px breit) – im RAM-Ordner zwischengespeichert, neu, wenn das Bild gewachsen ist.
+    1.8.204: nur eins nach dem anderen und danach den Speicher zurückgeben – beim ersten Öffnen von „Bilder aus Live“
+    entstanden alle Vorschaubilder auf einmal (der Browser fragt mehrere gleichzeitig), jede Wetterkarte dafür ganz
+    entpackt; der Webserver stieß an seine Speichergrenze, lagerte aus, und im Live stockte der Ton."""
     p = checked(name)
     import rundir
     d = rundir.ensure() / "thumbs"
@@ -114,17 +118,27 @@ def thumb(name):
     t = d / f"{p.stem}_{mt}.png"
     if t.exists():
         return t
-    for old in d.glob(f"{p.stem}_*.png"):                    # ältere Fassung desselben Bildes
-        old.unlink(missing_ok=True)
-    from PIL import Image
-    with Image.open(p) as im:
-        im = im.convert("RGB") if im.mode not in ("RGB", "L") else im
-        w, h = im.size
-        if w > THUMB_W:
-            im = im.resize((THUMB_W, max(1, round(h * THUMB_W / w))))
-        tmp = t.with_suffix(".tmp")
-        im.save(tmp, "PNG", optimize=True)
-        os.replace(tmp, t)
+    with _thumb_lock:
+        if t.exists():                                        # während des Wartens entstanden
+            return t
+        for old in d.glob(f"{p.stem}_*.png"):                # ältere Fassung desselben Bildes
+            old.unlink(missing_ok=True)
+        from PIL import Image
+        try:
+            with Image.open(p) as im:
+                im = im.convert("RGB") if im.mode not in ("RGB", "L") else im
+                w, h = im.size
+                if w > THUMB_W:
+                    im = im.resize((THUMB_W, max(1, round(h * THUMB_W / w))))
+                tmp = t.with_suffix(".tmp")
+                im.save(tmp, "PNG", optimize=True)
+                os.replace(tmp, t)
+        finally:
+            try:
+                import memtune
+                memtune.trim()
+            except Exception:
+                pass
     return t
 
 

@@ -2983,6 +2983,7 @@ class SPX:
     def Popen(cmd, **k): envs.append(k.get("env") or {})
 def mk():
     g = {"json": json, "time": time, "os": __import__("os"), "BASE": tmp, "subprocess": SPX, "_RD": RD,
+         "logcap": __import__("logcap"),                                    # 1.8.204: Protokoll begrenzen
          "cycle_running": lambda: False, "scan_running": lambda: False, "log": lambda m: None,
          "applog": lambda lv, c, ev, **d: logs.append((ev, d)),
          "_sched": {"id": None, "name": None, "kick": False, "loaded": False, "yield_t": 0.0}}
@@ -10336,6 +10337,110 @@ finally:
         lp.unlink()
     else:
         lp.write_bytes(old)
+PY
+
+echo "== 255 Speicherspitzen des Webservers: Protokollende statt ganzer Datei, Vorschaubilder nacheinander, Datenbank-Kopie nur unter der Dienstgrenze (1.8.204)"
+(cd bin && timeout 120 python3 - "$SRC" <<'PY') && ok "Protokolle: letzte Zeilen aus dem Dateiende (30 MB Datei, wenige 100 KB gelesen), gekürzt ab 5 MB zur alten Fassung, danach Rest aus der alten Fassung; Zeitplaner, Scanstart und Überflug kürzen vor dem Anhängen, Dashboard und Abbruch-Hinweis lesen nur das Ende" || bad "Protokolle begrenzt"
+import sys, tempfile, tracemalloc
+from pathlib import Path
+import logcap as LC
+d = Path(tempfile.mkdtemp()); p = d / "scan-cycle.log"
+with open(p, "w", encoding="utf-8") as f:
+    for i in range(600000):
+        f.write(f"Zeile {i:07d} – FT8 -12 dB 1234 Hz CQ DL1ABC JO50\n")
+assert p.stat().st_size > 30e6
+tracemalloc.start(); t = LC.tail_lines(p, 80); pk = tracemalloc.get_traced_memory()[1]; tracemalloc.stop()
+assert len(t) == 80 and t[-1].startswith("Zeile 0599999") and t[0].startswith("Zeile 0599920") and pk < 3e6, (len(t), t[:1], pk)
+assert LC.tail_lines(p, 0) == [] and len(LC.tail_lines(p, 99999)) == 5000
+assert LC.cap(p) and not p.exists() and (d / "scan-cycle.1.log").stat().st_size > 30e6     # über 5 MB: alte Fassung
+p.write_text("neu 1\nneu 2\n", encoding="utf-8")
+t = LC.tail_lines(p, 5)
+assert t == ["Zeile 0599997 – FT8 -12 dB 1234 Hz CQ DL1ABC JO50", "Zeile 0599998 – FT8 -12 dB 1234 Hz CQ DL1ABC JO50",
+             "Zeile 0599999 – FT8 -12 dB 1234 Hz CQ DL1ABC JO50", "neu 1", "neu 2"], t
+assert not LC.cap(p) and p.exists()                                       # klein: bleibt
+assert LC.cap(p, max_bytes=5) and (d / "scan-cycle.1.log").read_text() == "neu 1\nneu 2\n"   # die vorige alte Fassung fällt weg
+assert LC.tail_lines(d / "fehlt.log", 10) == []
+p.write_bytes(b"x" * 300000 + b"\n\xff\xfe kaputt\nletzte\n")
+assert LC.tail_lines(p, 2) == ["�� kaputt", "letzte"]
+# Zeitplaner (läuft beim Import los – darum seine log() allein ausführen): kürzt sein Protokoll vor dem Anhängen
+src = Path(sys.argv[1]) / "bin"
+w = (src / "webapp.py").read_text(encoding="utf-8"); s = (src / "scheduler.py").read_text(encoding="utf-8")
+i = s.index("def log(msg):"); j = s.index("\ndef ", i + 5)
+from datetime import datetime, timezone
+ns = {"datetime": datetime, "timezone": timezone, "logcap": LC, "LOG": d / "scheduler.log"}
+exec(s[i:j], ns)
+ns["LOG"].write_text("x" * 100, encoding="utf-8"); LC.MAX_BYTES = 50
+ns["log"]("Test")
+assert (d / "scheduler.1.log").read_text() == "x" * 100 and ns["LOG"].read_text().endswith(" Test\n")
+LC.MAX_BYTES = 5 * 1024 * 1024
+assert "import logcap" in s
+assert 'logcap.tail_lines(BASE / "log" / "scan-cycle.log", int(qs.get("n", 80)))' in w and 'logcap.tail_lines(BASE / "log" / "scan-cycle.log", 12)' in w
+assert '"scan-cycle.log").read_text(' not in w and w.count('__import__("logcap").cap(BASE / "log" / "scan-cycle.log")') == 1
+assert 'logcap.cap(BASE / "log" / "scan-cycle.log")\n    with open(BASE / "log" / "scan-cycle.log", "a"' in s
+assert 'logcap.cap(BASE / "log" / "satellite.log")\n    with open(BASE / "log" / "satellite.log", "a"' in s
+PY
+(cd bin && timeout 120 python3 - <<'PY') && ok "Vorschaubilder: sechs gleichzeitige Abrufe – entpackt wird nur eins nach dem anderen, jedes einmal, danach Speicher zurückgegeben; zwischengespeichert ohne neues Entpacken" || bad "Vorschaubilder nacheinander"
+import threading, time
+import numpy as np
+from PIL import Image
+import liveimages as LI, memtune
+LI.REPORTS.mkdir(parents=True, exist_ok=True)
+names = [f"live_wefax_20301201_0{i}0000.png" for i in range(6)]
+for n in names:
+    Image.fromarray(np.random.default_rng(1).integers(0, 255, (900, 1800), dtype=np.uint8), "L").save(LI.REPORTS / n)
+cnt, mx, opened, trims = [0], [0], [0], [0]
+real_open, lk = Image.open, threading.Lock()
+def slow_open(*a, **k):
+    with lk:
+        cnt[0] += 1; opened[0] += 1; mx[0] = max(mx[0], cnt[0])
+    time.sleep(0.05)
+    im = real_open(*a, **k)
+    class W:
+        def __enter__(s): return im.__enter__()
+        def __exit__(s, *e):
+            with lk:
+                cnt[0] -= 1
+            return im.__exit__(*e)
+    return W()
+Image.open = slow_open
+memtune.trim = lambda *a, **k: trims.__setitem__(0, trims[0] + 1) or True
+try:
+    out = {}
+    th = [threading.Thread(target=lambda n=n: out.__setitem__(n, LI.thumb(n))) for n in names]
+    [t.start() for t in th]; [t.join() for t in th]
+    assert mx[0] == 1 and opened[0] == 6 and trims[0] == 6, (mx, opened, trims)
+    assert all(real_open(out[n]).size == (240, 120) for n in names)
+    th = [threading.Thread(target=lambda n=n: LI.thumb(n)) for n in names]
+    [t.start() for t in th]; [t.join() for t in th]
+    assert opened[0] == 6                                                  # aus dem Zwischenspeicher
+finally:
+    Image.open = real_open
+    for n in names:
+        (LI.REPORTS / n).unlink(missing_ok=True)
+        for t in out.values():
+            t.unlink(missing_ok=True)
+PY
+(cd bin && timeout 120 python3 - <<'PY') && ok "Sicherung: Spielraum unter der Grenze des eigenen Dienstes (Dateicache frei, RAM-Ordner nicht); Datenbank-Kopie nur in den RAM, wenn sie mit 150 MB Rest darunter passt, sonst Karte; ohne Grenze wie bisher" || bad "Datenbank-Kopie unter der Dienstgrenze"
+import tempfile
+from pathlib import Path
+import memcg as MC, backup as BK, storage as STO
+d = Path(tempfile.mkdtemp()); cg = d / "system.slice" / "hesperosdx-web.service"; cg.mkdir(parents=True)
+pr = d / "cgroup"; pr.write_text("0::/system.slice/hesperosdx-web.service\n")
+M = 1024 * 1024
+(cg / "memory.max").write_text(f"{500 * M}\n"); (cg / "memory.current").write_text(f"{400 * M}\n")
+(cg / "memory.stat").write_text(f"anon {250 * M}\nfile {150 * M}\nkernel 0\nshmem {50 * M}\n")
+assert MC.own_headroom(proc=str(pr), root=str(d)) == 200 * M                        # 400 belegt − (150 − 50) Cache = 300
+(cg / "memory.max").write_text("max\n")
+assert MC.own_headroom(proc=str(pr), root=str(d)) is None
+pr.write_text("0::/fehlt\n"); assert MC.own_headroom(proc=str(pr), root=str(d)) is None
+assert MC.own_headroom(proc=str(d / "keine")) is None
+BK._mem_available = lambda: 8 * 1024 ** 3
+STO.mounted = lambda mp: False
+room = [None]
+MC.own_headroom = lambda *a, **k: room[0]
+assert BK.snapshot_dir()[1] == "RAM"                                                 # ohne Grenze wie bisher
+room[0] = 400 * M; assert BK.snapshot_dir()[1] == "RAM"
+room[0] = 100 * M; assert BK.snapshot_dir()[1] == "Speicherkarte"                     # 150 MB Rest passen nicht
 PY
 
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt

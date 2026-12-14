@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.8.204 – 2026-12-14
+
+- Memory peaks of the web server: with the memory limits active since 1.8.201 the diagnostics showed it at its 500 MB
+  limit 3061 times, with 145 MB swapped – and each time shortly afterwards the Live audio had gaps. Two causes:
+  - `log/scan-cycle.log` (output of the scan runs) was never shortened, and for the last 80 lines in the dashboard
+    the web server read the whole file – about 85 MB more each time. Now only the end of the file is read (a few
+    100 KB), and the scan, pass and scheduler logs become `<name>.1.log` at 5 MB (one old version is kept; the
+    dashboard takes the rest of the lines from it right after shortening).
+  - *Images from Live*: when the card was opened the first time, all thumbnails were made at once (the browser asks
+    for several at the same time), each weather fax chart fully unpacked for it. Now one after the other, and the
+    freed memory is handed back after each.
+- Backup: the database copy goes to RAM only if it also fits under the memory limit of the service doing the backup
+  (scheduler 750 MB, web server 500 MB) with 150 MB to spare – files in the RAM folder count towards that limit, so a
+  large copy could make the service swap or be ended in the middle of the backup. Otherwise the USB stick or the memory card is used as before.
+- Self-test 255.
+
 ## 1.8.203 – 2026-12-14
 
 - SSTV, Live and the evaluation of scan recordings: if the other station aborted a picture and started a new one at

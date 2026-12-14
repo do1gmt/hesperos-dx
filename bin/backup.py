@@ -375,11 +375,16 @@ def _mem_available():
     return 0
 
 
+CG_RESERVE = 150 * 1024 * 1024   # so viel muss unter der Grenze des Dienstes neben den Kopien frei bleiben (1.8.204)
+
+
 def snapshot_dir(parts=None):
     """Wohin die Kopien der Datenbanken für die Sicherung kommen (1.8.188) – bisher immer auf die Speicherkarte
     (data/), bei jeder Sicherung so groß wie die Datenbanken. Jetzt:
       1. Arbeitsspeicher (/dev/shm), wenn die Kopien höchstens 40 % des freien Speichers brauchen und der RAM-Ordner
-         Platz hat (dann bleibt genug für den Rest),
+         Platz hat (dann bleibt genug für den Rest) – seit 1.8.204 auch nur, wenn sie unter die Speichergrenze des
+         eigenen Dienstes passen und noch CG_RESERVE übrig bleibt: Dateien im RAM-Ordner zählen zu dieser Grenze
+         (Zeitplaner 750 MB, Webserver 500 MB), sonst lagert der Dienst aus oder wird mitten in der Sicherung beendet,
       2. sonst der Sicherungs-Stick, wenn er eingehängt ist und Platz hat,
       3. sonst wie bisher die Speicherkarte.
     Rückgabe (Ordner, Kurzname für das Protokoll)."""
@@ -394,8 +399,14 @@ def snapshot_dir(parts=None):
     need = int(need * 1.1) + 8 * 1024 * 1024
     shm = Path("/dev/shm")
     try:
+        import memcg
+        room = memcg.own_headroom()                     # None: keine Grenze (Speicherverwaltung aus)
+    except Exception:
+        room = None
+    try:
         if shm.is_dir() and os.access(shm, os.W_OK) and need <= 0.4 * _mem_available() \
-                and shutil.disk_usage(shm).free >= need + 64 * 1024 * 1024:
+                and shutil.disk_usage(shm).free >= need + 64 * 1024 * 1024 \
+                and (room is None or need + CG_RESERVE <= room):
             return shm, "RAM"
     except OSError:
         pass

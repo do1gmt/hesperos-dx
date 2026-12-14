@@ -146,6 +146,28 @@ def service_usage(units=SERVICES, root="/sys/fs/cgroup/system.slice"):
     return out
 
 
+def own_headroom(proc="/proc/self/cgroup", root="/sys/fs/cgroup"):
+    """Wie viel der eigene Dienst unter seiner Speichergrenze noch belegen kann, in Bytes (1.8.204) – Dateicache, den
+    der Kernel zurückholen kann, zählt als frei, Dateien im RAM-Ordner (tmpfs, „shmem“) nicht: die bleiben, bis sie
+    gelöscht sind, und zählen zur Grenze des Dienstes, der sie schreibt. None: keine Grenze oder Verwaltung aus."""
+    try:
+        with open(proc, encoding="ascii") as f:
+            rel = next(line.split("::", 1)[1].strip() for line in f if line.startswith("0::"))
+    except (OSError, StopIteration, ValueError):
+        return None
+    d = Path(root) / rel.lstrip("/")
+    mx, cur = (_read(d / "memory.max") or "").strip(), (_read(d / "memory.current") or "").strip()
+    if not mx.isdigit() or not cur.isdigit():
+        return None
+    st = {}
+    for line in (_read(d / "memory.stat") or "").splitlines():
+        k, _, v = line.partition(" ")
+        if v.strip().isdigit():
+            st[k] = int(v)
+    used = int(cur) - max(0, st.get("file", 0) - st.get("shmem", 0))
+    return max(0, int(mx) - used)
+
+
 if __name__ == "__main__":
     cmd = sys.argv[1] if len(sys.argv) > 1 else "status"
     if cmd == "enable":

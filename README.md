@@ -469,7 +469,9 @@ host name), `hesperosdx-store` (USB stick, network share) and `hesperosdx-sys` (
 `/usr/local/sbin` – nothing else (checked with `visudo` first; the helpers belong to root and check their input).
 *Download diagnostics* (dashboard or rescue page, or `python3 bin/diag.py`) packs logs (including the output of
 the scan runs and the scheduler), kernel and service messages of the last 2 days, the system history, which
-processes hold the scan locks, and the settings without credentials into one file. Since 1.8.203 MAC addresses
+processes hold the scan locks, and the settings without credentials into one file. The scan, pass and scheduler logs
+(`log/scan-cycle.log`, `log/satellite.log`, `log/scheduler.log`) become `<name>.1.log` at 5 MB since 1.8.204, so
+one old version is kept. Since 1.8.203 MAC addresses
 (also the part of IPv6 addresses formed from them) and Wi-Fi names are replaced in every text file of the package by
 placeholders that stay the same per address or name (`‹MAC 1›`, `‹WLAN 1›` …) – the kernel and system log name them
 (Wi-Fi driver, Bluetooth, NetworkManager), and the package leaves the Pi. It also contains
@@ -701,7 +703,9 @@ line-of-sight result (it reveals your exact location). The automatic backup has 
 (*settings / + data / + recordings*) is taken over. The automatic backup runs in a thread of its own (since 1.8.191), so the scheduler keeps reporting to
 systemd's watchdog while it uploads. The databases are copied consistently even while a scan is
 writing. Since 1.8.188 that copy goes into RAM if it needs at most 40 % of the free memory, otherwise onto the backup
-USB stick if it is mounted, and only then onto the SD card as before – the log line of every backup says where.
+USB stick if it is mounted, and only then onto the SD card as before – the log line of every backup says where. Since
+1.8.204 RAM is used only if the copy also fits under the memory limit of the service doing the backup (scheduler or
+web server) with 150 MB to spare: files in the RAM folder count towards that limit.
 **Credentials** (mail password, Telegram/ntfy token, website application password, dashboard password) are
 never stored in plain text. By default they are left out; on request they go in **encrypted** (`secrets.enc`,
 AES-256 via openssl with PBKDF2) with a password of your own, set under *Credentials in the backup* – at your own

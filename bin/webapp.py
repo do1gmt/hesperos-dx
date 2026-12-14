@@ -722,8 +722,9 @@ def load_status():
         if rid != _interrupted_logged:
             _interrupted_logged = rid
             try:
-                lines = (BASE / "log" / "scan-cycle.log").read_text(encoding="utf-8", errors="replace").splitlines()
-                tail = "|".join(l[:160] for l in lines[-12:] if l.strip())
+                import logcap                    # nur das Ende lesen (1.8.204: die Datei wurde nie gekürzt)
+                lines = logcap.tail_lines(BASE / "log" / "scan-cycle.log", 12)
+                tail = "|".join(l[:160] for l in lines if l.strip())
             except Exception:
                 tail = ""
             APPLOG.log("ERROR", "webapp", "run_interrupted", run_id=rid,
@@ -4637,9 +4638,9 @@ class Handler(BaseHTTPRequestHandler):
                     sess.unsubscribe(q)
                 return
             if path == "/api/log":
-                log = BASE / "log" / "scan-cycle.log"
-                lines = log.read_text(encoding="utf-8", errors="replace").splitlines()[-int(qs.get("n", 80)):] if log.exists() else []
-                return self.send_json({"lines": lines})
+                # nur das Dateiende (1.8.204): vorher die ganze Datei für 80 Zeilen – je Abruf rund 85 MB im Webserver
+                import logcap
+                return self.send_json({"lines": logcap.tail_lines(BASE / "log" / "scan-cycle.log", int(qs.get("n", 80)))})
             self.send_json({"ok": False, "error": "Nicht gefunden"}, 404)
         except Exception as e:
             self.send_json({"ok": False, "error": str(e)}, 500)
@@ -5307,6 +5308,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send_json({"ok": True})
                 # Scheduler tot -> Scan direkt starten, damit der Knopf immer funktioniert
                 APPLOG.log("WARN", "webapp", "scheduler_dead_fallback", note="run_cycle.sh direkt gestartet")
+                __import__("logcap").cap(BASE / "log" / "scan-cycle.log")             # ab 5 MB alte Fassung (1.8.204)
                 with open(BASE / "log" / "scan-cycle.log", "a", encoding="utf-8") as out:
                     subprocess.Popen([str(BASE / "bin" / "run_cycle.sh")],                 # nimmt seine Sperren selbst
                                      stdout=out, stderr=subprocess.STDOUT, start_new_session=True)
