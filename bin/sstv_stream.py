@@ -7,10 +7,13 @@ rund 90 MB Arbeitsspeicher und auf dem Pi mehrere Sekunden Rechenzeit, und ein B
 
   1. Tonhöhe nur für den neuen Ton (mit 1 s Rand für die Filter, wie tone_frequency blockweise rechnet) – das
      Ergebnis ist dasselbe wie in einem Stück.
-  2. Kopf (VIS bzw. N-VIS) in den letzten 60 s suchen, solange kein Bild läuft; während eines Bildes erst hinter
-     seinem Ende (wie decode_all). Die Verstimmung der Gegenstation kommt aus den letzten 60 s.
+  2. Kopf (VIS bzw. N-VIS) in den letzten 60 s suchen – seit 1.8.203 auch während eines Bildes (nur im neuen Ton,
+     ab einer Zeile nach seinem Anfang): bis dahin wurde erst hinter dem Bildende gesucht, und brach die Gegenstation
+     ein Bild ab und sendete sofort ein neues (oder folgte das nächste ohne Pause), ging das neue verloren – oft
+     hängte sich das alte sogar dessen Zeilen als Müll an. Die Verstimmung der Gegenstation kommt aus den letzten 60 s.
   3. Ein laufendes Bild wird bei jedem Aufruf aus seinem eigenen Zeitraum dekodiert (decode_image, sparsam) und
-     ist fertig, wenn seine Zeit um ist, ein neuer Kopf kommt oder 30 s nichts mehr dazukam.
+     ist fertig, wenn seine Zeit um ist, ein neuer Kopf kommt (dann endet es vor diesem Kopf) oder 30 s nichts mehr
+     dazukam.
   4. Aufbewahrt wird nur, was noch gebraucht wird: Tonhöhe der letzten 60 s bzw. ab dem Bildanfang, Ton der
      letzten 75 s (für den engen Filter der schmalen Modi).
 """
@@ -83,20 +86,21 @@ class SstvStream:
             nn = self._tone(im["fn0"] + len(im["fn"]), new_done, band=im["band"])
             im["fn"] = np.concatenate([im["fn"], nn])
         out = []
-        if self.img:                                 # laufendes Bild zuerst: danach steht fest, wo es aufhört
-            r = self._decode()
-            if r:
-                out.append(r)
-        hdr = self._find_header(old_done)
-        if hdr:
-            if self.img:                             # neuer Kopf hinter dem Bildende: das alte ist fertig
-                last = self.img.get("last")
-                if last and out and out[-1] is last:
-                    last["final"] = True
+        hdr = self._find_header(old_done)            # 1.8.203: auch während eines Bildes
+        if self.img:
+            if hdr:                                  # neuer Kopf: das laufende Bild endet davor (abgebrochen oder
+                last = self.img.get("last")          # ohne Pause gefolgt) – nur bis dahin dekodieren, fertig
+                cut = hdr[1] - int((SD.NVIS_S if hdr[0].get("narrow") else SD.VIS_S) * self.rate)
+                r = self._decode(final=True, upto=cut)
+                if r:
+                    out.append(r)
                 elif last:
                     out.append(dict(last, final=True))
-                self.search = max(self.search, self.img["end_abs"])
-                self.img = None
+            else:
+                r = self._decode()
+                if r:
+                    out.append(r)
+        if hdr:
             self._start(*hdr)
             r = self._decode()
             if r:
@@ -105,17 +109,15 @@ class SstvStream:
         return out
 
     def _find_header(self, old_done):
-        """Kopf suchen: ohne laufendes Bild in den letzten 60 s (neu nur, wenn sich die geschätzte Verstimmung
-        geändert hat – sonst ab dem neuen Teil), mit laufendem Bild erst hinter seinem Ende.
-        Rückgabe (mode, t0_abs, noff) oder None."""
+        """Kopf suchen: in den letzten 60 s (neu nur, wenn sich die geschätzte Verstimmung geändert hat – sonst ab dem
+        neuen Teil), nie vor self.search (eine Zeile nach dem Anfang des letzten Bildes – dessen eigener Kopf zählt
+        nicht). Rückgabe (mode, t0_abs, noff) oder None."""
         R = self.rate
         off = self._offset(self.f0, self.done)
         a = max(self.search, self.f0, self.done - int(SEARCH_S * R))
         if round(off) == round(getattr(self, "_last_off", 0.0)):
             a = max(a, old_done - int(3 * R))        # Rest schon mit dieser Verstimmung durchsucht
         self._last_off = off
-        if self.img:
-            a = max(a, self.img["end_abs"])
         if self.done - a < int(0.5 * R):
             return None
         f = self._f(a, self.done)
@@ -148,18 +150,20 @@ class SstvStream:
             self.img.update(band=band, fn0=lo, fn=self._tone(lo, self.done, band=band))
         self.search = t0_abs + int(T)
 
-    def _decode(self, final=False):
+    def _decode(self, final=False, upto=None):
+        """Laufendes Bild dekodieren; upto (absolut): nur der Ton davor (ein neuer Kopf folgt)."""
         im, R = self.img, self.rate
         mode, t0, T = im["mode"], im["t0"], im["T"]
         lo = int(t0 - T)
+        end = self.done if upto is None else max(lo, min(self.done, int(upto)))
         if im["narrow"]:
             f, base, off = im["fn"], im["fn0"], 0.0
-            f = f[max(0, lo - base):]
+            f = f[max(0, lo - base):max(0, end - base)]
             base = max(base, lo)
         else:
             base = max(lo, self.f0)
-            f = self._f(base, self.done)
-            off = self._offset(t0, self.done)
+            f = self._f(base, end)
+            off = self._offset(t0, end)
             if off:
                 f = f - off
         img, sync, complete = SD.decode_image(f, R, mode, t0 - base)
@@ -174,8 +178,7 @@ class SstvStream:
             res = dict(mode=mode["name"], image=img, sync=round(sync, 2), complete=round(complete, 2),
                        offset_hz=round(im["noff"] if im["narrow"] else off), start_abs=int(t0), final=final)
             im["last"] = res
-        if final:
-            self.search = max(self.search, im["end_abs"])
+        if final:                                    # (dahinter wurde schon gesucht: self.search bleibt)
             self.img = None
         return res
 

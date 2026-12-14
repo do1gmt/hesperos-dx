@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Diagnose-Paket: alles, was zur Fehlersuche nach einem Hänger hilft, in einer tar.gz-Datei – ohne
-Zugangsdaten (Mail-Passwort, Tokens, Zugangsschutz werden weggelassen).
+Zugangsdaten (Mail-Passwort, Tokens, Zugangsschutz werden weggelassen), MAC-Adressen und WLAN-Namen geschwärzt.
 
   Protokoll (log/app.jsonl, letzte 5 MB), Satelliten-Protokoll, Kernel- und Dienst-Journal der letzten 2 Tage,
   Systemverlauf (sysmon.db), Hinweise, Zustand der Prüfungen, Einstellungen ohne Geheimnisse, Version,
@@ -245,6 +245,88 @@ def pmsdr_info(freqs=(3_573_000, 7_074_000, 14_074_000), secs=1.5):
     return "\n".join(out) + "\n"
 
 
+# ------------------------------------------------------------------ Schwärzen (1.8.203)
+# Das Paket verlässt den Pi. Kernel-Protokoll und Systemprotokoll (WLAN-Treiber, Bluetooth, NetworkManager) nennen
+# MAC-Adressen und WLAN-Namen – im Paket stehen dafür Platzhalter, je Adresse bzw. Name immer derselbe (‹MAC 1›,
+# ‹WLAN 1› …), damit man sie beim Lesen noch auseinanderhalten kann. Ebenso die aus der MAC gebildete Endung von
+# IPv6-Adressen (EUI-64, „…ff:fe…“). Die WLAN-Namen kommen aus den bekannten Verbindungen des NetworkManagers, der
+# aktuellen Verbindung und den Stellen, an denen ein Protokoll „SSID …“ bzw. "ssid": "…" schreibt.
+_MAC = re.compile(r"(?<![0-9A-Fa-f:-])[0-9A-Fa-f]{2}([:-])[0-9A-Fa-f]{2}(?:\1[0-9A-Fa-f]{2}){4}(?![0-9A-Fa-f:-])")
+_EUI = re.compile(r"(?i)(?<![0-9a-f])([0-9a-f]{1,4}):([0-9a-f]{0,2})ff:fe([0-9a-f]{2}):([0-9a-f]{1,4})(?![0-9a-f])")
+_SSID_AT = [(re.compile(r"(\bSSID: )(\S[^\n]*?)(\s*$)", re.M), False),                # iw dev … link
+            (re.compile(r"""(?i)(\bSSID[ =:]*')([^'\n]+)(')"""), False),                   # wpa_supplicant, NetworkManager
+            (re.compile(r'(?i)("ssid"\s*:\s*")((?:[^"\\\n]|\\.)+)(")'), True),             # Protokoll, JSON
+            (re.compile(r"(WLAN „)([^“\n]+)(“)"), False)]                                    # Hinweise
+
+
+class Scrub:
+    def __init__(self, ssids=()):
+        self.mac, self.ssid, self.n_ssid = {}, {}, 0
+        for x in ssids:
+            self._ssid(x)
+
+    def _ssid(self, x, js=False):
+        """Platzhalter für einen WLAN-Namen (js: so, wie er in JSON steht – mit Escapes)."""
+        if js:
+            try:
+                x = json.loads('"' + x + '"')
+            except ValueError:
+                pass
+        x = str(x or "").strip()
+        if x.startswith("‹WLAN"):
+            return x
+        if x and x not in self.ssid:
+            self.n_ssid += 1
+            self.ssid[x] = f"‹WLAN {self.n_ssid}›"
+            for j in (json.dumps(x)[1:-1], json.dumps(x, ensure_ascii=False)[1:-1]):   # so steht er in JSON
+                self.ssid.setdefault(j, self.ssid[x])
+        return self.ssid.get(x, x)
+
+    def _mac(self, m):
+        k = m.lower().replace("-", ":")
+        if k not in self.mac:
+            self.mac[k] = f"‹MAC {len(self.mac) + 1}›"
+        return self.mac[k]
+
+    def _eui(self, m):
+        try:
+            g1, g2, g3, g4 = (int(x or "0", 16) for x in m.groups())
+            mac = [(g1 >> 8) ^ 0x02, g1 & 0xFF, g2, g3, g4 >> 8, g4 & 0xFF]   # U/L-Bit zurück: dieselbe MAC
+            return self._mac(":".join(f"{b:02x}" for b in mac))
+        except ValueError:
+            return m.group(0)
+
+    def text(self, t):
+        t = _MAC.sub(lambda m: self._mac(m.group(0)), t)
+        if "ff:fe" in t or "FF:FE" in t:                 # die Muster nur, wo sie vorkommen können (Pi schonen)
+            t = _EUI.sub(self._eui, t)
+        if "ssid" in t or "SSID" in t or "Ssid" in t or "WLAN „" in t:
+            for rx, js in _SSID_AT:
+                t = rx.sub(lambda m: m.group(1) + self._ssid(m.group(2), js) + m.group(3), t)
+        names = sorted((x for x in self.ssid if len(x) >= 3 and x in t), key=len, reverse=True)
+        if names:                                        # dieselben Namen auch an jeder anderen Stelle
+            rx = re.compile(r"(?<!\w)(?:" + "|".join(map(re.escape, names)) + r")(?!\w)")
+            t = rx.sub(lambda m: self.ssid[m.group(0)], t)
+        return t
+
+    def data(self, b):
+        return self.text(b.decode("utf-8", errors="surrogateescape")).encode("utf-8", errors="surrogateescape")
+
+
+def known_ssids():
+    """WLAN-Namen, die auf diesem Pi vorkommen können: bekannte Verbindungen und die aktuelle."""
+    out = []
+    try:
+        import netheal as NH
+        out += [n.get("ssid") for n in NH.networks()]
+        for d in Path("/sys/class/net").iterdir():
+            if (d / "wireless").is_dir():
+                out.append(NH.link(d.name).get("ssid"))
+    except Exception:
+        pass
+    return [x for x in out if x]
+
+
 def filename():
     """Mit dem Namen des Pi im Netz (z. B. hesperos-diagnose-do1gmt-devpi-20261117-1355.tar.gz): bei mehreren Stationen
     ist sofort klar, von welchem Pi das Paket stammt."""
@@ -253,10 +335,14 @@ def filename():
     return f"hesperos-diagnose-{host + '-' if host else ''}{time.strftime('%Y%m%d-%H%M')}.tar.gz"
 
 
-def write(fileobj, stream=True):
+def write(fileobj, stream=True, scrub=None):
+    sc = scrub or Scrub(known_ssids())
+
     def add(name, data):
         if isinstance(data, str):
             data = data.encode("utf-8", errors="replace")
+        if not name.endswith(".db"):                     # Text: MAC-Adressen und WLAN-Namen schwärzen (1.8.203)
+            data = sc.data(data)
         ti = tarfile.TarInfo(name)
         ti.size, ti.mtime = len(data), int(time.time())
         tar.addfile(ti, io.BytesIO(data))
@@ -266,7 +352,8 @@ def write(fileobj, stream=True):
             ver = (BASE / "VERSION").read_text().strip()
         except OSError:
             ver = "?"
-        add("info.txt", f"Hesperos DX {ver}\nerstellt {time.strftime('%Y-%m-%d %H:%M:%S %Z')}\n\n"
+        add("info.txt", f"Hesperos DX {ver}\nerstellt {time.strftime('%Y-%m-%d %H:%M:%S %Z')}\n"
+            "MAC-Adressen und WLAN-Namen sind geschwärzt (‹MAC 1›, ‹WLAN 1› … – je Adresse bzw. Name immer derselbe)\n\n"
             + _run(["uptime"]) + "\n" + _run(["free", "-m"]) + "\n" + _run(["df", "-h", str(BASE)])
             + "\n" + _run(["swapon", "--show"]) + "\n" + _run(["vcgencmd", "get_throttled"])
             + "\n" + _run(["vcgencmd", "measure_temp"]) + "\n" + _run(["python3", str(BASE / "bin" / "lockinfo.py")]) + "\n" + _run(["journalctl", "--list-boots", "--no-pager"])[-3000:]

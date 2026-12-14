@@ -10226,5 +10226,117 @@ assert ("<b>!status</b> " + t + "</span>") in h and ("'" + t + "': '– what the
 assert "was Hesperos gerade macht" not in h + i
 PY
 
+echo "== 254 SSTV: neues Bild mitten im laufenden (Live und Scan-Auswertung); Diagnosepaket ohne MAC-Adressen und WLAN-Namen (1.8.203)"
+(cd bin && timeout 300 python3 - "$SRC" <<'PY') && ok "abgebrochenes Bild, sofort ein neues (gleicher Modus, anderer Modus, mit und ohne Pause, Robot 36, schmale Modi) – Live fortlaufend und Scan-Auswertung am Stück: beide Bilder, das alte endet vor dem neuen Kopf ohne angehängten Müll, das neue vollständig; Live zeigt zwei Bilder" || bad "SSTV Bildwechsel"
+import sys, warnings
+from pathlib import Path
+warnings.simplefilter("ignore")
+src = Path(sys.argv[1]); sys.path.insert(0, str(src / "devtools"))
+import numpy as np
+import sstv_stream as SS, sstv_decode as SD, pd_sstv as P, narrow_sstv as N
+from PIL import Image
+from pysstv.color import Robot36
+R = 24000
+rng = np.random.default_rng(11)
+mae = lambda a, b: float(np.abs(a.astype(float) - b).mean())
+noise = lambda s: rng.normal(0, 0.05, int(s * R)).astype(np.float32)
+def stream(a, chunks=(15,)):
+    st, got, p, i = SS.SstvStream(R), {}, 0, 0
+    while p < len(a):
+        c = int(chunks[i % len(chunks)] * R); i += 1
+        for im in st.feed(a[p:p + c]):
+            got[im["start_abs"]] = im
+        p += c
+    return list(got.values())
+def check(got, modes, truth, first_max):
+    assert [g["mode"] for g in got] == modes and all(g["final"] for g in got), [(g["mode"], g["complete"], g["final"]) for g in got]
+    a, b = got
+    assert 0.2 < a["complete"] <= first_max and b["complete"] == 1.0, (a["complete"], b["complete"])
+    H = a["image"].shape[0]; k = int(a["complete"] * H)
+    assert mae(a["image"][:k - 6], truth[0][:k - 6]) < 12 and not a["image"][k + 2:].any(), (mae(a["image"][:k - 6], truth[0][:k - 6]), a["image"][k + 2:].max())
+    assert mae(b["image"], truth[1]) < 12, mae(b["image"], truth[1])
+def both(x, modes, truth, first_max, ch=(15,)):                     # Live fortlaufend und Scan-Auswertung am Stück
+    check(stream(x, ch), modes, truth, first_max)
+    check([dict(g, final=True) for g in SD.decode_all(x, R, min_lines=0.05, auto_offset=True)], modes, truth, first_max)
+for m1, m2, frac, gap, ch in (("PD 90", "PD 90", 0.4, 0.0, (15,)), ("PD 90", "PD 90", 0.4, 1.0, (15, 7, 23)),
+                              ("PD 120", "PD 90", 0.3, 0.0, (15,)), ("PD 90", "PD 120", 0.5, 0.3, (9,))):
+    a, t1 = P.encode(m1, lead_s=5, tail_s=0, seed=2)
+    b, t2 = P.encode(m2, lead_s=0.0, tail_s=25, seed=3)
+    x = np.concatenate([a[: int(len(a) * frac)], noise(gap), b])
+    both(x, [m1, m2], (t1, t2), frac, ch)
+# ohne Pause nach einem (fast) fertigen Bild: das nächste geht nicht mehr verloren
+a, t1 = P.encode("PD 90", lead_s=5, tail_s=0, seed=2); b, t2 = P.encode("PD 90", lead_s=0, tail_s=25, seed=3)
+for got in (stream(np.concatenate([a, b])), SD.decode_all(np.concatenate([a, b]), R, min_lines=0.05, auto_offset=True)):
+    assert [(g["mode"], g["complete"]) for g in got] == [("PD 90", 1.0), ("PD 90", 1.0)], [(g["mode"], g["complete"]) for g in got]
+# Robot 36 (kurze Zeilen) und schmale Modi (eigener enger Filter)
+def py(col):
+    im = Image.new("RGB", (320, 240), col)
+    for xx in range(0, 320, 40):
+        im.paste((255 - col[0], col[1], 255 - col[2]), (xx, 0, xx + 20, 240))
+    return np.array(list(Robot36(im, R, 16).gen_samples()), np.float32) / 32767, np.asarray(im)
+r1, i1 = py((200, 40, 40)); r2, i2 = py((40, 40, 200))
+x = np.concatenate([noise(3), r1[: len(r1) // 2], r2, noise(20)]); x += rng.normal(0, 0.05, len(x)).astype(np.float32)
+for got in (stream(x), [dict(g, final=True) for g in SD.decode_all(x, R, min_lines=0.05, auto_offset=True)]):
+    assert [(g["mode"], g["final"]) for g in got] == [("Robot 36", True)] * 2 and 0.4 < got[0]["complete"] < 0.55 and got[1]["complete"] == 1.0, [(g["mode"], g["complete"]) for g in got]
+    assert mae(got[1]["image"], i2) < 16, mae(got[1]["image"], i2)
+a, n1 = N.encode("MP110-N", offset=-25, noise=0.0); b, n2 = N.encode("MP73-N", offset=-25, noise=0.0)
+x = np.concatenate([noise(5), a[: int(len(a) * 0.4)], b, noise(20)]); x += rng.normal(0, 0.05, len(x)).astype(np.float32)
+for got in (stream(x), SD.decode_all(x, R, min_lines=0.05, auto_offset=True)):
+    assert [g["mode"] for g in got] == ["MP110-N", "MP73-N"] and got[1]["complete"] == 1.0 and mae(got[1]["image"], n2) < 12, [(g["mode"], g["complete"]) for g in got]
+# Live: zwei Bilder, zwei Dateien
+import live_decode as LD, tempfile
+LD.REPORTS = Path(tempfile.mkdtemp())
+d = LD.LiveDecoders(); d.running = False; d.active = "sstv"; d.freq_hz = 14_230_000
+a, _ = P.encode("PD 90", lead_s=3, tail_s=0, seed=2); b, _ = P.encode("PD 90", lead_s=0, tail_s=20, seed=3)
+x = np.concatenate([a[: int(len(a) * 0.45)], b]); tt = 1_800_000_000.0
+for k, p in enumerate(range(0, len(x), 15 * R)):
+    d._busy = True; d._sstv_run(x[p:p + 15 * R], tt + 15 * (k + 1))
+ev = [e["text"] for e in d.status()["events"] if e["type"] == "SSTV"]
+assert len(ev) == 2 and "PD 90 – 100 %" in ev[0] and len(list(LD.REPORTS.glob("live_sstv_*.png"))) == 2, ev
+PY
+(cd bin && timeout 120 python3 - <<'PY') && ok "Diagnosepaket: MAC-Adressen (auch die Endung von IPv6-Adressen) und WLAN-Namen durch feste Platzhalter ersetzt – Kernel, wpa_supplicant, NetworkManager, iw, Protokoll (auch mit Escapes), Hinweise; Uhrzeiten, Hashes, Node-Kennungen bleiben; Hinweis in info.txt, Datenbank unverändert" || bad "Diagnosepaket schwärzen"
+import io, json, tarfile
+from pathlib import Path
+import diag as D
+sc = D.Scrub(["Müller-WLAN", "AP"])
+t = sc.text("kernel: wlan0: authenticate with DC:39:6F:12:AB:CD (try 1/3)\n"
+            "kernel: Bluetooth: hci0: BD Address: b8:27:eb:01:02:03\n"
+            "wpa_supplicant[612]: wlan0: Trying to associate with SSID 'FRITZ!Box 7590 KX'\n"
+            "wpa_supplicant[612]: wlan0: CTRL-EVENT-CONNECTED - Connection to dc-39-6f-12-ab-cd completed\n"
+            "NetworkManager[540]: <info> device (wlan0): Activation: (wifi) connection 'FRITZ!Box 7590 KX' has security\n"
+            "avahi: Registering new address record for fe80::ba27:ebff:fe01:203 on wlan0.\n"
+            "Zeit 10:00:04, Datum 2026-12-14, Hash a1:b2:c3, IPv6 2a02:810d::1, Node ab12cd34, aa:bb:cc:dd:ee:ff:00\n"
+            "\tSSID: Müller-WLAN\n")
+assert "‹MAC 1› (try" in t and "BD Address: ‹MAC 2›" in t and "Connection to ‹MAC 1› completed" in t and "fe80::‹MAC 2› on" in t, t
+assert "SSID '‹WLAN 3›'" in t and "connection '‹WLAN 3›'" in t and "SSID: ‹WLAN 1›" in t and "FRITZ" not in t and "Müller" not in t, t
+assert "10:00:04, Datum 2026-12-14, Hash a1:b2:c3, IPv6 2a02:810d::1, Node ab12cd34, aa:bb:cc:dd:ee:ff:00" in t, t   # kein MAC
+j = sc.text(json.dumps({"ev": "wifi_lost", "ssid": 'Hotspot "Tom"'}, ensure_ascii=False) + "\n" + json.dumps({"x": "Müller-WLAN", "y": 'Hotspot "Tom"'})
+            + "\nDer Pi empfängt das WLAN „FRITZ!Box 7590 KX“ seit 15 min\nAP fehlt, APPLE bleibt\n\tSSID: AP\n")
+assert '"ssid": "‹WLAN 4›"' in j and '{"x": "‹WLAN 1›", "y": "‹WLAN 4›"}' in j and "WLAN „‹WLAN 3›“" in j and "Tom" not in j, j
+assert "AP fehlt, APPLE bleibt\n\tSSID: ‹WLAN 2›" in j, j                 # unter 3 Zeichen nur im Zusammenhang
+assert [json.loads(x) for x in j.splitlines()[:2]]                          # JSON bleibt gültig
+assert sc.data("ä ‹ \xff".encode("utf-8", "surrogateescape")) == "ä ‹ \xff".encode("utf-8", "surrogateescape")
+# ganzes Paket: Protokoll mit MAC und WLAN-Name, bekannte Verbindung aus dem NetworkManager
+D.known_ssids = lambda: ["Müller-WLAN"]
+_ios = D.io_sample; D.io_sample = lambda secs=10: _ios(0.5)
+lp = D.BASE / "log" / "app.jsonl"; old = lp.read_bytes() if lp.exists() else None
+with open(lp, "ab") as f:
+    f.write((json.dumps({"ev": "wifi_lost", "ssid": "Müller-WLAN", "bssid": "11:22:33:44:55:66"}, ensure_ascii=False) + "\n").encode())
+try:
+    buf = io.BytesIO(); D.write(buf, stream=False); buf.seek(0)
+    tf = tarfile.open(fileobj=buf)
+    a = tf.extractfile("log/app.jsonl").read().decode()
+    assert '"ssid": "‹WLAN 1›", "bssid": "‹MAC 1›"' in a and "Müller" not in a and "11:22:33" not in a, a[-300:]
+    assert "MAC-Adressen und WLAN-Namen sind geschwärzt" in tf.extractfile("info.txt").read().decode()
+    db = D.BASE / "data" / "sysmon.db"
+    if db.exists():
+        assert tf.extractfile("data/sysmon.db").read()[:16] == b"SQLite format 3\x00"
+finally:
+    if old is None:
+        lp.unlink()
+    else:
+        lp.write_bytes(old)
+PY
+
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

@@ -295,7 +295,9 @@ as well**: every 15 s only the new audio is turned into tone frequencies (before
 completely each time – about 90 MB and several seconds of computing per run), the picture header is searched in the
 last 60 s, and a running picture grows until its time is over, a new header comes or nothing new arrived for 30 s.
 Pictures longer than 150 s (PD 160/180/240/290, Scottie DX) are now complete; the narrow modes get their own narrow
-filter from the picture start. Noise produces no text (the share of the two tones in
+filter from the picture start. Since 1.8.203 the header is also searched while a picture is running (Live and the
+evaluation of scan recordings): if the other station aborts a picture and starts a new one at once, or the next one
+follows without a pause, the new picture is decoded too and the old one ends before its header. Noise produces no text (the share of the two tones in
 the passband decides whether there is a signal, independent of volume). For weather fax,
 RTTY and NAVTEX tune USB *below* the listed (centre) frequency – RTTY/NAVTEX 1.5 kHz, weather fax 1.9 kHz (e.g. DWD
 RTTY 7646 kHz → 7644.5 kHz) – otherwise half of the signal lies below the dial frequency and nothing readable comes
@@ -467,7 +469,10 @@ host name), `hesperosdx-store` (USB stick, network share) and `hesperosdx-sys` (
 `/usr/local/sbin` – nothing else (checked with `visudo` first; the helpers belong to root and check their input).
 *Download diagnostics* (dashboard or rescue page, or `python3 bin/diag.py`) packs logs (including the output of
 the scan runs and the scheduler), kernel and service messages of the last 2 days, the system history, which
-processes hold the scan locks, and the settings without credentials into one file. It also contains
+processes hold the scan locks, and the settings without credentials into one file. Since 1.8.203 MAC addresses
+(also the part of IPv6 addresses formed from them) and Wi-Fi names are replaced in every text file of the package by
+placeholders that stay the same per address or name (`‹MAC 1›`, `‹WLAN 1›` …) – the kernel and system log name them
+(Wi-Fi driver, Bluetooth, NetworkManager), and the package leaves the Pi. It also contains
 `io_files.txt` – which file was written how often since the web server started (counted via inotify, costs
 practically nothing) – and `webapp_mem.txt`, what the web server holds in memory (by library, loaded packages,
 Python objects) – and since 1.8.183 `io_threads.txt`, the bytes written per thread of the web server.

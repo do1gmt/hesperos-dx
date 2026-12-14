@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.8.203 – 2026-12-14
+
+- SSTV, Live and the evaluation of scan recordings: if the other station aborted a picture and started a new one at
+  once – or the next picture followed without a pause, even after a complete one – the new picture was lost: the
+  next header was only searched behind the end of the running picture, and the old picture often took the new one's
+  lines as garbage (95 % instead of 30 %). Now the header is also searched while a picture is running (in Live only
+  in the new audio, so hardly any extra computing); the old picture ends before the new header and the new one is
+  decoded completely. Tested with PD 90/120, Robot 36, Martin 1 → Scottie 1 and the narrow modes.
+- Diagnostics: MAC addresses (also the part of IPv6 addresses formed from them) and Wi-Fi names are replaced in every
+  text file of the package – the kernel and system log name them (Wi-Fi driver, Bluetooth, wpa_supplicant,
+  NetworkManager). Each address or name keeps the same placeholder (`‹MAC 1›`, `‹WLAN 1›` …), so they can still be
+  told apart; Wi-Fi names come from the known NetworkManager connections, the current connection and the places where
+  a log writes them. `info.txt` says so.
+- Self-test 254.
+
 ## 1.8.202 – 2026-12-14
 
 - MeshCore, *Answer bot*, `!status`: the answer said little more than the next scan and the next satellite pass. Now

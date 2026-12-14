@@ -410,6 +410,9 @@ def line_ms(mode):
     return sum(d for _, d in mode["segs"])
 
 
+VIS_S, NVIS_S = 0.91, 0.53   # so lang ist der Kopf vor dem Bildanfang (VIS bzw. N-VIS): dort endet ein Bild davor
+
+
 def decode_headless(f, rate, min_lines=40):
     """Bild ohne VIS-Kopf (Aufnahme hat mitten im Bild begonnen): Modus über den Abstand der
     Synchronimpulse bestimmen, ab dem ersten Impuls dekodieren. Rückgabe dict oder None."""
@@ -482,8 +485,8 @@ def decode_all(audio, rate, min_lines=0.3, auto_offset=False, headless=False):
     off = tone_offset(f) if auto_offset else 0.0
     if off:
         f -= off
-    out, pos = [], 0
-    while True:
+    def header(pos):
+        """Nächster Kopf ab pos: (Modus, Bildanfang, Verstimmung aus dem N-VIS) oder None."""
         v = find_vis(f, rate, pos)
         nv = find_nvis(f, rate, pos, shift=off)            # schmale MMSSTV-Modi (1.8.93), ohne die Schätzung oben (1.8.200)
         if nv and (not v or nv[1] < v[1]):
@@ -492,28 +495,37 @@ def decode_all(audio, rate, min_lines=0.3, auto_offset=False, headless=False):
             adj = noff if keep is not None else noff - off   # eigener enger Filter rechnet ohne, f hier mit Verschiebung
             for k in ("f_sync", "f_black", "f_white"):    # Verstimmung aus den Kopftönen ausgleichen
                 mode[k] += adj
-        elif v:
-            vis, t0 = v
-            mode = MODES[vis]
-        else:
-            break
+            return mode, t0, noff
+        return (MODES[v[0]], v[1], 0.0) if v else None
+
+    out = []
+    hdr = header(0)
+    while hdr:
+        mode, t0, noff = hdr
+        T = sum(d for _, d in mode["segs"]) * rate / 1000.0
+        # 1.8.203: den nächsten Kopf ab der zweiten Zeile suchen, nicht erst hinter dem Bildende – brach die
+        # Gegenstation ab und sendete sofort ein neues Bild (oder folgte es ohne Pause), ging es verloren, und das
+        # alte hängte sich dessen Zeilen als Müll an. Liegt er im Bild, endet das Bild vor ihm.
+        nxt = header(int(t0 + T))
+        end = len(f)
+        if nxt:
+            end = max(int(t0), int(nxt[1] - (NVIS_S if nxt[0].get("narrow") else VIS_S) * rate))
         if mode.get("narrow") and keep is not None:
             # Bildsignal nur 2044–2300 Hz: mit engem Filter (1800–2400 Hz) neu bestimmen – das Rauschen im breiten
             # Filter verfälscht sonst die Helligkeit dreimal so stark wie bei den üblichen Modi
             lo = max(0, int(t0 - rate))
-            hi = min(len(keep), int(t0 + (line_ms(mode) * mode["height"] / mode.get("lines_per", 1) + 1000) * rate / 1000))
+            hi = min(len(keep), end, int(t0 + (line_ms(mode) * mode["height"] / mode.get("lines_per", 1) + 1000) * rate / 1000))
             fn = tone_frequency(keep[lo:hi], rate, band=(1800 + noff, 2400 + noff))
             img, sync, complete = decode_image(fn, rate, mode, t0 - lo)
             del fn
         else:
-            img, sync, complete = decode_image(f, rate, mode, t0)
+            img, sync, complete = decode_image(f[:end], rate, mode, t0)
         if complete >= min_lines:
             out.append(dict(mode=mode["name"], image=img, sync=round(sync, 2),
                             complete=round(complete, 2), start_s=round(t0 / rate, 1)))
             if mode.get("narrow"):                         # schmal: die Verstimmung aus dem N-VIS (1.8.200)
                 out[-1]["offset_hz"] = round(noff)
-        T = sum(d for _, d in mode["segs"]) * rate / 1000.0
-        pos = int(t0 + T * complete * mode["height"] / mode.get("lines_per", 1)) + 1
+        hdr = nxt
     if headless:
         first_vis = min((int(o["start_s"] * rate) for o in out), default=len(f))
         if first_vis > 20 * rate:                           # vor dem ersten Kopf war noch ein Bildrest
