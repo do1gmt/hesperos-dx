@@ -102,6 +102,7 @@ select, textarea, input[type=search], input[type=text], input[type=number], inpu
 .btn { font: inherit; font-weight: 600; min-height: var(--tap); padding: .45rem 1rem; border-radius: 8px; border: 1px solid var(--line); background: var(--panel-2); color: var(--text); cursor: pointer; }
 .btn:hover { border-color: var(--accent); }
 .btn:disabled { opacity: .5; cursor: default; }
+#liveGainHf:disabled { opacity: .55; cursor: not-allowed; }        /* Kurzwelle per Direktabtastung (1.8.197) */
 .btn-primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
 .btn-danger { color: var(--red); border-color: rgba(248,113,113,.5); }
 .btn-small { min-height: 36px; padding: .3rem .7rem; font-size: .85rem; }

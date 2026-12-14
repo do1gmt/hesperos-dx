@@ -3876,7 +3876,7 @@ const html = '<section class="view" data-view="scan"><section class="panel" id="
 function run(store) {
   const d = new JSDOM(html, { runScripts: 'outside-only', url: 'http://x/' });
   if (store) d.window.localStorage.setItem('layout.v1', store);
-  d.window.eval(src);
+  d.window.eval(src); d.window.document.dispatchEvent(new d.window.Event('DOMContentLoaded'));   // wie die anderen Layout-Tests
   return { d, st: JSON.parse(d.window.localStorage.getItem('layout.v1')) };
 }
 let r = run(null);
@@ -4316,7 +4316,7 @@ for _ in range(40):
 s = M.status(); stop[0] = True
 assert s["servers"] and s["state"] != "connected" and len(s["unused"]) == 1 and "heltec" in s["unused"][0], s["unused"]
 src = Path(sys.argv[1]); m = (src / "bin" / "mesh.py").read_text(); js = (src / "web" / "app.js").read_text()
-assert "time.time() - failed[p] > 900" in m and "(st.unused || []).length" in js and "automatisch erkennen (alle Geräte)" in js
+assert "time.time() - t0 > 900" in m and "(st.unused || []).length" in js and "automatisch erkennen (alle Geräte)" in js
 assert "Kann dieser Stick Kurzwelle empfangen (Direktabtastung, bis 28,8 MHz)?" in js and "Kurzwelle bleibt der PMSDR" not in js and "'an (Direktabtastung)'" in js
 assert '<span>Kurzwelle <button type="button" class="info-btn" data-info="Kann dieser Stick' in js
 PY
@@ -6717,7 +6717,7 @@ MB.handle({"kind": "dm", "sender_key": "ab12", "sender": "DL1ABC", "text": "!pin
           lambda kw: (sent.append(kw), {"ok": True})[1])
 assert sent and "empfangen" in sent[0]["text"], sent                                 # Deutsch trotz englischem Dashboard
 js = open(os.environ["SRC"] + "/web/app.js", encoding="utf-8").read()
-assert "lang: $('meshBotLang').value" in js and 'id="meshBotLang"' in open(os.environ["SRC"] + "/web/index.html", encoding="utf-8").read()
+assert "else if (t.id === 'meshBotLang') body = { lang: t.value };" in js and 'id="meshBotLang"' in open(os.environ["SRC"] + "/web/index.html", encoding="utf-8").read()
 PY
 
 echo "== 167 MeshCore an die Webseite (LoRa-Monitor-Plugin): Auswahl, Format, gebündelt schicken, nachholen"
@@ -8164,7 +8164,7 @@ const fs = require('fs'); const [js, html] = [2, 3].map(i => fs.readFileSync(pro
 for (const s of ['id="meshBotBare"', 'id="scDateFrom" type="date"', 'id="scDateTo" type="date"', 'data-meshtab="send" id="meshTabSendBtn" hidden', 'data-meshpane="send"']) if (!html.includes(s)) throw new Error(s);
 const tabs = html.indexOf('id="meshTabs"'), comp = html.indexOf('id="meshCompose"');
 if (!(comp > tabs && html.lastIndexOf('data-meshpane="send"', comp) > tabs)) throw new Error('Schreiben nicht im Reiter');
-for (const s of ["bare: $('meshBotBare').checked", "$('meshBotBare').checked = !!c.bare", "date_from: $('scDateFrom').value", "function schedRange(r)", "ss.expired", "localStorage.setItem('mesh.tab', meshTab('send'))", "if (tab === 'send' && $('meshTabSendBtn').hidden) tab = 'msgs';"]) if (!js.includes(s)) throw new Error(s);
+for (const s of ["if (t.id === 'meshBotBare') body = { bare: t.checked };", "$('meshBotBare').checked = !!c.bare", "date_from: $('scDateFrom').value", "function schedRange(r)", "ss.expired", "localStorage.setItem('mesh.tab', meshTab('send'))", "if (tab === 'send' && $('meshTabSendBtn').hidden) tab = 'msgs';"]) if (!js.includes(s)) throw new Error(s);
 if (js.includes("$('meshCompose').scrollIntoView")) throw new Error('springt noch');
 JS
 
@@ -8321,7 +8321,7 @@ PY
 (node - "$SRC/web/app.js" "$SRC/web/index.html" "$SRC/web/i18n.js" <<'JS') && ok "Dashboard: Auswahl Antworten pro Stunde, Knopf Testbetrieb, Liste gesperrter Absender mit Freischalten, Ereignistexte" || bad "Antwortbot-Grenzen (Dashboard)"
 const fs = require('fs'); const [js, html, i18n] = [2, 3, 4].map(i => fs.readFileSync(process.argv[i], 'utf8'));
 for (const s of ['id="meshBotCap"', '<option value="20">20 (Vorgabe)</option>', 'id="meshBotTest"', 'id="meshBotBlocks"', 'dreimal über seiner Grenze']) if (!html.includes(s)) throw new Error(s);
-for (const s of ["cap: Number($('meshBotCap').value)", "function meshBotLive(d)", "data-mbub=", "{ unblock: b.dataset.mbub }", "{ test: !meshBotTestOn }", "'mesh_bot_blocked': 'Antwortbot: Absender gesperrt'", "'mesh_bot_unblocked'", "'mesh_bot_test'"]) if (!js.includes(s)) throw new Error(s);
+for (const s of ["if (t.id === 'meshBotCap') body = { cap: Number(t.value) };", "function meshBotLive(d)", "data-mbub=", "{ unblock: b.dataset.mbub }", "{ test: !meshBotTestOn }", "'mesh_bot_blocked': 'Antwortbot: Absender gesperrt'", "'mesh_bot_unblocked'", "'mesh_bot_test'"]) if (!js.includes(s)) throw new Error(s);
 for (const s of ["'Antwortbot: Absender gesperrt': 'Answer bot: sender blocked'", '"Gesperrte Absender": "Blocked senders"']) if (!i18n.includes(s)) throw new Error(s);
 JS
 
@@ -9729,6 +9729,135 @@ echo "== 246 Übersicht „Dekodierungen“: auch was Live gerade dekodiert (1.8
 const js = require('fs').readFileSync(process.argv[2], 'utf8');
 for (const s of ["api('/api/live/status').catch(() => null)", "const liveDecRow = e =>", "data-ovlive=\"1\" role=\"button\"", ".sort((a, b) => b.ts - a.ts).slice(0, 12)", "passOn ? 8000 : busy || liveOn ? 15000 : 60000", "e.live ? liveDecRow(e.x) : scanDecHtml([e.x])"]) if (!js.includes(s)) throw new Error(s);
 JS
+
+echo "== 247 Mesh: stummes Gerät am USB – Zustand sagt es, Reset/kurz abgezogen → sofort neuer Versuch; Antwortbot ohne Companion (1.8.197)"
+MF=$(mktemp -d); mkdir -p "$MF/by-id"
+(cd bin && HSP_MESH_DEV_GLOB="$MF/by-id/*" HSP_MESH_SYS_TTY="$MF/sys" timeout 90 python3 - "$MF" <<'PY') && ok "Gerät antwortet nicht: einmal versucht, als stumm gemeldet (nur Gerätename, keine MAC), ruht; meldet es sich am USB neu, sofort neuer Versuch mit Protokolleintrag" || bad "Mesh stummes Gerät"
+import os, pty, sys, time, threading, tempfile
+from pathlib import Path
+import mesh as M
+M.DB = Path(tempfile.mkdtemp()) / "t.db"
+d = sys.argv[1]; link = d + "/by-id/usb-Espressif_Systems_mute_fake-if00"
+def plug():                                          # neues pty = Gerät meldet sich neu am USB
+    m, s = pty.openpty(); name = os.ttyname(s)
+    if os.path.lexists(link):
+        os.remove(link)
+    os.symlink(name, link)
+    sd = f"{d}/sys/{os.path.basename(name)}/device"; os.makedirs(sd, exist_ok=True)
+    open(sd + "/idVendor", "w").write("303a\n")
+    return m, s, os.path.basename(name)
+evs = []
+def log(lv, comp, ev, **k):
+    evs.append((ev, k))
+keep = [plug()]
+stop = [False]
+threading.Thread(target=M.run, args=(lambda: "auto", log, None, lambda: stop[0], 1), daemon=True).start()
+def wait(cond, s):
+    for _ in range(int(s * 10)):
+        if cond():
+            return True
+        time.sleep(0.1)
+    return False
+n_no = lambda: sum(1 for e, _ in evs if e == "mesh_no_answer")
+assert wait(lambda: n_no() == 1, 30), evs
+assert wait(lambda: M.status()["state"] == "searching", 5), M.status()["state"]
+st = M.status()
+assert st["silent"] == [keep[0][2]], (st.get("silent"), keep[0][2])
+assert not any(":" in x for x in st["silent"])
+time.sleep(3)
+assert n_no() == 1 and not any(e == "mesh_port_back" for e, _ in evs), evs     # ruht, solange es dasselbe Gerät ist
+keep.append(plug())
+assert wait(lambda: n_no() == 2, 30), evs
+back = [k for e, k in evs if e == "mesh_port_back"]
+assert len(back) == 1 and back[0]["port"] == keep[1][2], back
+stop[0] = True
+src = Path("mesh.py").read_text()
+assert "elif _ident(p) != idn:" in src and "failed[p] = (time.time(), _ident(p))" in src
+PY
+rm -rf "$MF"
+if command -v node >/dev/null && node -e "require('jsdom')" 2>/dev/null; then
+    node - "$SRC/web/app.js" "$SRC/web/index.html" <<'JS' && ok "Antwortbot-Kasten: zeigt ohne Companion die gespeicherten Werte (Kanäle, Befehle, Grenze) mit Hinweis, speichert vorher nie die Vorlage und danach nur das geänderte Feld; „nur DMs“ behält die Kanäle (jsdom)" || bad "Antwortbot ohne Companion"
+const { JSDOM } = require('jsdom'); const fs = require('fs');
+const src = fs.readFileSync(process.argv[2], 'utf8'), html = fs.readFileSync(process.argv[3], 'utf8');
+const a = src.indexOf('  // ---------- Antwortbot (1.8.100)'), b = src.indexOf('  // Testbetrieb und gesperrte Absender (1.8.152)');
+const h0 = html.indexOf('<section class="mesh-setup mesh-sec" id="meshBotBox">'), h1 = html.indexOf('</section>', h0);
+if (a < 0 || b < 0 || h0 < 0) { console.log('Block fehlt'); process.exit(1); }
+const dom = new JSDOM('<body>' + html.slice(h0, h1 + 10) + '</body>', { runScripts: 'outside-only', url: 'http://x/' });
+const w = dom.window, doc = w.document, sent = [];
+w.eval(`var EN = false, settings = null; const $ = id => document.getElementById(id); const esc = s => String(s);
+  const note = (el, t, bad) => { el.textContent = t; el.dataset.bad = bad ? '1' : ''; };
+  const meshBotLive = () => {}; let SENT; const post = async (u, body) => { SENT.push(body); return { mesh_bot: Object.assign({}, settings.mesh_bot, body) }; };
+  ${src.slice(a, b)}
+  window.T = { renderMeshBot, set: s => { settings = s; }, sent: x => { SENT = x; } };`);
+w.T.sent(sent);
+const fire = el => el.dispatchEvent(new w.Event('change', { bubbles: true }));
+const tick = () => new Promise(r => setTimeout(r, 0));
+const t = (c, m) => { if (!c) { console.log('FEHLER: ' + m); process.exitCode = 1; } };
+(async () => {
+  // 1) Einstellungen noch nicht da: nichts gezeigt, ein Klick speichert nichts
+  w.T.renderMeshBot({ state: 'searching', channels: {} });
+  doc.getElementById('meshBotOn').checked = true; fire(doc.getElementById('meshBotOn')); await tick();
+  t(sent.length === 0, 'Vorlage gespeichert: ' + JSON.stringify(sent));
+  // 2) ohne Companion: gespeicherte Werte
+  w.T.set({ mesh_bot: { enabled: true, where: 'dm_channel', channels: ['#hesp'], commands: ['ping', 'status', 'sat', 'wx', 'dx'], cap: 20, lang: 'auto', bare: false } });
+  w.T.renderMeshBot({ state: 'searching', channels: {} });
+  const ch = doc.querySelector('[data-mbch="#hesp"]');
+  t(doc.getElementById('meshBotOn').checked && doc.getElementById('meshBotWhere').value === 'dm_channel', 'an/wo');
+  t(ch && ch.checked, 'gespeicherter Kanal fehlt'); t(doc.querySelectorAll('[data-mbc]:checked').length === 5, 'Befehle');
+  t(doc.getElementById('meshBotCap').value === '20', 'Grenze'); t(!doc.getElementById('meshBotNoNode').hidden, 'Hinweis fehlt');
+  t(doc.getElementById('meshBotSum').textContent.includes('wartet auf den Companion'), 'Zusammenfassung');
+  // 3) nur das geänderte Feld
+  const on = doc.getElementById('meshBotOn'); on.checked = false; fire(on); await tick();
+  t(JSON.stringify(sent[0]) === '{"enabled":false}', 'an/aus: ' + JSON.stringify(sent[0]));
+  const wx = doc.querySelector('[data-mbc="wx"]'); wx.checked = false; fire(wx); await tick();
+  t(JSON.stringify(sent[1]) === '{"commands":["ping","status","sat","dx"]}', 'Befehle: ' + JSON.stringify(sent[1]));
+  const wh = doc.getElementById('meshBotWhere'); wh.value = 'dm'; fire(wh); await tick();
+  t(JSON.stringify(sent[2]) === '{"where":"dm"}', 'nur DMs: ' + JSON.stringify(sent[2]));
+  // 4) mit Companion: Kanäle des Nodes dazu, Public nie, Hinweis weg
+  w.T.renderMeshBot({ state: 'connected', channels: { 0: 'Public', 1: '#hesp', 2: '#andere' } });
+  t(doc.getElementById('meshBotNoNode').hidden, 'Hinweis bleibt'); t(doc.querySelector('[data-mbch="#andere"]') && !doc.querySelector('[data-mbch="Public"]'), 'Kanäle des Nodes');
+  wh.value = 'dm_channel'; fire(wh); await tick();
+  t(JSON.stringify(sent[3]) === '{"where":"dm_channel","channels":["#hesp"]}', 'Kanal zurück: ' + JSON.stringify(sent[3]));
+})();
+JS
+else
+    bad "Antwortbot ohne Companion (jsdom fehlt)"
+fi
+(node - "$SRC/web/app.js" <<'JS') && ok "Mesh-Zustand: stummes Gerät mit Abhilfe statt „kein Node am USB“; Protokolltext; Webseiten-Kasten speichert erst nach dem Laden" || bad "Mesh stumm Dashboard"
+const js = require('fs').readFileSync(process.argv[2], 'utf8');
+for (const s of ["am USB antwortet nicht – Reset-Knopf am Node drücken oder kurz abziehen", "'mesh_port_back': 'Mesh: Gerät hat sich am USB neu gemeldet – neuer Versuch'",
+  "if (!wpMeshReady) return;", "renderMeshBot(st);                                 // auch ohne Companion", "port: 'Anschluss', "]) if (!js.includes(s)) throw new Error(s);
+JS
+
+echo "== 248 Live: Verstärkung auf Kurzwelle ausgegraut statt ausgeblendet; Frequenz in kHz verstanden, Tippfehler abgewiesen (1.8.197)"
+(node - "$SRC/web/app.js" "$SRC/web/index.html" <<'JS') && ok "Direktabtastung: Feld bleibt gleich groß stehen, ausgegraut „entfällt (KW)“ mit Erklärung, gewählter Wert bleibt; Frequenz: 7165/14230 als kHz, 7.165 und 1296 als MHz, Hz ab 100000, Einheiten kHz/MHz/GHz, Unsinn = ungültig; Feld zeigt danach MHz" || bad "Live Verstärkung/Frequenz"
+const fs = require('fs'); const js = fs.readFileSync(process.argv[2], 'utf8'), html = fs.readFileSync(process.argv[3], 'utf8');
+for (const s of ["$('liveGain').hidden = direct; $('liveGainHf').hidden = !direct;", "const lf = () => freqHz($('liveFreq').value);", "f = freqHz($('liveFreq').value);"]) if (!js.includes(s)) throw new Error(s);
+if (js.includes("$('liveGainField').hidden =")) throw new Error('Feld wird noch ausgeblendet');
+if (!html.includes('<select id="liveGainHf" disabled hidden><option>entfällt (KW)</option></select>')) throw new Error('liveGainHf');
+const a = js.indexOf('  function freqHz(text) {'), b = js.indexOf('  const lf = () => freqHz');
+const freqHz = new Function(js.slice(a, b) + '; return freqHz;')();
+const cases = { '7165': 7165000, '14230': 14230000, '21337,5': 21337500, '7.165': 7165000, '145,500': 145500000, '1296': 1296000000, '1840': 1840000,
+  '144800000': 144800000, '7165 kHz': 7165000, '7.165MHz': 7165000, '433.92 M': 433920000, '1.2G': 1200000000, '3733k': 3733000, '500000Hz': 500000 };
+for (const [k, v] of Object.entries(cases)) if (freqHz(k) !== v) throw new Error(`${k} → ${freqHz(k)} statt ${v}`);
+for (const k of ['', 'abc', '7.1.65', '-5']) if (!Number.isNaN(freqHz(k))) throw new Error('ungültig: ' + k);
+JS
+(cd bin && timeout 60 python3 - <<'PY') && ok "Webserver: Frequenz außerhalb 0,1–2000 MHz abgewiesen, bevor ein laufendes Live beendet oder umgestimmt wird" || bad "Live Frequenzbereich"
+import webapp as W
+class Fake:
+    running, device, mode, squelch_db = True, "rtlsdr", "usb", 0
+    def stop(self): raise AssertionError("Live beendet")
+    def tune(self, *a, **k): raise AssertionError("umgestimmt")
+W._live = Fake()
+for f in (7165000000, 14227000000, 50_000):
+    try:
+        W.live_start({"freq_hz": f, "mode": "usb"}); raise SystemExit("angenommen: %s" % f)
+    except ValueError as e:
+        assert "außerhalb des Empfangsbereichs (0,1–2000 MHz)" in str(e), e
+assert W.live_freq_check(7165000) == 7165000 and W.live_freq_check("1296000000") == 1296000000
+src = open("webapp.py").read()
+i = src.index('if path == "/api/live/tune":'); assert "live_freq_check(data[\"freq_hz\"])" in src[i:i + 300]
+PY
 
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

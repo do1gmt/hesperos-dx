@@ -1484,6 +1484,8 @@ def status():
     s["private_hidden"] = 0 if show else len(priv)          # ohne Dashboard-Passwort: nur die Zahl
     s["candidates"] = [p for p, _, _ in candidates()]
     s["unused"] = [p for p in s["candidates"] if p not in _ACTIVE]   # gesteckt, aber nicht in Gebrauch
+    # gesteckt, aber stumm (weder Companion noch Text-Konsole) – nur der Gerätename, keine MAC (1.8.197)
+    s["silent"] = sorted(os.path.basename(os.path.realpath(p)) for p in list(_FAILED) if p in s["unused"])
     s["servers"] = [{k: v for k, v in sv.items() if not k.startswith("_")} for sv in list(SERVERS.values())]
     s["rooms"] = [dict(r, key=k[:12]) for k, r in list(ROOMS.items())]
     return s
@@ -2482,13 +2484,23 @@ class CliSession:
 # ---------- Hintergrund ----------
 
 _ACTIVE = {}                                     # Anschluss → "probing" | "companion" | "server"
+_FAILED = {}                                     # Anschluss → (Zeit, Kennung): antwortete nicht, ruht (1.8.197)
+
+
+def _ident(p):
+    """Kennung des gesteckten Geräts. Sie ändert sich, wenn es sich am USB neu meldet (Reset-Knopf, kurz
+    abgezogen) – dann sofort wieder versuchen statt erst nach 15 min (1.8.197)."""
+    try:
+        return (os.path.realpath(p), os.stat(p).st_ino, os.lstat(p).st_ino)
+    except OSError:
+        return None
 
 
 def _worker(p, log, notice, stop, failed):
     try:
         link = Link(p)
     except NoAccess as e:
-        failed[p] = time.time()
+        failed[p] = (time.time(), _ident(p))
         STATUS.update(state="error", error="no_access", port=p)
         log("WARN", "mesh", "mesh_no_access", port=p, error=str(e))
         if notice:
@@ -2496,7 +2508,7 @@ def _worker(p, log, notice, stop, failed):
         _ACTIVE.pop(p, None)
         return
     except OSError as e:
-        failed[p] = time.time()
+        failed[p] = (time.time(), _ident(p))
         log("DEBUG", "mesh", "mesh_open_failed", port=p, error=str(e))
         _ACTIVE.pop(p, None)
         return
@@ -2529,7 +2541,7 @@ def _worker(p, log, notice, stop, failed):
             cli.loop(lambda: stop(p))
             log("INFO", "mesh", "mesh_stopped", port=p)
             return
-        failed[p] = time.time()
+        failed[p] = (time.time(), _ident(p))
         log("INFO", "mesh", "mesh_no_answer", port=p, hint="keine MeshCore-Firmware mit Companion (USB) oder Text-Konsole?")
     except (OSError, EOFError) as e:
         log("WARN", "mesh", "mesh_lost", port=p, error=f"{type(e).__name__}: {e}")
@@ -2548,7 +2560,8 @@ def run(get_port, log, notice=None, stop=lambda: False, rescan=30):
     """Dauerschleife (eigener Faden im Dashboard): Geräte suchen und je Gerät einen Faden starten – ein Companion
     (Nachrichten, Nodes, Einstellungen) und beliebig viele Repeater/Room-Server (Zustand, Uhr). Ein Gerät, das gar
     nicht antwortet, wird erst nach dem Abziehen wieder versucht. get_port() → "auto" | "off" | Pfad."""
-    failed, last_prune = {}, 0
+    failed, last_prune = _FAILED, 0
+    failed.clear()
     while not stop():
         port = (get_port() or "auto").strip()
         if time.time() - last_prune > 86400:
@@ -2566,9 +2579,14 @@ def run(get_port, log, notice=None, stop=lambda: False, rescan=30):
         present = {p for p, _, _ in cands}
         for p in list(failed):
             # abgezogen: beim nächsten Anstecken wieder versuchen; sonst nach 15 min (Node war beim ersten Mal noch
-            # nicht bereit, z. B. nach einem Neustart des Pi beide Boards gleichzeitig)
-            if p not in present or time.time() - failed[p] > 900:
+            # nicht bereit, z. B. nach einem Neustart des Pi beide Boards gleichzeitig). Hat sich das Gerät am USB
+            # neu gemeldet (Reset-Knopf, kurz abgezogen – schneller als diese Schleife schaut): sofort (1.8.197)
+            t0, idn = failed[p]
+            if p not in present or time.time() - t0 > 900:
                 failed.pop(p)
+            elif _ident(p) != idn:
+                failed.pop(p)
+                log("INFO", "mesh", "mesh_port_back", port=os.path.basename(os.path.realpath(p)))
         for p, _r, _v in cands:
             if p in failed or p in _ACTIVE:
                 continue

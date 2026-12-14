@@ -44,7 +44,8 @@ shortwave.
   are off-frequency.
   APRS is searched in every FM hit, not only on the APRS frequency (ISS digipeater, satellites, other countries).
 - Live listening with favourites (drop-down, stored on the Pi; the name is suggested as mode, name and frequency,
-  e.g. "RTTY DWD Pinneberg 7.646 MHz"), waterfall (tap to tune), seek function,
+  e.g. "RTTY DWD Pinneberg 7.646 MHz"), frequency in MHz – whole numbers from 1800 count as kHz (`7165` = 7.165 MHz),
+  a unit `kHz`/`MHz` works too, impossible values are refused (since 1.8.197) – waterfall (tap to tune), seek function,
   signal-to-noise display and overload warning;
   live decoders also for **NAVTEX** (518/490/4209.5 kHz), **weather fax** (charts as images, e.g. DWD Pinneberg)
   and **weather RTTY** (450/850 Hz shift), chosen automatically by frequency.
@@ -496,7 +497,8 @@ countries can be added the same way – pull requests welcome.
 Blog V3) also receive 100 kHz – 28.8 MHz. Hesperos DX recognises them (*System → Devices*: "HF via direct
 sampling"), switches direct sampling on below 24 MHz (Live and scan; the driver's syntax `-D` / `-D 2` /
 `-E direct2` is detected automatically) and then offers the HF bands for the stick as well – the same voice,
-FT8/FT4, CW/RTTY and SSTV detection as with the PMSDR. There is no gain control in this mode, and an HF antenna
+FT8/FT4, CW/RTTY and SSTV detection as with the PMSDR. There is no gain control in this mode (in Live the gain
+field stays in place, greyed out as *n/a (HF)*, since 1.8.197), and an HF antenna
 (long wire, dipole) has to be connected to the stick. The RTL-SDR Blog V4 needs the Blog driver for HF.
 
 ## Installation
@@ -806,7 +808,9 @@ serve`) count as coming from the browser behind it, not from the Pi: they need t
 Plug a MeshCore node into the Pi's USB – for example a Heltec V3/V4 or a RAK board with the firmware
 **"Companion Radio (USB)"** (from the MeshCore web flasher; the Bluetooth companion, repeater and room server
 firmwares do not talk over USB). Hesperos DX finds it by itself (only USB serial devices of the usual LoRa board
-makers are tried; GPS receivers and other serial devices are left alone) and shows the card *MeshCore node (companion)* under
+makers are tried; GPS receivers and other serial devices are left alone; a device that does not answer is tried again
+every 15 minutes – or at once when it reappears on USB after its reset button or a short unplug, since 1.8.197; the status
+line then names it and says so instead of "no node on USB") and shows the card *MeshCore node (companion)* under
 *Reception → MeshCore* (since 1.8.137; before under *Heard*). The positions of the nodes are on the map under
 *Heard → Stations* ("Mesh"). Messages, heard nodes and received adverts share one block with a switch (*Messages · Heard nodes ·
 Adverts*, each with its count; the choice is kept in the view profile):
@@ -970,7 +974,9 @@ hour and switches back by itself. Anyone asking over their limit three times wit
 3 h, 6 h, 12 h, 24 h, 1 week, then permanently; 30 days without a block reset the level. Blocked senders are listed
 under *Blocked senders* with *Release*; blocks survive a restart (`data/meshbot_blocks.json`). Blocked senders are
 ignored silently; the block itself is logged; own messages and notice board posts are never answered. It runs on the companion node that is
-already plugged in. Messages the node hands over after (re)connecting (older than 2 minutes) are not answered (since 1.8.166). In a channel the answer starts with `@[sender] ` (since 1.8.162) – the mention the MeshCore apps use for “reply” – and the signal report then leaves out “pong Name”.
+already plugged in; while no companion answers, the card still shows the saved settings with a note and the bot
+waits for the node (since 1.8.197 – before, the card showed an empty form then, and one click saved it over the real
+settings; now only the field you change is saved). Messages the node hands over after (re)connecting (older than 2 minutes) are not answered (since 1.8.166). In a channel the answer starts with `@[sender] ` (since 1.8.162) – the mention the MeshCore apps use for “reply” – and the signal report then leaves out “pong Name”.
 
 **To the website** (since 1.8.115): *Send to the website* in the MeshCore card sends what the MeshCore devices
 on the Pi send and receive to the WordPress plugin "DO1GMT LoRa Monitor" (version 0.10.0 or later) – directly, no

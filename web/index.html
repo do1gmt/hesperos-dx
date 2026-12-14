@@ -602,6 +602,7 @@ window.addEventListener('load', function () { setTimeout(function () { try { ses
       </section>
       <section class="mesh-setup mesh-sec" id="meshBotBox"><h3 class="sub">Antwortbot <small class="muted" id="meshBotSum"></small></h3>
         <label class="check check-long"><input type="checkbox" id="meshBotOn"> <span>Antwortbot an – beantwortet Befehle über diesen Node</span></label>
+        <p class="hint warn-text" id="meshBotNoNode" hidden>Kein Companion verbunden – der Bot antwortet erst wieder, wenn der Node am USB antwortet. Die Einstellungen hier bleiben gespeichert.</p>
         <div class="mesh-set-row">
           <label class="field"><span>Wo antworten</span><select id="meshBotWhere"><option value="dm">nur auf Direktnachrichten</option><option value="dm_channel">Direktnachrichten und gewählte Kanäle</option></select></label>
           <label class="field"><span>Sprache der Antworten</span><select id="meshBotLang"><option value="auto">wie das Dashboard</option><option value="de">Deutsch</option><option value="en">Englisch</option></select></label>
@@ -659,7 +660,7 @@ window.addEventListener('load', function () { setTimeout(function () { try { ses
       <label class="field grow"><span>Favoriten</span><select id="liveFav"><option value="">– Favorit wählen –</option></select></label>
     </div>
     <div class="row">
-      <label class="field grow"><span>Frequenz (MHz)</span><span class="fav-input"><input id="liveFreq" type="text" inputmode="decimal" value="145.500" autocomplete="off"><button type="button" class="btn fav-star" id="liveFavStar" title="Als Favorit speichern" aria-label="Als Favorit speichern">☆</button></span></label>
+      <label class="field grow"><span>Frequenz (MHz)</span><span class="fav-input"><input id="liveFreq" type="text" inputmode="decimal" value="145.500" autocomplete="off" title="In MHz (z. B. 7.165) – ganze Zahlen ab 1800 gelten als kHz (7165 = 7,165 MHz); Einheit kHz oder MHz dahinter geht auch."><button type="button" class="btn fav-star" id="liveFavStar" title="Als Favorit speichern" aria-label="Als Favorit speichern">☆</button></span></label>
       <label class="field"><span>Demodulator</span>
         <select id="liveMode"><option value="nfm">FM schmal</option><option value="wfm">FM breit</option><option value="am">AM</option><option value="usb">USB</option><option value="lsb">LSB</option></select>
       </label>
@@ -672,6 +673,7 @@ window.addEventListener('load', function () { setTimeout(function () { try { ses
       <button type="button" class="btn btn-small" data-livestep="1">▶</button>
       <label class="field" id="liveGainField"><span>Verstärkung</span>
         <select id="liveGain"><option value="0" selected>automatisch</option><option value="">wie Scan</option><option value="9">9 dB</option><option value="20">20 dB</option><option value="30">30 dB</option><option value="40">40 dB</option><option value="49.6">49,6 dB</option></select>
+        <select id="liveGainHf" disabled hidden><option>entfällt (KW)</option></select>
       </label>
       <label class="field"><span>Rauschsperre / Suchlauf-Schwelle</span><input id="liveSquelch" type="range" min="0" max="40" value="0"></label>
       <label class="field"><span>Lautstärke <small class="muted" id="liveVolTxt">80 %</small></span><input id="liveVol" type="range" min="0" max="150" value="80"></label>

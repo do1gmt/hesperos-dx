@@ -3633,8 +3633,21 @@ def live_device_for(freq, settings=None):
     return (settings or load_settings())["active_device"]
 
 
+LIVE_F_MIN, LIVE_F_MAX = 100_000, 2_000_000_000          # Empfangsbereich Live: Kurzwelle bis 1,8 GHz (Stick)
+
+
+def live_freq_check(f):
+    """Tippfehler abfangen, bevor ein Gerät umgestimmt wird (1.8.197: „7165“ war als 7165 MHz angekommen)."""
+    f = int(float(f))
+    if not LIVE_F_MIN <= f <= LIVE_F_MAX:
+        raise ValueError(f"{f / 1e6:g} MHz liegt außerhalb des Empfangsbereichs (0,1–2000 MHz)")
+    return f
+
+
 def live_start(data):
     global _live
+    if data.get("freq_hz") is not None:
+        live_freq_check(data["freq_hz"])                     # vor allem anderen: ein Tippfehler beendet Live nicht
     with _live_lock:
         if scan_running() and data.get("stop_scan"):
             stop_scan_or_pass()
@@ -5355,6 +5368,8 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/live/stop":
                 return self.send_json({"ok": True, "live": live_stop()})
             if path == "/api/live/tune":
+                if data.get("freq_hz"):
+                    live_freq_check(data["freq_hz"])            # Tippfehler (z. B. kHz ins MHz-Feld) abweisen (1.8.197)
                 # andere Frequenz außerhalb des Geräts (z. B. von Kurzwelle auf 70 cm): Live mit dem passenden Gerät
                 # neu starten – vorher bekam die PMSDR 437 MHz geschickt („FreqProgSi570: error in calculation“)
                 if data.get("freq_hz") and _live and _live.running:

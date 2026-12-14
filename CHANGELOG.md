@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.8.197 – 2026-12-14
+
+- MeshCore, *Answer bot*: without a connected companion the card showed an empty form (bot off, no channels, no
+  commands, 10 answers per hour), and because settings save themselves, one click on *on* saved that empty form over
+  the real settings – channels, commands and limit were lost and the bot would have answered nothing but `help`. The
+  card now always shows the saved settings, with the note *No companion connected* and *on – waiting for the
+  companion* in the heading; it saves nothing before it is filled, and then only the field that was changed
+  (*direct messages only* keeps the ticked channels for later). *Send to the website* likewise saves only after its
+  settings have loaded.
+- MeshCore, USB: a device that does not answer (neither companion nor text console) used to be tried again only after
+  15 minutes or after being unplugged for longer than the 10-second search – a reset button press or a quick re-plug
+  went unnoticed. Now a device that reappears on USB is tried again at once (logged as *Mesh: device reappeared on USB –
+  trying again*), and the status line says which device does not answer and what helps, instead of *No companion
+  node on USB*. Only the device name (e.g. `ttyACM0`) is shown, never the MAC.
+- Live: on shortwave with the stick (direct sampling) the gain field no longer disappears – it stays in place, greyed
+  out as *n/a (HF)* with an explanation; the chosen gain is kept for VHF/UHF.
+- Live, frequency field: whole numbers from 1800 are read as kHz (`7165` → 7.165 MHz, `14230` → 14.230 MHz), from
+  100000 as Hz; a unit (`kHz`, `MHz`, `GHz`, `Hz`) is honoured; the field then shows MHz. Before, `7165` was sent as
+  7165 MHz. The web server refuses frequencies outside 0.1–2000 MHz before it stops or retunes a running Live.
+- Self-test 247–248; sections 166, 202 and 204 check the new save lines of the answer bot; section 97 no longer
+  depends on when the simulated browser finishes loading the page (failed now and then).
+
 ## 1.8.196 – 2026-12-09
 
 - Overview, tile *Decodes*: now also shows what Live decodes (continuous watch too), marked *Live*, mixed with the
