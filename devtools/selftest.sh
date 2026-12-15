@@ -785,10 +785,11 @@ class Fake:
         @staticmethod
         def set_kind(k): pass
 starts = []
-def fake_start(d):
+def fake_start(d, **kw):
     W._live = Fake(d["freq_hz"], d["mode"]); starts.append(d["freq_hz"])
 W.live_start = fake_start
 W.scan_running = lambda: False
+W._watch_stick_missing = lambda w: False                                   # Stick steckt (seit 1.8.212 geprüft)
 W.live_start({"freq_hz": 14074000, "mode": "usb"})
 W.watch_set(True, 0)
 st = json.load(open("../data/live_state.json"))
@@ -11333,6 +11334,137 @@ const txt = (d, id) => d.getElementById(id).textContent.replace(/\s+/g, ' ').tri
 JS
 fi
 rm -f /tmp/hsp_set262.json
+
+echo "== 263 Fehler: Live-Dekoder nach Sitzungsende, Dauerwache ohne Stick, Emoji im Mesh, gedrosselte Meldungen, Verbindungsabbrüche (1.8.212)"
+(cd bin && timeout 200 python3 - <<'PY') && ok "Live endet von selbst: Dekoder-Faden endet mit; neuer Start räumt alte Sitzung weg; ohne Stick „Stick nicht angesteckt“ statt Start; Dauerwache: Wartezeit 10 s → 5 min statt alle 3 s, Protokoll nur beim ersten Mal und höchstens alle 10 min, ohne Stick kein Versuch, nach dem Anstecken sofort, Wiederanlauf mit Zahl der Versuche; Meldungen bei 429/5xx aufgehoben; Antwort an weggegangene Gegenstelle ohne Fehlerblock" || bad "Fehlerbehebungen Live/Meldungen"
+import threading, time, json
+import live as LIVE, live_decode as LD, webapp as W
+# 1) Live endet von selbst (rtl_sdr bricht dreimal sofort ab): der Dekoder-Faden endet mit
+workers = lambda d: [t for t in threading.enumerate() if getattr(t, "_target", None) == d._worker and t.is_alive()]
+s = LIVE.LiveSession(W.scanner_config(), "rtlsdr", 145_500_000, "nfm", 0.0, None)
+s._rtl_listen = lambda f: setattr(s, "status_text", "rtl_sdr beendet – Stick frei? Läuft ein Scan?")
+assert s.dec.running and len(workers(s.dec)) == 1
+s.start()
+for _ in range(100):
+    if not s.running:
+        break
+    time.sleep(0.1)
+time.sleep(1.0)
+assert not s.running and not s.dec.running and workers(s.dec) == [] and s.status_text.startswith("Fehler: rtl_sdr beendet"), (s.running, s.dec.running, s.status_text)
+# 1b) neuer Start räumt eine von selbst beendete Sitzung ganz weg; 2) Fehlschlag nur auf Wunsch im Protokoll
+logs = []
+W.APPLOG.log = lambda *a, **k: logs.append((a, k))
+W.scan_running = lambda: False
+W.live_device_for = lambda f, st=None: "rtlsdr"
+W.check_not_restricted = lambda f: None
+class Old:
+    running = False; stopped = 0; active_hz = None; freq_hz = 1; mode = "nfm"
+    def stop(self): Old.stopped += 1
+class Dec:
+    def set_kind(self, k): pass
+class Fake:
+    text = "Empfang 145.500 MHz"; run = True
+    def __init__(self, *a): self.dec = Dec(); self.running = Fake.run; self._agc_gain = 0
+    def start(self): pass
+    def stop(self): self.running = False
+    def status(self): return {"text": Fake.text, "running": self.running}
+W.LIVE.LiveSession = Fake
+W._live = Old()
+st = W.live_start({"freq_hz": 145_500_000, "mode": "nfm"})
+assert Old.stopped == 1 and isinstance(W._live, Fake) and st["text"].startswith("Empfang"), (Old.stopped, st)
+Fake.text = "Stick nicht angesteckt"
+for lf, want in ((True, 1), (False, 0)):
+    n = len([a for a, k in logs if a[2] == "start_failed"])
+    try:
+        W.live_start({"freq_hz": 145_500_000, "mode": "nfm"}, log_fail=lf); raise SystemExit("Start ohne Stick angenommen")
+    except ValueError as e:
+        assert str(e) == "Stick nicht angesteckt"
+    assert len([a for a, k in logs if a[2] == "start_failed"]) == n + want and W._live is None
+# 2) Dauerwache: Neustart mit wachsender Wartezeit, wenig Protokoll, fehlender Stick, sofort nach dem Anstecken
+tries, ok = [], [False]
+def ws(w, log_fail=True):
+    tries.append(log_fail)
+    if not ok[0]:
+        raise ValueError("rtl_sdr beendet – Stick frei? Läuft ein Scan?")
+W._watch_start = ws
+hw = {"rtlsdr": {"present": True}, "pmsdr": {"present": False}}
+W.DEV.detect_hardware = lambda max_age=10.0: hw
+w = {"freq_hz": 3_590_000, "mode": "lsb", "device": "rtlsdr"}
+W._watch.update(fails=0, retry_at=0.0, fail_logged=0.0); logs.clear()
+t0 = 1_000_000.0
+for dt in range(0, 400, 3):
+    W._watch_restart(w, t0 + dt)
+fails = [k for a, k in logs if a[2] == "watch_start_failed"]
+assert tries == [False] * len(tries) and 6 <= len(tries) <= 7, tries                 # 0, 10, 30, 70, 150, 310 s statt alle 3 s
+assert len(fails) == 1 and fails[0]["attempts"] == 1 and fails[0]["retry_s"] == 10 and "Stick frei" in fails[0]["error"], fails
+for dt in range(400, 1300, 3):
+    W._watch_restart(w, t0 + dt)
+fails = [k for a, k in logs if a[2] == "watch_start_failed"]
+assert 2 <= len(fails) <= 3 and fails[-1]["retry_s"] == 300 and all(a[0] == "WARN" for a, k in logs), fails  # höchstens alle 10 min
+hw["rtlsdr"]["present"] = False; n = len(tries)
+for dt in range(1300, 1400, 3):
+    W._watch_restart(w, t0 + dt)
+assert len(tries) == n                                                                   # ohne Stick kein Versuch
+hw["rtlsdr"]["present"] = True; ok[0] = True
+W._watch_restart(w, t0 + 1401)                                                           # gleich nach dem Anstecken
+assert len(tries) == n + 1 and W._watch["fails"] == 0
+r = [k for a, k in logs if a[2] == "watch_restarted"]; assert r and r[-1]["attempts"] > 1, r
+W._watch.update(fails=0, retry_at=0.0, fail_logged=0.0); logs.clear(); ok[0] = False; hw["rtlsdr"]["present"] = False
+W._watch_restart(w, t0)
+assert [k["error"] for a, k in logs if a[2] == "watch_start_failed"] == ["Stick nicht angesteckt"]
+W._watch.update(fails=0, retry_at=0.0, fail_logged=0.0); logs.clear(); ok[0] = True; hw["rtlsdr"]["present"] = True
+W._watch_restart(w, t0)
+assert [a[2] for a, k in logs] == ["watch_restarted"] and logs[0][1]["attempts"] is None, logs  # ohne Fehlschlag wie bisher
+# watch_tick ruft den Neustart, läuft Live wieder, ist der Zähler weg
+W._watch_cfg = lambda: dict(w); W._held = lambda: False; W._live = None
+called = []
+orig = W._watch_restart
+W._watch_restart = lambda ww, now: called.append(now)
+W.watch_tick(); assert called
+W._watch_restart = orig
+class Run:
+    running = True
+W._live = Run(); W._watch["fails"] = 3; W.watch_tick(); assert W._watch["fails"] == 0
+W._live = None
+# 4) Meldungen bei „zu viele Anfragen“ und Störung beim Dienst aufheben, abgelehnt (Token) nicht
+import notify as N, urllib.error, io
+mk = lambda c: urllib.error.HTTPError("https://api.telegram.org/x", c, "x", {}, io.BytesIO(b""))
+assert N._network_error(mk(429)) and N._network_error(mk(502)) and not N._network_error(mk(401)) and not N._network_error(mk(400))
+q, f = [], []
+N._queue = lambda way, *a: q.append(way); N._log_fail = lambda e, ev="mail_failed": f.append(ev)
+def sp(*a, **k): raise mk(429)
+N.send_push = sp
+N.send_all("t", "x", {"enabled": False, "push": "telegram", "tg_token": "x", "tg_chat": "1"})
+assert q == ["push"] and f == ["push_queued"], (q, f)
+# 5) Antwort an eine weggegangene Gegenstelle: kein Fehlerblock
+class Gone:
+    def write(self, b): raise OSError(113, "No route to host")
+    def flush(self): raise BrokenPipeError(32, "Broken pipe")
+h = W.Handler.__new__(W.Handler)
+h.wfile, h.request_version, h.requestline, h.command, h.path = Gone(), "HTTP/1.1", "GET /api/x HTTP/1.1", "GET", "/api/x"
+h.client_address, h.close_connection = ("192.0.2.1", 1), False
+h.log_request = lambda *a, **k: None
+h.send_json({"ok": False, "error": "x"}, 500)
+assert h.close_connection is True
+src = open(W.__file__, encoding="utf-8").read()
+blk = src[src.index('if path in ("/api/live/audio", "/api/live/stream.wav"):'):]
+blk = blk[:blk.index("sess.unsubscribe(q)")]
+assert "except OSError:" in blk and "except (BrokenPipeError, ConnectionResetError)" not in blk
+PY
+(cd bin && timeout 60 python3 - <<'PY') && ok "Mesh: Emoji mit Verbindungszeichen und Regionalflaggen erlaubt (Adverts, Nachrichten, Lesbarkeit), echte Steuerzeichen weiter abgelehnt" || bad "Emoji im Mesh"
+import mesh as M
+for t in ("Freiheit ⛓️‍💥", "🏳️‍🌈 Pride", "👨‍👩‍👧 Familie", "🏴\U000e0067\U000e0062\U000e0073\U000e0063\U000e0074\U000e007f Alba", "DL1ABC 73", "Grüße äöü ß"):
+    assert M.printable(t), t
+for t in ("a\nb", "a\x00b", "\x1b[31mrot", "a\tb", "x\u2028y"):
+    assert not M.printable(t), repr(t)
+assert not M._unreadable("🏳️‍🌈🏳️‍🌈 ⛓️‍💥") and M._unreadable("\x01\x02\x03ab")
+good = bytes([(4 << 2) | 1, 0]) + b"\x44" * 32 + (5).to_bytes(4, "little") + bytes(64) + bytes([0x82])
+a = M.parse_advert(good + "Freiheit ⛓️‍💥".encode("utf-8"))
+assert a and a["name"] == "Freiheit ⛓️‍💥", a
+assert M.parse_advert(good + b"X\x01Y") is None                                     # Steuerzeichen weiter verworfen
+src = open(M.__file__, encoding="utf-8").read()
+assert src.count(".isprintable()") == 2 and 'if "\\n" in text or not printable(text):' in src, src.count(".isprintable()")
+PY
 
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

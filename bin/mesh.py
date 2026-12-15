@@ -62,6 +62,16 @@ SHOW_PRIVATE = [lambda: True]
 PUBLIC_KEY = bytes.fromhex("8b3387e9c5cdea6ac9e5edbaa115cd72")   # Schlüssel des allgemeinen Kanals „Public“
 
 
+
+# Unsichtbare Zeichen zusammengesetzter Emoji (1.8.212): der Verbinder U+200D (⛓️‍💥, 🏳️‍🌈, Familien), U+200C und die
+# Tag-Zeichen der Regionalflaggen (Schottland, Wales). str.isprintable() hält sie für Steuerzeichen – Adverts solcher Nodes wurden
+# verworfen, Nachrichten an und von ihnen abgelehnt. Echte Steuerzeichen (Zeilenumbruch, Tab, Nullbyte …) bleiben gesperrt.
+_EMOJI_JOIN = {"\u200d", "\u200c"}
+
+
+def printable(s):
+    return all(c.isprintable() or c in _EMOJI_JOIN or 0xE0020 <= ord(c) <= 0xE007F for c in str(s))
+
 def key_is_public(name, secret):
     """Öffentlich ist ein Kanal, dessen Schlüssel der von Public ist oder sich aus seinem Namen ergibt (#Kanal)."""
     return secret == PUBLIC_KEY or secret == hashlib.sha256(str(name).encode("utf-8")).digest()[:16]
@@ -750,7 +760,7 @@ class Session:
                     n = n or link_name
                 else:
                     secret = os.urandom(16)                     # 128 Bit Zufall – nur im Node gespeichert
-                if not n or n.startswith("#") or not 0 < len(n.encode("utf-8")) <= 31 or not n.isprintable():
+                if not n or n.startswith("#") or not 0 < len(n.encode("utf-8")) <= 31 or not printable(n):
                     return {"ok": False, "error": "Privater Kanal: Name ohne # davor, höchstens 31 Zeichen"}
                 if key_is_public(n, secret):
                     return {"ok": False, "error": "Dieser Schlüssel ist der eines öffentlichen Kanals"}
@@ -930,7 +940,7 @@ class Session:
         ts = int(time.time())
         if not text:
             return {"ok": False, "error": "Kein Text"}
-        if "\n" in text or not text.isprintable():
+        if "\n" in text or not printable(text):
             return {"ok": False, "error": "Nur eine Zeile ohne Steuerzeichen"}
         if kw.get("to"):
             to = str(kw["to"]).lower()
@@ -1186,7 +1196,7 @@ def mark_delivered(ack, rtt_ms=None):
 
 def _unreadable(t):
     """Zeichensalat (Nachricht mit fremdem Schlüssel oder Binärdaten): mehrere Ersatz-/Steuerzeichen."""
-    bad = sum(1 for c in t or "" if c == "\ufffd" or (not c.isprintable() and c not in "\n\t"))
+    bad = sum(1 for c in t or "" if c == "\ufffd" or (not printable(c) and c not in "\n\t"))
     return bad >= 2 and bad >= 0.15 * len(t)
 
 
@@ -1317,7 +1327,7 @@ def parse_advert(pkt):
         name = ""
         if flags & 0x80:
             name = p[j:].split(b"\0")[0].decode("utf-8")
-            if not name or len(name) > 32 or not name.isprintable():
+            if not name or len(name) > 32 or not printable(name):
                 return None
         return {"key": key, "adv_ts": ts, "type": typ, "lat": lat, "lon": lon, "name": name, "hops": n,
                 "path": [path[k:k + size].hex() for k in range(0, len(path), size)], "route": "flood" if pkt[0] & 3 in (0, 1) else "direct"}

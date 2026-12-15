@@ -402,6 +402,8 @@ with a "now" button in the pass list), so looking around or choosing satellites 
 scan. **Order of precedence:** satellite pass > start of a schedule > Live > normal scan. Live – in the browser or
 as continuous watch – pauses for a pass and for the first scan of a schedule window and then continues on the
 same frequency (the browser reconnects the audio by itself); further scans in the window wait while Live runs.
+If the continuous watch cannot start (stick pulled, rtl_sdr stops), it tries again with a growing wait (10 s up to
+5 min); while the receiver is not plugged in it does not try at all and restarts as soon as it is back (since 1.8.212).
 A scan started with *Scan now* while a pass is running or about to begin waits and starts by itself afterwards (the
 scan box says "Waiting: pass SakhaCube running – the scan starts afterwards by itself"; *Stop* drops only the waiting
 request, never the pass; after an hour of waiting it expires). If Live is running, the scan box says that Live has

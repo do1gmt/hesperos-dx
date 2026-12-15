@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.8.212 – 2026-12-15
+
+- Live: when a Live session ended by itself – no listener for 90 s (browser closed), rtl_sdr stopped, stick pulled –
+  its decoder thread kept running with all its buffers, and every further Live start could add another one. Over
+  days the web server grew towards its memory limit (two decoders side by side and 467 MB on 14.12., before the
+  memory kill that evening). The decoders now stop with the session, and a new start always clears the old one.
+- Continuous watch without the stick: a new attempt every 3–4 s, each with an error and a warning in the log (70 pairs
+  in two minutes on 12.12. and 14.12.). Now the wait grows from 10 s to 5 min; with the receiver not plugged in there
+  is no attempt at all, and as soon as it is back the watch restarts at once. Logged: the first failure, then at most
+  every 10 minutes, and the restart with the number of attempts. Live says "Stick not plugged in" instead of
+  "rtl_sdr ended – is the stick free? Is a scan running?" when the stick is missing.
+- MeshCore: emoji built from several characters (⛓️‍💥, 🏳️‍🌈, family emoji, regional flags) contain an invisible joiner
+  that the check took for a control character: adverts of such nodes were dropped (missing in the list, map and
+  range, the answer bot said "no advert"), and messages to or from them were refused ("only one line without control
+  characters" – e.g. the bot's reply to "Freiheit ⛓️‍💥" on 12.12.). These characters are allowed now; real control
+  characters are still refused.
+- Messages: "too many requests" (HTTP 429, Telegram on 14.12.) or a fault at the service (5xx) dropped the message;
+  it is now kept and sent a minute later, like without internet.
+- Web server: a connection that broke off in an unusual way (e.g. "no route to host" when the phone leaves the
+  Wi-Fi during Live audio) left a long error block in the system journal; it now just ends.
+- Self-test 263.
+
 ## 1.8.211 – 2026-12-15
 
 - Backup: test check once a month. Shortly after the night backup the newest backup of this Pi is fetched back from

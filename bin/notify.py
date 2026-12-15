@@ -154,7 +154,9 @@ def _network_error(e):
     import socket
     import urllib.error
     if isinstance(e, urllib.error.HTTPError):
-        return False                                          # Server erreicht, aber abgelehnt (Token, Chat-ID)
+        # zu viele Nachrichten auf einmal (429) oder Störung beim Dienst (5xx): aufheben und nachschicken (1.8.212);
+        # sonst Server erreicht, aber abgelehnt (Token, Chat-ID)
+        return e.code == 429 or e.code >= 500
     if isinstance(e, (urllib.error.URLError, socket.gaierror, socket.timeout, ConnectionError, TimeoutError)):
         return True
     if isinstance(e, smtplib.SMTPServerDisconnected):

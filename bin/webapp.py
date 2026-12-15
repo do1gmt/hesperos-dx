@@ -2913,7 +2913,9 @@ def clean_live_favorites(items):
 #  - beendet sie zur eingestellten Uhrzeit.
 LIVE_YIELD = BASE / "data" / "live_yield.json"
 _thumb_err = set()
-_watch = {"paused_until": 0.0, "sat": None, "resume": None, "why": None}
+_watch = {"paused_until": 0.0, "sat": None, "resume": None, "why": None,
+          "fails": 0, "retry_at": 0.0, "fail_logged": 0.0}           # Neustart der Dauerwache nach Fehlschlag (1.8.212)
+WATCH_RETRY_S = (10, 20, 40, 80, 160, 300)                              # Wartezeit nach dem 1., 2., … Fehlschlag
 
 
 def _watch_cfg():
@@ -2962,11 +2964,11 @@ def _held():
         return False
 
 
-def _watch_start(w):
+def _watch_start(w, log_fail=True):
     """Live mit den gespeicherten Einstellungen der Dauerwache starten (nach Überflug/Neustart)."""
     global _live
     live_start({"freq_hz": w["freq_hz"], "mode": w["mode"], "device": w.get("device"),
-                "gain": w.get("gain") if w.get("gain") not in (None, "") else ""})
+                "gain": w.get("gain") if w.get("gain") not in (None, "") else ""}, log_fail=log_fail)
     with _live_lock:
         if _live:
             _live.keep_alive, _live.watch_until = True, float(w.get("until") or 0)
@@ -3194,10 +3196,53 @@ def watch_tick():
             return
         if w and not running and not scan_running() and not _held():  # nach Neustart des Webservers (nicht, wenn
                                                                        # nach Stromausfall angehalten)
-            _watch_start(w)
-            APPLOG.log("INFO", "live", "watch_restarted")
+            _watch_restart(w, now)
+        elif running and _watch["fails"]:
+            _watch.update(fails=0, retry_at=0.0)
     except Exception as e:
         APPLOG.log("WARN", "live", "watch_loop_failed", error=f"{type(e).__name__}: {e}")
+
+
+def _watch_stick_missing(w):
+    """Fehlt der Empfänger der Dauerwache? (Stick bzw. PMSDR nicht angesteckt) – dann gar nicht erst versuchen."""
+    try:
+        hw = DEV.detect_hardware()
+        dev = w.get("device") or live_device_for(int(w["freq_hz"]))
+        return not (hw.get("rtlsdr" if dev == "rtlsdr" else "pmsdr") or {}).get("present", True)
+    except Exception:
+        return False
+
+
+def _watch_restart(w, now):
+    """Dauerwache wieder anlaufen lassen (1.8.212). Klappt es nicht (Stick gezogen, rtl_sdr bricht ab), wächst die
+    Wartezeit 10 s → 5 min; fehlt der Empfänger, wird gar nicht erst versucht, und sobald er wieder steckt, sofort.
+    Ins Protokoll: der erste Fehlschlag, danach höchstens alle 10 min, und das Wiederanlaufen mit der Zahl der
+    Versuche. Vorher alle 3–4 s ein neuer Versuch mit Fehler und Warnung im Protokoll (70 Paare in 2 min)."""
+    missing = _watch_stick_missing(w)
+    if missing:
+        if not _watch["fails"]:
+            _watch_fail(now, "Stick nicht angesteckt" if (w.get("device") or "rtlsdr") == "rtlsdr" else "PMSDR nicht angesteckt")
+        _watch["retry_at"] = 0.0                                # wieder angesteckt: sofort versuchen
+        return
+    if _watch["fails"] and now < _watch["retry_at"]:
+        return
+    try:
+        _watch_start(w, log_fail=False)
+    except Exception as e:
+        _watch_fail(now, str(e).split(" (", 1)[0][:200])
+        return
+    n = _watch["fails"]
+    _watch.update(fails=0, retry_at=0.0, fail_logged=0.0)
+    APPLOG.log("INFO", "live", "watch_restarted", attempts=n + 1 if n else None)
+
+
+def _watch_fail(now, why):
+    n = _watch["fails"] = _watch["fails"] + 1
+    wait = WATCH_RETRY_S[min(n, len(WATCH_RETRY_S)) - 1]
+    _watch["retry_at"] = now + wait
+    if n == 1 or now - _watch["fail_logged"] >= 600:
+        _watch["fail_logged"] = now
+        APPLOG.log("WARN", "live", "watch_start_failed", error=why, attempts=n, retry_s=wait)
 
 
 def _agc_key(freq_hz):
@@ -3813,7 +3858,7 @@ def live_freq_check(f):
     return f
 
 
-def live_start(data):
+def live_start(data, log_fail=True):
     global _live
     if data.get("freq_hz") is not None:
         live_freq_check(data["freq_hz"])                     # vor allem anderen: ein Tippfehler beendet Live nicht
@@ -3826,7 +3871,7 @@ def live_start(data):
                 time.sleep(0.5)
         if scan_running():
             raise ValueError("Gerade läuft ein Scan – bitte warten oder abbrechen lassen")
-        if _live and _live.running:
+        if _live:                                    # auch eine von selbst beendete Sitzung ganz wegräumen (1.8.212)
             _live.stop()
         settings = load_settings()
         freq = int(float(data.get("freq_hz", 145500000)))
@@ -3877,11 +3922,12 @@ def live_start(data):
             live_state_update({"freq_hz": freq, "mode": mode, "step_hz": data.get("step_hz")}, force=True)
         time.sleep(0.8)
         st = _live.status()
-        if not _live.running or st["text"].startswith("Fehler") or "beendet" in st["text"]:
+        if not _live.running or st["text"].startswith("Fehler") or "beendet" in st["text"] or "nicht angesteckt" in st["text"]:
             msg = st["text"]
             _live.stop()
             _live = None
-            APPLOG.log("ERROR", "live", "start_failed", error=msg)
+            if log_fail:
+                APPLOG.log("ERROR", "live", "start_failed", error=msg)
             raise ValueError(msg)
         if retuned:
             st = dict(st, retuned=retuned)
@@ -4076,15 +4122,18 @@ class Handler(BaseHTTPRequestHandler):
 
     def send_json(self, data, code=200):
         body = json.dumps(data, ensure_ascii=False).encode("utf-8")
-        self.send_response(code)
-        if getattr(self, "_cookie", None):
-            self.send_header("Set-Cookie", self._cookie)
-            self._cookie = None
-        self.send_header("Content-Type", "application/json; charset=utf-8")
-        self.send_header("Cache-Control", "no-store")
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
+        try:
+            self.send_response(code)
+            if getattr(self, "_cookie", None):
+                self.send_header("Set-Cookie", self._cookie)
+                self._cookie = None
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        except OSError:                          # Gegenstelle weg (Handy aus dem WLAN, Tab zu): nichts mehr zu sagen –
+            self.close_connection = True         # vorher ein langer Fehlerblock im Systemjournal (1.8.212)
 
     def send_file(self, path, download_name=None, cache=True):
         path = Path(path)
@@ -4734,8 +4783,8 @@ class Handler(BaseHTTPRequestHandler):
                             continue
                         self.wfile.write(chunk)
                         self.wfile.flush()
-                except (BrokenPipeError, ConnectionResetError):
-                    pass
+                except OSError:                          # Verbindung weg, auch „No route to host“ (1.8.212)
+                    self.close_connection = True
                 finally:
                     sess.unsubscribe(q)
                 return

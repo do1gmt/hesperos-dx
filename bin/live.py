@@ -245,6 +245,12 @@ class LiveSession:
             self._kill()
             self.running = False
             LIVE_LOCK.unlink(missing_ok=True)
+            # 1.8.212: Dekoder mit beenden – endete Live von selbst (kein Zuhörer mehr, rtl_sdr weg, Stick gezogen),
+            # lief ihr Faden samt Puffern bisher weiter; bei jedem weiteren Live-Start kam einer dazu (Speicherleck)
+            try:
+                self.dec.stop()
+            except Exception:
+                pass
 
     # ---------------- RTL-SDR: hoeren
     def _direct(self, freq_hz, tool):
@@ -389,6 +395,12 @@ class LiveSession:
             if not raw:
                 if self.proc.poll() is not None:
                     self.status_text = "rtl_sdr beendet – Stick frei? Läuft ein Scan?"
+                    try:                                       # Stick gar nicht da: das sagen (1.8.212)
+                        import devices as _DV
+                        if not _DV.detect_hardware(max_age=0)["rtlsdr"]["present"]:
+                            self.status_text = "Stick nicht angesteckt"
+                    except Exception:
+                        pass
                     break
                 time.sleep(0.02)
                 continue
