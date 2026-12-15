@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.8.218 – 2026-12-15
+
+- Protection against DNS rebinding: a foreign website could point its own name at the address of the Pi; the
+  browser then treats it as the dashboard itself, and the check against foreign websites did not help – without a
+  password, or from a network without login, it could read and operate everything. The dashboard and the rescue page
+  now only answer under names no stranger can control: any IP address, `localhost`, names without a dot and names
+  ending in `.local`, `.lan`, `.home`, `.home.arpa`, `.internal`, `.localdomain`, `.fritz.box` or `.ts.net`
+  (Tailscale). Other names get 403 with an explanation (log `host_blocked`, once an hour per name); a domain of your
+  own goes into the new field *Settings → Access & view → Further names for the dashboard*. Requests through a proxy
+  on the Pi keep the name the proxy serves.
+- Not shown inside foreign pages: `X-Frame-Options: SAMEORIGIN`, `Content-Security-Policy: frame-ancestors 'self'`
+  and `X-Content-Type-Options: nosniff` on every answer of the dashboard and the rescue page (before, a foreign page
+  could have laid the dashboard invisibly over its own and let you click its buttons).
+- Escaped: action, band and note in the deletion log (a note can contain decoded text from the air), callsign and
+  locator in the FT8 station list, the host name on the rescue page.
+- Fallback Wi-Fi: the password is no longer passed to `nmcli` as an argument (it was visible in the process list for
+  a moment); the connection is created without it, the password is written into NetworkManager's file (root only)
+  with shell built-ins, reloaded and checked. If that is not possible, it is set as before.
+- Self-test 269.
+
 ## 1.8.217 – 2026-12-15
 
 - Live needs about half the computing time: the stick data (960 kS/s) is now demodulated in 100 ms blocks instead of

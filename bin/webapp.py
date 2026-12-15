@@ -3787,6 +3787,7 @@ def _other_passes(skip, st):
     return [p for p in data if now - 12 * 3600 < p["los"] and p["aos"] < now + 24 * 3600], not fresh
 
 
+_host_blocked = {}                                       # Name -> letzte Meldung (DNS-Rebinding, 1.8.218)
 _tle_fetch = {"running": False, "result": None}
 _tle_bg = {"running": False}
 
@@ -4131,6 +4132,13 @@ class Handler(BaseHTTPRequestHandler):
             return
         sys.stderr.write("%s %s\n" % (self.address_string(), fmt % args))
 
+    def end_headers(self):
+        # 1.8.218: fremde Seiten dürfen das Dashboard nicht einbetten (sonst ließe es sich unsichtbar über eine andere
+        # Seite legen und man klickte, ohne es zu merken, auf seine Knöpfe); Dateien nur als das, was sie sind
+        for k, v in AUTH.SECURITY_HEADERS:
+            self.send_header(k, v)
+        super().end_headers()
+
     # ---- Antworten
     # ---------------- Zugangsschutz (bin/auth.py)
     PUBLIC = ("/login", "/api/login", "/favicon.ico")
@@ -4155,6 +4163,33 @@ class Handler(BaseHTTPRequestHandler):
             return None if urlparse(o).netloc.lower() in (host, fwd) or (fwd and urlparse(o).hostname == fwd) else o
         sfs = (self.headers.get("Sec-Fetch-Site") or "").lower()
         return sfs if sfs in ("cross-site", "same-site") else None
+
+    def host_ok(self, path):
+        """Schutz gegen DNS-Rebinding (1.8.218, bin/auth.py): nur unter bekannten Namen antworten. Über einen Proxy auf
+        dem Pi gilt der Name, den der Proxy bedient – den hat der Betreiber selbst eingerichtet. False = abgewiesen."""
+        if self.proxied() or AUTH.host_allowed(self.headers.get("Host")):
+            return True
+        h = AUTH.host_name(self.headers.get("Host"))[:80]
+        now = time.time()
+        if now - _host_blocked.get(h, 0) > 3600:                 # je Name höchstens stündlich ins Protokoll
+            if len(_host_blocked) > 200:
+                _host_blocked.clear()
+            _host_blocked[h] = now
+            APPLOG.log("WARN", "webapp", "host_blocked", host=h, ip=self.client_ip(), path=path[:80])
+        if path.startswith("/api/"):
+            self.send_json({"ok": False, "error": AUTH.HOST_BLOCKED_TEXT}, 403)
+        else:
+            body = ("<!doctype html><meta charset=utf-8><title>Hesperos DX</title><h1>Hesperos DX</h1><p>"
+                    + AUTH.HOST_BLOCKED_TEXT + "</p>").encode("utf-8")
+            try:
+                self.send_response(403)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+            except OSError:
+                self.close_connection = True
+        return False
 
     def gate(self, path):
         """True = weiter. Sonst ist die Antwort schon geschickt (Umleitung bzw. 401)."""
@@ -4234,6 +4269,8 @@ class Handler(BaseHTTPRequestHandler):
         path = parsed.path
         qs = {k: v[0] for k, v in parse_qs(parsed.query).items()}
         try:
+            if not self.host_ok(path):
+                return
             if not self.gate(path):
                 return
             if path == "/login":
@@ -4859,6 +4896,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         path = urlparse(self.path).path
         try:
+            if not self.host_ok(path):
+                return
             fo = self.foreign_origin()
             if fo:
                 APPLOG.log("WARN", "webapp", "foreign_request_blocked", path=path, origin=str(fo)[:120], ip=self.client_ip())
@@ -5039,6 +5078,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json({"ok": True, "auth": AUTH.status()})
             if path == "/api/auth/trusted":
                 AUTH.set_trusted(AUTH.parse_networks(data.get("networks", "")))
+                return self.send_json({"ok": True, "auth": AUTH.status()})
+            if path == "/api/auth/hosts":                     # weitere Namen fürs Dashboard (1.8.218, DNS-Rebinding)
+                hosts = AUTH.parse_hosts(data.get("hosts", ""))
+                AUTH.set_extra_hosts(hosts)
+                APPLOG.log("INFO", "webapp", "auth_hosts_set", n=len(hosts), ip=ip)
                 return self.send_json({"ok": True, "auth": AUTH.status()})
             if path == "/api/mesh/wp":                          # MeshCore an die Webseite einstellen / prüfen (1.8.115)
                 import wpmesh as WPM

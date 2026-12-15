@@ -11893,5 +11893,195 @@ assert "nblk > 1 / blk_s" in src and "raw[-38400:]" in src and "raw[-8192:]" in 
 assert "t_busy = 0.77 * t_busy + 0.23 *" in src
 PY
 
+echo "== 269 Sicherheit: nur unter bekannten Namen (DNS-Rebinding), nicht einbettbar, Texte aus dem Funk maskiert, WLAN-Passwort nie als Argument (1.8.218)"
+(cd bin && timeout 120 python3 - "$SRC" <<'PY') && ok "Dashboard und Notfallseite: unbekannter öffentlicher Name → 403 (auch Anmeldung, Dateien, Neustart), IP, Namen ohne Punkt, .local/.lan/.home.arpa/.internal/.fritz.box/.ts.net und eigene Namen erlaubt, über Proxy dessen Name; je Name höchstens stündlich im Protokoll; Kopfzeilen gegen Einbetten bei jeder Antwort; eigene Namen geprüft gespeichert (600)" || bad "Schutz gegen DNS-Rebinding"
+import io, json, os, subprocess, sys, tempfile, time, socket, threading
+from pathlib import Path
+import auth as AUTH
+SRC = Path(sys.argv[1]) if len(sys.argv) > 1 else Path("..")
+sys.argv[1:] = []                                        # rescue.py liest dort seinen Port
+tmp = Path(tempfile.mkdtemp())
+AUTH.AUTH_FILE = tmp / "auth.json"
+ok_hosts = ["192.0.2.7:8080", "[2001:db8::7]:8080", "localhost:8080", "127.0.0.1", "meinpi:8080", "meinpi.local",
+            "HESPEROSDX.LOCAL.:8080", "meinpi.fritz.box", "meinpi.lan", "meinpi.home", "meinpi.home.arpa", "x.internal",
+            "meinpi.tail1234.ts.net", "meinpi.localdomain", ""]
+bad_hosts = ["evil.example:8080", "meinpi.evil.example", "hesperosdx.local.evil.example", "rebind.attacker.test",
+             "meinpi.ts.net.evil.example", "meinpi.box", "fritz.box.evil.example", "meinpi.de"]
+for h in ok_hosts:
+    assert AUTH.host_allowed(h, extra=[]), h
+for h in bad_hosts:
+    assert not AUTH.host_allowed(h, extra=[]), h
+# eigene Namen (Einstellungen → Zugang & Ansicht), geprüft gespeichert, mit * am Anfang
+assert AUTH.parse_hosts("Pi.Example.org:443, *.mein-netz.de;  pi.example.org") == ["pi.example.org", "*.mein-netz.de"]
+for bad in ("<script>", "a b/c", "*.*.x", "-x.de", "x..de"):
+    try:
+        AUTH.parse_hosts(bad); raise SystemExit(f"angenommen: {bad}")
+    except ValueError:
+        pass
+AUTH.set_extra_hosts(AUTH.parse_hosts("pi.example.org, *.mein-netz.de"))
+assert oct(os.stat(AUTH.AUTH_FILE).st_mode & 0o777) == "0o600" and AUTH.status()["extra_hosts"] == ["pi.example.org", "*.mein-netz.de"]
+for h in ("pi.example.org", "x.mein-netz.de:8080", "mein-netz.de"):
+    assert AUTH.host_allowed(h), h
+assert not AUTH.host_allowed("evil.example") and not AUTH.host_allowed("mein-netz.de.evil.example")
+assert AUTH.host_allowed(socket.gethostname() + ".local:8080")          # der echte Rechnername ohne own
+# Webserver und Notfallseite echt gestartet: unbekannter Name → 403 (auch Anmeldeseite und Dateien), bekannte Namen
+# und IP wie bisher; über einen Proxy auf dem Pi gilt sein Name; Sicherheitskopfzeilen bei jeder Antwort
+import webapp as W, rescue as RS
+from http.server import ThreadingHTTPServer
+logs = []
+W.APPLOG.log = lambda *a, **k: logs.append((a, k))
+RS.log = lambda *a, **k: logs.append((("x",) + a, k))
+srv = ThreadingHTTPServer(("127.0.0.1", 0), W.Handler); threading.Thread(target=srv.serve_forever, daemon=True).start()
+rsv = ThreadingHTTPServer(("127.0.0.1", 0), RS.H); threading.Thread(target=rsv.serve_forever, daemon=True).start()
+import http.client
+def req(port, method, path, host, body=None, headers=None):
+    c = http.client.HTTPConnection("127.0.0.1", port, timeout=20)
+    hd = {"Host": host}; hd.update(headers or {})
+    c.request(method, path, body=body, headers=hd)
+    r = c.getresponse(); data = r.read(); c.close()
+    return r.status, {k.lower(): v for k, v in r.getheaders()}, data
+P, RP = srv.server_address[1], rsv.server_address[1]
+me = socket.gethostname().lower()
+for path in ("/", "/login", "/static/app.js", "/api/status", "/api/settings"):
+    st, hd, body = req(P, "GET", path, f"rebind.attacker.test:{P}")
+    assert st == 403 and "DNS-Rebinding" in body.decode("utf-8"), (path, st, body[:80])
+    assert hd.get("x-frame-options") == "SAMEORIGIN" and "frame-ancestors 'self'" in hd.get("content-security-policy", "")
+st, hd, body = req(P, "POST", "/api/live/stop", f"rebind.attacker.test:{P}", body=b"{}",
+                   headers={"Origin": f"http://rebind.attacker.test:{P}", "Content-Type": "application/json"})
+assert st == 403, st                                     # gleiche Herkunft wie der Name – trotzdem abgewiesen
+for host in (f"127.0.0.1:{P}", f"localhost:{P}", f"{me}.local:{P}", f"hesperosdx.local:{P}", f"pi.example.org:{P}"):
+    st, hd, body = req(P, "GET", "/api/auth", host)
+    assert st == 200 and hd.get("x-content-type-options") == "nosniff" and hd.get("x-frame-options") == "SAMEORIGIN", (host, st)
+st, _, _ = req(P, "GET", "/api/auth", "pi.proxy.example", headers={"X-Forwarded-For": "198.51.100.4"})
+assert st in (200, 401), st                               # über einen Proxy auf dem Pi: dessen Name zählt
+blk = [k for a, k in logs if a[2] == "host_blocked"]
+assert len(blk) == 1 and blk[0]["host"] == "rebind.attacker.test", blk   # je Name höchstens stündlich gemeldet
+# Notfallseite: genauso, auch der Neustart-Knopf
+st, hd, body = req(RP, "GET", "/", f"rebind.attacker.test:{RP}")
+assert st == 403 and "DNS-Rebinding" in body.decode("utf-8") and hd.get("x-frame-options") == "SAMEORIGIN", st
+st, _, _ = req(RP, "POST", "/reboot", f"rebind.attacker.test:{RP}", body=b"", headers={"Origin": f"http://rebind.attacker.test:{RP}"})
+assert st == 403, st
+st, hd, body = req(RP, "GET", "/", f"127.0.0.1:{RP}")
+assert st == 200 and hd.get("x-frame-options") == "SAMEORIGIN", st
+src = open("rescue.py", encoding="utf-8").read()
+assert 'html.escape((self.headers.get("Host") or "").split(":")[0])' in src
+srv.shutdown(); rsv.shutdown()
+# Einstellung im Dashboard: Feld, Speichern, Texte
+html = (SRC / "web" / "index.html").read_text(encoding="utf-8"); js = (SRC / "web" / "app.js").read_text(encoding="utf-8")
+assert 'id="authHosts"' in html and "post('/api/auth/hosts', { hosts: $('authHosts').value })" in js
+assert "'host_blocked': " in js and "'auth_hosts_set': " in js and "host: 'Name im Browser'" in js
+# Maskierung: Löschprotokoll und FT8-Stationsliste
+assert "${esc(e.note || '')}" in js and "${esc(e.band || '')}" in js and "${esc(e.action)}" in js
+assert "${esc(st.call)}" in js and "${esc(st.grid)}" in js
+# WLAN-Passwort nie als Argument (Prozessliste), sondern über eine Datei nur für root
+net = (SRC / "share" / "root" / "hesperosdx-net").read_text(encoding="utf-8")
+add = net[net.index("  add)"):net.index("  remove)")]
+assert "umask 077" in add and 'rm -f "$pf"' in add and add.count('wifi-sec.psk "$psk"') == 1, add   # nur noch im Ausweg
+assert add.index('wifi-sec.psk "$psk"') > add.index('if [ -z "$done_file" ]')
+json.dump({"settings": W.load_settings(), "bandplan": {"bands": W.bandplan(), "modes": W.MODE_LABELS}}, open("/tmp/hsp_set269.json", "w"))
+PY
+if command -v node >/dev/null && node -e "require('jsdom')" 2>/dev/null; then
+    timeout 90 node - "$SRC" /tmp/hsp_set269.json <<'JS' | grep -q '^ok$' && ok "jsdom: HTML im Löschprotokoll (Aktion, Band, Notiz) erscheint als Text, nicht als Element; weitere Namen stehen im Feld" || bad "Maskierung Löschprotokoll"
+const { JSDOM } = require('jsdom'); process.on('unhandledRejection', () => {});
+const fs = require('fs');
+const src = process.argv[2], all = JSON.parse(fs.readFileSync(process.argv[3], 'utf8'));
+const html = fs.readFileSync(src + '/web/index.html', 'utf8').replace(/<script[^>]*src=[^>]*><\/script>/g, '');
+const dom = new JSDOM(html, { runScripts: 'outside-only', url: 'http://localhost/', pretendToBeVisual: true });
+const w = dom.window, d = w.document;
+const X = '<img src=x onerror="window.__xss=1">';
+const resp = o => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(o), text: () => Promise.resolve(JSON.stringify(o)), headers: { get: () => 'application/json' } });
+w.fetch = (u) => { const url = String(u);
+  if (url.startsWith('/api/settings')) return resp(all.settings);
+  if (url.startsWith('/api/bandplan')) return resp(all.bandplan);
+  if (url.startsWith('/api/status')) return resp({ state: 'idle', hardware: { rtlsdr: { present: true }, pmsdr: { present: false } } });
+  if (url.startsWith('/api/deletion-log')) return resp({ entries: [{ deleted_at: '2026-12-15T10:00:00+00:00', action: 'auto' + X, band: '20m' + X, rf_hz: 14230000, note: 'SSTV ' + X }] });
+  if (url.startsWith('/api/auth')) return resp({ enabled: false, trusted_networks: [], extra_hosts: ['pi.example.org', '*.mein-netz.de'] });
+  return resp({}); };
+w.scrollTo = () => {}; w.Element.prototype.scrollIntoView = () => {};
+w.matchMedia = q => ({ matches: false, addEventListener() {}, addListener() {} });
+w.localStorage.setItem('lang', 'de');
+w.eval(fs.readFileSync(src + '/web/i18n.js', 'utf8'));
+w.eval(fs.readFileSync(src + '/web/app.js', 'utf8'));
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+(async () => {
+  for (let i = 0; i < 40 && !d.querySelector('#deletionLog li'); i++) await sleep(100);
+  const li = d.querySelector('#deletionLog li');
+  if (!li) throw new Error('Löschprotokoll leer');
+  if (d.querySelector('#deletionLog img') || w.__xss) throw new Error('eingeschleust: ' + d.getElementById('deletionLog').innerHTML);
+  if (!li.textContent.includes('SSTV <img src=x') || !li.textContent.includes('20m<img')) throw new Error('Text fehlt: ' + li.textContent);
+  for (let i = 0; i < 20 && !d.getElementById('authHosts').value; i++) await sleep(100);
+  if (d.getElementById('authHosts').value !== 'pi.example.org, *.mein-netz.de') throw new Error('Namen ' + d.getElementById('authHosts').value);
+  console.log('ok'); process.exit(0);
+})().catch(e => { console.log('FEHLER ' + e.message); process.exit(1); });
+JS
+fi
+# hesperosdx-net add mit nachgebildetem nmcli: Passwort nie als Argument, landet richtig in der Datei; Ausweg wie bisher
+F="$(mktemp -d)"; mkdir -p "$F/bin" "$F/nm"
+cat > "$F/bin/nmcli" <<'PY'
+#!/usr/bin/env python3
+import os, sys, uuid
+D = os.environ["FAKE_NM"]; a = sys.argv[1:]
+open(os.path.join(D, "argv.log"), "a").write("\0".join(a) + "\n")
+def path(n): return os.path.join(D, n.replace("/", "_") + ".nmconnection")
+def unesc(v):
+    out, i = "", 0
+    while i < len(v):
+        if v[i] == "\\" and i + 1 < len(v):
+            out += {"s": " ", "\\": "\\", "n": "\n", "t": "\t"}.get(v[i + 1], v[i + 1]); i += 2
+        else:
+            out += v[i]; i += 1
+    return out
+def read(n):
+    d, sec = {}, None
+    for line in open(path(n)).read().splitlines():
+        if line.startswith("["): sec = line[1:-1]; continue
+        if "=" in line: k, _, v = line.partition("="); d[(sec, k)] = v
+    return d
+if a[:2] == ["connection", "delete"]:
+    try: os.unlink(path(a[3]))
+    except FileNotFoundError: pass
+elif a[:2] == ["connection", "add"]:
+    kv = dict(zip(a[2::2], a[3::2])); n = kv["con-name"]
+    if os.environ.get("FAKE_NM_RO") and "wifi-sec.psk" not in kv: sys.exit(0)        # Ausweg prüfen: keine Datei
+    lines = ["[connection]", "id=" + n, "uuid=" + str(uuid.uuid4()), "type=wifi", "", "[wifi]", "ssid=" + kv["ssid"], ""]
+    if "wifi-sec.key-mgmt" in kv:
+        lines += ["[wifi-security]", "key-mgmt=" + kv["wifi-sec.key-mgmt"]] + (["psk=" + kv["wifi-sec.psk"]] if "wifi-sec.psk" in kv else []) + [""]
+    lines += ["[ipv4]", "method=auto", ""]
+    open(path(n), "w").write("\n".join(lines))
+elif a[:3] == ["-g", "connection.uuid", "connection"]:
+    print(read(a[5])[("connection", "uuid")])
+elif a[:4] == ["-t", "-f", "UUID,FILENAME", "connection"]:
+    for f in sorted(os.listdir(D)):
+        if f.endswith(".nmconnection"):
+            d = read(f[:-13]); print(d[("connection", "uuid")] + ":" + os.path.join(D, f).replace(":", "\\:"))
+elif a[:2] == ["connection", "load"]:
+    open(a[2]).read()
+elif a[:4] == ["-s", "-g", "802-11-wireless-security.psk", "connection"]:
+    v = unesc(read(a[6]).get(("wifi-security", "psk"), ""))
+    print(v.replace("\\", "\\\\").replace(":", "\\:"))
+PY
+chmod +x "$F/bin/nmcli"
+run() { PATH="$F/bin:$PATH" FAKE_NM="$F/nm" bash "$SRC/share/root/hesperosdx-net" add "$1" 10 <<< "$2"; }
+PSK='ab\c d:e"f'"'"'g$(x)  '
+r=0
+run "Mein WLAN" "$PSK" 2>"$F/err" || r=1
+python3 - "$F/nm" "$PSK" <<'PY' && [ $r = 0 ] && [ ! -s "$F/err" ] && ok "Ausweich-WLAN: Passwort nie als Argument an nmcli, steht mit Sonderzeichen genau so in der Datei (nur root, 600), Ausweg über nmcli, wenn die Datei fehlt" || bad "WLAN-Passwort in der Prozessliste"
+import os, sys, stat, subprocess
+d, psk = sys.argv[1], sys.argv[2]
+argv = open(os.path.join(d, "argv.log")).read()
+assert psk not in argv and psk.strip() not in argv, argv
+f = os.path.join(d, "hsp-Mein WLAN.nmconnection")
+assert stat.S_IMODE(os.stat(f).st_mode) == 0o600, oct(os.stat(f).st_mode)
+txt = open(f).read()
+assert txt.count("psk=") == 1 and "[wifi-security]\npsk=" in txt and "key-mgmt=wpa-psk" in txt, txt
+assert not [x for x in os.listdir(d) if x.startswith(".hsp-psk")]
+PY
+# Ausweg: kann die Datei nicht beschrieben werden, wird das WLAN wie bisher angelegt (dann steht es kurz in der Liste)
+rm -f "$F/nm/"*; r=0
+PATH="$F/bin:$PATH" FAKE_NM="$F/nm" FAKE_NM_RO=1 bash "$SRC/share/root/hesperosdx-net" add "Zweites" 5 <<< "geheim12345" 2>"$F/err" || r=1
+[ $r = 0 ] && grep -q "Datei nicht beschreibbar" "$F/err" && grep -q "^psk=geheim12345$" "$F/nm/hsp-Zweites.nmconnection" \
+  && ok "Ausweich-WLAN: Ausweg wie bisher, wenn nmcli keine Datei anlegt" || bad "WLAN-Ausweg"
+rm -rf "$F"
+
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

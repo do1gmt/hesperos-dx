@@ -153,6 +153,80 @@ def trusted(ip):
     return False
 
 
+# ---------------- Schutz gegen DNS-Rebinding (1.8.218)
+# Eine fremde Webseite kann ihren eigenen Namen auf die Adresse des Pi umbiegen. Der Browser hält sie danach für
+# „dieselbe Seite“: Origin und Host stimmen überein, die Prüfung auf fremde Webseiten greift nicht – ohne Passwort
+# oder aus einem Netz ohne Anmeldung konnte sie dann alles lesen und schalten. Dafür braucht sie einen öffentlichen
+# Namen, den sie selbst verwaltet. Deshalb antworten Dashboard und Notfallseite nur unter Namen, die so nicht zu
+# bekommen sind: jede IP-Adresse, localhost, Namen ohne Punkt (nur im eigenen Netz auflösbar), Namen auf Endungen,
+# die es öffentlich nicht gibt oder die niemand Fremdes verwaltet (.local, .lan, .home, .home.arpa, .internal,
+# .localdomain, .fritz.box, Tailscale .ts.net), und eigene Namen aus config/auth.json („extra_hosts“, Einstellungen →
+# Zugang & Ansicht) – z. B. für eine eigene Domain mit DynDNS.
+PRIVATE_SUFFIXES = (".local", ".lan", ".home", ".home.arpa", ".internal", ".localdomain", ".fritz.box", ".ts.net")
+_HOST_RE = __import__("re").compile(r"^(\*\.)?[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$")
+
+
+def parse_hosts(text):
+    """'pi.example.org, *.mein-netz.de' -> geprüfte Liste (kleingeschrieben; '*.' nur ganz vorn)."""
+    out = []
+    for x in [x.strip().lower().rstrip(".") for x in str(text or "").replace(";", ",").replace(" ", ",").split(",")]:
+        if not x:
+            continue
+        if ":" in x and not x.startswith("["):
+            x = x.split(":", 1)[0]                       # Port weglassen
+        if len(x) > 253 or not _HOST_RE.match(x):
+            raise ValueError(f"Ungültiger Name: {x} (Beispiel pi.example.org oder *.example.org)")
+        if x not in out:
+            out.append(x)
+    return out
+
+
+def set_extra_hosts(hosts):
+    d = load()
+    d["extra_hosts"] = list(hosts)
+    save(d)
+
+
+def host_name(host_header):
+    """Host-Kopf -> Name ohne Port, kleingeschrieben, ohne Punkt am Ende ('' wenn leer)."""
+    h = str(host_header or "").strip().lower()
+    if h.startswith("["):                                 # [IPv6]:Port
+        return h[1:h.find("]")] if "]" in h else h[1:]
+    if h.count(":") == 1:
+        h = h.split(":", 1)[0]
+    return h.rstrip(".")
+
+
+def host_allowed(host_header, extra=None):
+    """Darf eine Anfrage mit diesem Host-Kopf beantwortet werden? extra: zusätzliche Namen (sonst aus
+    config/auth.json). Ohne Host-Kopf (alte Skripte) erlaubt – Browser schicken ihn immer."""
+    h = host_name(host_header)
+    if not h:
+        return True
+    try:
+        ipaddress.ip_address(h)
+        return True
+    except ValueError:
+        pass
+    if h == "localhost" or h.endswith(".localhost") or "." not in h:
+        return True
+    if any(h.endswith(s) for s in PRIVATE_SUFFIXES):
+        return True
+    for e in (load().get("extra_hosts") or []) if extra is None else extra:
+        e = str(e).lower()
+        if h == e or (e.startswith("*.") and (h.endswith(e[1:]) or h == e[2:])):
+            return True
+    return False
+
+
+SECURITY_HEADERS = (("X-Frame-Options", "SAMEORIGIN"), ("Content-Security-Policy", "frame-ancestors 'self'"),
+                    ("X-Content-Type-Options", "nosniff"))
+
+HOST_BLOCKED_TEXT = ("Unbekannter Name – Schutz gegen DNS-Rebinding. Öffne Hesperos DX über die IP-Adresse des Pi "
+                     "oder einen Namen im Heimnetz (z. B. hesperosdx.local) und trag diesen Namen dort unter "
+                     "Einstellungen → Zugang & Ansicht → „Weitere Namen für das Dashboard“ ein.")
+
+
 def _sign(payload, secret):
     return hmac.new(bytes.fromhex(secret), payload.encode(), hashlib.sha256).hexdigest()
 
@@ -213,7 +287,8 @@ def login_attempt(ip, password):
 
 def status():
     d = load()
-    return {"enabled": bool(d.get("password_hash")), "trusted_networks": d.get("trusted_networks") or []}
+    return {"enabled": bool(d.get("password_hash")), "trusted_networks": d.get("trusted_networks") or [],
+            "extra_hosts": d.get("extra_hosts") or []}
 
 
 if __name__ == "__main__":

@@ -1150,6 +1150,8 @@ window.addEventListener('load', function () { setTimeout(function () { try { ses
         </div>
         <label class="field"><span>Ohne Anmeldung aus diesen Netzen (z. B. 192.168.178.0/24)</span>
           <input data-autosave="blur" id="authTrusted" type="text" placeholder="192.168.178.0/24" autocomplete="off"></label>
+        <label class="field" title="Unter anderen Namen antworten Dashboard und Notfall-Seite nicht – Schutz gegen DNS-Rebinding: eine fremde Webseite könnte sonst ihren Namen auf die Adresse des Pi umbiegen und das Dashboard bedienen. Immer erlaubt: jede IP-Adresse, localhost, Namen ohne Punkt und Namen auf .local, .lan, .home, .home.arpa, .internal, .fritz.box und Tailscale (.ts.net) – eintragen musst du nur eine eigene Domain, z. B. mit DynDNS."><span>Weitere Namen für das Dashboard (z. B. pi.example.org, *.mein-netz.de)</span>
+          <input data-autosave="blur" id="authHosts" type="text" placeholder="pi.example.org" autocomplete="off"></label>
         <div class="actions" hidden><button type="button" class="btn" id="authTrustedSave">Netze speichern</button></div>
         <div class="save-note" id="authNote" aria-live="polite"></div>
         <p class="hint">Ohne Passwort kann jeder, der das Dashboard erreicht, scannen, Treffer löschen und die Einstellungen ändern. Spätestens wenn der Pi aus dem Internet erreichbar ist, ein Passwort setzen. Passwort vergessen: auf dem Pi <span class="mono">python3 bin/auth.py set</span>.</p>

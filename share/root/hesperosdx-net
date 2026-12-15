@@ -10,7 +10,8 @@
 #   hesperosdx-net switch <verbindung>      zu einer bekannten WLAN-Verbindung wechseln
 #   hesperosdx-net list                     bekannte WLAN-Verbindungen: NAME<TAB>SSID<TAB>PRIORITÄT<TAB>AKTIV
 #   hesperosdx-net scan <iface>             sichtbare WLANs: SSID<TAB>SIGNAL(%)<TAB>SICHERHEIT
-#   hesperosdx-net add <ssid> <priorität>   Ausweich-WLAN anlegen (Passwort auf stdin, leer = offenes Netz)
+#   hesperosdx-net add <ssid> <priorität>   Ausweich-WLAN anlegen (Passwort auf stdin, leer = offenes Netz; nie als
+#                                           Argument an nmcli, sondern direkt in dessen Datei – 1.8.218)
 #   hesperosdx-net remove <verbindung>      Ausweich-WLAN löschen (nur von Hesperos DX angelegte: Name „hsp-…“)
 #   hesperosdx-net hostname <name>          Rechnernamen setzen (a–z, 0–9, Bindestrich), /etc/hosts nachziehen
 #   hesperosdx-net use <iface>              diesen WLAN-Adapter benutzen (automatisch verbinden, jetzt verbinden)
@@ -71,8 +72,44 @@ case "${1:-}" in
     "$NMCLI" connection delete id "$name" >/dev/null 2>&1
     if [ -n "$psk" ]; then
       [[ ${#psk} -ge 8 && ${#psk} -le 63 ]] || die "WLAN-Passwort: 8–63 Zeichen"
-      "$NMCLI" connection add type wifi con-name "$name" ssid "$ssid" connection.autoconnect yes \
-        connection.autoconnect-priority "$prio" wifi-sec.key-mgmt wpa-psk wifi-sec.psk "$psk" >/dev/null
+      [[ "$psk" =~ ^[[:print:]]+$ ]] || die "WLAN-Passwort: nur druckbare Zeichen"
+      # 1.8.218: das Passwort nie als Argument – es stand sonst einen Moment lang in der Prozessliste, lesbar für
+      # jedes Programm auf dem Pi. Verbindung ohne Passwort anlegen, das Passwort nur mit eingebauten Befehlen der
+      # Shell (kein eigener Prozess) in ihre Datei schreiben (umask 077, nur root), neu laden und nachprüfen. Klappt
+      # das nicht (anderes Speicherformat), wie bisher über nmcli – das WLAN wird auf jeden Fall angelegt.
+      done_file=""
+      if "$NMCLI" connection add type wifi con-name "$name" ssid "$ssid" connection.autoconnect yes \
+           connection.autoconnect-priority "$prio" wifi-sec.key-mgmt wpa-psk >/dev/null 2>&1; then
+        uuid="$("$NMCLI" -g connection.uuid connection show id "$name" 2>/dev/null)"
+        f=""
+        while IFS= read -r line; do
+          [ "${line%%:*}" = "$uuid" ] && f="${line#*:}" && break
+        done < <("$NMCLI" -t -f UUID,FILENAME connection show 2>/dev/null)
+        f="${f//\\:/:}"
+        if [ -n "$uuid" ] && [ -f "$f" ] && grep -q '^\[wifi-security\]' "$f"; then
+          esc="${psk//\\/\\\\}"; esc="${esc// /\\s}"         # Schreibweise der Datei (GKeyFile): \\ und \s
+          pf="$(dirname "$f")/.hsp-psk.$$"
+          (
+            umask 077
+            while IFS= read -r line || [ -n "$line" ]; do
+              printf '%s\n' "$line"
+              if [ "$line" = "[wifi-security]" ]; then printf 'psk=%s\n' "$esc"; fi
+            done < "$f" > "$pf"
+          ) && chmod 600 "$pf" && mv -f "$pf" "$f" && "$NMCLI" connection load "$f" >/dev/null 2>&1 && done_file=1
+          rm -f "$pf"
+          if [ -n "$done_file" ]; then                         # nachprüfen: steht genau dieses Passwort drin?
+            got="$("$NMCLI" -s -g 802-11-wireless-security.psk connection show id "$name" 2>/dev/null)"
+            got="${got//\\:/:}"; got="${got//\\\\/\\}"
+            [ "$got" = "$psk" ] || done_file=""
+          fi
+        fi
+      fi
+      if [ -z "$done_file" ]; then                             # Ausweg: wie bis 1.8.217
+        echo "Passwort über nmcli gesetzt (Datei nicht beschreibbar)" >&2
+        "$NMCLI" connection delete id "$name" >/dev/null 2>&1
+        "$NMCLI" connection add type wifi con-name "$name" ssid "$ssid" connection.autoconnect yes \
+          connection.autoconnect-priority "$prio" wifi-sec.key-mgmt wpa-psk wifi-sec.psk "$psk" >/dev/null
+      fi
     else
       "$NMCLI" connection add type wifi con-name "$name" ssid "$ssid" connection.autoconnect yes \
         connection.autoconnect-priority "$prio" >/dev/null

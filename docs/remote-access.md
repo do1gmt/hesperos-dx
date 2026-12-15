@@ -36,6 +36,9 @@ without the password.
 4. Open the dashboard: `http://<name-of-the-pi>:8080` – the name is the one shown in the admin console (with
    MagicDNS switched on, which is the default), or the Tailscale address from `tailscale ip -4` (`100.x.y.z`).
    The address `hesperosdx.local` / `<station>.local` only works at home, not through the VPN.
+   Both names – the short one and `<pi>.<tailnet>.ts.net` – and the `100.x.y.z` address are accepted by the
+   protection against DNS rebinding (since 1.8.218); a domain of your own has to be entered under *Settings →
+   Access & view → Further names for the dashboard*.
 
 The connection is encrypted end to end by Tailscale (it is built on WireGuard), so plain HTTP inside the tailnet is
 fine. Tailscale runs as a small background service and is idle when nobody connects.

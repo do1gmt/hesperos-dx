@@ -865,6 +865,18 @@ which could otherwise remote-control the Pi through your browser, without a pass
 even without login – is answered with 403 and logged (`foreign_request_blocked`). Scripts and `curl` send no
 origin and keep working.
 
+**Only under names of your own network (since 1.8.218).** A foreign website could point its own name at the address
+of the Pi (DNS rebinding); to the browser it then *is* the same site, and the check above does not help. So the
+dashboard and the rescue page only answer under names no stranger can control: any IP address, `localhost`, names
+without a dot, names ending in `.local`, `.lan`, `.home`, `.home.arpa`, `.internal`, `.localdomain`, `.fritz.box` and
+Tailscale's `.ts.net`. Under any other name they answer 403 with a short explanation (logged once an hour per name as
+`host_blocked`). If you reach the Pi under a domain of your own (e.g. DynDNS), enter it under *Settings → Access &
+view → Further names for the dashboard* (`*.example.org` for all names below it); requests through a proxy on the Pi
+itself count with the name the proxy serves. Both servers also tell the browser not to show them inside foreign
+pages (`X-Frame-Options`, `frame-ancestors 'self'`) and not to guess file types (`nosniff`). Adding a fallback Wi-Fi
+no longer passes its password to `nmcli` as an argument (it was briefly visible in the process list); it is written
+straight into NetworkManager's file, which only root can read.
+
 **Access from anywhere:** use a VPN (Tailscale, or WireGuard on the router such as a FRITZ!Box) instead of
 opening a port – step by step in [docs/remote-access.md](docs/remote-access.md). The built-in server speaks plain
 HTTP; never forward port 8080 to the Pi. Requests through a proxy on the Pi itself (nginx, Caddy, `tailscale

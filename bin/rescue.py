@@ -128,6 +128,9 @@ LOGIN = """<!doctype html><html lang=de><meta charset=utf-8><meta name=viewport 
 <button>Anmelden</button></p></form></html>"""
 
 
+_host_blocked = {}
+
+
 class H(BaseHTTPRequestHandler):
     server_version = "HesperosDX-Rescue"
 
@@ -136,6 +139,25 @@ class H(BaseHTTPRequestHandler):
 
     def ip(self):
         return AUTH.request_ip(self.client_address[0], self.headers)   # Proxy auf dem Pi ≠ der Pi selbst
+
+    def end_headers(self):
+        for k, v in AUTH.SECURITY_HEADERS:                  # nicht in fremde Seiten einbetten (1.8.218)
+            self.send_header(k, v)
+        super().end_headers()
+
+    def host_ok(self):
+        """Nur unter bekannten Namen antworten – Schutz gegen DNS-Rebinding wie im Dashboard (1.8.218)."""
+        if AUTH.proxied(self.client_address[0], self.headers) or AUTH.host_allowed(self.headers.get("Host")):
+            return True
+        h = AUTH.host_name(self.headers.get("Host"))[:80]
+        if time.time() - _host_blocked.get(h, 0) > 3600:          # je Name höchstens stündlich ins Protokoll
+            if len(_host_blocked) > 200:
+                _host_blocked.clear()
+            _host_blocked[h] = time.time()
+            log("WARN", "host_blocked", host=h, ip=self.ip())
+        self.send(403, f"<!doctype html><meta charset=utf-8><style>{CSS}</style><h1>Hesperos DX – Notfall-Seite</h1>"
+                       f"<p>{html.escape(AUTH.HOST_BLOCKED_TEXT)}</p>")
+        return False
 
     def send(self, code, body, ctype="text/html; charset=utf-8", extra=None):
         b = body.encode("utf-8") if isinstance(body, str) else body
@@ -162,6 +184,8 @@ class H(BaseHTTPRequestHandler):
 
     def do_GET(self):
         u = urllib.parse.urlparse(self.path)
+        if not self.host_ok():
+            return
         if not self.ok():
             return self.send(200, LOGIN.format(css=CSS, msg=""))
         if u.path == "/diagnose":
@@ -170,10 +194,12 @@ class H(BaseHTTPRequestHandler):
                 log("INFO", "diagnose_downloaded", ip=self.ip())
             return
         msg = urllib.parse.parse_qs(u.query).get("msg", [""])[0]
-        return self.send(200, page(msg).replace("{host}", (self.headers.get("Host") or "").split(":")[0]))
+        return self.send(200, page(msg).replace("{host}", html.escape((self.headers.get("Host") or "").split(":")[0])))
 
     def do_POST(self):
         u = urllib.parse.urlparse(self.path)
+        if not self.host_ok():
+            return
         n = int(self.headers.get("Content-Length") or 0)
         form = urllib.parse.parse_qs(self.rfile.read(min(n, 10000)).decode("utf-8", "replace"))
         if u.path == "/login":
