@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.8.217 – 2026-12-15
+
+- Live needs about half the computing time: the stick data (960 kS/s) is now demodulated in 100 ms blocks instead of
+  20 ms. The audio went to the browser every 100 ms anyway, so nothing comes later; but the demodulation ran 50 times
+  a second with about 30 single steps each, and the noise floor was estimated with 400 FFTs a second. Measured with the
+  real code: USB 7.7 → 3.8 %, NFM 6.9 → 3.6 %, WFM 6.6 → 3.5 % of a core (on the Pi the continuous watch took about
+  16 % of a core). Level meter, squelch and automatic volume still work in 20 ms steps inside the block, with the
+  same time constants, so the audio is the same (correlation > 0.999, same volume after a signal starts); the
+  "computer busy" display, the dropout detection and the gain control are converted to the longer block. Also the
+  8-bit samples are converted with a table and read as complex values directly, and the waterfall and the gain
+  control only look at the part of the block they need.
+- Self-test 268.
+
 ## 1.8.216 – 2026-12-15
 
 - Continuous watch no longer overrides a Live start of your own: starting Live by hand stops the old session for

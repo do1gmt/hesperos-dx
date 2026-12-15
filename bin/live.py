@@ -417,13 +417,17 @@ class LiveSession:
                 rds = RDS.RdsDecoder(DSP.MID_RATE)
                 self._rds_dec, self._rds_freq = rds, int(freq_hz)
                 self.rds = None
-        blk = 9600 * 2 * 2                    # 20 ms Rohdaten (Vielfaches von 120 Werten)
-        per_pub = 5                           # alle 100 ms an den Browser
+        # 1.8.217: 100 ms Rohdaten je Block statt 20 ms – der Ton ging schon immer alle 100 ms an den Browser, aber
+        # die Demodulation lief 50× je Sekunde mit vielen Einzelschritten (gut 45 % der Rechenzeit gespart; Regelung,
+        # Pegel und Rauschsperre arbeiten in live_dsp weiter in 20-ms-Stücken)
+        blk_s = 0.1
+        blk = int(DSP.IN_RATE * blk_s) * 2    # Bytes (I/Q), Vielfaches von 120 Werten
+        per_pub = 1                           # jeder Block geht an den Browser
         buf, nblk = [], 0
         t_start = time.time()
         last_signal = time.time()
         idle_t = None
-        # Ruckeln sichtbar machen: Rechenzeit je 20-ms-Block (gleitend) und Lücken beim Lesen vom Stick
+        # Ruckeln sichtbar machen: Rechenzeit je Block (gleitend) und Lücken beim Lesen vom Stick
         t_busy, t_read = 0.0, time.time()
         self._t_read, self._reading, self._gap_where = t_read, True, None
         self.load_pct, self.gaps, self.gap_max = 0, 0, 0.0
@@ -456,7 +460,7 @@ class LiveSession:
                 time.sleep(0.02)
                 continue
             now_r = time.time()
-            if now_r - t_read > 0.3 and nblk > 50:          # 20-ms-Blöcke: 0,3 s ohne Daten = hörbare Lücke
+            if now_r - t_read > 0.3 and nblk > 1 / blk_s:   # nach 1 s Anlauf: 0,3 s ohne Daten = hörbare Lücke
                 self.gaps += 1
                 self.gap_max = max(self.gap_max, now_r - t_read)
                 if now_r - gap_log_t > 60:
@@ -472,8 +476,8 @@ class LiveSession:
                         pass
             t_work = time.time()
             buf.append(demod.process(raw, self.squelch_db))
-            t_busy = 0.95 * t_busy + 0.05 * (time.time() - t_work)
-            self.load_pct = round(100 * t_busy / 0.02)
+            t_busy = 0.77 * t_busy + 0.23 * (time.time() - t_work)     # wie bisher 0,95 je 20 ms
+            self.load_pct = round(100 * t_busy / blk_s)
             t_read = self._t_read = time.time()
             if rds is not None and getattr(demod, "mpx", None) is not None:
                 try:
@@ -486,7 +490,7 @@ class LiveSession:
             if nblk % per_pub:
                 continue
             try:                                         # Wasserfall: ±100 kHz (WFM ±250 kHz) um die Frequenz
-                u = np.frombuffer(raw, dtype=np.uint8).astype(np.float32)
+                u = np.frombuffer(raw[-8192:], dtype=np.uint8).astype(np.float32)   # die Zeile braucht 4096 Werte
                 zz = ((u[0::2] - 127.5) + 1j * (u[1::2] - 127.5)) / 127.5
                 self._wf_tuned = int(freq_hz) + DSP.TUNE_OFFSET
                 self._wf_row(zz, DSP.IN_RATE, int(freq_hz), 500000 if self.mode == "wfm" else 200000)
@@ -496,7 +500,7 @@ class LiveSession:
             buf = []
             if agc:
                 agc_clip += demod.clip_frac
-                u = np.frombuffer(raw, dtype=np.uint8)
+                u = np.frombuffer(raw[-38400:], dtype=np.uint8)            # wie bisher die letzten 20 ms
                 agc_peak = max(agc_peak, float(np.percentile(np.abs(u.astype(np.int16) - 127), 99.5)))
                 agc_n += 1
                 if agc_n >= 10:                                  # ~1 s auswerten

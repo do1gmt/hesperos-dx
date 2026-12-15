@@ -11832,5 +11832,66 @@ hk = m[m.index("def housekeeping_loop():"):]
 assert "    cap_logs()\n" in m[:m.index("def housekeeping_loop():")] and "            cap_logs()\n" in hk[:300]
 PY
 
+echo "== 268 Live-Demodulation in 100-ms-Blöcken: gleicher Ton, Regelung und Sperre wie mit 20 ms, weniger Rechenzeit (1.8.217)"
+(cd bin && timeout 240 python3 - <<'PY') && ok "USB/LSB/AM/NFM/WFM: Ton wie mit 20-ms-Blöcken (Korrelation > 0,999), Lautstärke nach dem Einsetzen gleich, Pegel, Rauschabstand und Rauschboden gleich; Rauschsperre öffnet und schließt in 20-ms-Schritten; deutlich weniger Rechenzeit; live.py liest 100 ms je Block" || bad "Live-Demodulation 100 ms"
+import time
+import numpy as np
+import live_dsp as D
+R = D.IN_RATE
+u = np.arange(256, dtype=np.uint8)
+assert np.array_equal(D._LUT[u], (u.astype(np.float32) - 127.5) / 127.5)             # gleiche Werte wie vorher
+assert np.array_equal(D._mix_table(96000), np.tile(D._MIX, 4001)[:96000])
+def iq(mode, secs=6, on=(1.0, 4.0), seed=3):
+    rng = np.random.default_rng(seed)
+    N = R * secs; t = np.arange(N) / R; f = -D.TUNE_OFFSET
+    sig = {"usb": lambda: 0.05 * np.exp(2j * np.pi * (f + 1200) * t),
+           "lsb": lambda: 0.05 * np.exp(2j * np.pi * (f - 1200) * t),
+           "am": lambda: 0.05 * (1 + 0.5 * np.sin(2 * np.pi * 800 * t)) * np.exp(2j * np.pi * f * t),
+           "nfm": lambda: 0.05 * np.exp(2j * np.pi * f * t + 2.5j * np.sin(2 * np.pi * 1000 * t)),
+           "wfm": lambda: 0.2 * np.exp(2j * np.pi * f * t + 75j * np.sin(2 * np.pi * 1000 * t))}[mode]()
+    z = 0.01 * (rng.standard_normal(N) + 1j * rng.standard_normal(N)) + sig * ((t >= on[0]) & (t < on[1]))
+    b = np.empty(2 * N, np.uint8)
+    b[0::2] = np.clip(np.round(127.5 + 127.5 * z.real), 0, 255); b[1::2] = np.clip(np.round(127.5 + 127.5 * z.imag), 0, 255)
+    return b.tobytes()
+def run(raw, mode, ms, sq=0.0):
+    d = D.RtlDemod(mode); blk = int(R * ms / 1000) * 2; out = []
+    t0 = time.process_time()
+    for i in range(0, len(raw), blk):
+        out.append(d.process(raw[i:i + blk], sq))
+    return np.frombuffer(b"".join(out), "<i2").astype(float), time.process_time() - t0, d
+rms = lambda a, t: float(np.sqrt(np.mean(a[int(t * 24000):int(t * 24000) + 2400] ** 2)))
+t20 = t100 = 0.0
+for mode in ("usb", "lsb", "am", "nfm", "wfm"):
+    raw = iq(mode)
+    a20, c20, d20 = run(raw, mode, 20)                      # 20-ms-Blöcke: rechnet genau wie bis 1.8.216
+    a100, c100, d100 = run(raw, mode, 100)
+    t20 += c20; t100 += c100
+    assert len(a20) == len(a100) == 6 * 24000, (mode, len(a20), len(a100))
+    c = np.corrcoef(a20[30000:90000], a100[30000:90000])[0, 1]
+    assert c > 0.999, (mode, c)
+    # Regelung gleich schnell: Lautstärke kurz nach dem Einsetzen, später und nach dem Ende wie mit 20 ms
+    for t in (1.1, 1.5, 2.5, 4.2):
+        r = rms(a20, t) / max(rms(a100, t), 1e-9)
+        assert 0.97 < r < 1.03, (mode, t, r)
+    assert abs(d20.snr_db - d100.snr_db) < 1.0 and abs(d20.level_dbfs - d100.level_dbfs) < 1.0, (mode, d20.snr_db, d100.snr_db)
+    assert abs(d20.floor / d100.floor - 1) < 0.1, (mode, d20.floor, d100.floor)
+assert t100 < 0.8 * t20, (t20, t100)                      # deutlich weniger Rechenzeit (gemessen gut 45 %)
+# Rauschsperre öffnet und schließt weiter in 20-ms-Schritten, nicht erst nach 100 ms
+raw = iq("nfm", secs=3, on=(1.03, 2.05), seed=5)
+for ms in (20, 100):
+    a, _, _ = run(raw, "nfm", ms, sq=10)
+    nz = np.flatnonzero(np.abs(a) > 0)
+    assert len(nz) and abs(nz[0] / 24000 - 1.03) < 0.025 and abs(nz[-1] / 24000 - 2.05) < 0.045, (ms, nz[0] / 24000, nz[-1] / 24000)
+# Blöcke beliebiger Länge (Rest am Ende) gehen weiter
+d = D.RtlDemod("usb"); raw = iq("usb", secs=1)
+n = sum(len(d.process(raw[i:i + 77_840])) for i in range(0, len(raw), 77_840))
+assert abs(n / 2 - 24000) < 100, n
+# live.py liest 100 ms je Block; Auslastung, Anlauf der Lückenerkennung und Regelpegel passend umgerechnet
+src = open("live.py", encoding="utf-8").read()
+assert "blk_s = 0.1" in src and "per_pub = 1" in src and "self.load_pct = round(100 * t_busy / blk_s)" in src
+assert "nblk > 1 / blk_s" in src and "raw[-38400:]" in src and "raw[-8192:]" in src
+assert "t_busy = 0.77 * t_busy + 0.23 *" in src
+PY
+
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

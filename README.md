@@ -492,7 +492,9 @@ server once grew to 1.1 GB during a continuous watch with the SSTV decoder), and
 swapped-out part of each process. Since 1.8.212 Live decoders also stop when a Live session ends by itself
 (browser closed, stick pulled) – before, each such session left a decoder with its buffers in the web server. For
 audio dropouts in Live, the log entry `live_gap` names since 1.8.213 where each thread was during the dropout and the
-system load. *System → Services* shows the services and restarts them or the Pi; if the
+system load. Since 1.8.217 Live demodulates the stick data in 100 ms blocks instead of 20 ms (the audio went to the
+browser every 100 ms anyway): about 45 % less computing time for Live, while level, squelch and automatic volume still
+act in 20 ms steps. *System → Services* shows the services and restarts them or the Pi; if the
 dashboard itself does not answer, the **rescue page** on port 8081 (`http://<pi>:8081`, a separate tiny service,
 same password) does the same and shows memory and the latest log lines. Restarting needs root: the update
 installs `/etc/sudoers.d/hesperosdx`, which allows exactly `systemctl --no-block restart hesperosdx-web |
