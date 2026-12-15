@@ -1447,3 +1447,9 @@ p.node-telem { background: none; border-left-color: var(--line); padding: .2rem 
 
 /* 1.8.194: Live-Zeilen in „Jetzt“ */
 .ov-live-tag { font-size: .72rem; padding: 0 .35rem; border-radius: 6px; background: rgba(45, 212, 191, .18); color: var(--teal, #2dd4bf); margin-left: .3rem; }
+
+/* 1.8.219: Schieber (Lautstärke, Rauschsperre, Verstärkung) auf Touch-Geräten mit größerer Trefferfläche – vorher
+   16 px hoch, mit dem Finger schwer zu treffen */
+@media (pointer: coarse) {
+  input[type="range"] { min-height: 36px; }
+}

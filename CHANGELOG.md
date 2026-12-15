@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.8.219 – 2026-12-15
+
+- Dashboard opens faster: its files go out compressed (app.js 638 → 197 KB, all together 1.12 → 0.34 MB) and with an
+  ETag – the browser keeps them and only asks whether they changed (`Cache-Control: no-cache`; after an update the
+  new files come at once). Before, every opening sent 1.2 MB uncompressed and uncached. Measured at 4 Mbit/s and
+  80 ms (phone/VPN on the road): 2.6 s every time before, now 1.1 s the first time and 0.4 s after that. The Pi packs
+  each file once per version.
+- The continuous watch follows tuning: frequency, mode, decoder and gain changed while it is on move it along; it is
+  saved, the notice renamed and `watch_moved` logged once nothing has changed for 10 s. Before, it kept the values
+  from switching it on and jumped back after a pass, an update or a stick restart – in the log it was switched off and
+  on again 35 times in four days to move it. A seek or channel list does not move it; changing to the other receiver
+  takes it along too.
+- Images from Live: *Delete all without ★ (N)* for the chosen filter (all, SSTV, weather fax), one question. Before
+  only one by one, each with a question (28 images in two minutes on the dev Pi).
+- Satellite priorities start folded once (on a phone the card was 3.3 m long and is rarely changed); the title shows
+  "N of M recorded · K pinned".
+- Small things: the next-pass tile on the overview is no button with buttons inside any more, the view-profile
+  selection has a label for screen readers, sliders have a 36 px touch area on touch screens (16 px before).
+- Self-test 270.
+
 ## 1.8.218 – 2026-12-15
 
 - Protection against DNS rebinding: a foreign website could point its own name at the address of the Pi; the

@@ -52,7 +52,8 @@ shortwave.
 - **Images from Live:** SSTV pictures and weather fax charts decoded in Live are collected in the card *Images
   from Live* (Live tab) – thumbnails (made in RAM, not on the SD card), full size on tap, download, delete, filter
   by SSTV / weather fax / ★. They are deleted after 30 days unless kept with ★ (`data/live_keep.json`, in every
-  backup); SSTV pictures can be sent to your website with "↑ To website".
+  backup); SSTV pictures can be sent to your website with "↑ To website". Since 1.8.219 *Delete all without ★* clears
+  the chosen filter (all, SSTV or weather fax) with one question instead of one image at a time.
 - **Shortwave broadcasting with the [EiBi](http://www.eibispace.de/) schedule:** in Live the station on the tuned
   frequency and a list of everything on air now (tap to listen); as chip *EiBi* in the scan a check of every
   scheduled broadcast with carrier level – a log of what was heard per band.
@@ -193,14 +194,18 @@ shortwave.
   redraws itself after saving, the cursor stays in the field. The station name (it renames the Pi in the network)
   and the networks without password are saved only when you leave the field.
 - **Rarely used cards folded, with their state in the title:** SSTV events, schedules, EiBi lists, scan history,
-  recently heard, PSK Reporter, Wi-Fi, cleanup, devices, system updates and backup start folded. A folded card shows
+  recently heard, PSK Reporter, Wi-Fi, cleanup, devices, system updates, backup and (since 1.8.219, once) the
+  satellite priorities – over 3 m long on a phone – start folded. A folded card shows
   a short state in its title (e.g. "SSTV events · now: ISS until Thu 18:00", "Scan history · last run 10:51 · ok",
   "Devices · NESDR SMArt v5 in use") and gets a **red frame** when it needs attention (an SSTV event is running,
   the last run failed, restart needed, Wi-Fi lost, card almost full, …). *Notices* only appears when there is one.
   Unfold with ▸ – your choice is kept; *Reset arrangement* brings back this default. The hit list is only
   reloaded while the Hits tab is open. Since 1.8.214 a dashboard in the background (hidden tab, locked phone) leaves
   the Pi alone – Live is asked every 5 s only while it runs, so the audio keeps playing – and fetches everything at
-  once when it is visible again; the Live decoder list is sent as "only what is new".
+  once when it is visible again; the Live decoder list is sent as "only what is new". Since 1.8.219 the files of the
+  dashboard go out compressed (1.12 MB → 0.34 MB) and the browser keeps them, asking only whether they changed (after
+  an update it gets the new ones at once): measured at 4 Mbit/s, as on the road, opening took 2.6 s every time, now
+  1.1 s the first time and 0.4 s after that.
 - **Cards can be moved** with the grip ⠿ (drag with mouse or finger, or tap it and use ↑/↓). On a phone the *Scan*
   page shows its two columns as one list – the order there is kept separately (`scan-flat`).
 - **Full or half width** (PC, from 960 px): ⤢ next to the fold arrow makes a card span the whole width – the cards
@@ -413,7 +418,10 @@ same frequency (the browser reconnects the audio by itself); further scans in th
 If the continuous watch cannot start (stick pulled, rtl_sdr stops), it tries again with a growing wait (10 s up to
 5 min); while the receiver is not plugged in it does not try at all and restarts as soon as it is back (since 1.8.212).
 Since 1.8.216 it leaves a Live you just started by hand alone (before, it could jump back to its own frequency if it
-looked in the second while Live restarted).
+looked in the second while Live restarted). Since 1.8.219 it follows you: tuning, another mode, decoder or gain
+while it is on moves the continuous watch along (saved and noted once nothing has changed for 10 s, log
+`watch_moved`); before, it kept the values from switching it on and went back there after a pass, an update or a
+restart of the stick. A seek or channel list does not move it.
 A scan started with *Scan now* while a pass is running or about to begin waits and starts by itself afterwards (the
 scan box says "Waiting: pass SakhaCube running – the scan starts afterwards by itself"; *Stop* drops only the waiting
 request, never the pass; after an hour of waiting it expires). If Live is running, the scan box says that Live has

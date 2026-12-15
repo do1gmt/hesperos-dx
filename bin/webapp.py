@@ -2944,16 +2944,75 @@ def watch_set(on, until=0.0):
     _live_state["dirty"] = True
     _live_state_write()                                      # sofort: überlebt einen Neustart des Webservers
     if on:
-        end = f" bis {__import__('timefmt').hm(until)}" if until else ""
-        NT.raise_("live_watch", "info", "scan", f"Dauerwache {w['freq_hz'] / 1e6:.4f} MHz {w['mode'].upper()}{end}",
-                  "Live läuft ohne Browser weiter (nur die Dekoder). Scans ruhen solange; Satellitenüberflüge "
-                  "unterbrechen die Dauerwache kurz, danach geht es auf derselben Frequenz weiter.",
-                  fix="Beenden: Live → Stopp oder den Haken „Dauerwache“ entfernen.", notify=False)
+        _watch_notice(w)
         APPLOG.log("INFO", "live", "watch_on", freq_hz=w["freq_hz"], mode=w["mode"], until=until or None)
     else:
         NT.clear("live_watch", "beendet")
         APPLOG.log("INFO", "live", "watch_off")
     return w
+
+
+def _watch_notice(w):
+    import notices as NT
+    until = float(w.get("until") or 0)
+    end = f" bis {__import__('timefmt').hm(until)}" if until else ""
+    NT.raise_("live_watch", "info", "scan", f"Dauerwache {w['freq_hz'] / 1e6:.4f} MHz {w['mode'].upper()}{end}",
+              "Live läuft ohne Browser weiter (nur die Dekoder). Scans ruhen solange; Satellitenüberflüge "
+              "unterbrechen die Dauerwache kurz, danach geht es auf derselben Frequenz weiter. Umstimmen nimmt die "
+              "Dauerwache mit.",
+              fix="Beenden: Live → Stopp oder den Haken „Dauerwache“ entfernen.", notify=False)
+
+
+WATCH_SETTLE_S = 10.0
+_watch_follow = {"timer": None, "noticed": None}
+
+
+def watch_follow(freq_hz=None, mode=None, kind=None, gain=None, keep_gain=False):
+    """Die Dauerwache zieht mit (1.8.219): wer bei eingeschalteter Wache umstimmt, die Betriebsart, den Dekoder oder
+    die Verstärkung ändert, nimmt sie mit. Vorher blieb sie bei den Werten vom Einschalten – nach einem Überflug,
+    einem Update oder einem Neustart des Sticks sprang sie dorthin zurück, und man schaltete sie aus und wieder ein,
+    um sie umzuziehen. Nicht bei Suchlauf und Kanalliste. Gespeichert und gemeldet wird erst, wenn 10 s nichts mehr
+    geändert wurde (Durchstimmen schickt viele Schritte). Rückgabe: die neue Wache oder None."""
+    w = _watch_cfg()
+    if not w or not (_live and _live.running) or getattr(_live, "scan", None):
+        return None
+    new = dict(w)
+    if freq_hz:
+        new["freq_hz"] = int(float(freq_hz))
+    if mode in ("nfm", "wfm", "am", "usb", "lsb"):
+        new["mode"] = mode
+    if kind:
+        new["kind"] = kind
+    if keep_gain:
+        new["gain"] = gain
+    new["device"] = _live.device
+    if new == w:
+        return w
+    live_state()["watch"] = new
+    _live_state["dirty"] = True
+    t = _watch_follow.get("timer")
+    if t:
+        t.cancel()
+
+    def settle():
+        _watch_follow["timer"] = None
+        cur = _watch_cfg()
+        if not cur:
+            return
+        _live_state_write()
+        key = (cur.get("freq_hz"), cur.get("mode"), cur.get("kind"))
+        if key != _watch_follow.get("noticed"):
+            _watch_follow["noticed"] = key
+            try:
+                _watch_notice(cur)
+            except Exception:
+                pass
+            APPLOG.log("INFO", "live", "watch_moved", freq_hz=cur.get("freq_hz"), mode=cur.get("mode"), kind=cur.get("kind"))
+    t = threading.Timer(WATCH_SETTLE_S, settle)
+    t.daemon = True
+    _watch_follow["timer"] = t
+    t.start()
+    return new
 
 
 def _held():
@@ -3788,6 +3847,10 @@ def _other_passes(skip, st):
 
 
 _host_blocked = {}                                       # Name -> letzte Meldung (DNS-Rebinding, 1.8.218)
+# Oberfläche gepackt und zwischengespeichert (1.8.219): je Datei einmal gepackt, solange sie sich nicht ändert
+_GZ_CACHE = {}                                           # Pfad -> (mtime_ns, Größe, gepackte Bytes)
+_GZ_INDEX = {"etag": None, "gz": None}
+GZ_TYPES = (".js", ".css", ".html", ".svg", ".json", ".webmanifest", ".txt")
 _tle_fetch = {"running": False, "result": None}
 _tle_bg = {"running": False}
 
@@ -4225,6 +4288,63 @@ class Handler(BaseHTTPRequestHandler):
         except OSError:                          # Gegenstelle weg (Handy aus dem WLAN, Tab zu): nichts mehr zu sagen –
             self.close_connection = True         # vorher ein langer Fehlerblock im Systemjournal (1.8.212)
 
+    def accepts_gzip(self):
+        return "gzip" in (self.headers.get("Accept-Encoding") or "").lower()
+
+    def not_modified(self, tag):
+        """Kennt der Browser diesen Stand schon (If-None-Match)? Dann 304 ohne Inhalt."""
+        inm = [x.strip() for x in (self.headers.get("If-None-Match") or "").split(",")]
+        if tag not in inm and "*" not in inm:
+            return False
+        self.send_response(304)
+        self.send_header("ETag", tag)
+        self.send_header("Cache-Control", "no-cache")
+        self.send_header("Vary", "Accept-Encoding")
+        self.end_headers()
+        return True
+
+    def send_body(self, body, ctype, tag, gz):
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        # no-cache = behalten, aber vor jeder Benutzung nachfragen: nach einem Update kommt sofort der neue Stand
+        self.send_header("Cache-Control", "no-cache")
+        self.send_header("ETag", tag)
+        self.send_header("Vary", "Accept-Encoding")
+        if gz:
+            self.send_header("Content-Encoding", "gzip")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def send_static(self, path):
+        """Datei der Oberfläche (1.8.219): gepackt, wenn der Browser es kann (app.js 638 → 197 KB), und mit ETag –
+        der Browser behält sie und fragt nur nach, ob sie sich geändert hat. Vorher gingen bei jedem Öffnen 1,2 MB
+        ungepackt und ohne Zwischenspeicher über die Leitung (unterwegs mit 4 Mbit/s 2,6 s, jedes Mal)."""
+        path = Path(path)
+        try:
+            st = path.stat()
+            if not path.is_file():
+                raise FileNotFoundError
+        except OSError:
+            return self.send_json({"ok": False, "error": "Datei nicht gefunden"}, 404)
+        if st.st_size > 4 << 20:                         # nie ganz einlesen (1.8.110): stückweise wie bisher
+            return self.send_file(path, cache=False)
+        gz = self.accepts_gzip() and path.suffix.lower() in GZ_TYPES and st.st_size > 1024
+        tag = f'"{st.st_mtime_ns:x}-{st.st_size:x}{"-gz" if gz else ""}"'
+        if self.not_modified(tag):
+            return
+        if gz:
+            c = _GZ_CACHE.get(str(path))
+            if c and c[0] == st.st_mtime_ns and c[1] == st.st_size:
+                body = c[2]
+            else:
+                import gzip
+                body = gzip.compress(path.read_bytes(), compresslevel=6, mtime=0)
+                _GZ_CACHE[str(path)] = (st.st_mtime_ns, st.st_size, body)
+        else:
+            body = path.read_bytes()
+        self.send_body(body, mimetypes.guess_type(str(path))[0] or "application/octet-stream", tag, gz)
+
     def send_file(self, path, download_name=None, cache=True):
         path = Path(path)
         if not path.is_file():
@@ -4274,7 +4394,7 @@ class Handler(BaseHTTPRequestHandler):
             if not self.gate(path):
                 return
             if path == "/login":
-                return self.send_file(WEB / "login.html", cache=False)
+                return self.send_static(WEB / "login.html")
             if path == "/api/auth":
                 st = AUTH.status()
                 return self.send_json(dict(st, trusted_here=AUTH.trusted(self.client_ip()),
@@ -4300,18 +4420,25 @@ class Handler(BaseHTTPRequestHandler):
                 except Exception as e:
                     APPLOG.log("WARN", "webapp", "ui_prefs_failed", error=f"{type(e).__name__}: {e}")
                 data = html.encode("utf-8")
-                self.send_response(200)
-                self.send_header("Content-Type", "text/html; charset=utf-8")
-                self.send_header("Content-Length", str(len(data)))
-                self.send_header("Cache-Control", "no-store")
-                self.end_headers()
-                self.wfile.write(data)
+                # 1.8.219: gepackt und mit ETag über den Inhalt (Sprache, Version, Einstellungen der Oberfläche
+                # stecken darin – ändert sich etwas, gibt es einen neuen Stand)
+                import hashlib
+                gz = self.accepts_gzip()
+                tag = '"' + hashlib.sha1(data).hexdigest()[:20] + ('-gz"' if gz else '"')
+                if self.not_modified(tag):
+                    return
+                if gz:
+                    if _GZ_INDEX["etag"] != tag:
+                        import gzip
+                        _GZ_INDEX.update(etag=tag, gz=gzip.compress(data, compresslevel=6, mtime=0))
+                    data = _GZ_INDEX["gz"]
+                self.send_body(data, "text/html; charset=utf-8", tag, gz)
                 return
             if path == "/favicon.ico":                   # klassisches Symbol im Browser-Tab (für Browser ohne SVG)
                 return self.send_file(WEB / "favicon.ico", cache=False)
             if path.startswith("/static/"):
                 name = Path(path[len("/static/"):]).name
-                return self.send_file(WEB / name, cache=False)
+                return self.send_static(WEB / name)
             if path.startswith("/files/"):
                 name = Path(path[len("/files/"):]).name
                 return self.send_file(REPORTS / name, download_name=name if qs.get("dl") else None)
@@ -5693,6 +5820,7 @@ class Handler(BaseHTTPRequestHandler):
                     _live_dec_kind[0] = kind if kind in LDK.KINDS else "auto"   # RTTY, SSTV, NAVTEX, Wetterfax)
                     if _live and _live.running:
                         _live.dec.set_kind(_live_dec_kind[0])
+                watch_follow(kind=_live_dec_kind[0])                  # Dauerwache nimmt den Dekoder mit (1.8.219)
                 return self.send_json({"ok": True, "kind": _live_dec_kind[0]})
             if path == "/api/live/record":
                 with _live_lock:
@@ -5713,6 +5841,11 @@ class Handler(BaseHTTPRequestHandler):
                     if want != _live.device:
                         st = live_start({"freq_hz": f, "mode": data.get("mode") or _live.mode,
                                          "squelch_db": data.get("squelch_db", _live.squelch_db), "device": want})
+                        if _watch_cfg():                   # Dauerwache auf das andere Gerät mitnehmen (1.8.219)
+                            with _live_lock:
+                                if _live:
+                                    _live.keep_alive = True
+                            watch_follow(f, data.get("mode") or _live.mode)
                         return self.send_json({"ok": True, "live": st, "device_changed": want})
                 with _live_lock:
                     if not (_live and _live.running):
@@ -5731,6 +5864,8 @@ class Handler(BaseHTTPRequestHandler):
                     _live.tune(data.get("freq_hz"), data.get("mode"), data.get("squelch_db"),
                                _gain_value(data["gain"]) if data.get("gain") not in (None, "") else None)
                     live_state_update({"freq_hz": data.get("freq_hz"), "mode": data.get("mode")})
+                    watch_follow(data.get("freq_hz"), data.get("mode"), gain=getattr(_live, "gain", None),
+                                 keep_gain=data.get("gain") not in (None, ""))      # Dauerwache zieht mit (1.8.219)
                     return self.send_json({"ok": True, "live": _live.status(), **({"retuned": retuned} if retuned else {})})
             if path == "/api/sysupdate":
                 import sysupdate as SU
@@ -5768,6 +5903,11 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/live/images":
                 import liveimages as LIM
                 act, name = str(data.get("action") or ""), str(data.get("name") or "")
+                if act == "delete_unkept":                       # alle ohne ★ (je nach Filter), 1.8.219
+                    kind = str(data.get("kind") or "")
+                    n = LIM.delete_unkept(kind if kind in ("sstv", "wefax") else None)
+                    APPLOG.log("INFO", "live", "live_image_delete_unkept", kind=kind or "alle", n=n)
+                    return self.send_json({"ok": True, "deleted": n})
                 if act in ("keep", "unkeep"):
                     LIM.set_keep(name, act == "keep")
                 elif act == "delete":
@@ -5775,7 +5915,7 @@ class Handler(BaseHTTPRequestHandler):
                 elif act == "publish":
                     LIM.publish(name)
                 else:
-                    raise ValueError("Aktion: keep, unkeep, delete oder publish")
+                    raise ValueError("Aktion: keep, unkeep, delete, delete_unkept oder publish")
                 APPLOG.log("INFO", "live", "live_image_" + act, name=name)
                 return self.send_json({"ok": True})
             if path == "/api/ui-prefs":

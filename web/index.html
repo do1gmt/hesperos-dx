@@ -65,7 +65,7 @@ window.addEventListener('load', function () { setTimeout(function () { try { ses
       <div class="ov-prop" id="ovProp" hidden></div>
       <div class="ov-list" id="ovHitList"></div>
     </div>
-    <div class="ov-tile" id="ovTPass" data-ov="scan:sat" role="button" tabindex="0" title="Zu Empfang → Satelliten">
+    <div class="ov-tile" id="ovTPass" data-ov="scan:sat" role="group" title="Zu Empfang → Satelliten">
       <h3><span class="ov-tabs" role="tablist"><button type="button" class="chip" role="tab" data-ovtab="dec">Dekodierungen</button><button type="button" class="chip" role="tab" data-ovtab="pass">Nächste Überflüge</button></span></h3>
       <div class="ov-tabbox" id="ovPassBox"><div class="ov-list" id="ovPassList"></div>
       <span class="ov-sub hint" id="ovPassNote" hidden>nur Vorschau – Satelliten werden gerade nicht aufgenommen</span></div>
@@ -732,6 +732,7 @@ window.addEventListener('load', function () { setTimeout(function () { try { ses
     <h2>Bilder aus Live <small class="muted" id="liveImgCount"></small></h2>
     <div class="chips" id="liveImgFilter"></div>
     <div class="liveimg-grid" id="liveImgList"><div class="muted">Noch keine Bilder – SSTV und Wetterfax aus Live landen hier.</div></div>
+    <div class="actions" id="liveImgBulk" hidden><button type="button" class="btn btn-small btn-danger" id="liveImgDelAll">Alle ohne ★ löschen</button></div>
     <p class="hint">SSTV- und Wetterfax-Bilder aus Live bleiben 30 Tage, mit ★ dauerhaft. Antippen öffnet das Bild in voller Größe; ↓ lädt es herunter.</p>
     <div class="save-note" id="liveImgNote" aria-live="polite"></div>
   </section>
@@ -1105,8 +1106,8 @@ window.addEventListener('load', function () { setTimeout(function () { try { ses
           <p class="hint">Jede Karte lässt sich am Griff ⠿ oben rechts verschieben, mit ▾ einklappen und am PC mit ⤢ über die volle Breite stellen – gilt für das Ansicht-Profil (PC oder Handy).</p>
           <div class="actions"><button type="button" class="btn" id="layoutReset">Anordnung zurücksetzen</button></div>
         </div>
-        <div class="field" id="uiProfileBox"><span>Ansicht-Profil</span>
-          <select id="uiProfile"><option value="">automatisch</option><option value="pc">PC</option><option value="handy">Handy</option></select>
+        <div class="field" id="uiProfileBox"><span id="uiProfileLbl">Ansicht-Profil</span>
+          <select id="uiProfile" aria-labelledby="uiProfileLbl"><option value="">automatisch</option><option value="pc">PC</option><option value="handy">Handy</option></select>
           <p class="hint" id="uiProfileHint">Design, Sprache, Anordnung, Filter und Live-Lautstärke liegen auf dem Pi – getrennt für PC und Handy, gleich in jedem Browser und in jeder Sicherung.</p>
           <div class="actions"><button type="button" class="btn" id="uiProfileCopy">Vom anderen Profil übernehmen</button>
             <button type="button" class="btn" id="uiProfileReset">Profil zurücksetzen</button></div>

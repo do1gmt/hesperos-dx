@@ -24,10 +24,16 @@
   // Überschrift, ein roter Rand zeigt, wenn sie Aufmerksamkeit brauchen. Einmal je Ansicht-Profil; was danach auf-
   // oder zugeklappt wird, bleibt. „Anordnung zurücksetzen“ stellt diese Vorgabe wieder her.
   var DEFAULT_FOLDED = ['panel-sstvev', 'panel-sched', 'panel-eibi', 'panel-eibiscan', 'panel-runs', 'panel-live-1',
-                        'panel-psk', 'panel-wifi', 'panel-cleanup', 'panel-sticks', 'panel-sysupd', 'panel-backup'];
+                        'panel-psk', 'panel-wifi', 'panel-cleanup', 'panel-sticks', 'panel-sysupd', 'panel-backup',
+                        'panel-satprio'];
   if ((state.dv || 0) < 1) {
     DEFAULT_FOLDED.forEach(function (id) { if (state.folded.indexOf(id) < 0) state.folded.push(id); });
     state.dv = 1;
+    save(state);
+  }
+  if (state.dv < 2) {             // 1.8.219: Satelliten-Prioritäten (auf dem Handy über 3 m lang, selten geändert) einmal zu
+    if (state.folded.indexOf('panel-satprio') < 0) state.folded.push('panel-satprio');
+    state.dv = 2;
     save(state);
   }
 

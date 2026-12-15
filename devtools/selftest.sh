@@ -3866,7 +3866,7 @@ from pathlib import Path
 w = Path(sys.argv[1]) / "web"
 html, js, lay = (w / "index.html").read_text(), (w / "app.js").read_text(), (w / "layout.js").read_text()
 ids = re.findall(r"'(panel-[\w-]+)'", lay.split("DEFAULT_FOLDED = [", 1)[1].split("]", 1)[0])
-assert len(ids) == 12, ids
+assert len(ids) == 13 and ids[-1] == "panel-satprio", ids                    # 1.8.219: Satelliten-Prioritäten dazu
 for i in ids:
     assert f'id="{i}"' in html, i
     own = re.search(rf'id="{i}"[^>]*>\s*<h2[^>]*>(.*?)</h2>', html, re.S).group(1)
@@ -3886,7 +3886,7 @@ function run(store) {
 }
 let r = run(null);
 const doc = r.d.window.document;
-if (!doc.getElementById('panel-sched').classList.contains('folded') || doc.getElementById('panel-scan-1').classList.contains('folded') || r.st.dv !== 1) { console.log('Vorgabe', r.st); process.exit(1); }
+if (!doc.getElementById('panel-sched').classList.contains('folded') || doc.getElementById('panel-scan-1').classList.contains('folded') || r.st.dv !== 2) { console.log('Vorgabe', r.st); process.exit(1); }
 r = run(JSON.stringify({ order: {}, folded: ['panel-scan-1'] }));          // altes Profil: eigene bleiben, Vorgabe kommt dazu
 if (!r.st.folded.includes('panel-scan-1') || !r.st.folded.includes('panel-sched')) { console.log('alt', r.st); process.exit(1); }
 r = run(JSON.stringify({ order: {}, folded: [], dv: 1 }));                 // danach aufgeklappt: bleibt offen
@@ -12082,6 +12082,147 @@ PATH="$F/bin:$PATH" FAKE_NM="$F/nm" FAKE_NM_RO=1 bash "$SRC/share/root/hesperosd
 [ $r = 0 ] && grep -q "Datei nicht beschreibbar" "$F/err" && grep -q "^psk=geheim12345$" "$F/nm/hsp-Zweites.nmconnection" \
   && ok "Ausweich-WLAN: Ausweg wie bisher, wenn nmcli keine Datei anlegt" || bad "WLAN-Ausweg"
 rm -rf "$F"
+
+echo "== 270 Benutzerfreundlichkeit: Oberfläche gepackt und zwischengespeichert, Dauerwache zieht mit, Live-Bilder ohne ★ löschen, Prioritäten zu (1.8.219)"
+(cd bin && timeout 120 python3 - "$SRC" <<'PY') && ok "Dateien gepackt (unter 40 %), ETag und 304, neuer Stand nach einem Update, Bilder ungepackt, Startseite gepackt mit Stand über den Inhalt; Dauerwache nimmt Frequenz, Betriebsart, Dekoder und Verstärkung mit, gespeichert und einmal gemeldet nach Ruhe, nicht beim Suchlauf; Live-Bilder ohne ★ je Art gelöscht, ★ bleibt; Prioritäten zugeklappt mit Kurzstand; Knopf im Knopf, Beschriftung, Schieber" || bad "Benutzerfreundlichkeit 1.8.219"
+import gzip, json, os, shutil, sys, tempfile, threading, time, http.client
+from pathlib import Path
+SRC = Path(sys.argv[1]) if len(sys.argv) > 1 else Path("..")
+sys.argv[1:] = []
+import webapp as W, liveimages as LIM
+logs = []
+W.APPLOG.log = lambda *a, **k: logs.append((a, k))
+# 1) Oberfläche gepackt und mit ETag: 304, wenn unverändert; neue Datei → neuer Stand
+web = Path(tempfile.mkdtemp()) / "web"
+shutil.copytree(SRC / "web", web)
+W.WEB = web
+from http.server import ThreadingHTTPServer
+srv = ThreadingHTTPServer(("127.0.0.1", 0), W.Handler); threading.Thread(target=srv.serve_forever, daemon=True).start()
+P = srv.server_address[1]
+def get(path, **hd):
+    c = http.client.HTTPConnection("127.0.0.1", P, timeout=30)
+    c.request("GET", path, headers=dict({"Host": f"127.0.0.1:{P}"}, **hd)); r = c.getresponse(); b = r.read(); c.close()
+    return r.status, {k.lower(): v for k, v in r.getheaders()}, b
+raw = (web / "app.js").read_bytes()
+st, hd, b = get("/static/app.js", **{"Accept-Encoding": "gzip, deflate, br"})
+assert st == 200 and hd.get("content-encoding") == "gzip" and gzip.decompress(b) == raw, (st, hd)
+assert len(b) < 0.4 * len(raw) and hd.get("cache-control") == "no-cache" and hd.get("vary") == "Accept-Encoding" and hd.get("etag"), (len(b), hd)
+tag = hd["etag"]
+st, hd2, b2 = get("/static/app.js", **{"Accept-Encoding": "gzip", "If-None-Match": tag})
+assert st == 304 and not b2 and hd2.get("etag") == tag, (st, hd2)
+st, hd3, b3 = get("/static/app.js")                                    # ohne gzip: ungepackt, anderer Stand
+assert st == 200 and b3 == raw and "content-encoding" not in hd3 and hd3["etag"] != tag
+t = time.time() + 5; os.utime(web / "app.js", (t, t))                    # nach einem Update: neuer Stand
+st, hd4, b4 = get("/static/app.js", **{"Accept-Encoding": "gzip", "If-None-Match": tag})
+assert st == 200 and hd4["etag"] != tag and gzip.decompress(b4) == raw, (st, hd4)
+st, hd5, b5 = get("/static/icon-180.png", **{"Accept-Encoding": "gzip"})  # Bilder nicht packen
+assert st == 200 and "content-encoding" not in hd5 and hd5.get("etag")
+st, hd6, b6 = get("/", **{"Accept-Encoding": "gzip"})                     # Startseite: gepackt, Stand über den Inhalt
+assert st == 200 and hd6.get("content-encoding") == "gzip" and b"hsp-version" in gzip.decompress(b6) and hd6.get("etag"), hd6
+st, _, b7 = get("/", **{"Accept-Encoding": "gzip", "If-None-Match": hd6["etag"]})
+assert st == 304 and not b7, st
+st, _, _ = get("/static/fehlt.js", **{"Accept-Encoding": "gzip"})
+assert st == 404
+srv.shutdown()
+# 2) Dauerwache zieht beim Umstimmen mit (Frequenz, Betriebsart, Dekoder, Verstärkung), gemeldet erst nach Ruhe
+class Fake:
+    running = True; device = "rtlsdr"; scan = None; gain = 30.0; freq_hz = active_hz = 7_171_000; mode = "usb"
+W._live = Fake()
+W.WATCH_SETTLE_S = 0.3
+W.live_state()["watch"] = {"on": True, "freq_hz": 7_171_000, "mode": "usb", "device": "rtlsdr", "until": 0.0, "kind": "sstv",
+                           "gain": None, "since": time.time()}
+logs.clear()
+for f in (7_168_000, 7_166_000, 7_165_000):                           # Durchstimmen: viele Schritte
+    w = W.watch_follow(f, "usb")
+assert w["freq_hz"] == 7_165_000 and W._watch_cfg()["freq_hz"] == 7_165_000
+W.watch_follow(mode="lsb"); W.watch_follow(kind="auto"); W.watch_follow(gain=30.0, keep_gain=True)
+w = W._watch_cfg()
+assert (w["freq_hz"], w["mode"], w["kind"], w["gain"]) == (7_165_000, "lsb", "auto", 30.0), w
+time.sleep(0.6)
+mv = [k for a, k in logs if a[2] == "watch_moved"]
+assert len(mv) == 1 and mv[0]["freq_hz"] == 7_165_000 and mv[0]["mode"] == "lsb", mv       # einmal, nach Ruhe
+disk = json.loads(W.LIVE_STATE.read_text(encoding="utf-8"))["watch"]
+assert disk["freq_hz"] == 7_165_000 and disk["mode"] == "lsb", disk                           # übersteht einen Neustart
+import notices as NT
+n = [x for x in NT.load().get("items", []) if x.get("id") == "live_watch"] if hasattr(NT, "load") else []
+if n:
+    assert "7.1650 MHz LSB" in n[-1].get("title", ""), n[-1]
+Fake.scan = {"name": "Suchlauf ▲"}                                     # Suchlauf: die Wache bleibt
+assert W.watch_follow(7_200_000, "usb") is None and W._watch_cfg()["freq_hz"] == 7_165_000
+Fake.scan = None
+W.live_state()["watch"] = {"on": False}
+assert W.watch_follow(7_200_000, "usb") is None                         # ohne Wache nichts
+W._live = None
+src = (SRC / "bin" / "webapp.py").read_text(encoding="utf-8")
+assert "watch_follow(data.get(\"freq_hz\"), data.get(\"mode\")" in src and "watch_follow(kind=_live_dec_kind[0])" in src
+assert "watch_follow(f, data.get(\"mode\") or _live.mode)" in src
+# 3) Bilder aus Live: alle ohne ★ löschen, auf Wunsch nur eine Art
+rep = Path(tempfile.mkdtemp()); LIM.REPORTS = rep
+names = ["live_sstv_20261214_210000.png", "live_sstv_20261214_210100.png", "live_wefax_20261214_210200.png",
+         "live_wefax_20261214_210300.png", "anderes.png"]
+for nm in names:
+    (rep / nm).write_bytes(b"png")
+LIM.set_keep("live_sstv_20261214_210100.png", True)
+assert LIM.delete_unkept("wefax") == 2 and not list(rep.glob("live_wefax_*"))
+assert LIM.delete_unkept() == 1 and [p.name for p in sorted(rep.glob("live_*"))] == ["live_sstv_20261214_210100.png"]
+assert (rep / "anderes.png").exists()
+assert "if act == \"delete_unkept\":" in src and "LIM.delete_unkept(kind if kind in (\"sstv\", \"wefax\") else None)" in src
+# 4) Satelliten-Prioritäten zugeklappt mit Kurzstand; 5) Kleinigkeiten
+lay = (SRC / "web" / "layout.js").read_text(encoding="utf-8"); js = (SRC / "web" / "app.js").read_text(encoding="utf-8")
+html = (SRC / "web" / "index.html").read_text(encoding="utf-8"); css = (SRC / "web" / "style.css").read_text(encoding="utf-8")
+assert "'panel-satprio'];" in lay and "if (state.dv < 2) {" in lay and "cardStatus('panel-satprio'" in js
+assert 'id="ovTPass" data-ov="scan:sat" role="group"' in html and 'aria-labelledby="uiProfileLbl"' in html
+assert "input[type=\"range\"] { min-height: 36px; }" in css
+assert "'watch_moved': " in js and "'live_image_delete_unkept': " in js
+json.dump({"settings": W.load_settings(), "bandplan": {"bands": W.bandplan(), "modes": W.MODE_LABELS}}, open("/tmp/hsp_set270.json", "w"))
+PY
+if command -v node >/dev/null && node -e "require('jsdom')" 2>/dev/null; then
+    timeout 90 node - "$SRC" /tmp/hsp_set270.json <<'JS' | grep -q '^ok$' && ok "jsdom: Knopf „Alle ohne ★ löschen (N)“ zählt im gewählten Filter, schickt nur diese Art, danach neu gezählt" || bad "Live-Bilder sammeln löschen"
+const { JSDOM } = require('jsdom'); process.on('unhandledRejection', () => {});
+const fs = require('fs');
+const src = process.argv[2], all = JSON.parse(fs.readFileSync(process.argv[3], 'utf8'));
+const html = fs.readFileSync(src + '/web/index.html', 'utf8').replace(/<script[^>]*src=[^>]*><\/script>/g, '');
+const dom = new JSDOM(html, { runScripts: 'outside-only', url: 'http://localhost/', pretendToBeVisual: true });
+const w = dom.window, d = w.document, posts = [];
+const t = Date.now() / 1000;
+let imgs = [{ name: 'live_sstv_20261214_210000.png', kind: 'sstv', t: '2026-12-14T21:00:00Z', size: 1000, mtime: t, keep: false },
+            { name: 'live_wefax_20261214_210200.png', kind: 'wefax', t: '2026-12-14T21:02:00Z', size: 1000, mtime: t, keep: false },
+            { name: 'live_sstv_20261214_210100.png', kind: 'sstv', t: '2026-12-14T21:01:00Z', size: 1000, mtime: t, keep: true }];
+const resp = o => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(o), text: () => Promise.resolve(JSON.stringify(o)), headers: { get: () => 'application/json' } });
+w.fetch = (u, o) => { const url = String(u);
+  if (o && o.method === 'POST') { posts.push([url, JSON.parse(o.body || '{}')]);
+    if (url === '/api/live/images') { imgs = imgs.filter(x => x.keep || x.kind !== 'wefax'); return resp({ ok: true, deleted: 1 }); } return resp({ ok: true }); }
+  if (url.startsWith('/api/settings')) return resp(all.settings);
+  if (url.startsWith('/api/bandplan')) return resp(all.bandplan);
+  if (url.startsWith('/api/status')) return resp({ state: 'idle', hardware: { rtlsdr: { present: true }, pmsdr: { present: false } } });
+  if (url.startsWith('/api/live/images')) return resp({ images: imgs, publish: false });
+  return resp({}); };
+w.confirm = () => true;
+w.scrollTo = () => {}; w.Element.prototype.scrollIntoView = () => {};
+w.matchMedia = q => ({ matches: false, addEventListener() {}, addListener() {} });
+w.localStorage.setItem('lang', 'de');
+w.eval(fs.readFileSync(src + '/web/i18n.js', 'utf8'));
+w.eval(fs.readFileSync(src + '/web/app.js', 'utf8'));
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+(async () => {
+  await sleep(600);
+  d.querySelector('.tabs-main [data-main="empfang"]').click(); await sleep(300);
+  const live = [...d.querySelectorAll('#subTabs button')].find(b => b.textContent.trim() === 'Live'); if (live) live.click();
+  for (let i = 0; i < 40 && d.getElementById('liveImgBulk').hidden; i++) await sleep(100);
+  const btn = d.getElementById('liveImgDelAll');
+  if (d.getElementById('liveImgBulk').hidden || btn.textContent !== 'Alle ohne ★ löschen (2)') throw new Error('Knopf ' + btn.textContent);
+  const chip = [...d.querySelectorAll('#liveImgFilter .chip')].find(c => c.textContent.includes('Wetterfax')); chip.click(); await sleep(100);
+  if (d.getElementById('liveImgDelAll').textContent !== 'Alle Wetterfax ohne ★ löschen (1)') throw new Error('Filter ' + d.getElementById('liveImgDelAll').textContent);
+  d.getElementById('liveImgDelAll').click(); await sleep(400);
+  const p = posts.find(x => x[0] === '/api/live/images');
+  if (!p || p[1].action !== 'delete_unkept' || p[1].kind !== 'wefax') throw new Error('gesendet ' + JSON.stringify(posts));
+  for (let i = 0; i < 20 && d.getElementById('liveImgDelAll').textContent !== 'Alle ohne ★ löschen (1)'; i++) await sleep(100);
+  if (d.getElementById('liveImgDelAll').textContent !== 'Alle ohne ★ löschen (1)') throw new Error('danach ' + d.getElementById('liveImgDelAll').textContent);
+  if (!d.getElementById('liveImgNote').textContent.includes('1 gelöscht')) throw new Error('Meldung ' + d.getElementById('liveImgNote').textContent);
+  console.log('ok'); process.exit(0);
+})().catch(e => { console.log('FEHLER ' + e.message); process.exit(1); });
+JS
+fi
 
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

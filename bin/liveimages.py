@@ -105,6 +105,24 @@ def delete(name):
             _save_keep([x for x in k if x != name])
 
 
+def delete_unkept(kind=None):
+    """Alle Bilder ohne ★ löschen (1.8.219) – kind: 'sstv' oder 'wefax' nur diese, sonst alle. Rückgabe: Anzahl.
+    Vorher ging das nur einzeln, jedes Mal mit Rückfrage (am Dev-Pi 28 Bilder in 2 Minuten)."""
+    keep = set(keep_list())
+    n = 0
+    for p in sorted(REPORTS.glob("live_*.png")):
+        m = NAME_RE.match(p.name)
+        if not m or p.name in keep or (kind and m.group(1) != kind):
+            continue
+        try:
+            p.unlink()
+            meta_path(p).unlink(missing_ok=True)
+            n += 1
+        except OSError:
+            pass
+    return n
+
+
 def thumb(name):
     """Vorschaubild (PNG, 240 px breit) – im RAM-Ordner zwischengespeichert, neu, wenn das Bild gewachsen ist.
     1.8.204: nur eins nach dem anderen und danach den Speicher zurückgeben – beim ersten Öffnen von „Bilder aus Live“
