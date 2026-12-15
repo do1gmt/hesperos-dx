@@ -122,6 +122,12 @@ def watch_ft8(dev, band, seg, cfg, log=print):
         audio = usb_audio_12k(i, q, dev.rate, bool(cfg.get("iq_conjugate", False)), shift, "USB")
         msgs = decode(audio, protocol, decoder)
         stamp = time.strftime("%H:%M:%S", time.gmtime(t_slot))
+        if cycle == 0:
+            try:                                              # Band abgehört – für die Bandöffnungs-Meldung (1.8.210)
+                import bandopen as BO
+                BO.observe(band["name"], t_slot)
+            except Exception:
+                pass
         if not msgs:
             log(f"   {protocol.upper()} {dial/1e6:.3f} MHz, Takt {stamp} UTC: keine Dekodierung")
             break

@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.8.210 – 2026-12-15
+
+- Watchlist: new rule *Band opening (FT8/FT4)*. It reports once when FT8/FT4 stations can be heard on a band again
+  after a quiet time – from the scan and from Live, e.g. *"10m is opening: 14 stations on FT8, farthest PY2ABC
+  9,800 km (GG66) – quiet for at least 2 h before"* (in the language of the dashboard). Choose a band or all bands
+  with FT8/FT4, from how many stations (3/5/10/20, default 5), how long the band must have been quiet before
+  (1–6 h, default 2 h) and optionally *or one station from* 1000–8000 km. Quiet only counts if the band was actually
+  listened to in both halves of that time: every FT8/FT4 slot of the scan and of Live – with or without decodes – is
+  noted per band (at most every 5 min, in RAM only). A band that was simply not scanned (scan paused, Live on another
+  band) gives no report. The next report for the band comes only after another quiet time. In *System → Log* as
+  "Watch triggered" with band, number of stations and farthest distance; by mail/push if set for the rule. The check
+  is a database query once a minute on the new stations only.
+- Self-test 261.
+
 ## 1.8.209 – 2026-12-15
 
 - Live: data signals are detected and named. In USB/LSB Live checks the last 5 s for a block of signal that is at

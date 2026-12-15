@@ -420,8 +420,12 @@ def notify_watch(rule_id, label, detail, quiet_min=30, image=None, source="scan"
     if quiet_min and _throttled(f"watch_{rule_id}", float(quiet_min)):
         return
     where = {"live": "Gehört im Live-Empfang – im Dashboard unter Stationen.",
-             "mesh": "Über den Mesh-Node – im Dashboard unter Stationen → Mesh (MeshCore)."}.get(source, "Im Dashboard unter Treffer (🔔).")
-    send_all(f"Beobachtet: {label}", f"{label}\n{detail}\n\n{where}\n", c, image=image, priority="high")
+             "mesh": "Über den Mesh-Node – im Dashboard unter Stationen → Mesh (MeshCore).",
+             "band": "Die Stationen stehen im Dashboard unter Stationen."}.get(source, "Im Dashboard unter Treffer (🔔).")
+    head = "Beobachtet"
+    if source == "band" and _is_en():                 # Bandöffnung (1.8.210) in der Sprache der Oberfläche
+        head, where = "Watch", "The stations are listed in the dashboard under Stations."
+    send_all(f"{head}: {label}", f"{label}\n{detail}\n\n{where}\n", c, image=image, priority="high")
 
 
 def notify_scan_done(run_id):

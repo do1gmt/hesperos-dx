@@ -83,6 +83,10 @@ shortwave.
   the ISS – in the log, on the hit card, by mail or as push to your phone (ntfy, Telegram). **Callsign alert:**
   callsign and distance rules also check what Live decodes (FT8, FT4, APRS …) and report at once, e.g.
   "DL1ABC · 40m 7.0760 MHz FT8 · −12 dB · JO62 312 km"; a station calling every slot is reported once per quiet time.
+  **Band opening** (since 1.8.210): reports once when FT8/FT4 stations are heard again on a band (or any band with
+  FT8/FT4) after it was quiet for 1–6 h – from 3/5/10/20 stations or one beyond a distance, e.g. "10m is opening:
+  14 stations on FT8, farthest PY2ABC 9,800 km (GG66)". Quiet only counts if the scan or Live actually listened to
+  that band in both halves of the quiet time; a band that was not scanned gives no report.
 - Map of heard stations (per callsign or per locator square, fine zoom), overview per station,
   activity overview by band and hour, optional reporting of FT8/FT4 spots to [PSK Reporter](https://pskreporter.info).
 - FT8/FT4 decodes on the network in the **WSJT-X UDP format** – for OpenHamClock, GridTracker, JTAlert & co.

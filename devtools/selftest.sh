@@ -10843,5 +10843,227 @@ for (const EN of [false, true]) {
 }
 JS
 
+echo "== 261 Beobachtung „Band geht auf“: Meldung, wenn ein Band nach einer ruhigen Zeit wieder FT8/FT4-Stationen hat (1.8.210)"
+(cd bin && timeout 120 python3 - <<'PY') && ok "Erkennung: ab 5 Stationen gemeldet (Zahl nach dem ganzen Block, weiteste Station mit Entfernung), dieselbe Öffnung nicht doppelt, nach der Ruhezeit neu; kein Alarm ohne Abhören, nach Neustart mitten in der Öffnung oder unter der Schwelle; Entfernung, eigenes Band, englisch, ausgeschaltet von vorn; Vermerk höchstens alle 5 min, aus Scan und Live auch ohne Dekodierung" || bad "Bandöffnung erkennen"
+import sqlite3, time, sys
+from datetime import datetime, timezone
+import bandopen as BO, stations as ST
+db = sqlite3.connect(":memory:")
+db.execute("CREATE TABLE peak (id INTEGER PRIMARY KEY, rf_hz REAL)"); ST.ensure_tables(db)
+iso = lambda t: datetime.fromtimestamp(t, timezone.utc).isoformat(timespec="seconds")
+n = [0]
+def heard(t, band, calls, mode="FT8"):
+    for c in calls:
+        g = c[1] if isinstance(c, tuple) else None
+        c = c[0] if isinstance(c, tuple) else c
+        n[0] += 1
+        db.execute("INSERT INTO heard (peak_id, time, call, band, freq_hz, mode, grid, snr) VALUES (?,?,?,?,?,?,?,?)",
+                   (-n[0], iso(t), c, band, 28074000, mode, g, -10))
+    db.commit()
+def obs(band, a, b, step=1800):
+    t = a
+    while t <= b:
+        BO.observe(band, t); t += step
+H = 3600
+T0 = time.time() - 10 * H
+LOC = "JN58"
+R1 = {"id": "r1", "type": "band_open", "value": "all", "min_calls": 5, "quiet_h": 2, "dx_km": 0, "enabled": True}
+W = BO.Watch()
+assert W.check(db, [R1], LOC) == [] and W.last_id == 0
+obs("10m", T0, T0 + 3 * H - 600)
+t1 = T0 + 3 * H
+heard(t1, "10m", ["DL1AAA", "DL2BBB", "F4CCC"]);            assert W.check(db, [R1], LOC) == []
+heard(t1 + 1200, "10m", ["EA8DDD", ("PY2EEE", "GG66"), ("G4FFF", "IO91")], "FT4")
+r = W.check(db, [R1], LOC)
+assert len(r) == 1 and r[0][1] == "10m" and r[0][3]["calls"] == 6, r
+assert r[0][2].startswith("10m geht auf: 6 Stationen in FT8/FT4, weiteste PY2EEE ") and r[0][2].endswith(" km (GG66) – vorher mindestens 2 h ruhig"), r[0][2]
+km = r[0][3]["farthest_km"]; assert 9000 < km < 11000 and f"{km // 1000}.{km % 1000:03d} km" in r[0][2], (km, r[0][2])
+heard(t1 + 2400, "10m", ["K1GGG", "K2HHH", "K3III", "K4JJJ", "K5KKK"]);  assert W.check(db, [R1], LOC) == []   # dieselbe Öffnung
+obs("10m", t1 + 3000, t1 + 2400 + 2.5 * H - 600)
+heard(t1 + 2400 + 2.5 * H, "10m", ["W1A", "W2B", "W3C", "W4D", "W5E"])                  # nach 2,5 h Ruhe: neue Öffnung
+r = W.check(db, [R1], LOC); assert len(r) == 1 and r[0][3]["calls"] == 5 and "weiteste" not in r[0][2], r
+heard(t1, "15m", ["A1", "A2", "A3", "A4", "A5", "A6"]);       assert W.check(db, [R1], LOC) == []     # 15 m nie abgehört
+W2 = BO.Watch(); W2.check(db, [R1], LOC)                                                  # Neustart mitten in der Öffnung
+heard(t1 + 2400 + 2.6 * H, "10m", ["X1", "X2", "X3", "X4", "X5", "X6"]); assert W2.check(db, [R1], LOC) == []
+# Entfernung, eigenes Band, englisch
+R2 = {"id": "r2", "type": "band_open", "value": "12m", "min_calls": 20, "quiet_h": 1, "dx_km": 5000, "enabled": True, "label": "DX"}
+W3 = BO.Watch(); W3.check(db, [R2], LOC)
+obs("12m", T0, T0 + 2 * H, 900); obs("10m", T0 + 5 * H, T0 + 7 * H, 900)
+heard(T0 + 2 * H + 900, "12m", ["DK1A", ("LU1BB", "GF05")])
+heard(T0 + 7 * H + 900, "10m", ["Z1", ("ZS1CC", "KF05"), "Z3"])
+r = W3.check(db, [R2], LOC, en=True)
+assert len(r) == 1 and r[0][1] == "12m" and r[0][2].startswith("12m is opening: 2 stations on FT8, farthest LU1BB ") and r[0][2].endswith(" km (GF05) – quiet for at least 1 h before"), r
+assert "," in r[0][2].split("LU1BB ")[1]                                   # 11,xxx km
+heard(T0 + 2 * H + 1000, "12m", [("LU2DD", "GF05")]); assert W3.check(db, [R2], LOC) == []
+# ausgeschaltet: von vorn
+R2off = dict(R2, enabled=False)
+assert W3.check(db, [R2off], LOC) == [] and W3.last_id is None and not W3.runs
+assert BO.rule_params({"value": "10m", "min_calls": 7, "quiet_h": 99, "dx_km": "abc"}) == {"band": "10m", "min_calls": 5, "quiet_h": 2, "dx_km": 0}
+# Vermerk: höchstens alle 5 min, alte fallen weg, Lücke/Kein Band
+BO._obs_last.clear()
+BO.observe("Live", time.time()); BO.observe("", time.time()); assert "Live" not in str(BO.observations("Live"))
+a = len(BO.observations("6m")); BO.observe("6m", time.time()); BO.observe("6m", time.time() + 60); assert len(BO.observations("6m")) == a + 1
+# Scan und Live vermerken abgehörte Takte – auch ohne Dekodierung
+import numpy as np, ft8_watch as FW, live_decode as LD
+from pathlib import Path
+BO._obs_last.clear()
+class Dev:
+    rate = 48000.0
+    def tune(self, f): pass
+    def capture_slot(self, slot): return np.zeros(48000, np.float32), np.zeros(48000, np.float32), time.time() - 20
+FW.decode = lambda *a, **k: []
+import tempfile
+dec = Path(tempfile.mkdtemp()) / "fake_ft8"; dec.write_text("")
+a = len(BO.observations("40m"))
+assert FW.watch_ft8(Dev(), {"name": "40m"}, {"mode": "ft8", "frequencies_hz": [7074000]}, {"ft8_decoder": str(dec)}, log=lambda *x: None) == []
+assert len(BO.observations("40m")) == a + 1
+e = LD.LiveDecoders(); e._decoder = dec
+b = len(BO.observations("6m")) ; BO._obs_last.clear()
+e._ft8_run(np.zeros(12000, np.float32), "ft8", time.time() - 15, 50313000)
+assert len(BO.observations("6m")) == b + 1 and "keine Dekodierung" in e.note, e.note
+e._ft8_run(np.zeros(12000, np.float32), "ft8", time.time() - 15, 145_000_000_000)  # außerhalb jedes Bands: nichts
+e.stop()
+PY
+(cd bin && timeout 120 python3 - /tmp/hsp_set261.json <<'PY') && ok "Webserver: Regel gespeichert nur mit Werten aus den Listen (Ruhezeit 0, falsches Band abgelehnt), Bänder mit FT8/FT4 zur Auswahl, Protokoll „Beobachtung ausgelöst“ mit Band und Zahl, Mail/Push je Band und Öffnung, ohne Mail nur Protokoll, Bezeichnung, englisch; Fehler nur im Protokoll; Meldetext deutsch/englisch, andere Meldungen unverändert" || bad "Bandöffnung im Webserver"
+import sqlite3, time
+from datetime import datetime, timezone
+import webapp as W, bandopen as BO, stations as ST, notify as N
+NW = N.notify_watch
+# Regeln speichern: feste Werte, Ruhezeit 0, falsches Band abgelehnt
+r = W.clean_watchlist([{"type": "band_open", "value": "10m", "min_calls": 10, "quiet_h": 3, "dx_km": 2000, "quiet_min": 30},
+                       {"type": "band_open", "value": "all", "min_calls": 7, "quiet_h": 99}, {"type": "call", "value": "dl1abc"}])
+assert r[0]["min_calls"] == 10 and r[0]["quiet_h"] == 3 and r[0]["dx_km"] == 2000 and r[0]["quiet_min"] == 0 and r[0]["value"] == "10m", r[0]
+assert r[1]["min_calls"] == 5 and r[1]["quiet_h"] == 2 and r[1]["dx_km"] == 0, r[1]
+assert "min_calls" not in r[2] and r[2]["value"] == "DL1ABC" and r[2]["quiet_min"] == 30
+for bad in ({"type": "band_open", "value": "Rundfunk"}, {"type": "band_open", "value": ""}, {"type": "band_open", "value": "10m;x"}):
+    try:
+        W.clean_watchlist([bad]); raise SystemExit("angenommen: %s" % bad)
+    except ValueError:
+        pass
+wb = W.watch_bands()
+assert wb[:3] == ["160m", "80m", "60m"] and "10m" in wb and "2m" in wb and "70cm" in wb and "11m" not in wb and "Rundfunk" not in wb and "Satelliten" not in wb, wb
+assert W.load_settings()["watch_bands"] == wb
+# Prüfung im Webserver: Protokoll und Meldung
+logs, sent = [], []
+W.APPLOG.log = lambda *a, **k: logs.append((a, k))
+W.NOTIFY = type("NF", (), {"notify_watch": staticmethod(lambda *a, **k: sent.append((a, k)))})
+db = sqlite3.connect(":memory:"); db.execute("CREATE TABLE peak (id INTEGER PRIMARY KEY, rf_hz REAL)"); ST.ensure_tables(db)
+iso = lambda t: datetime.fromtimestamp(t, timezone.utc).isoformat(timespec="seconds")
+st = {"watchlist": [{"id": "b1", "type": "band_open", "value": "all", "min_calls": 3, "quiet_h": 1, "dx_km": 0, "enabled": True, "mail": True}],
+      "my_locator": "JN58", "ui_lang": "de"}
+BO.WATCH = BO.Watch(); W.band_open_check(db, st)
+now = time.time()
+for k in range(5):
+    BO.observe("20m", now - 3600 + k * 700)
+for i, c in enumerate(("OH1A", "SM2B", "LA3C")):
+    db.execute("INSERT INTO heard (peak_id, time, call, band, freq_hz, mode, grid, snr) VALUES (?,?,?,?,?,?,?,?)",
+               (-1 - i, iso(now), c, "20m", 14074000, "FT8", None, -5))
+db.commit()
+W.band_open_check(db, st)
+assert len(logs) == 1 and logs[0][0][:3] == ("INFO", "watch", "watch_hit") and logs[0][1]["source"] == "band" and logs[0][1]["band"] == "20m" and logs[0][1]["calls"] == 3, logs
+assert logs[0][1]["rule"] == "Band geht auf: 20m" and logs[0][1]["detail"] == "20m geht auf: 3 Stationen in FT8 – vorher mindestens 1 h ruhig", logs
+assert len(sent) == 1 and sent[0][0] == ("b1_20m", "Band geht auf: 20m", logs[0][1]["detail"], 0) and sent[0][1] == {"source": "band"}, sent
+W.band_open_check(db, st); assert len(logs) == 1                             # nichts Neues
+# ohne Mail: nur Protokoll; mit Bezeichnung und englisch
+st2 = dict(st, ui_lang="en", watchlist=[dict(st["watchlist"][0], id="b2", label="Opening", mail=False)])
+BO.WATCH = BO.Watch(); W.band_open_check(db, st2)
+for k in range(5):
+    BO.observe("17m", now - 3600 + k * 700)
+for i, c in enumerate(("OH1A", "SM2B", "LA3C", "OZ4D")):
+    db.execute("INSERT INTO heard (peak_id, time, call, band, freq_hz, mode, grid, snr) VALUES (?,?,?,?,?,?,?,?)",
+               (-10 - i, iso(now), c, "17m", 18100000, "FT4", None, -5))
+db.commit()
+W.band_open_check(db, st2)
+assert len(logs) == 2 and logs[1][1]["rule"] == "Opening · 17m" and logs[1][1]["detail"].startswith("17m is opening: 4 stations on FT4") and len(sent) == 1, logs
+# Fehler landen im Protokoll, nicht im Webserver
+class Bad:
+    def check(self, *a): raise RuntimeError("kaputt")
+BO.WATCH = Bad(); W.band_open_check(db, st)
+assert logs[-1][0][:3] == ("WARN", "watch", "band_open_failed") and "kaputt" in logs[-1][1]["error"]
+# Meldetext: deutsch / englisch
+out = []
+N.cfg = lambda: {"enabled": True}; N.send_all = lambda subj, text, c, image=None, priority="default": out.append((subj, text, priority))
+N._is_en = lambda: False
+N.notify_watch("b1_20m", "Band geht auf: 20m", "20m geht auf: 3 Stationen in FT8", 0, source="band")
+assert out[-1][0] == "Beobachtet: Band geht auf: 20m" and "Die Stationen stehen im Dashboard unter Stationen." in out[-1][1] and out[-1][2] == "high", out
+N._is_en = lambda: True
+N.notify_watch("b1_20m", "Band opening: 20m", "20m is opening: 3 stations on FT8", 0, source="band")
+assert out[-1][0] == "Watch: Band opening: 20m" and "The stations are listed in the dashboard under Stations." in out[-1][1], out
+N.notify_watch("x", "DL1ABC", "d", 0, source="live")
+assert out[-1][0] == "Beobachtet: DL1ABC" and "Gehört im Live-Empfang" in out[-1][1]          # andere Meldungen wie bisher
+import json, sys
+s = W.load_settings()
+s["watchlist"] = [{"id": "w1", "type": "band_open", "value": "10m", "label": "", "enabled": True, "mail": True, "tolerance_khz": 5,
+                   "quiet_min": 0, "min_calls": 10, "quiet_h": 3, "dx_km": 2000},
+                  {"id": "w2", "type": "call", "value": "DL1ABC", "label": "", "enabled": True, "mail": False, "tolerance_khz": 5, "quiet_min": 30}]
+json.dump({"settings": s, "bandplan": {"bands": W.bandplan(), "modes": W.MODE_LABELS}}, open(sys.argv[1], "w"))
+PY
+if command -v node >/dev/null && node -e "require('jsdom')" 2>/dev/null; then
+    timeout 60 node - "$SRC" /tmp/hsp_set261.json <<'JS' | grep -q '^ok$' && ok "jsdom: Art „Band geht auf“ zeigt Band, Schwelle, Ruhezeit, Entfernung und Hinweis (Vorgaben 5 / 2 h / –), speichert die Regel richtig, Liste mit kurzem Titel ohne „Ruhe 0 min“, zurück auf andere Art; englisch" || bad "Bandöffnung im Dashboard"
+const { JSDOM } = require('jsdom');
+const fs = require('fs');
+const src = process.argv[2], all = JSON.parse(fs.readFileSync(process.argv[3], 'utf8')), set = all.settings;
+function run(lang) {
+  const html = fs.readFileSync(src + '/web/index.html', 'utf8').replace(/<script[^>]*src=[^>]*><\/script>/g, '');
+  const dom = new JSDOM(html, { runScripts: 'outside-only', url: 'http://localhost/' });
+  const w = dom.window, posts = [];
+  const resp = o => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(o), text: () => Promise.resolve(JSON.stringify(o)), headers: { get: () => 'application/json' } });
+  w.fetch = (u, o) => {
+    const url = String(u);
+    if (url.startsWith('/api/settings') && o && o.method === 'POST') {
+      const b = JSON.parse(o.body); if (b.watchlist) posts.push(b);
+      return resp({ settings: Object.assign({}, set, b) });
+    }
+    if (url.startsWith('/api/settings')) return resp(Object.assign({}, set, { ui_lang: lang }));
+    if (url.startsWith('/api/bandplan')) return resp(all.bandplan);
+    return new Promise(() => {});
+  };
+  w.scrollTo = () => {}; w.Element.prototype.scrollIntoView = () => {};
+  w.requestAnimationFrame = cb => setTimeout(cb, 0);
+  w.matchMedia = q => ({ matches: false, addEventListener() {}, addListener() {} });
+  w.localStorage.setItem('lang', lang);
+  w.eval(fs.readFileSync(src + '/web/i18n.js', 'utf8'));
+  w.eval(fs.readFileSync(src + '/web/app.js', 'utf8'));
+  return { w, d: w.document, posts };
+}
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const vis = (d, id) => !d.getElementById(id).hidden;
+(async () => {
+  let { w, d, posts } = run('de');
+  await sleep(400);
+  const opts = [...d.getElementById('wBand').options].map(o => [o.value, o.textContent]);
+  if (opts[0][0] !== 'all' || opts[0][1] !== 'alle Bänder mit FT8/FT4' || !opts.some(o => o[0] === '10m') || opts.length !== set.watch_bands.length + 1) throw new Error('Bänder ' + JSON.stringify(opts));
+  const wl = d.getElementById('watchList').textContent.replace(/\s+/g, ' ');
+  if (!wl.includes('Bandöffnung · 10m Band geht auf: 10m · ab 10 Stationen oder eine ab 2000 km · vorher 3 h ruhig · Mail/Push') || wl.includes('Ruhe 0 min') || !wl.includes('Ruhe 30 min')) throw new Error('Liste ' + wl);
+  const ty = d.getElementById('wType');
+  if (vis(d, 'wBandWrap') || !vis(d, 'wQuietWrap')) throw new Error('vorher sichtbar');
+  ty.value = 'band_open'; ty.dispatchEvent(new w.Event('change'));
+  for (const id of ['wBandWrap', 'wMinWrap', 'wQuietHWrap', 'wDxWrap', 'wBandHint']) if (!vis(d, id)) throw new Error('nicht sichtbar ' + id);
+  for (const id of ['wValWrap', 'wQuietWrap', 'wTolWrap', 'wEvWrap']) if (vis(d, id)) throw new Error('sichtbar ' + id);
+  if (d.getElementById('wMin').value !== '5' || d.getElementById('wQuietH').value !== '2' || d.getElementById('wDx').value !== '0') throw new Error('Vorgaben');
+  d.getElementById('wBand').value = '15m'; d.getElementById('wMin').value = '10'; d.getElementById('wQuietH').value = '3'; d.getElementById('wDx').value = '3000';
+  d.getElementById('wAdd').click(); await sleep(50);
+  const r = posts.length && posts[0].watchlist[posts[0].watchlist.length - 1];
+  if (!r || r.type !== 'band_open' || r.value !== '15m' || r.min_calls !== 10 || r.quiet_h !== 3 || r.dx_km !== 3000 || r.quiet_min !== 0 || !r.mail || !r.enabled || posts[0].watchlist.length !== 3) throw new Error('gespeichert ' + JSON.stringify(posts));
+  d.getElementById('wDx').value = '0'; d.getElementById('wBand').value = 'all'; d.getElementById('wAdd').click(); await sleep(50);
+  const r2 = posts[1].watchlist[posts[1].watchlist.length - 1];
+  if (r2.value !== 'all' || r2.dx_km !== 0) throw new Error('alle ' + JSON.stringify(r2));
+  if (!d.getElementById('watchList').textContent.replace(/\s+/g, ' ').includes('Bandöffnung · alle Bänder Band geht auf: alle Bänder · ab 10 Stationen · vorher 3 h ruhig')) throw new Error('alle in der Liste');
+  ty.value = 'call'; ty.dispatchEvent(new w.Event('change'));
+  if (vis(d, 'wBandWrap') || vis(d, 'wBandHint') || !vis(d, 'wQuietWrap') || !vis(d, 'wValWrap')) throw new Error('zurück');
+  ({ w, d, posts } = run('en'));
+  await sleep(400);
+  const e1 = d.getElementById('wBand').options[0].textContent, wl2 = d.getElementById('watchList').textContent.replace(/\s+/g, ' ');
+  if (e1 !== 'all bands with FT8/FT4' || !wl2.includes('Band opening · 10m Band opening: 10m · from 10 stations or one from 2000 km · quiet 3 h before')) throw new Error('EN ' + e1 + ' | ' + wl2);
+  const lab = id => d.getElementById(id).querySelector('span').textContent;
+  if (lab('wMinWrap') !== 'from stations' || lab('wQuietHWrap') !== 'quiet before (h)' || lab('wDxWrap') !== 'or one station from (km)') throw new Error('EN Felder');
+  if (![...d.getElementById('wType').options].some(o => o.textContent === 'Band opening (FT8/FT4)')) throw new Error('EN Art');
+  if (!d.getElementById('wBandHint').textContent.startsWith('Reports once per opening')) throw new Error('EN Hinweis ' + d.getElementById('wBandHint').textContent);
+  console.log('ok'); process.exit(0);
+})().catch(e => { console.log('fail ' + e.message); process.exit(1); });
+JS
+fi
+rm -f /tmp/hsp_set261.json
+
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

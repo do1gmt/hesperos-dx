@@ -1002,6 +1002,11 @@ class LiveDecoders:
             self.note = f"{proto.upper()}-Dekoder: {e}"
             return
         stamp = time.strftime("%H:%M:%S", time.gmtime(T))
+        try:                                                          # Band abgehört – Bandöffnungs-Meldung (1.8.210)
+            import bandopen as BO
+            BO.observe(band_of(dial), T)
+        except Exception:
+            pass
         for m in sorted(msgs, key=lambda m: -m["snr"]):
             self._add(proto.upper(), m["text"], snr=round(m["snr"]), audio_hz=m["audio_hz"], slot=stamp,
                       rf_hz=dial + m["audio_hz"])

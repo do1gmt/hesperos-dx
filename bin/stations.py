@@ -17,6 +17,7 @@ Beobachtungsliste (config/web_settings.json → watchlist)
     call   Rufzeichen gehört (value, * als Platzhalter, z. B. DL1ABC oder DL*)
     event  iss_sstv | sstv | aprs_iss | satellite
     dx     Station weiter als value km entfernt (FT8/APRS mit Locator)
+    band_open  Band geht auf: nach einer ruhigen Zeit wieder FT8/FT4-Stationen (bin/bandopen.py, 1.8.210)
   Jeder Treffer einer Regel steht im Protokoll (watch_hit), auf der Trefferkarte (🔔) und – wenn
   Mail eingerichtet und bei der Regel erlaubt – als Mail (höchstens eine je Regel und quiet_min).
 """

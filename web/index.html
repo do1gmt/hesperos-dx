@@ -1117,14 +1117,19 @@ window.addEventListener('load', function () { setTimeout(function () { try { ses
         <div id="watchList"></div>
         <div class="filter-grid watch-add">
           <label class="field"><span>Art</span><select id="wType">
-            <option value="freq">Frequenz (MHz)</option><option value="call">Rufzeichen</option><option value="dx">Entfernung ab (km)</option><option value="event">Ereignis</option><option value="traffic">Verkehrsmeldung (Straße/Ort)</option><option value="mesh_node">Mesh-Node (Name)</option><option value="mesh_text">Mesh-Stichwort</option>
+            <option value="freq">Frequenz (MHz)</option><option value="call">Rufzeichen</option><option value="dx">Entfernung ab (km)</option><option value="event">Ereignis</option><option value="traffic">Verkehrsmeldung (Straße/Ort)</option><option value="mesh_node">Mesh-Node (Name)</option><option value="mesh_text">Mesh-Stichwort</option><option value="band_open">Band geht auf (FT8/FT4)</option>
           </select></label>
           <label class="field" id="wValWrap"><span>Wert</span><input id="wValue" type="text" placeholder="439.400" autocomplete="off"></label>
           <label class="field" id="wEvWrap" hidden><span>Ereignis</span><select id="wEvent"></select></label>
+          <label class="field" id="wBandWrap" hidden><span>Band</span><select id="wBand"></select></label>
+          <label class="field" id="wMinWrap" hidden><span>ab Stationen</span><select id="wMin"><option>3</option><option selected>5</option><option>10</option><option>20</option></select></label>
+          <label class="field" id="wQuietHWrap" hidden><span>vorher ruhig (h)</span><select id="wQuietH"><option>1</option><option selected>2</option><option>3</option><option>4</option><option>6</option></select></label>
+          <label class="field" id="wDxWrap" hidden><span>oder eine Station ab (km)</span><select id="wDx"><option value="0">–</option><option>1000</option><option>2000</option><option>3000</option><option>5000</option><option>8000</option></select></label>
           <label class="field"><span>Bezeichnung</span><input id="wLabel" type="text" placeholder="z. B. Relais DB0XYZ" maxlength="60" autocomplete="off"></label>
           <label class="field" id="wTolWrap"><span>Toleranz (kHz)</span><input id="wTol" type="number" value="5" min="0.5" max="100" step="0.5"></label>
-          <label class="field"><span>Ruhezeit (min)</span><input id="wQuiet" type="number" value="30" min="0" max="1440" step="5"></label>
+          <label class="field" id="wQuietWrap"><span>Ruhezeit (min)</span><input id="wQuiet" type="number" value="30" min="0" max="1440" step="5"></label>
         </div>
+        <p class="hint" id="wBandHint" hidden>Meldet einmal je Öffnung, wenn auf einem Band nach der ruhigen Zeit wieder FT8/FT4-Stationen zu hören sind – aus dem Scan und aus Live. Ruhig zählt nur, wenn das Band in dieser Zeit auch abgehört wurde (Scan oder Live); die nächste Meldung für das Band kommt erst nach einer weiteren ruhigen Zeit.</p>
         <label class="check"><input type="checkbox" id="wMail" checked> per Mail/Push melden</label>
         <div class="actions"><button type="button" class="btn btn-primary" id="wAdd">Hinzufügen</button></div>
         <div class="save-note" id="watchNote" aria-live="polite"></div>

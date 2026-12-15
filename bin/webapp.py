@@ -380,6 +380,7 @@ def load_settings():
         "own_modes": __import__("bandplan").OWN_MODES,
         "schedules": data.get("schedules") or [],
         "watch_events": ST.EVENTS,
+        "watch_bands": watch_bands(),                                     # Bänder mit FT8/FT4 (Bandöffnung, 1.8.210)
         "pi_time": time.strftime("%H:%M", time.localtime()), "pi_tz": time.strftime("%Z"),
         "time_mode": __import__("timefmt").mode(data), "pi_tzname": __import__("timefmt").tzname(),
         "schedule_active": _active_schedule_info(data),
@@ -1465,7 +1466,7 @@ def clean_watchlist(items):
     for it in items if isinstance(items, list) else []:
         typ = str(it.get("type", ""))
         val = str(it.get("value", "")).strip()
-        if typ not in ("freq", "call", "event", "dx", "traffic", "mesh_node", "mesh_text") or not val:
+        if typ not in ("freq", "call", "event", "dx", "traffic", "mesh_node", "mesh_text", "band_open") or not val:
             raise ValueError("Beobachtung: Typ und Wert angeben")
         if typ == "freq":
             try:
@@ -1489,12 +1490,18 @@ def clean_watchlist(items):
             raise ValueError("Mesh-Node: Name angeben (* als Platzhalter, höchstens 32 Zeichen)")
         if typ == "mesh_text" and not 1 < len(val) <= 60:
             raise ValueError("Mesh-Stichwort: 2 bis 60 Zeichen")
+        if typ == "band_open" and not __import__("re").fullmatch(r"all|[0-9]{1,3}c?m", val):
+            raise ValueError("Bandöffnung: Band wählen")
         out.append({"id": str(it.get("id") or secrets.token_hex(4)), "type": typ,
                     "value": val.upper() if typ == "call" else val,
                     "label": str(it.get("label") or "").strip()[:60],
                     "enabled": bool(it.get("enabled", True)), "mail": bool(it.get("mail", True)),
                     "tolerance_khz": max(0.5, min(100.0, float(it.get("tolerance_khz") or 5))),
                     "quiet_min": max(0, min(1440, int(30 if it.get("quiet_min") in (None, "") else it.get("quiet_min"))))})   # 0 = jedes Mal
+        if typ == "band_open":                       # Bandöffnung (1.8.210): nur Werte aus den festen Listen
+            import bandopen as BO
+            p = BO.rule_params(it)
+            out[-1].update(min_calls=p["min_calls"], quiet_h=p["quiet_h"], dx_km=p["dx_km"], quiet_min=0)
     return out
 
 
@@ -2214,6 +2221,32 @@ def stations_adif(days=30, q="", band=""):
 _live_tmc_seen = set()
 
 
+def watch_bands():
+    """Bänder mit FT8/FT4-Frequenzen im Bandplan – Auswahl für die Regel „Band geht auf“."""
+    try:
+        return [str(b["name"]) for b in scanner_config().get("ranges", [])
+                if any(sg.get("mode") in ("ft8", "ft4") and sg.get("frequencies_hz") for sg in b.get("segments", []))
+                and not b.get("satellite")]
+    except Exception:
+        return []
+
+
+def band_open_check(db, st):
+    """Bandöffnung (1.8.210, bin/bandopen.py): neue FT8/FT4-Stationen aus Scan und Live gegen die Regeln „Band geht
+    auf“ prüfen – einmal je Öffnung ins Protokoll und, wenn bei der Regel erlaubt, per Mail/Push."""
+    try:
+        import bandopen as BO
+        en = st.get("ui_lang") == "en"
+        for rule, band, detail, info in BO.WATCH.check(db, st.get("watchlist"), st.get("my_locator", ""), en):
+            label = f"{rule['label']} · {band}" if rule.get("label") else (f"Band opening: {band}" if en else f"Band geht auf: {band}")
+            APPLOG.log("INFO", "watch", "watch_hit", rule=label, detail=detail, source="band", band=band,
+                       calls=info["calls"], farthest_km=info.get("farthest_km"), mode=info.get("modes"))
+            if rule.get("mail", True):
+                NOTIFY.notify_watch(f"{rule['id']}_{band}", label, detail, 0, source="band")
+    except Exception as e:
+        APPLOG.log("WARN", "watch", "band_open_failed", error=f"{type(e).__name__}: {e}")
+
+
 def live_traffic_check(st):
     """Verkehrsregeln der Beobachtungsliste auch gegen die TMC-Meldungen des Live-Empfangs prüfen."""
     rules = [r for r in st.get("watchlist") or [] if r.get("type") == "traffic" and r.get("enabled", True)]
@@ -2290,6 +2323,7 @@ def watch_and_stations_cycle():
                     APPLOG.log("INFO", "watch", "watch_hit", rule=label, detail=detail, peak_id=p["id"])
                     if rule.get("mail", True):
                         NOTIFY.notify_watch(rule["id"], label, detail, int(rule.get("quiet_min", 30)), image=p.get("image"))
+        band_open_check(db, st)
         live_traffic_check(st)
         if st.get("pskreporter") and st.get("my_call") and st.get("my_locator"):
             try:
