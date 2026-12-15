@@ -48,6 +48,12 @@ UTILITY = [
 REPORTS = BASE / "reports"
 DB = BASE / "data" / "scanner.db"
 REC_MAX_S = 600
+# Datensignale (1.8.209): bei USB/LSB alle 5 s die letzten 5 s prüfen (datasig.py); gemeldet nach zwei Treffern in
+# Folge, weg nach zwei Fehlschlägen; dasselbe Signal (±200 Hz, Breite ±35 %) innerhalb von 10 min nur einmal.
+# DATA_RECENT überlebt eine Live-Sitzung – daraus zeigt die Übersicht „Jetzt“ die letzten 3 h.
+DATA_LEN_S, DATA_SAME_S = 5.0, 600.0
+DATA_SKIP = ("ft8", "ft4", "wefax", "rtty")      # diese Dekoder werten das Signal selbst aus
+DATA_RECENT = collections.deque(maxlen=30)
 
 
 def _segment_mode(freq_hz):
@@ -343,6 +349,8 @@ class LiveDecoders:
         self._sstv_last = 0.0
         self._sstv_img = None                                     # (Bildanfang im Ton, Datei, Ereignis-seq, Zeit)
         self._sstv = None                                         # fortlaufender SSTV-Dekoder (1.8.199)
+        self.data = None                                          # gerade erkanntes Datensignal (1.8.209)
+        self._ds = {"buf": [], "n": 0, "key": None, "hits": 0, "miss": 0, "last": None, "acc": None, "cur": None, "ev": None}
         self.recordings = []
         threading.Thread(target=self._worker, daemon=True).start()
 
@@ -382,7 +390,7 @@ class LiveDecoders:
     def status(self, since=0):
         with self.lock:
             ev = [e for e in self.events if e["seq"] > since][:60]
-        return {"kind": self.kind, "active": self.active, "note": self.note, "seq": self.seq, "events": ev,
+        return {"kind": self.kind, "active": self.active, "note": self.note, "seq": self.seq, "events": ev, "data": self.data,
                 "recording": bool(self.rec), "rec_s": round(time.time() - self.rec[2]) if self.rec else 0,
                 "recordings": self.recordings[-5:]}
 
@@ -440,6 +448,10 @@ class LiveDecoders:
                         self.record(False)
                 except Exception:
                     self.record(False)
+            if self.mode in ("usb", "lsb"):                        # Datensignale erkennen (1.8.209)
+                self._data_feed(t, pcm)
+            elif self._ds["n"] or self.data:
+                self._data_reset()
             want = self.kind if self.kind != "auto" else self._auto()
             if want in (None, "off"):
                 want = None
@@ -454,6 +466,93 @@ class LiveDecoders:
                 self._ft8_feed(t, x)
             else:
                 self._block_feed(t, x)
+
+    # ---------------- Datensignale (1.8.209)
+    def _data_reset(self):
+        d = self._ds
+        d.update(buf=[], n=0, hits=0, miss=0, last=None, acc=None, cur=None, ev=None)
+        self.data = None
+
+    def _data_feed(self, t, pcm):
+        d = self._ds
+        key = (self.freq_hz, self.mode)
+        if d["key"] != key:                                      # neu abgestimmt: von vorn
+            self._data_reset()
+            d["key"] = key
+        x = np.frombuffer(pcm, dtype="<i2").astype(np.float32) / 32768.0
+        d["buf"].append(x)
+        d["n"] += len(x)
+        if d["n"] < RATE * DATA_LEN_S:
+            return
+        a = np.concatenate(d["buf"])
+        d["buf"], d["n"] = [], 0
+        if self.active in DATA_SKIP or (self._sstv is not None and getattr(self._sstv, "img", None)):
+            return self._data_miss()                             # Dekoder dafür läuft / SSTV-Bild kommt gerade
+        try:
+            import datasig
+            res = datasig.analyze(a, RATE)
+        except Exception:
+            res = None
+        if not res:
+            return self._data_miss()
+        mid = (res["lo_hz"] + res["hi_hz"]) / 2
+        same = d["last"] is not None and abs(mid - (d["last"]["lo_hz"] + d["last"]["hi_hz"]) / 2) <= 150
+        d["hits"] = d["hits"] + 1 if same or d["hits"] == 0 else 1
+        d["miss"] = 0
+        d["last"] = res
+        if res["kind"] == "multi":                               # Trägerabstand: Spektren aufsummieren
+            P = datasig.fine_spectrum(a, RATE)
+            d["acc"] = P if (d["acc"] is None or not same or P is None) else d["acc"] + P
+        if d["hits"] < 2:
+            return
+        lo, hi, rf_mid = datasig.rf_range(res, self.freq_hz, self.mode)
+        rast = datasig.raster(d["acc"], RATE, res["lo_hz"], res["hi_hz"]) if res["kind"] == "multi" and d["acc"] is not None else None
+        prev = d["cur"]
+        cur = {"lo_hz": res["lo_hz"], "hi_hz": res["hi_hz"], "width_hz": res["width_hz"], "snr_db": res["snr_db"],
+               "kind": res["kind"], "raster_hz": rast or (prev or {}).get("raster_hz"), "rf_lo": lo, "rf_hi": hi,
+               "rf_mid": rf_mid, "since": (prev or {}).get("since", t), "t": t}
+        d["cur"] = self.data = cur
+        self._data_announce(cur, t)
+
+    def _data_miss(self):
+        d = self._ds
+        d["hits"] = 0
+        d["miss"] += 1
+        if d["miss"] >= 2:
+            d.update(last=None, acc=None, cur=None, ev=None)
+            self.data = None
+
+    def _data_announce(self, cur, t):
+        """Einmal je Signal: Ereignis (Live, Übersicht „Dekodierungen“), Protokoll, Eintrag für „Jetzt“."""
+        d = self._ds
+        for r in DATA_RECENT:
+            if abs(r["rf_mid"] - cur["rf_mid"]) <= 200 and t - r["t_last"] <= DATA_SAME_S \
+                    and abs(r["width_hz"] - cur["width_hz"]) <= 0.35 * max(r["width_hz"], cur["width_hz"]):
+                r.update(t_last=t, snr_db=max(r["snr_db"], cur["snr_db"]), raster_hz=cur["raster_hz"] or r["raster_hz"])
+                if d["ev"] is not None and cur["raster_hz"] and not d["ev"]["data"].get("raster_hz"):
+                    d["ev"]["data"]["raster_hz"] = cur["raster_hz"]       # Trägerabstand kam später sicher dazu
+                return
+        try:
+            b = band_of(self.freq_hz) if self.freq_hz else None
+        except Exception:
+            b = None
+        info = {k: cur[k] for k in ("width_hz", "kind", "raster_hz", "rf_lo", "rf_hi", "snr_db")}
+        DATA_RECENT.appendleft(dict(info, rf_mid=cur["rf_mid"], t_first=t, t_last=t, band=None if b == "Live" else b,
+                                    freq_hz=self.freq_hz, mode=self.mode))
+        w = f"{cur['width_hz'] / 1000:.1f}".replace(".", ",")
+        what = ("ein Ton zur Zeit (FSK/MFSK)" if cur["kind"] == "fsk"
+                else "mehrere Träger" + (f" im {cur['raster_hz']:g}-Hz-Raster".replace(".", ",") if cur["raster_hz"] else ""))
+        self._add("Daten", f"Datensignal, ca. {w} kHz breit, {what}",
+                  detail=f"{cur['rf_lo'] / 1e6:.4f}–{cur['rf_hi'] / 1e6:.4f} MHz · kein Dekoder in Hesperos".replace(".", ","),
+                  snr=round(cur["snr_db"]), audio_hz=round((cur["lo_hz"] + cur["hi_hz"]) / 2), data=dict(info))
+        with self.lock:
+            d["ev"] = self.events[0] if self.events else None
+        try:
+            from applog import log
+            log("INFO", "live", "live_data_signal", freq_mhz=round(cur["rf_mid"] / 1e6, 4), width_hz=cur["width_hz"],
+                raster_hz=cur["raster_hz"], kind=cur["kind"], snr_db=cur["snr_db"], mode=self.mode)
+        except Exception:
+            pass
 
     def _auto(self):
         """Automatische Wahl – nur neu bestimmen, wenn Frequenz oder Betriebsart sich ändern (bzw. alle 30 s).

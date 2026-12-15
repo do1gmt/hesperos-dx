@@ -33,7 +33,7 @@
     'Einstellungen': 'Settings', 'Live': 'Live', 'Scan': 'Scan',
     // Treffer
     'gespeicherte Treffer': 'stored hits', 'neu im letzten Lauf': 'new in last run', 'Treffer letzter Scan': 'hits last scan',
-    'verworfen': 'rejected', 'Betriebsart': 'Mode', 'Alle': 'All', 'Sortierung': 'Sort', 'Neu → alt': 'New → old',
+    'verworfen': 'rejected', 'Betriebsart': 'Mode', 'Live: Datensignal erkannt': 'Live: data signal detected', 'Breite (Hz)': 'Width (Hz)', 'Trägerabstand (Hz)': 'Carrier spacing (Hz)', 'Abstand zum Rauschen (dB)': 'Above noise (dB)', 'Alle': 'All', 'Sortierung': 'Sort', 'Neu → alt': 'New → old',
     'Alt → neu': 'Old → new', 'Frequenz': 'Frequency', 'Stärkstes Signal': 'Strongest signal', 'Bester Ton zuerst': 'Best audio first',
     'Suche (MHz oder Notiz)': 'Search (MHz or note)', '7.14 oder DL1…': '7.14 or DL1…', 'nur mit Ton': 'audio only', 'nur ★': '★ only',
     'Keine Treffer für diese Auswahl.': 'No hits for this selection.', '🔊 Ton': '🔊 audio', 'nur Träger': 'carrier only', 'neu': 'new',

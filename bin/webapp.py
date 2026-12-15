@@ -3433,9 +3433,22 @@ def _ov_live_hits(recent):
     return [{"live": True, "time": r[3], "band": r[0], "rf_hz": r[2], "mode": (r[1] or "").lower(), "calls": r[4]} for r in rows]
 
 
+def _ov_live_data(recent):
+    """Datensignale aus Live der letzten 3 h für „Jetzt“ (1.8.209) – je Signal eine Zeile (Breite, Art, Raster)."""
+    try:
+        import live_decode as LDK
+        lim = _iso_key(recent)
+        rows = [r for r in list(LDK.DATA_RECENT) if r.get("t_last", 0) >= lim]
+    except Exception:
+        return []
+    return [{"live": True, "data": True, "time": datetime.fromtimestamp(r["t_last"], timezone.utc).isoformat(timespec="seconds"),
+             "band": r.get("band"), "rf_hz": r["rf_mid"], "mode": "", "width_hz": r["width_hz"], "kind": r["kind"],
+             "raster_hz": r.get("raster_hz")} for r in rows]
+
+
 def _ov_merge_live(hits, recent):
-    """Scan-Treffer und Live-Zeilen nach Zeit gemischt, die neuesten 5."""
-    return sorted(list(hits) + _ov_live_hits(recent), key=lambda h: _iso_key(h.get("time")), reverse=True)[:5]
+    """Scan-Treffer und Live-Zeilen (Dekodierungen, seit 1.8.209 auch Datensignale) nach Zeit gemischt, die neuesten 5."""
+    return sorted(list(hits) + _ov_live_hits(recent) + _ov_live_data(recent), key=lambda h: _iso_key(h.get("time")), reverse=True)[:5]
 
 
 def _iso_key(t):

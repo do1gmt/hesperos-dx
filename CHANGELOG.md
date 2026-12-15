@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.8.209 – 2026-12-15
+
+- Live: data signals are detected and named. In USB/LSB Live checks the last 5 s for a block of signal that is at
+  least 300 Hz wide, has a flat top and steep edges and stays on (fading allowed) – the typical shape of digital
+  modes such as VARA, FreeDATA or digital SSTV, for which Hesperos has no decoder. After two such windows a line
+  appears under the waterfall, e.g. *Data signal: about 1.2 kHz wide, several carriers, 75 Hz apart ·
+  21.3402–21.3415 MHz · 12 dB above the noise – Hesperos has no decoder for it*; it goes away after two windows
+  without it. Signals with one tone at a time are named *FSK/MFSK*. Each signal gets one entry in the decoder list
+  and in *System → Log* ("Live: data signal detected", with width, carrier spacing, distance to the noise and mode);
+  the same signal (±200 Hz, similar width) is reported again only after 10 minutes. The overview shows it under
+  *Now* and *Decodes* as well. Not checked while FT8/FT4, RTTY or weather fax decode in Live, while an SSTV picture
+  is coming in, and in FM/AM. Limits: signals wider than about 2.3 kHz do not fit into the passband and are not
+  reported; one-tone signals lying entirely within 1.35–2.45 kHz are treated as analogue picture (SSTV, fax) and
+  not reported; the mode itself is not identified.
+- Self-test 260.
+
 ## 1.8.208 – 2026-12-15
 
 - Phone: the sub-tabs (e.g. *System → State / Devices & network / Maintenance / Log*) slid half under the top bar after

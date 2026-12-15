@@ -10681,5 +10681,167 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 JS
 fi
 
+
+echo "== 260 Live: Datensignale erkennen und benennen – Live-Zeile, Protokoll, Übersicht „Jetzt“ und „Dekodierungen“ (1.8.209)"
+(cd bin && timeout 300 python3 - "$SRC" <<'PY') && ok "Erkennung: Mehrträger 1,2 kHz (75-Hz-Raster, mit Fading), breit 2,2 kHz (47 Hz), MFSK (ein Ton zur Zeit) erkannt, Breite und Raster stimmen; nicht gemeldet: Sprache, Träger, RTTY, FT8-Gedränge, Rauschen, analoges SSTV (PD 90, Robot 36, MP73-N), Wetterfax; Raster aus aufsummierten Spektren" || bad "Datensignale erkennen"
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(sys.argv[1]) / "devtools"))
+import numpy as np
+from scipy.signal import butter, sosfilt
+import datasig as D, pd_sstv as P, narrow_sstv as NS
+from PIL import Image
+from pysstv.color import Robot36
+R = 24000
+rng = np.random.default_rng(5)
+bp = lambda x: sosfilt(butter(6, [250, 2950], 'bandpass', fs=R, output='sos'), x)
+noise = lambda sec: bp(rng.normal(0, 1, int(sec * R)))
+def multi(sec, fc=800, nc=16, sp=75.0, baud=50.0):
+    t = np.arange(int(sec * R)) / R; n = len(t); sym = int(R / baud); x = np.zeros(n)
+    for c in range(nc):
+        ph = np.repeat(rng.integers(0, 4, n // sym + 2) * np.pi / 2, sym)[:n]
+        x += np.cos(2 * np.pi * (fc + (c - (nc - 1) / 2) * sp) * t + ph)
+    return x
+def tones(sec, f0, nt, sp, baud):
+    n = int(sec * R); sym = int(R / baud); f = np.repeat(f0 + rng.integers(0, nt, n // sym + 2) * sp, sym)[:n]
+    return np.cos(2 * np.pi * np.cumsum(f) / R)
+def speech(sec):
+    t = np.arange(int(sec * R)) / R; ph = 2 * np.pi * np.cumsum(120 + 30 * np.sin(2 * np.pi * 0.7 * t)) / R
+    x = sum((1 / h) * np.cos(h * ph) * (1 + 2 * np.exp(-((h * 120 - 500) / 200) ** 2) + np.exp(-((h * 120 - 1500) / 300) ** 2)) for h in range(1, 25))
+    return bp(x * (0.5 + 0.5 * np.sin(2 * np.pi * 4.3 * t)) ** 2 * ((t % 2.3) < 1.7))
+def ft8(sec):
+    return sum(rng.uniform(0.2, 1) * tones(sec, rng.uniform(250, 2800), 8, 6.25, 6.25) for _ in range(20))
+def mix(sig, snr, fade=False):
+    s = sig / np.std(sig); nn = noise(len(sig) / R); nn /= np.std(nn)
+    g = 10 ** ((7 * np.sin(2 * np.pi * 0.08 * np.arange(len(s)) / R)) / 20) if fade else 1.0
+    x = s * 10 ** (snr / 20) * 0.5 * g + nn
+    return (x / np.abs(x).max() * 0.7).astype(np.float32)
+win = lambda x: [D.analyze(x[i:i + 5 * R], R) for i in range(0, len(x) - 5 * R + 1, 5 * R)]
+# erkannt
+for snr in (12, 20, 30):
+    r = win(mix(multi(30), snr, fade=True)); h = [x for x in r if x]
+    assert len(h) == 6 and all(x["kind"] == "multi" and 150 <= x["lo_hz"] <= 300 and 1350 <= x["hi_hz"] <= 1550 for x in h), (snr, r)
+    assert sum(1 for x in h if x["raster_hz"] and abs(x["raster_hz"] - 75) <= 1.5) >= 4, [x["raster_hz"] for x in h]   # aus 5 s: ±1 Hz
+for snr in (12, 20):
+    h = [x for x in win(mix(multi(30, fc=1550, nc=46, sp=46.875, baud=37.5), snr)) if x]
+    assert len(h) == 6 and all(x["kind"] == "multi" and 400 <= x["lo_hz"] <= 520 and 2580 <= x["hi_hz"] <= 2700 for x in h), h
+    h = [x for x in win(mix(tones(30, 1000, 32, 31.25, 31.25), snr)) if x]
+    assert len(h) == 6 and all(x["kind"] == "fsk" and x["raster_hz"] is None and 900 <= x["lo_hz"] <= 1050 for x in h), h
+# Raster: aufsummiert sicher
+sig = mix(multi(40), 10, fade=True); acc = None
+for i in range(0, len(sig) - 5 * R + 1, 5 * R):
+    P_ = D.fine_spectrum(sig[i:i + 5 * R], R); acc = P_ if acc is None else acc + P_
+assert D.raster(acc, R, 250, 1400) == 75.0, D.raster(acc, R, 250, 1400)
+# nicht gemeldet
+def py(cls):
+    im = Image.new("RGB", (320, 240), (90, 140, 200))
+    for x in range(0, 320, 40):
+        im.paste((250, 240, 30), (x, 0, x + 20, 240))
+    return np.array(list(cls(im, R, 16).gen_samples()), np.float32) / 32767
+n = 60 * R; t = np.arange(n) / R; img = (np.sin(2 * np.pi * 7 * ((t * 2) % 1.0)) > 0.6) | (rng.random(n) < 0.02)
+neg = {"Sprache": speech(30), "Träger": np.cos(2 * np.pi * 1000 * np.arange(30 * R) / R), "RTTY": tones(30, 2125, 2, 170, 45.45),
+       "FT8": ft8(30), "Rauschen": noise(30), "PD 90": P.encode("PD 90", lead_s=1, tail_s=1, seed=2)[0],
+       "Robot 36": py(Robot36), "MP73-N": NS.encode("MP73-N", offset=0, noise=0.0)[0], "Wetterfax": np.cos(2 * np.pi * np.cumsum(1500 + 800 * (~img)) / R)}
+for name, s in neg.items():
+    s = s[:len(s) // (5 * R) * 5 * R]
+    for snr in (12, 30):
+        h = [x for x in win(mix(s, snr)) if x]
+        assert not h, (name, snr, h)
+assert D.analyze(np.zeros(10 * R, np.float32), R) is None and D.analyze(np.zeros(R, np.float32), R) is None
+assert D.rf_range({"lo_hz": 200, "hi_hz": 1400}, 21_340_000, "usb") == (21_340_200, 21_341_400, 21_340_800)
+assert D.rf_range({"lo_hz": 200, "hi_hz": 1400}, 7_100_000, "lsb") == (7_098_600, 7_099_800, 7_099_200)
+PY
+(cd bin && timeout 300 python3 - <<'PY') && ok "Live: nach zwei Treffern gemeldet (Zeile, ein Ereignis „Daten“ mit Breite/Raster/Frequenzen, ein Protokolleintrag, Eintrag für „Jetzt“), dasselbe Signal nicht doppelt; weg nach zwei Fehlschlägen; neu abgestimmt von vorn; nicht bei FM, nicht während FT8/RTTY/Wetterfax, nicht während eines SSTV-Bildes; Übersicht „Jetzt“ mit Datensignalen der letzten 3 h" || bad "Datensignale in Live"
+import time
+import numpy as np
+from scipy.signal import butter, sosfilt
+import applog, live_decode as LD
+R = 24000
+rng = np.random.default_rng(9)
+logs = []
+applog.log = lambda *a, **k: logs.append((a[2], k))
+def sig(sec, data=True):
+    t = np.arange(int(sec * R)) / R; n = len(t); x = np.zeros(n)
+    if data:
+        for c in range(16):
+            x += np.cos(2 * np.pi * (800 + (c - 7.5) * 75) * t + np.repeat(rng.integers(0, 4, n // 480 + 2) * np.pi / 2, 480)[:n])
+        x = x / np.std(x) * 1.6
+    x += sosfilt(butter(6, [250, 2950], 'bandpass', fs=R, output='sos'), rng.normal(0, 1, n))
+    return (np.clip(x / np.abs(x).max() * 0.7, -1, 1) * 32767).astype('<i2')
+def feed(d, pcm, f, mode):
+    for i in range(0, len(pcm), 2400):
+        while d.q.qsize() > 80:
+            time.sleep(0.005)
+        d.feed(pcm[i:i + 2400].tobytes(), f, mode)
+    for _ in range(400):
+        if d.q.empty():
+            break
+        time.sleep(0.01)
+    time.sleep(0.3)
+LD.DATA_RECENT.clear()
+d = LD.LiveDecoders(); d.set_kind("off")
+feed(d, sig(4), 21_340_000, "usb")
+assert d.status()["data"] is None                                      # noch kein Stück fertig
+feed(d, sig(8), 21_340_000, "usb")
+st = d.status(); ds = st["data"]
+assert ds and ds["kind"] == "multi" and 1000 <= ds["width_hz"] <= 1400 and 21_340_150 <= ds["rf_lo"] <= 21_340_300, ds
+ev = [e for e in st["events"] if e["type"] == "Daten"]
+assert len(ev) == 1 and ev[0]["data"]["width_hz"] == ds["width_hz"] and ev[0]["text"].startswith("Datensignal, ca. 1,") and "kein Dekoder in Hesperos" in ev[0]["detail"], ev
+assert [k for k, _ in logs].count("live_data_signal") == 1 and logs[-1][1]["freq_mhz"] > 21.34, logs
+assert len(LD.DATA_RECENT) == 1 and LD.DATA_RECENT[0]["rf_mid"] == ds["rf_mid"]
+feed(d, sig(20), 21_340_000, "usb")                                      # dasselbe Signal: kein neues Ereignis
+st = d.status()
+assert len([e for e in st["events"] if e["type"] == "Daten"]) == 1 and len(LD.DATA_RECENT) == 1 and st["data"]["raster_hz"] == 75.0, st["data"]
+feed(d, sig(11, data=False), 21_340_000, "usb")                          # weg nach zwei Fehlschlägen
+assert d.status()["data"] is None
+feed(d, sig(16), 21_340_000, "usb"); assert d.status()["data"]           # wieder da: innerhalb von 10 min nicht neu gemeldet
+assert len([e for e in d.status()["events"] if e["type"] == "Daten"]) == 1
+feed(d, sig(3), 14_100_000, "usb"); assert d.status()["data"] is None     # neu abgestimmt: von vorn
+feed(d, sig(11), 145_500_000, "nfm"); assert d.status()["data"] is None   # FM: keine Prüfung
+for act in ("ft8", "rtty", "wefax"):                                      # diese Dekoder werten selbst aus
+    e = LD.LiveDecoders(); e.active, e.freq_hz, e.mode = act, 7_000_000, "usb"   # direkt, ohne den Dekoder zu starten
+    pcm = sig(11)
+    for i in range(0, len(pcm), 2400):
+        e._data_feed(i / R, pcm[i:i + 2400].tobytes())
+    assert e.data is None and e._ds["hits"] == 0, act; e.stop()
+e = LD.LiveDecoders(); e.set_kind("off")
+class Img: img = {"mode": "PD 90"}
+e._sstv = Img()
+feed(e, sig(11), 21_340_000, "lsb"); assert e.status()["data"] is None    # SSTV-Bild kommt gerade
+e._sstv = None; feed(e, sig(16), 21_340_000, "lsb")
+assert e.status()["data"] and e.status()["data"]["rf_hi"] <= 21_339_850  # LSB: unter der Anzeige
+d.stop(); e.stop()
+# Übersicht „Jetzt“
+import webapp as W
+from datetime import datetime, timedelta, timezone
+recent = (datetime.now(timezone.utc) - timedelta(hours=3)).isoformat(timespec="seconds")
+LD.DATA_RECENT.append(dict(LD.DATA_RECENT[0], rf_mid=7_100_000, t_last=time.time() - 4 * 3600))   # zu alt
+rows = W._ov_live_data(recent)
+assert len(rows) == 2 and all(r["live"] and r["data"] and r["mode"] == "" and r["width_hz"] for r in rows), rows
+assert {r["rf_hz"] for r in rows} == {x["rf_mid"] for x in list(LD.DATA_RECENT)[:2]}
+m = W._ov_merge_live([], recent)
+assert sum(1 for r in m if r.get("data")) == 2
+PY
+(node - "$SRC/web/app.js" "$SRC/web/index.html" "$SRC/web/i18n.js" "$SRC/web/style.css" <<'JS') && ok "Dashboard: Zeile unter dem Wasserfall, Live-Liste, „Dekodierungen“ und „Jetzt“ zeigen Breite, Art und Raster (deutsch und englisch), Protokolltext und Feldnamen" || bad "Datensignale im Dashboard"
+const fs = require('fs'); const [js, html, i18n, css] = process.argv.slice(2).map(f => fs.readFileSync(f, 'utf8'));
+for (const s of ["function dataSigWhat(d)", "const dataSigText = d =>", "const dataSigRange = d =>", "$('liveData').hidden = !ds;",
+                 "e.data ? (EN ? 'Data' : 'Daten') : e.type", "(e.data ? ` <span class=\"no-i18n\">${esc(dataSigText(e.data))}</span>",
+                 "(e.data ? ` <span class=\"no-i18n scan-dec-text\">${esc(dataSigText(e.data))}</span>", "${h.data ? ` <b class=\"ov-live-tag\">Live</b> <small class=\"muted\">${esc(dataSigText(h))}</small>`",
+                 "live_data_signal: 'Live: Datensignal erkannt'", "width_hz: 'Breite (Hz)', raster_hz: 'Trägerabstand (Hz)'", "'ein Ton zur Zeit (FSK/MFSK)'", "`, ${r} Hz apart`",
+                 "'dafür hat Hesperos keinen Dekoder (z. B. VARA, FreeDATA, digitales SSTV)'"]) if (!js.includes(s)) throw new Error('js ' + s);
+if (!html.includes('<div class="eibi-now data-now" id="liveData" hidden></div>')) throw new Error('html');
+if (!i18n.includes("'Live: Datensignal erkannt': 'Live: data signal detected'") || !i18n.includes("'Trägerabstand (Hz)': 'Carrier spacing (Hz)'")) throw new Error('i18n');
+if (!css.includes('.data-now { border-left-color: var(--amber); }')) throw new Error('css');
+// Textbaustein ausführen (deutsch und englisch)
+const body = js.slice(js.indexOf('  function dataSigWhat(d) {'), js.indexOf("  const dataSigRange = d =>"));
+for (const EN of [false, true]) {
+  const f = new Function('EN', body + '; return [dataSigWhat, dataSigText];')(EN);
+  const a = f[1]({ width_hz: 1242, kind: 'multi', raster_hz: 75 }), b = f[0]({ width_hz: 980, kind: 'fsk', raster_hz: null }), c = f[0]({ width_hz: 2190, kind: 'multi', raster_hz: 46.5 });
+  const want = EN ? ['Data signal, about 1.2 kHz wide, several carriers, 75 Hz apart', 'about 1.0 kHz wide, one tone at a time (FSK/MFSK)', 'about 2.2 kHz wide, several carriers, 46.5 Hz apart']
+                  : ['Datensignal, ca. 1,2 kHz breit, mehrere Träger im 75-Hz-Raster', 'ca. 1,0 kHz breit, ein Ton zur Zeit (FSK/MFSK)', 'ca. 2,2 kHz breit, mehrere Träger im 46,5-Hz-Raster'];
+  if (a !== want[0] || b !== want[1] || c !== want[2]) throw new Error(JSON.stringify([a, b, c]));
+}
+JS
+
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

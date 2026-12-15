@@ -307,6 +307,15 @@ out. Since 1.8.157 Live does this by itself when such a centre frequency is ente
 (NAVTEX, DWD fax/RTTY, Northwood fax). Tune in USB, the dial about 1.9 kHz (fax) or 1.5 kHz below the listed
 frequency.
 
+**Data signals in Live** (since 1.8.209): in USB/LSB Live also looks for signals that it cannot decode – a block
+at least 300 Hz wide with a flat top and steep edges that stays on (fading allowed), as VARA, FreeDATA, digital
+SSTV and similar modes produce. A line under the waterfall names width, kind (several carriers with their spacing,
+or one tone at a time – FSK/MFSK), the RF range and the distance to the noise; each signal gets one entry in the
+decoder list, in *System → Log* and in the overview (*Now*, *Decodes*), the same one again only after 10 minutes.
+Not checked while FT8/FT4, RTTY or weather fax decode, while an SSTV picture comes in, and in FM/AM. Signals wider
+than about 2.3 kHz do not fit into the passband, one-tone signals entirely within 1.35–2.45 kHz count as analogue
+picture, and the mode itself is not identified.
+
 **Shortwave broadcast schedule (EiBi):** in Live, below the frequency, Hesperos DX shows what the
 [EiBi](http://www.eibispace.de/) schedule (Eike Bierwirth, free to use) lists **on air right now** on that
 frequency (±5 kHz): station, language, target area, transmitter site with distance, until when – the most likely
