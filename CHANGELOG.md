@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.8.211 – 2026-12-15
+
+- Backup: test check once a month. Shortly after the night backup the newest backup of this Pi is fetched back from
+  its target and checked – nothing is restored. From a server/cloud (Nextcloud, FTP, SFTP) it is read as a stream,
+  nothing goes onto the SD card; from a USB stick or network share it is read directly. Checked: every file readable
+  (gzip checksum to the very end), only allowed paths, the manifest and the number of files, the databases (SQLite
+  quick check, number of hits and station entries) and – if included – that the encrypted credentials can be
+  decrypted with the password stored on the Pi (only in memory, the content is discarded, never shown or logged).
+  Only the databases are unpacked briefly (RAM if it fits under the service's memory limit, otherwise the backup stick,
+  otherwise the SD card) and deleted right away. The result is shown in the backup card (*Test check …: OK · file ·
+  1234 files readable · database OK (… hits, … station entries) · next after …*) and in *System → Log*. An error in
+  the backup raises a notice (and a message, if set up), a good check clears it. If the target cannot be reached
+  (server down, stick not plugged in) that is not an error of the backup: it is tried again the next day and the
+  last real result stays visible. Button *Check now as a test* in the backup card.
+- Self-test 262.
+
 ## 1.8.210 – 2026-12-15
 
 - Watchlist: new rule *Band opening (FT8/FT4)*. It reports once when FT8/FT4 stations can be heard on a band again

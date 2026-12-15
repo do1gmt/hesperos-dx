@@ -11065,5 +11065,274 @@ JS
 fi
 rm -f /tmp/hsp_set261.json
 
+echo "== 262 Sicherung: Probeprüfung einmal im Monat nach der Nachtsicherung und auf Knopfdruck (1.8.211)"
+(cd bin && timeout 300 python3 - <<'PY') && ok "Prüfung: echte Sicherung in Ordnung (alle Dateien, Datenbank mit Treffern und Stationen, Zugangsdaten mit dem Passwort lesbar, Ablage aufgeräumt), nur Einstellungen ohne Datenbank; erkannt: vertauschte Bytes, abgeschnitten, Passwort geändert, Datenbank fehlt/beschädigt, Dateien fehlen, Zugangsdaten fehlen, fremder Pfad, fremde Inhaltsliste, keine Sicherung; Hinweis bei Fehler, behoben bei guter Prüfung; nicht erreichbar (Ordner, Stick, Server, Übertragung abgebrochen, Ablage) zählt nicht als Fehler und behält das letzte Ergebnis; nie zwei gleichzeitig; Server als Datenstrom, nur eigene Sicherungen; fällig nach 28 Tagen, nur nach der heutigen Sicherung, einmal am Tag; im Takt der Sicherung mit Protokoll" || bad "Probeprüfung der Sicherung"
+import fcntl, io, json, os, shutil, sqlite3, tarfile, tempfile, time
+from pathlib import Path
+import backup as BK, notices as NT, storage as STO
+notes = lambda: list(NT._load().values())
+D = BK.BASE / "data"
+db = sqlite3.connect(str(D / "scanner.db"))
+tb = {x[0] for x in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+if "peak" not in tb:
+    db.execute("CREATE TABLE peak (id INTEGER PRIMARY KEY, rf_hz REAL)"); db.executemany("INSERT INTO peak (rf_hz) VALUES (?)", [(7e6 + i,) for i in range(37)])
+if "heard" not in tb:
+    db.execute("CREATE TABLE heard (id INTEGER PRIMARY KEY, call TEXT)"); db.executemany("INSERT INTO heard (call) VALUES (?)", [(f"DL{i}A",) for i in range(123)])
+db.commit()
+NP, NH = db.execute("SELECT COUNT(*) FROM peak").fetchone()[0], db.execute("SELECT COUNT(*) FROM heard").fetchone()[0]
+db.close()
+BK.set_key("geheim-123")
+tgt = Path(tempfile.mkdtemp()); cfg = {"enabled": True, "dir": str(tgt), "target": {}}
+def mk(name, parts=("data",), secrets="encrypted"):
+    with open(tgt / name, "wb") as f:
+        return BK.write(f, secrets=secrets, parts=list(parts))
+for f in (BK.VERIFY_STATE, BK.VERIFY_LOCK):
+    f.unlink(missing_ok=True)
+man = mk("hesperosdx-backup-20261201-0300-data.tar.gz")
+r = BK.verify(cfg)
+assert r["kind"] == "ok" and r["name"] == "hesperosdx-backup-20261201-0300-data.tar.gz" and r["where"] == "Ordner", r
+assert r["files"] == r["files_expected"] == man["files"] and r["secrets"] == "ok" and r["problems"] == [], r
+db_ = r["db"]["scanner.db"]; assert db_["check"] == "ok" and db_["peaks"] == NP and db_["heard"] == NH, r
+assert all(x["check"] == "ok" for x in r["db"].values()), r
+vs = BK.verify_state(); assert vs["kind"] == "ok" and vs["last_checked"] == r["t"] and "last_good" not in vs
+assert BK.verify_text(r) == f"{r['files']} Dateien lesbar · Datenbank in Ordnung ({NP} Treffer, {NH} Stationseinträge) · Zugangsdaten mit dem Passwort lesbar", BK.verify_text(r)
+assert not list(tgt.glob(".hsp-verify-*")) and not list(Path("/dev/shm").glob(".hsp-verify-*")) and not list(D.glob(".hsp-verify-*"))   # Ablage aufgeräumt
+assert "Geheim" not in json.dumps(vs) and "geheim" not in json.dumps(vs)
+# ohne Zugangsdaten, nur Einstellungen: in Ordnung (keine Datenbank nötig)
+mk("hesperosdx-backup-20261202-0300-settings.tar.gz", parts=(), secrets="none")
+r = BK.verify(cfg); assert r["kind"] == "ok" and r["secrets"] == "none" and r["db"] == {} and "ohne Zugangsdaten" in BK.verify_text(r), r
+# beschädigt: Bytes in der Mitte vertauscht, abgeschnitten
+src = (tgt / "hesperosdx-backup-20261201-0300-data.tar.gz").read_bytes()
+bad = bytearray(src); mid = len(bad) // 2
+for k in range(mid, mid + 64):
+    bad[k] ^= 0x5A
+(tgt / "hesperosdx-backup-20261203-0300-data.tar.gz").write_bytes(bytes(bad))
+r = BK.verify(cfg); assert r["kind"] == "defect" and any(p.startswith("Archiv beschädigt") for p in r["problems"]), r
+act = [x for x in notes() if x.get("id") == "backup_verify" and x.get("active")]
+assert act and act[0]["title"] == "Probeprüfung der Sicherung: Fehler gefunden" and act[0]["detail"].startswith("hesperosdx-backup-20261203-0300-data.tar.gz: Archiv beschädigt"), act
+(tgt / "hesperosdx-backup-20261204-0300-data.tar.gz").write_bytes(src[: len(src) * 2 // 3])
+r = BK.verify(cfg); assert r["kind"] == "defect" and any("Archiv beschädigt" in p for p in r["problems"]), r
+for k in range(3, 5):
+    (tgt / f"hesperosdx-backup-2026120{k}-0300-data.tar.gz").unlink()
+(tgt / "hesperosdx-backup-20261202-0300-settings.tar.gz").unlink()
+# Passwort inzwischen geändert: Zugangsdaten nicht lesbar
+BK.set_key("anderes-pw-9")
+r = BK.verify(cfg); assert r["kind"] == "defect" and r["secrets"] == "bad" and r["problems"] == ["Zugangsdaten lassen sich mit dem gespeicherten Passwort nicht entschlüsseln"], r
+BK.set_key("geheim-123")
+r = BK.verify(cfg); assert r["kind"] == "ok", r
+assert not [x for x in notes() if x.get("id") == "backup_verify" and x.get("active")]              # gute Prüfung: Hinweis behoben
+# gebastelte Sicherungen: Datenbank fehlt / beschädigt / Dateien fehlen / Zugangsdaten fehlen / fremder Pfad
+def craft(name, members, manifest):
+    with tarfile.open(tgt / name, "w:gz") as tar:
+        for n, data in [("manifest.json", json.dumps(manifest).encode())] + members:
+            ti = tarfile.TarInfo(n); ti.size = len(data); tar.addfile(ti, io.BytesIO(data))
+base = {"app": "Hesperos DX", "format": 1, "parts": ["data"], "scope": "data", "secrets": "encrypted", "files": 2, "created": "2026-12-05T03:00:00Z"}
+craft("hesperosdx-backup-20261205-0300-data.tar.gz", [("config/a.json", b"{}"), ("data/x.json", b"{}")], base)
+r = BK.verify(cfg); assert set(r["problems"]) == {"Datenbank scanner.db fehlt", "Zugangsdaten fehlen, obwohl die Sicherung sie verschlüsselt enthalten soll"} and r["secrets"] == "missing", r
+craft("hesperosdx-backup-20261206-0300-data.tar.gz", [("data/scanner.db", b"SQLite format 3\x00" + os.urandom(4096))], dict(base, secrets="none", files=1))
+r = BK.verify(cfg); assert len(r["problems"]) == 1 and r["problems"][0].startswith("Datenbank scanner.db beschädigt: "), r
+craft("hesperosdx-backup-20261207-0300-custom.tar.gz", [("config/a.json", b"{}")], dict(base, parts=[], scope="custom", secrets="none", files=40))
+r = BK.verify(cfg); assert r["problems"] == ["39 von 40 Dateien fehlen"], r
+craft("hesperosdx-backup-20261208-0300-custom.tar.gz", [("etc/passwd", b"x"), ("config/a.json", b"{}")], dict(base, parts=[], scope="custom", secrets="none", files=1))
+r = BK.verify(cfg); assert r["problems"] == ["unerlaubter Pfad: etc/passwd"], r
+craft("hesperosdx-backup-20261209-0300-custom.tar.gz", [("config/a.json", b"{}")], {"app": "Fremd", "files": 1})
+r = BK.verify(cfg); assert r["problems"] == ["keine Hesperos-Sicherung (fremde Inhaltsliste)"], r
+for f in tgt.glob("hesperosdx-backup-2026120[5-9]*"):
+    f.unlink()
+r = BK.verify(cfg); assert r["kind"] == "ok"
+# nicht erreichbar: letztes echtes Ergebnis bleibt, keine Fehlermeldung als Hinweis
+r = BK.verify({"enabled": True, "dir": "/gibt/es/nicht", "target": {}})
+assert r["kind"] == "unreachable" and "nicht erreichbar" in r["error"], r
+vs = BK.verify_state(); assert vs["last_good"]["kind"] == "ok" and vs["last_checked"] == vs["last_good"]["t"], vs
+r = BK.verify({"enabled": True, "dir": str(tgt), "target": {"kind": "usb", "uuid": "x"}})       # Stick steckt nicht
+assert r["kind"] == "unreachable" and r["error"] == "USB-Stick steckt nicht", r
+e = Path(tempfile.mkdtemp()); r = BK.verify({"enabled": True, "dir": str(e), "target": {}})
+assert r["kind"] == "defect" and r["problems"] == ["keine Sicherung im Zielordner gefunden"], r
+# Ablage voll: kein Fehler der Sicherung
+old = BK.scratch_dir
+BK.scratch_dir = lambda need: (Path("/gibt/es/nicht/ablage"), "Speicherkarte")
+r = BK.verify(cfg)
+BK.scratch_dir = old
+assert r["kind"] == "unreachable" and r["error"].startswith("keine Ablage für die Datenbank: Speicherkarte"), r
+# nie zwei gleichzeitig
+with open(BK.VERIFY_LOCK, "a") as lk:
+    fcntl.flock(lk, fcntl.LOCK_EX)
+    assert BK.verify(cfg) == {"kind": "busy"}
+    fcntl.flock(lk, fcntl.LOCK_UN)
+# Server: als Datenstrom, Abbruch der Übertragung zählt nicht als Fehler der Sicherung
+import remote as RM
+newest = sorted(tgt.glob("hesperosdx-backup-*"))[-1]
+class P:
+    def __init__(self): self.stdout = open(newest, "rb")
+fin = [None]
+RM.CONF = Path(tempfile.mkdtemp()) / "c"; RM.CONF.write_text("x")
+RM.list_backups = lambda t, pat, strict=False: [{"path": "remote:otherpi/hesperosdx-backup-20261230-0300-data.tar.gz", "name": "hesperosdx-backup-20261230-0300-data.tar.gz", "host": "otherpi", "size": 1},
+                                                {"path": f"remote:{__import__('socket').gethostname()}/{newest.name}", "name": newest.name, "host": __import__('socket').gethostname(), "size": newest.stat().st_size}]
+RM.open_stream = lambda t, rel: P()
+RM.finish_stream = lambda p: fin[0]
+rcfg = {"enabled": True, "dir": "x: y", "target": {"kind": "remote", "rtype": "nextcloud"}}
+r = BK.verify(rcfg); assert r["kind"] == "ok" and r["where"] == "Nextcloud" and r["name"] == newest.name, r
+fin[0] = "Zeitüberschreitung"
+r = BK.verify(rcfg); assert r["kind"] == "unreachable" and r["error"] == "Übertragung abgebrochen: Zeitüberschreitung", r
+RM.list_backups = lambda t, pat, strict=False: (_ for _ in ()).throw(RuntimeError("Server antwortet nicht"))
+r = BK.verify(rcfg); assert r["kind"] == "unreachable" and r["error"] == "Server antwortet nicht", r
+# fällig? (Sicherung heute ohne Fehler, letzte echte Prüfung ≥ 28 Tage, heute nicht schon versucht)
+now = time.time()
+BK.AUTO_STATE.write_text(json.dumps({"last": now - 60}))
+BK.VERIFY_STATE.write_text(json.dumps({"kind": "ok", "t": now - 29 * 86400, "last_checked": now - 29 * 86400}))
+assert BK.verify_due({"enabled": True}, now) and not BK.verify_due({"enabled": False}, now)
+BK.VERIFY_STATE.write_text(json.dumps({"kind": "ok", "t": now - 10 * 86400, "last_checked": now - 10 * 86400})); assert not BK.verify_due({"enabled": True}, now)
+BK.VERIFY_STATE.write_text(json.dumps({})); assert BK.verify_due({"enabled": True}, now)
+BK.VERIFY_STATE.write_text(json.dumps({"tried_day": time.strftime("%Y-%m-%d", time.localtime(now))})); assert not BK.verify_due({"enabled": True}, now)
+BK.VERIFY_STATE.write_text(json.dumps({}))
+BK.AUTO_STATE.write_text(json.dumps({"last": now - 60, "error": "kaputt"})); assert not BK.verify_due({"enabled": True}, now)
+BK.AUTO_STATE.write_text(json.dumps({"last": now - 2 * 86400})); assert not BK.verify_due({"enabled": True}, now)
+# im Takt der automatischen Sicherung: gleich nach der Sicherung prüfen, protokollieren, Tag merken
+st = json.loads((BK.BASE / "config" / "web_settings.json").read_text())
+st["auto_backup"] = {"enabled": True, "interval": "daily", "hour": time.localtime().tm_hour, "dir": str(tgt), "target": {}, "keep": 9, "parts": ["data"], "secrets": "encrypted"}
+(BK.BASE / "config" / "web_settings.json").write_text(json.dumps(st))
+BK.AUTO_STATE.write_text(json.dumps({"last": time.time() - 60}))
+logs = []
+BK.auto_tick(log=lambda *a, **k: logs.append((a, k)))
+assert [a[:3] for a, k in logs] == [("INFO", "backup", "backup_verified")] and logs[0][1]["name"] == newest.name and "Dateien lesbar" in logs[0][1]["detail"], logs
+vs = BK.verify_state(); assert vs["tried_day"] == time.strftime("%Y-%m-%d") and vs["kind"] == "ok"
+BK.auto_tick(log=lambda *a, **k: logs.append((a, k))); assert len(logs) == 1             # nicht noch einmal
+BK.VERIFY_STATE.write_text(json.dumps({}))
+st["auto_backup"]["dir"] = "/gibt/es/nicht"; (BK.BASE / "config" / "web_settings.json").write_text(json.dumps(st))
+BK.auto_tick(log=lambda *a, **k: logs.append((a, k)))
+assert logs[-1][0][:3] == ("WARN", "backup", "backup_verify_skipped") and BK.verify_state()["tried_day"] == time.strftime("%Y-%m-%d"), logs
+st["auto_backup"]["dir"] = str(tgt); (BK.BASE / "config" / "web_settings.json").write_text(json.dumps(st))
+PY
+(cd bin && timeout 120 python3 - /tmp/hsp_set262.json <<'PY') && ok "Webserver: ohne Ziel abgelehnt, im Hintergrund geprüft und protokolliert, nächste nach 28 Tagen, Prüfung im Zeitplaner zählt als laufend (kein zweiter Start), keine Server-Adresse und kein Benutzer im Zustand" || bad "Probeprüfung im Webserver"
+import json, sys, tarfile, tempfile, time, fcntl, io
+from pathlib import Path
+import webapp as W, backup as BK
+logs = []
+W.APPLOG.log = lambda *a, **k: logs.append((a, k))
+for f in (BK.VERIFY_STATE, BK.VERIFY_LOCK, BK.AUTO_STATE):
+    f.unlink(missing_ok=True)
+v = W.backup_verify_state()
+assert v["kind"] is None and v["running"] is False and v["next"] is None, v
+st = json.loads(W.SETTINGS.read_text())
+st.pop("auto_backup", None); W.SETTINGS.write_text(json.dumps(st))
+try:
+    W.backup_verify_start(); raise SystemExit("ohne Ziel gestartet")
+except ValueError as e:
+    assert "Sicherungsziel" in str(e)
+tgt = Path(tempfile.mkdtemp())
+with open(tgt / "hesperosdx-backup-20261210-0300-data.tar.gz", "wb") as f:
+    BK.write(f, secrets="none", parts=["data"])
+st["auto_backup"] = {"enabled": True, "interval": "daily", "hour": 3, "dir": str(tgt), "target": {}, "keep": 9, "parts": ["data"], "secrets": "none"}
+W.SETTINGS.write_text(json.dumps(st))
+W.backup_verify_start()
+for _ in range(300):
+    if not W.backup_verify_state()["running"]:
+        break
+    time.sleep(0.05)
+v = W.backup_verify_state()
+assert v["kind"] == "ok" and v["name"] == "hesperosdx-backup-20261210-0300-data.tar.gz" and v["secrets"] == "none" and abs(v["next"] - v["last_checked"] - 28 * 86400) < 1, v
+assert [a[:3] for a, k in logs] == [("INFO", "backup", "backup_verified")] and logs[0][1]["name"] == v["name"], logs
+with open(BK.VERIFY_LOCK, "a") as lk:                           # prüft gerade (Zeitplaner): läuft, kein zweiter Start
+    fcntl.flock(lk, fcntl.LOCK_EX)
+    assert W.backup_verify_state()["running"] is True
+    try:
+        W.backup_verify_start(); raise SystemExit("doppelt gestartet")
+    except ValueError as e:
+        assert "läuft gerade" in str(e)
+    fcntl.flock(lk, fcntl.LOCK_UN)
+assert W.backup_verify_state()["running"] is False
+# keine Zugangsdaten des Servers im Zustand fürs Dashboard
+keep = BK.verify_state()
+BK.VERIFY_STATE.write_text(json.dumps(dict(BK.verify_state(), where="Nextcloud")))
+st["auto_backup"]["target"] = {"kind": "remote", "rtype": "nextcloud", "host": "nc.beispiel.invalid", "user": "geheimnutzer", "folder": "HesperosDX-Sicherungen"}
+W.SETTINGS.write_text(json.dumps(st))
+txt = json.dumps(W.backup_verify_state())
+assert "nc.beispiel.invalid" not in txt and "geheimnutzer" not in txt and "Nextcloud" in txt
+st["auto_backup"]["target"] = {}; W.SETTINGS.write_text(json.dumps(st))
+BK.VERIFY_STATE.write_text(json.dumps(keep))
+# Daten fürs Dashboard (wie /api/backup/info) – für den jsdom-Teil
+info = {"sizes": BK.sizes(), "pending": False, "upload": None, "key_set": False, "auto": BK.auto_cfg(json.loads(W.SETTINGS.read_text())),
+        "auto_state": {"last": time.time() - 600, "file": str(tgt / "hesperosdx-backup-20261210-0300-data.tar.gz"), "size": 1000},
+        "verify": W.backup_verify_state(), "candidates": [], "free_gb": 10}
+s = W.load_settings()
+json.dump({"settings": s, "bandplan": {"bands": W.bandplan(), "modes": W.MODE_LABELS}, "info": info}, open(sys.argv[1], "w"))
+PY
+if command -v node >/dev/null && node -e "require('jsdom')" 2>/dev/null; then
+    timeout 90 node - "$SRC" /tmp/hsp_set262.json <<'JS' | grep -q '^ok$' && ok "jsdom: Sicherungskarte zeigt Ergebnis (in Ordnung mit Zahlen und nächstem Termin, Fehler, nicht möglich mit letztem Ergebnis, noch nie), Knopf startet, Fortschritt bis zum Ende, Hinweistext; ohne Ziel kein Knopf; englisch mit übersetzten Fehlern" || bad "Probeprüfung im Dashboard"
+const { JSDOM } = require('jsdom');
+const fs = require('fs');
+const src = process.argv[2], all = JSON.parse(fs.readFileSync(process.argv[3], 'utf8'));
+function run(lang, info, vget) {
+  const html = fs.readFileSync(src + '/web/index.html', 'utf8').replace(/<script[^>]*src=[^>]*><\/script>/g, '');
+  const dom = new JSDOM(html, { runScripts: 'outside-only', url: 'http://localhost/', pretendToBeVisual: true });
+  const w = dom.window, posts = [];
+  const resp = o => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(o), text: () => Promise.resolve(JSON.stringify(o)), headers: { get: () => 'application/json' } });
+  w.fetch = (u, o) => {
+    const url = String(u), post = o && o.method === 'POST';
+    if (url.startsWith('/api/backup/verify') && post) { posts.push(url); return resp({ ok: true, verify: { running: true, progress: { read: 1500000, total: 3000000 } } }); }
+    if (url.startsWith('/api/backup/verify')) return resp(vget());
+    if (url.startsWith('/api/backup/info')) return resp(info);
+    if (url.startsWith('/api/backup/now')) return resp({ running: false });
+    if (url.startsWith('/api/settings') && !post) return resp(Object.assign({}, all.settings, { ui_lang: lang }));
+    if (url.startsWith('/api/bandplan')) return resp(all.bandplan);
+    return new Promise(() => {});
+  };
+  w.scrollTo = () => {}; w.Element.prototype.scrollIntoView = () => {};
+  w.requestAnimationFrame = cb => setTimeout(cb, 0);
+  w.matchMedia = q => ({ matches: false, addEventListener() {}, addListener() {} });
+  w.localStorage.setItem('lang', lang);
+  w.eval(fs.readFileSync(src + '/web/i18n.js', 'utf8'));
+  w.eval(fs.readFileSync(src + '/web/app.js', 'utf8'));
+  return { w, d: w.document, posts };
+}
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+async function open(t) {
+  await sleep(300);
+  t.d.querySelector('[data-main="system"]').click(); await sleep(100);
+  const b = [...t.d.querySelectorAll('#subTabs [data-sview]')].find(x => x.dataset.ssub === 'wartung'); if (!b) throw new Error('kein Unterreiter Wartung');
+  b.click(); await sleep(500);
+}
+const txt = (d, id) => d.getElementById(id).textContent.replace(/\s+/g, ' ').trim();
+(async () => {
+  const now = Date.now() / 1000;
+  let vstate = { running: true, progress: { read: 2500000, total: 3000000 } };
+  let t = run('de', all.info, () => vstate);
+  await open(t);
+  let s = txt(t.d, 'abVerifyState');
+  if (!/^Probeprüfung .+: in Ordnung · hesperosdx-backup-20261210-0300-data\.tar\.gz \(Ordner\) · \d+ Dateien lesbar/.test(s) || !s.includes(' · nächste ab ') || !s.includes('ohne Zugangsdaten')) throw new Error('ok: ' + s);
+  if (t.d.getElementById('abVerify').hidden || t.d.getElementById('abVerify').textContent !== 'Jetzt probeweise prüfen') throw new Error('Knopf');
+  t.d.getElementById('abVerify').click(); await sleep(50);
+  s = txt(t.d, 'abVerifyState');
+  if (t.posts.length !== 1 || !s.startsWith('Probeprüfung läuft …') || !s.includes('gelesen') || !t.d.getElementById('abVerify').disabled) throw new Error('läuft: ' + s);
+  await sleep(2200);
+  if (!txt(t.d, 'abVerifyState').startsWith('Probeprüfung läuft …')) throw new Error('läuft weiter: ' + txt(t.d, 'abVerifyState'));
+  vstate = { kind: 'defect', t: now, name: 'hesperosdx-backup-20261211-0300-data.tar.gz', where: 'Nextcloud', problems: ['Archiv beschädigt: EOFError: Compressed file ended'], running: false, next: now + 86400 };
+  await sleep(2200);
+  s = txt(t.d, 'abVerifyState');
+  if (!/^Probeprüfung .+: FEHLER · hesperosdx-backup-20261211-0300-data\.tar\.gz \(Nextcloud\) – Archiv beschädigt: EOFError/.test(s) || s.includes('nächste') || !t.d.getElementById('abVerifyState').classList.contains('warn-text')) throw new Error('Fehler: ' + s);
+  if (!txt(t.d, 'abNote').includes('Sicherung geprüft – Fehler gefunden') || t.d.getElementById('abVerify').disabled) throw new Error('Notiz: ' + txt(t.d, 'abNote'));
+  // nicht erreichbar mit letztem Ergebnis; ohne Ziel kein Knopf; noch nie geprüft
+  const un = Object.assign({}, all.info, { verify: { kind: 'unreachable', t: now, error: 'Server antwortet nicht', running: false, last_good: { t: now - 86400 * 30, kind: 'ok' }, next: now + 86400 } });
+  t = run('de', un, () => un.verify); await open(t);
+  s = txt(t.d, 'abVerifyState');
+  if (!/^Probeprüfung .+ nicht möglich: Server antwortet nicht · zuletzt geprüft .+: in Ordnung · nächste ab /.test(s)) throw new Error('nicht erreichbar: ' + s);
+  const none = Object.assign({}, all.info, { auto: Object.assign({}, all.info.auto, { dir: '' }), verify: { running: false, next: null } });
+  t = run('de', none, () => none.verify); await open(t);
+  if (!t.d.getElementById('abVerify').hidden || !txt(t.d, 'abVerifyState').startsWith('Noch nicht probeweise geprüft')) throw new Error('ohne Ziel: ' + txt(t.d, 'abVerifyState'));
+  // englisch
+  const df = Object.assign({}, all.info, { verify: { kind: 'defect', t: now, name: 'b.tar.gz', where: 'USB-Stick', problems: ['39 von 40 Dateien fehlen', 'Zugangsdaten lassen sich mit dem gespeicherten Passwort nicht entschlüsseln'], running: false } });
+  t = run('en', df, () => df.verify); await open(t);
+  s = txt(t.d, 'abVerifyState');
+  if (!/^Test check .+: ERROR · b\.tar\.gz \(USB stick\) – 39 of 40 files missing; credentials cannot be decrypted with the stored password$/.test(s)) throw new Error('EN: ' + s);
+  if (t.d.getElementById('abVerify').textContent !== 'Check now as a test' || !t.d.getElementById('abVerify').title.startsWith('Fetches the newest backup')) throw new Error('EN Knopf');
+  t = run('en', all.info, () => all.info.verify); await open(t);
+  s = txt(t.d, 'abVerifyState');
+  if (!/^Test check .+: OK · .+ files readable/.test(s) || !s.includes('without credentials') || !s.includes(' · next after ')) throw new Error('EN ok: ' + s);
+  console.log('ok'); process.exit(0);
+})().catch(e => { console.log('fail ' + e.message); process.exit(1); });
+JS
+fi
+rm -f /tmp/hsp_set262.json
+
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

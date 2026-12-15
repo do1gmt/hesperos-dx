@@ -3630,6 +3630,56 @@ def backup_now_start(cfg):
     threading.Thread(target=run, daemon=True).start()
 
 
+_bk_verify = {"running": False}
+
+
+def backup_verify_state():
+    """Probeprüfung der Sicherung (1.8.211) fürs Dashboard: letztes Ergebnis, ob gerade eine läuft (auch im
+    Zeitplaner: dann ist die Sperre belegt), Fortschritt und wann die nächste fällig ist."""
+    vs = BK.verify_state()
+    out = {k: vs.get(k) for k in ("t", "kind", "name", "where", "files", "files_expected", "secrets", "created", "took_s",
+                                  "problems", "error", "last_good", "last_checked", "db", "scratch")}
+    running = _bk_verify["running"]
+    if not running and BK.VERIFY_LOCK.exists():
+        try:
+            import fcntl as _fc
+            with open(BK.VERIFY_LOCK, "a") as lk:
+                try:
+                    _fc.flock(lk, _fc.LOCK_EX | _fc.LOCK_NB)
+                    _fc.flock(lk, _fc.LOCK_UN)
+                except OSError:
+                    running = True                      # der Zeitplaner prüft gerade
+        except OSError:
+            pass
+    out["running"] = running
+    if _bk_verify["running"]:
+        out["progress"] = {k: BK.VERIFY_PROGRESS.get(k) for k in ("read", "total", "name")}
+    lc = vs.get("last_checked")
+    out["next"] = (float(lc) + BK.VERIFY_EVERY_S) if lc else None
+    return out
+
+
+def backup_verify_start():
+    """„Jetzt probeweise prüfen“: im Hintergrund, nie zweimal gleichzeitig."""
+    if backup_verify_state()["running"]:
+        raise ValueError("Die Probeprüfung läuft gerade – bitte warten")
+    cfg = BK.auto_cfg(read_json(SETTINGS, {}))
+    if not cfg.get("dir"):
+        raise ValueError("Erst ein Sicherungsziel wählen (Wohin sichern)")
+    _bk_verify["running"] = True
+
+    def run():
+        try:
+            r = BK.verify(cfg)
+            if r.get("kind") != "busy":
+                BK.verify_log(r, APPLOG.log)
+        except Exception as e:
+            APPLOG.log("WARN", "backup", "backup_verify_skipped", detail=f"{type(e).__name__}: {e}"[:300])
+        finally:
+            _bk_verify["running"] = False
+    threading.Thread(target=run, daemon=True, name="backup-verify").start()
+
+
 def backup_now_state():
     out = dict(_bk_now)
     if out["running"] and out["started"]:
@@ -4475,6 +4525,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(NT.listing())
             if path == "/api/backup/now":
                 return self.send_json(backup_now_state())
+            if path == "/api/backup/verify":
+                return self.send_json(backup_verify_state())
             if path == "/api/backup/info":
                 up = None
                 if BK.UPLOAD.exists():
@@ -4484,7 +4536,7 @@ class Handler(BaseHTTPRequestHandler):
                         up = None
                 return self.send_json({"sizes": BK.sizes(), "pending": BK.PENDING.exists(), "upload": up, "key_set": BK.key_set(),
                                        "auto": BK.auto_cfg(read_json(SETTINGS, {})), "auto_state": BK.auto_state(),
-                                       "candidates": BK.candidates(),
+                                       "verify": backup_verify_state(), "candidates": BK.candidates(),
                                        "free_gb": round(__import__("shutil").disk_usage(str(BASE)).free / 1e9, 1)})
             if path == "/api/publish/plugin.zip":
                 # WordPress-Plugin aus share/wordpress als ZIP (in WordPress: Plugins → Installieren → Plugin hochladen)
@@ -5658,6 +5710,9 @@ class Handler(BaseHTTPRequestHandler):
                 lv = [x for x in (data.get("levels") or []) if x in ("ERROR", "WARN", "INFO", "DEBUG")] or None
                 n = N.send_log_now(lv, int(data.get("hours") or 24))
                 return self.send_json({"ok": True, "lines": n})
+            if path == "/api/backup/verify":           # Probeprüfung jetzt (1.8.211)
+                backup_verify_start()
+                return self.send_json({"ok": True, "verify": backup_verify_state()})
             if path == "/api/backup/auto":
                 # automatische Sicherung einstellen (und auf Wunsch gleich einmal ausführen)
                 st = read_json(SETTINGS, {})
@@ -5708,7 +5763,8 @@ class Handler(BaseHTTPRequestHandler):
                     backup_now_start(c)                  # im Hintergrund – das Dashboard zeigt den Fortschritt (1.8.95)
                 APPLOG.log("INFO", "webapp", "auto_backup_set", **{k: c[k] for k in ("enabled", "interval", "hour", "scope", "keep", "secrets")},
                            dir=None if remote else c["dir"], parts=",".join(c.get("parts") or []) or None)
-                return self.send_json({"ok": True, "auto": c, "auto_state": BK.auto_state(), "now": backup_now_state(), "key_set": BK.key_set()})
+                return self.send_json({"ok": True, "auto": c, "auto_state": BK.auto_state(), "now": backup_now_state(), "key_set": BK.key_set(),
+                                       "verify": backup_verify_state()})
             if path == "/api/publish":
                 # Webseite (SSTV-Bilder): Anwendungspasswort nur bei echter Eingabe ändern, nie zurückgeben
                 import publish as PUB

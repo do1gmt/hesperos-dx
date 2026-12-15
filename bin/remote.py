@@ -482,6 +482,39 @@ def download(t, rel, dest):
     _rc(["copyto", f"{REMOTE}:{t.get('folder') or SUB}/{rel}", str(dest)], timeout=3600)
 
 
+def open_stream(t, rel):
+    """Eine Sicherung vom Server als Datenstrom lesen (Probeprüfung, 1.8.211) – nichts auf der Karte. Rückgabe der
+    laufende rclone-Prozess: aus .stdout lesen, danach finish_stream() für das Ergebnis."""
+    rel = str(rel or "")
+    if rel.startswith("remote:"):
+        rel = rel[len("remote:"):]
+    if ".." in rel.split("/") or rel.startswith("/"):
+        raise ValueError("Sicherung nicht gefunden")
+    if not have():
+        raise RuntimeError("rclone fehlt – Update einspielen (installiert es) oder: sudo apt install rclone")
+    cmd = ["rclone", "--config", str(CONF), "--contimeout", "15s", "--timeout", "60s", "--retries", "2",
+           "--low-level-retries", "3", "-q", "cat", f"{REMOTE}:{t.get('folder') or SUB}/{rel}"]
+    return subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+
+
+def finish_stream(proc, timeout=60):
+    """rclone-Prozess aus open_stream beenden. Rückgabe Fehlertext (ohne Passwort) oder None."""
+    try:
+        proc.stdout.close()
+    except Exception:
+        pass
+    try:
+        err = proc.stderr.read().decode("utf-8", "replace")
+        rc = proc.wait(timeout=timeout)
+    except Exception as e:
+        try:
+            proc.kill()
+        except Exception:
+            pass
+        return str(e)
+    return _why(err) if rc != 0 else None
+
+
 def delete(t, rel, pattern):
     """Eine Sicherung auf dem Server löschen (1.8.119) – nur Dateien mit dem Namen einer Sicherung."""
     rel = str(rel or "")

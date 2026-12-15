@@ -1029,9 +1029,10 @@ window.addEventListener('load', function () { setTimeout(function () { try { ses
           <div class="actions"><button class="btn" id="abKeySave" type="button">Passwort speichern</button><button class="btn btn-danger" id="abKeyClear" type="button" hidden>Passwort löschen</button></div>
         </div>
         <p class="hint" id="abSecretsHint">Ohne Zugangsdaten: nach dem Einspielen auf einem neuen Pi Mail-Passwort, Tokens, Webseiten-Passwort und Dashboard-Passwort neu eintragen. Auf demselben Pi bleiben sie beim Einspielen erhalten.</p>
-        <div class="actions"><button class="btn" id="abSave" type="button" hidden>Speichern</button><button class="btn" id="abNow" type="button">Jetzt sichern</button></div>
+        <div class="actions"><button class="btn" id="abSave" type="button" hidden>Speichern</button><button class="btn" id="abNow" type="button">Jetzt sichern</button><button class="btn" id="abVerify" type="button" title="Holt die neueste Sicherung vom Ziel zurück und prüft sie – eingespielt wird nichts">Jetzt probeweise prüfen</button></div>
         <div class="save-note" id="abNote" aria-live="polite"></div>
         <p class="hint" id="abState"></p>
+        <p class="hint" id="abVerifyState"></p>
         <h3>Wiederherstellen</h3>
         <p class="hint wait wait-big" id="stoLoading" hidden>Gespeicherte Sicherungen werden gesucht …</p>
         <div id="stoBackupsWrap" hidden><p class="hint">Auf USB-Stick bzw. Freigabe:</p><div class="table-wrap"><table class="table"><tbody id="stoBackups"></tbody></table></div><p class="hint">oder eine Datei vom PC/Handy:</p></div>

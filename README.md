@@ -784,6 +784,13 @@ python3 bin/backup.py restore hesperosdx-backup-….tar.gz   # --password: also 
 sudo systemctl restart hesperosdx-scheduler hesperosdx-web
 ```
 
+**Test check of the backup** (since 1.8.211): once a month, shortly after the night backup, Hesperos DX fetches the
+newest backup back from its target (from a server as a stream, nothing on the SD card) and checks it without
+restoring anything: every file readable, manifest and number of files, databases intact (SQLite quick check, number
+of hits and station entries), encrypted credentials readable with the stored password. The result appears in the
+backup card and the log; an error raises a notice, an unreachable target is simply tried again the next day.
+*Check now as a test* runs it at once.
+
 ### Moving to an SSD
 
 Boot the **whole system** from the SSD (Raspberry Pi 4 and 5 can do this directly) rather than putting only

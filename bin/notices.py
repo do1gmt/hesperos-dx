@@ -174,6 +174,10 @@ def is_active(nid):
 import re as _re
 
 EN_EXACT = {
+    # 1.8.211
+    "Probeprüfung der Sicherung: Fehler gefunden": "Backup test check: error found",
+    "System → Sicherung → „Jetzt sichern“, danach „Jetzt probeweise prüfen“. Bleibt der Fehler: Sicherungsziel prüfen (Stick am PC prüfen, anderes Ziel wählen).":
+        "System → Backup → “Back up now”, then “Check now as a test”. If the error stays: check the backup target (check the stick on a PC, choose another target).",
     # 1.8.86
     "Wavelog seit über einem Tag nicht erreichbar": "Wavelog not reachable for more than a day",
     "Adresse und Schlüssel unter Einstellungen → Dienste & Teilen → Logbuch (Wavelog) prüfen – läuft das Wavelog, und erreicht der Pi es im Netz?":

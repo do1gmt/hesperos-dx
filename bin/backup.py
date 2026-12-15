@@ -396,7 +396,12 @@ def snapshot_dir(parts=None):
                     need += (BASE / "data" / (name + suf)).stat().st_size
                 except OSError:
                     pass
-    need = int(need * 1.1) + 8 * 1024 * 1024
+    return scratch_dir(int(need * 1.1) + 8 * 1024 * 1024)
+
+
+def scratch_dir(need):
+    """Ablage für need Bytes, die nur kurz gebraucht werden (Datenbank-Kopien der Sicherung, Datenbank der
+    Probeprüfung): RAM, sonst Sicherungs-Stick, sonst Karte – Regeln siehe snapshot_dir. Rückgabe (Ordner, Kurzname)."""
     shm = Path("/dev/shm")
     try:
         import memcg
@@ -865,6 +870,356 @@ def migrate_plain_secrets():
     return True
 
 
+# ------------------------------------------------------------------ Probeprüfung (1.8.211)
+#
+# Einmal im Monat, kurz nach der Nachtsicherung, wird die neueste eigene Sicherung vom Ziel zurückgeholt und geprüft –
+# eingespielt wird nichts. Vom Server als Datenstrom (rclone cat), vom Stick/der Freigabe direkt gelesen; nur die
+# Datenbanken kommen kurz in eine Ablage (scratch_dir: RAM, Stick oder Karte) und werden gleich wieder gelöscht.
+# Geprüft: jede Datei lesbar (gzip-Prüfsumme bis zum Ende), erlaubte Pfade, Inhaltsliste, Zahl der Dateien,
+# Datenbanken (SQLite quick_check, Zahl der Treffer und Stationseinträge), verschlüsselte Zugangsdaten mit dem
+# gespeicherten Passwort lesbar (nur im Speicher entschlüsselt, Inhalt verworfen – nie angezeigt, nie protokolliert).
+# Ergebnis: data/backup_verify.json; „unreachable“ (Ziel nicht erreichbar) ist kein Fehler der Sicherung.
+VERIFY_STATE = BASE / "data" / "backup_verify.json"
+VERIFY_LOCK = BASE / "data" / "backup_verify.lock"
+VERIFY_EVERY_S = 28 * 86400
+VERIFY_PROGRESS = {}
+
+
+def verify_state():
+    try:
+        return json.loads(VERIFY_STATE.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+
+
+class _Count:
+    """Gelesene Bytes zählen (Fortschritt im Dashboard)."""
+
+    def __init__(self, f):
+        self.f, self.n = f, 0
+
+    def read(self, n=-1):
+        b = self.f.read(n)
+        self.n += len(b)
+        VERIFY_PROGRESS["read"] = self.n
+        return b
+
+
+def newest_backup(cfg):
+    """Neueste eigene Sicherung am eingestellten Ziel. Rückgabe dict(name, size, where, path | rel, remote)."""
+    import storage as STO
+    t = cfg.get("target") or {}
+    host = socket.gethostname() or "hesperosdx"
+    if t.get("kind") == "remote":
+        import remote as RM
+        if not RM.CONF.exists():
+            raise ConnectionError("Server-Zugang fehlt – unter System → Sicherung neu eintragen")
+        try:
+            own = [x for x in RM.list_backups(t, STO.BACKUP_RE, strict=True) if x["host"] == host]
+        except RuntimeError as e:
+            raise ConnectionError(str(e))
+        if not own:
+            raise LookupError("keine Sicherung dieses Pi auf dem Server gefunden")
+        x = max(own, key=lambda x: STO.backup_stamp(x["name"]))
+        return {"name": x["name"], "size": x.get("size"), "rel": x["path"], "remote": True,
+                "where": RM.TYPES.get(t.get("rtype"), ("Server",))[0].split(" ")[0]}
+    if t.get("kind") in ("usb", "nas"):
+        try:
+            STO.ensure_now()
+        except Exception:
+            pass
+        if not STO.mounted(STO.USB_MP if t["kind"] == "usb" else STO.NAS_MP):
+            raise ConnectionError("USB-Stick steckt nicht" if t["kind"] == "usb" else "Netzwerkfreigabe nicht erreichbar")
+    d = Path(cfg.get("dir") or "")
+    if not cfg.get("dir") or not d.is_dir():
+        raise ConnectionError(f"Zielordner {cfg.get('dir') or '–'} nicht erreichbar")
+    files = [f for f in d.iterdir() if STO.BACKUP_RE.match(f.name) and f.is_file()]
+    if not files:
+        raise LookupError("keine Sicherung im Zielordner gefunden")
+    f = max(files, key=lambda f: STO.backup_stamp(f.name))
+    return {"name": f.name, "size": f.stat().st_size, "path": str(f), "remote": False,
+            "where": {"usb": "USB-Stick", "nas": "Freigabe"}.get(t.get("kind"), "Ordner")}
+
+
+def _check_db(path, name):
+    out = {"mb": round(path.stat().st_size / 1e6, 1)}
+    con = sqlite3.connect(str(path), timeout=5)
+    try:
+        r = con.execute("PRAGMA quick_check").fetchall()
+        out["check"] = "ok" if r and r[0][0] == "ok" and len(r) == 1 else "; ".join(str(x[0]) for x in r[:3])[:200]
+        tables = {x[0] for x in con.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+        for tb, key in (("peak", "peaks"), ("heard", "heard")):
+            if tb in tables:
+                out[key] = con.execute(f"SELECT COUNT(*) FROM {tb}").fetchone()[0]
+    except sqlite3.Error as e:
+        out["check"] = f"{type(e).__name__}: {e}"[:200]
+    finally:
+        con.close()
+    return out
+
+
+def verify_stream(f):
+    """Sicherung aus dem Datenstrom f (tar.gz) prüfen. Rückgabe (Ergebnis, Probleme). Beschädigung → Probleme."""
+    import gzip
+    import zlib
+    res = {"files": 0, "manifest": None, "db": {}, "secrets": "none", "scratch": None}
+    problems = []
+    blob = None
+    cnt = _Count(f)
+    gz = gzip.GzipFile(fileobj=cnt, mode="rb")
+    try:
+        with tarfile.open(fileobj=gz, mode="r|") as tar:
+            first = True
+            for m in tar:
+                n = m.name
+                if first and n != "manifest.json":
+                    problems.append("Inhaltsliste fehlt am Anfang")
+                first = False
+                if n not in ("manifest.json", "secrets.enc") and (n.startswith("/") or ".." in Path(n).parts
+                                                                   or not n.startswith(ALLOWED_TOP)):
+                    problems.append(f"unerlaubter Pfad: {n[:80]}")
+                    continue
+                if not (m.isfile() or m.isdir()):
+                    problems.append(f"unerlaubter Eintrag: {n[:80]}")
+                    continue
+                if m.isdir():
+                    continue
+                fo = tar.extractfile(m)
+                if n == "manifest.json":
+                    try:
+                        res["manifest"] = json.loads(fo.read(1 << 20).decode("utf-8"))
+                    except (ValueError, UnicodeDecodeError):
+                        problems.append("Inhaltsliste unlesbar")
+                    continue
+                if n == "secrets.enc":
+                    blob = fo.read(1 << 20)
+                    continue
+                res["files"] += 1
+                if n in tuple(f"data/{x}" for x in DATABASES):
+                    d, where = scratch_dir(int(m.size * 1.1) + 8 * 1024 * 1024)
+                    res["scratch"] = where
+                    try:
+                        tdo = tempfile.TemporaryDirectory(dir=d, prefix=".hsp-verify-")
+                    except OSError as e:
+                        raise ScratchError(f"{where}: {e.strerror or e}")
+                    with tdo as td:
+                        dst = Path(td) / Path(n).name
+                        try:
+                            out = open(dst, "wb")
+                        except OSError as e:
+                            raise ScratchError(f"{where}: {e.strerror or e}")
+                        with out:
+                            while True:
+                                chunk = fo.read(1 << 20)     # Lesefehler = Archiv beschädigt, Schreibfehler = Ablage
+                                if not chunk:
+                                    break
+                                try:
+                                    out.write(chunk)
+                                except OSError as e:
+                                    raise ScratchError(f"{where}: {e.strerror or e}")
+                        res["db"][Path(n).name] = _check_db(dst, Path(n).name)
+                    continue
+                while fo.read(1 << 20):                   # lesen = prüfen (gzip-Prüfsumme am Ende)
+                    pass
+        while gz.read(1 << 20):                           # bis zum Ende des gzip-Stroms: dort steht die Prüfsumme
+            pass
+    except (tarfile.TarError, EOFError, OSError, zlib.error) as e:
+        problems.append(f"Archiv beschädigt: {type(e).__name__}: {e}"[:200])
+    res["bytes"] = cnt.n
+    man = res["manifest"]
+    if not man:
+        problems.append("keine Hesperos-Sicherung (Inhaltsliste fehlt)")
+    else:
+        if man.get("app") not in ("HamScanPi", "Hesperos DX"):
+            problems.append("keine Hesperos-Sicherung (fremde Inhaltsliste)")
+        want = int(man.get("files") or 0)
+        res["files_expected"] = want
+        miss = want - res["files"]
+        if miss > max(3, want // 50):                     # einzelne Dateien können beim Packen gerade gelöscht werden
+            problems.append(f"{miss} von {want} Dateien fehlen")
+        if "data" in (man.get("parts") or []) or man.get("scope") in ("data", "all"):
+            for name in DATABASES:
+                if name not in res["db"] and name == "scanner.db":
+                    problems.append(f"Datenbank {name} fehlt")
+        if man.get("secrets") == "encrypted" or blob is not None:
+            if blob is None:
+                res["secrets"] = "missing"
+                problems.append("Zugangsdaten fehlen, obwohl die Sicherung sie verschlüsselt enthalten soll")
+            elif not key_set():
+                res["secrets"] = "no_key"
+            else:
+                try:
+                    sec = decrypt_secrets(blob, KEY_FILE.read_text(encoding="utf-8").strip())
+                    res["secrets"] = "ok" if isinstance(sec, dict) else "bad"
+                    del sec
+                except Exception:
+                    res["secrets"] = "bad"
+                if res["secrets"] == "bad":
+                    problems.append("Zugangsdaten lassen sich mit dem gespeicherten Passwort nicht entschlüsseln")
+    for name, x in res["db"].items():
+        if x.get("check") != "ok":
+            problems.append(f"Datenbank {name} beschädigt: {x.get('check')}")
+    return res, problems
+
+
+class ScratchError(Exception):
+    """Ablage für die Datenbank der Probeprüfung voll oder nicht beschreibbar – kein Fehler der Sicherung."""
+
+
+def verify(cfg=None):
+    """Probeprüfung der neuesten Sicherung (nie zwei gleichzeitig). Ergebnis in VERIFY_STATE und als Rückgabe:
+    kind ok | defect (Sicherung fehlerhaft) | unreachable (Ziel nicht erreichbar, nichts geprüft) | busy."""
+    cfg = cfg or auto_cfg()
+    VERIFY_LOCK.parent.mkdir(parents=True, exist_ok=True)
+    lk = open(VERIFY_LOCK, "a")
+    try:
+        fcntl.flock(lk, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        lk.close()
+        return {"kind": "busy"}
+    t0 = time.time()
+    VERIFY_PROGRESS.clear()
+    VERIFY_PROGRESS.update(running=True, t0=t0, read=0, total=None, name=None)
+    out = {"t": t0, "kind": "unreachable"}
+    try:
+        try:
+            nb = newest_backup(cfg)
+        except LookupError as e:                              # Ziel erreichbar, aber keine Sicherung darin
+            out.update(kind="defect", problems=[str(e)])
+            return out
+        except (ConnectionError, OSError) as e:
+            out.update(error=str(e)[:300])
+            return out
+        VERIFY_PROGRESS.update(total=nb.get("size"), name=nb["name"])
+        out.update(name=nb["name"], size=nb.get("size"), where=nb["where"])
+        err = None
+        try:
+            if nb["remote"]:
+                import remote as RM
+                proc = RM.open_stream(cfg.get("target") or {}, nb["rel"])
+                try:
+                    res, problems = verify_stream(proc.stdout)
+                    if problems:                              # Rest lesen: sonst bricht rclone ab und es sähe aus wie Netz
+                        try:
+                            while proc.stdout.read(1 << 20):
+                                pass
+                        except Exception:
+                            pass
+                finally:
+                    err = RM.finish_stream(proc)
+            else:
+                with open(nb["path"], "rb") as f:
+                    res, problems = verify_stream(f)
+        except ScratchError as e:
+            out.update(error=f"keine Ablage für die Datenbank: {e}"[:300])
+            return out
+        except (RuntimeError, ValueError, OSError) as e:      # rclone fehlt, Datei nicht lesbar …
+            out.update(error=str(e)[:300])
+            return out
+        if err:                                               # Übertragung abgebrochen: über die Sicherung sagt das nichts
+            out.update(error=f"Übertragung abgebrochen: {err}"[:300])
+            return out
+        man = res.get("manifest") or {}
+        out.update(kind="defect" if problems else "ok", problems=problems[:8], files=res["files"],
+                   files_expected=res.get("files_expected"), db=res["db"], secrets=res["secrets"],
+                   created=man.get("created"), version=man.get("version"), scratch=res.get("scratch"),
+                   bytes=res.get("bytes"))
+        return out
+    finally:
+        out["took_s"] = round(time.time() - t0)
+        VERIFY_PROGRESS.update(running=False)
+        if out.get("kind") != "busy":
+            prev = verify_state()
+            for k in ("tried_day", "last_checked", "last_good"):
+                if k in prev:
+                    out.setdefault(k, prev[k])
+            if out["kind"] in ("ok", "defect"):
+                out["last_checked"] = out["t"]
+                out.pop("last_good", None)
+            elif prev.get("kind") in ("ok", "defect"):        # nicht erreichbar: letztes echtes Ergebnis merken
+                out["last_good"] = {"t": prev.get("t"), "kind": prev["kind"], "name": prev.get("name"), "text": verify_text(prev)}
+            try:
+                VERIFY_STATE.write_text(json.dumps(out, ensure_ascii=False), encoding="utf-8")
+            except OSError:
+                pass
+            _verify_notice(out)
+        try:
+            fcntl.flock(lk, fcntl.LOCK_UN)
+        finally:
+            lk.close()
+
+
+def verify_text(r):
+    """Kurzer Text zum Ergebnis (Protokoll, Hinweis, Dashboard)."""
+    if r.get("kind") == "ok":
+        db = (r.get("db") or {}).get("scanner.db") or {}
+        parts = [f"{r.get('files')} Dateien lesbar"]
+        if db:
+            parts.append("Datenbank in Ordnung" + (f" ({db['peaks']} Treffer, {db.get('heard', 0)} Stationseinträge)"
+                                                   if "peaks" in db else ""))
+        parts.append({"ok": "Zugangsdaten mit dem Passwort lesbar", "no_key": "Zugangsdaten verschlüsselt (Passwort fehlt auf dem Pi)",
+                      "none": "ohne Zugangsdaten"}.get(r.get("secrets"), ""))
+        return " · ".join(x for x in parts if x)
+    if r.get("kind") == "defect":
+        return "; ".join(r.get("problems") or []) or "fehlerhaft"
+    return r.get("error") or "nicht geprüft"
+
+
+def _verify_notice(r):
+    """Fehler der Sicherung als Hinweis (mit Meldung); behoben bei der nächsten guten Prüfung."""
+    try:
+        import notices as NT
+        if r["kind"] == "ok":
+            NT.clear("backup_verify", f"Probeprüfung {r.get('name')} in Ordnung")
+        elif r["kind"] == "defect":
+            NT.raise_("backup_verify", "warn", "storage", "Probeprüfung der Sicherung: Fehler gefunden",
+                      f"{r.get('name') or ''}: {verify_text(r)}".lstrip(": ")[:400],
+                      fix="System → Sicherung → „Jetzt sichern“, danach „Jetzt probeweise prüfen“. Bleibt der Fehler: "
+                          "Sicherungsziel prüfen (Stick am PC prüfen, anderes Ziel wählen).", key="storage")
+    except Exception:
+        pass
+
+
+def verify_log(r, log):
+    """Ergebnis ins Protokoll: in Ordnung (INFO), Fehler (WARN), nicht möglich (WARN)."""
+    ev = {"ok": ("INFO", "backup_verified"), "defect": ("WARN", "backup_verify_failed")}.get(r.get("kind"), ("WARN", "backup_verify_skipped"))
+    log(ev[0], "backup", ev[1], name=r.get("name"), files=r.get("files"), detail=verify_text(r)[:300],
+        took_s=r.get("took_s"))
+
+
+def verify_due(cfg=None, now=None):
+    """Monatliche Probeprüfung fällig? Automatische Sicherung an, heute schon gesichert (ohne Fehler), letzte echte
+    Prüfung ≥ 28 Tage her oder nie, heute nicht schon versucht."""
+    cfg = cfg or auto_cfg()
+    now = time.time() if now is None else now
+    if not cfg.get("enabled"):
+        return False
+    st, vs = auto_state(), verify_state()
+    today = time.strftime("%Y-%m-%d", time.localtime(now))
+    if not st.get("last") or time.strftime("%Y-%m-%d", time.localtime(st["last"])) != today or st.get("error"):
+        return False
+    if vs.get("tried_day") == today:
+        return False
+    last = vs.get("last_checked")
+    return not last or now - float(last) >= VERIFY_EVERY_S
+
+
+def verify_auto(cfg, log=None):
+    """Vom Takt der automatischen Sicherung: prüfen, protokollieren, den Tag merken (nicht erreichbar → morgen neu)."""
+    r = verify(cfg)
+    if r.get("kind") == "busy":
+        return r
+    vs = verify_state()
+    vs["tried_day"] = time.strftime("%Y-%m-%d")
+    try:
+        VERIFY_STATE.write_text(json.dumps(vs, ensure_ascii=False), encoding="utf-8")
+    except OSError:
+        pass
+    if log:
+        verify_log(r, log)
+    return r
+
+
 def auto_tick(log=None):
     """Vom Scheduler einmal je Minute: fällig? (zur eingestellten Stunde, täglich bzw. sonntags, einmal)"""
     migrate_plain_secrets()
@@ -878,6 +1233,8 @@ def auto_tick(log=None):
         return
     st = auto_state()
     if st.get("last") and time.strftime("%Y-%m-%d", time.localtime(st["last"])) == time.strftime("%Y-%m-%d", lt):
+        if verify_due(cfg):                                    # einmal im Monat kurz nach der Sicherung (1.8.211)
+            verify_auto(cfg, log)
         return
     if st.get("tried_day") == time.strftime("%Y-%m-%d", lt) and st.get("error"):
         return                                                 # heute schon gescheitert: nicht jede Minute neu
