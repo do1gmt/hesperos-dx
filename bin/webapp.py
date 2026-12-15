@@ -2967,15 +2967,18 @@ def _held():
 
 
 def _watch_start(w, log_fail=True):
-    """Live mit den gespeicherten Einstellungen der Dauerwache starten (nach Überflug/Neustart)."""
+    """Live mit den gespeicherten Einstellungen der Dauerwache starten (nach Überflug/Neustart). False, wenn
+    inzwischen schon ein Live läuft (von Hand gestartet) – das bleibt dann unverändert (1.8.216)."""
     global _live
-    live_start({"freq_hz": w["freq_hz"], "mode": w["mode"], "device": w.get("device"),
-                "gain": w.get("gain") if w.get("gain") not in (None, "") else ""}, log_fail=log_fail)
+    if live_start({"freq_hz": w["freq_hz"], "mode": w["mode"], "device": w.get("device"),
+                   "gain": w.get("gain") if w.get("gain") not in (None, "") else ""}, log_fail=log_fail, if_idle=True) is None:
+        return False
     with _live_lock:
         if _live:
             _live.keep_alive, _live.watch_until = True, float(w.get("until") or 0)
             if w.get("kind"):
                 _live.dec.set_kind(w["kind"])
+    return True
 
 
 STALL_FILE = BASE / "log" / "webapp_stall.txt"
@@ -3189,8 +3192,8 @@ def watch_tick():
                 if running:                                           # schon wieder von Hand gestartet
                     pass
                 elif w:
-                    _watch_start(w)
-                    APPLOG.log("INFO", "live", "watch_resumed", reason=why)
+                    if _watch_start(w):
+                        APPLOG.log("INFO", "live", "watch_resumed", reason=why)
                 elif r:
                     live_start({"freq_hz": r["freq_hz"], "mode": r["mode"], "device": r.get("device"),
                                 "gain": r.get("gain") if r.get("gain") not in (None, "") else ""})
@@ -3229,7 +3232,8 @@ def _watch_restart(w, now):
     if _watch["fails"] and now < _watch["retry_at"]:
         return
     try:
-        _watch_start(w, log_fail=False)
+        if not _watch_start(w, log_fail=False):
+            return                                              # inzwischen von Hand gestartet: nichts tun
     except Exception as e:
         _watch_fail(now, str(e).split(" (", 1)[0][:200])
         return
@@ -3296,7 +3300,9 @@ def sat_passes(others=False):
             res = _sat_cache["data"]
         else:
             try:
-                res = (SAT.upcoming(ids, st.get("my_locator", ""), hours=24, past_s=12 * 3600, prio=prio)
+                if ids and st.get("my_locator"):              # wie bisher nur mit Locator holen – jetzt im Hintergrund
+                    _tle_refresh_bg()                         # (1.8.216)
+                res = (SAT.upcoming(ids, st.get("my_locator", ""), hours=24, past_s=12 * 3600, prio=prio, fetch=False)
                        if ids and st.get("my_locator") else {"passes": [], "recordings": []})
             except Exception as e:
                 res = {"passes": [], "problem": f"{type(e).__name__}: {e}"}
@@ -3350,7 +3356,8 @@ def sat_passes(others=False):
         others, others_pending = [], False
     return dict(res, passes=passes, others=others, others_pending=others_pending,
                 nesdr=bool((st.get("hardware") or {}).get("rtlsdr", {}).get("present")),
-                tle=SAT.tle_status(), tle_fetching=_tle_fetch["running"], tle_result=_tle_fetch["result"])
+                tle=SAT.tle_status(), tle_fetching=_tle_fetch["running"] or _tle_bg["running"],
+                tle_result=_tle_fetch["result"])
 
 
 def mark_never(passes, prio):
@@ -3781,6 +3788,33 @@ def _other_passes(skip, st):
 
 
 _tle_fetch = {"running": False, "result": None}
+_tle_bg = {"running": False}
+
+
+def _tle_refresh_bg():
+    """Fällige Bahndaten (alle 12 h) im Hintergrund holen; die Überflüge rechnen solange mit den bisherigen und danach
+    neu (1.8.216). Vorher holte die Abfrage selbst: Übersicht und Überflugliste warteten dann gut 20 s auf CelesTrak,
+    und alle anderen Satellitenabfragen mit ihnen. Rückgabe True, wenn ein Abruf angestoßen wurde."""
+    import satellites as SAT
+    if _tle_bg["running"] or _tle_fetch["running"]:
+        return False
+    try:
+        if not SAT.tles_due():
+            return False
+    except Exception:
+        return False
+    _tle_bg["running"] = True
+
+    def run():
+        try:
+            SAT.load_tles()                                 # holt nur wenn fällig, nie parallel zum Scheduler
+        except Exception as e:
+            APPLOG.log("WARN", "webapp", "tle_refresh_failed", error=f"{type(e).__name__}: {e}"[:200])
+        finally:
+            _sat_cache["t"] = 0.0                           # Überflüge mit den neuen Bahndaten neu rechnen
+            _tle_bg["running"] = False
+    threading.Thread(target=run, daemon=True, name="tle_refresh").start()
+    return True
 
 
 def tle_fetch_now():
@@ -3874,11 +3908,16 @@ def live_freq_check(f):
     return f
 
 
-def live_start(data, log_fail=True):
+def live_start(data, log_fail=True, if_idle=False):
+    """if_idle (Dauerwache, 1.8.216): nur starten, wenn kein Live läuft – sonst None und nichts ändern."""
     global _live
     if data.get("freq_hz") is not None:
         live_freq_check(data["freq_hz"])                     # vor allem anderen: ein Tippfehler beendet Live nicht
     with _live_lock:
+        if if_idle and _live and _live.running:
+            # 1.8.216: die Wache sah Live gerade aus, weil du es in dem Moment selbst neu gestartet hast (dabei ist
+            # es etwa 1 s aus) – vorher startete sie danach auf ihrer Frequenz neu und überschrieb deine Wahl
+            return None
         if scan_running() and data.get("stop_scan"):
             stop_scan_or_pass()
             for _ in range(40):                      # bis der Stick frei ist (Scan beendet sich, Überflug gibt frei)
@@ -6090,9 +6129,20 @@ def main():
     ensure_schema()
     RD.drop_old()                                                # Laufzeit-Dateien liegen ab 1.8.135 im RAM
 
+    def cap_logs():                                              # Textprotokolle auch ohne Scan begrenzen (1.8.216)
+        try:
+            import logcap
+            done = logcap.cap_logs(BASE / "log")
+            if done:
+                APPLOG.log("INFO", "housekeeping", "logs_capped", files=", ".join(done))
+        except Exception:
+            pass
+    cap_logs()
+
     def housekeeping_loop():
         time.sleep(60)
         while True:
+            cap_logs()
             try:
                 HK.run(load_settings(), bulk_delete,
                        lambda level, event, **d: APPLOG.log(level, "housekeeping", event, **d))

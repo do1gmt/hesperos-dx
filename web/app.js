@@ -1993,7 +1993,7 @@
     'scheduler.held': 'Zeitplaner wartet auf Freigabe', 'hold_ended': 'Zeitplaner läuft wieder', 'powerhold_failed': 'Anhalten nach Stromausfall: Fehler',
     'after_power_loss_set': 'Verhalten nach Stromausfall eingestellt',
     // 1.8.75
-    'satellite_invalid': 'Satellit ohne Bahnrechnung (verglüht?) – übersprungen', 'tle_fetch_now': 'Bahndaten von Hand geholt',
+    'satellite_invalid': 'Satellit ohne Bahnrechnung (verglüht?) – übersprungen', 'tle_fetch_now': 'Bahndaten von Hand geholt', 'tle_refresh_failed': 'Bahndaten im Hintergrund nicht geholt', 'logs_capped': 'Protokolle gekürzt (alte Fassung .1 behalten)',
     // 1.8.73: WLAN (vorher ohne Beschreibung)
     'wifi.wifi_lost': 'WLAN weg (Router antwortet nicht)', 'wifi.wifi_restored': 'WLAN wieder da', 'wifi.wifi_heal': 'WLAN: Reparaturschritt',
     'wifi.wifi_blip': 'WLAN: kurzer Aussetzer (keine Meldung)', 'wifi.wifi_ping_quiet': 'WLAN: Router antwortet nicht auf Ping, aber auf Verbindungen – kein Ausfall', 'wifi.wifi_blips_summary': 'WLAN: kurze Aussetzer des Tages',

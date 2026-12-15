@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.8.216 – 2026-12-15
+
+- Continuous watch no longer overrides a Live start of your own: starting Live by hand stops the old session for
+  about a second; if the watch looked just then, it started Live again on its own frequency afterwards and your choice
+  was gone (seen three times in the log, e.g. 7.171 MHz chosen, 7.165 MHz one second later). The watch now checks
+  again before starting and leaves a running Live alone.
+- Orbital elements are fetched in the background: every 12 h they are renewed, and if the overview or the pass list
+  noticed it first, the page waited for CelesTrak – about 21 s, three times in five days, and every other satellite
+  query waited with it. The passes are now computed with the existing elements at once (the pass list shows
+  "fetching …") and again as soon as the new ones are in.
+- Text logs are also trimmed when no scan runs: `log/scan-cycle.log` was only cut to 5 MB before the next scan, so
+  with the continuous watch on for days it grew to 69 MB. Now also when the web server starts and every 15 minutes
+  (scan-cycle, satellite and scheduler log; the old version stays as `.1`).
+- Self-test 267.
+
 ## 1.8.215 – 2026-12-15
 
 - Live recording: tuning to another frequency or mode during a recording now closes the file and continues in a new

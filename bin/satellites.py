@@ -360,6 +360,18 @@ def _fetch_all(need, have):
     return got, errors, [n for n in not_found if n not in got]
 
 
+def tles_due(d=None, force=False, now=None):
+    """Ist ein Abruf der Bahndaten fällig (alt, unvollständig, nach Fehlschlag die Wartezeit um)? Holt nie (1.8.216:
+    die Weboberfläche fragt so, ob sie im Hintergrund holen soll, statt in der Abfrage zu warten)."""
+    d = _read_tle_file() if d is None else d
+    now = time.time() if now is None else now
+    need = {s["norad"] for s in SATELLITES}
+    have = {int(k) for k in d["tle"]}
+    stale = now - d["fetched"] > TLE_MAX_AGE_H * 3600
+    missing = need - have - set(d["not_found"])
+    return bool((force or stale or missing) and (force or not d["fails"] or now - d["tried"] > retry_after(d)))
+
+
 def load_tles(fetch=True, force=False):
     """Bahndaten {norad(int): [name, l1, l2]} und Zustand. Holt nur wenn nötig, nie parallel."""
     need = {s["norad"] for s in SATELLITES}
@@ -367,10 +379,7 @@ def load_tles(fetch=True, force=False):
     now = time.time()
 
     def due(dd):
-        have = {int(k) for k in dd["tle"]}
-        stale = now - dd["fetched"] > TLE_MAX_AGE_H * 3600
-        missing = need - have - set(dd["not_found"])
-        return (force or stale or missing) and (force or not dd["fails"] or now - dd["tried"] > retry_after(dd))
+        return tles_due(dd, force=force, now=now)
 
     if fetch and due(d):
         TLE_LOCK.parent.mkdir(parents=True, exist_ok=True)

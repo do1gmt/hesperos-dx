@@ -100,7 +100,8 @@ shortwave.
   at a time, e.g. via an antenna switch). With the chip off, satellites never interrupt a scan.
 - Orbital elements from CelesTrak (fallback: AMSAT), pass prediction with SGP4 from your locator. Fetched when
   older than 12 h; after a failed attempt again after 5, 10, then every 30 minutes; *Fetch orbital elements now*
-  below the pass list. A satellite whose elements no longer propagate (usually decayed) is skipped with a notice
+  below the pass list. Since 1.8.216 the dashboard fetches them in the background and computes the passes with the
+  existing elements meanwhile (before, the overview could wait about 20 s for the download). A satellite whose elements no longer propagate (usually decayed) is skipped with a notice
   instead of breaking the plan.
 - **Pass list:** show the next 2, 3, 5, 7, 10, 15 or 25 passes or all of the next 24 h. Selected satellites (the
   ones that are recorded) are marked in colour; with *also satellites not selected* the other satellites' passes
@@ -411,6 +412,8 @@ as continuous watch – pauses for a pass and for the first scan of a schedule w
 same frequency (the browser reconnects the audio by itself); further scans in the window wait while Live runs.
 If the continuous watch cannot start (stick pulled, rtl_sdr stops), it tries again with a growing wait (10 s up to
 5 min); while the receiver is not plugged in it does not try at all and restarts as soon as it is back (since 1.8.212).
+Since 1.8.216 it leaves a Live you just started by hand alone (before, it could jump back to its own frequency if it
+looked in the second while Live restarted).
 A scan started with *Scan now* while a pass is running or about to begin waits and starts by itself afterwards (the
 scan box says "Waiting: pass SakhaCube running – the scan starts afterwards by itself"; *Stop* drops only the waiting
 request, never the pass; after an hour of waiting it expires). If Live is running, the scan box says that Live has
@@ -500,7 +503,8 @@ host name), `hesperosdx-store` (USB stick, network share) and `hesperosdx-sys` (
 the scan runs and the scheduler), kernel and service messages of the last 2 days, the system history, which
 processes hold the scan locks, and the settings without credentials into one file. The scan, pass and scheduler logs
 (`log/scan-cycle.log`, `log/satellite.log`, `log/scheduler.log`) become `<name>.1.log` at 5 MB since 1.8.204, so
-one old version is kept. Since 1.8.203 MAC addresses
+one old version is kept; since 1.8.216 this is also checked when the web server starts and every 15 minutes, not
+only before the next scan. Since 1.8.203 MAC addresses
 (also the part of IPv6 addresses formed from them) and Wi-Fi names are replaced in every text file of the package by
 placeholders that stay the same per address or name (`‹MAC 1›`, `‹WLAN 1›` …) – the kernel and system log name them
 (Wi-Fi driver, Bluetooth, NetworkManager), and the package leaves the Pi. It also contains

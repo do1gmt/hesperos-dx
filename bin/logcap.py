@@ -17,6 +17,16 @@ from pathlib import Path
 MAX_BYTES = 5 * 1024 * 1024
 
 
+TEXT_LOGS = ("scan-cycle.log", "satellite.log", "scheduler.log")
+
+
+def cap_logs(log_dir):
+    """Alle Textprotokolle begrenzen (1.8.216): beim Start der Weboberfläche und alle 15 min. Vorher nur vor dem
+    nächsten Anhängen – läuft tagelang kein Scan (Dauerwache), blieb log/scan-cycle.log so groß (Dev-Pi: 69 MB).
+    Rückgabe: die Namen der gekürzten Dateien."""
+    return [n for n in TEXT_LOGS if cap(Path(log_dir) / n)]
+
+
 def old_path(path):
     p = Path(path)
     return p.with_name(p.stem + ".1" + p.suffix)

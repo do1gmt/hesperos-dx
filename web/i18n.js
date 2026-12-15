@@ -594,7 +594,7 @@
     // 1.8.76
     "↻ neu laden": "↻ reload", "Status neu laden": "Reload status",
     // 1.8.75
-    "Satellit ohne Bahnrechnung (verglüht?) – übersprungen": "Satellite without orbit calculation (decayed?) – skipped", "Bahndaten von Hand geholt": "Orbital elements fetched by hand",
+    "Satellit ohne Bahnrechnung (verglüht?) – übersprungen": "Satellite without orbit calculation (decayed?) – skipped", "Bahndaten von Hand geholt": "Orbital elements fetched by hand", "Bahndaten im Hintergrund nicht geholt": "Orbital elements not fetched in the background", "Protokolle gekürzt (alte Fassung .1 behalten)": "Logs trimmed (old version .1 kept)",
     // 1.8.74
     "Ansicht": "View",
     // 1.8.73

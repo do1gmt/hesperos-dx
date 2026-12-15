@@ -786,7 +786,10 @@ class Fake:
         def set_kind(k): pass
 starts = []
 def fake_start(d, **kw):
+    if kw.get("if_idle") and W._live and W._live.running:                   # wie live_start (1.8.216)
+        return None
     W._live = Fake(d["freq_hz"], d["mode"]); starts.append(d["freq_hz"])
+    return {"active": True}
 W.live_start = fake_start
 W.scan_running = lambda: False
 W._watch_stick_missing = lambda w: False                                   # Stick steckt (seit 1.8.212 geprüft)
@@ -11389,6 +11392,7 @@ def ws(w, log_fail=True):
     tries.append(log_fail)
     if not ok[0]:
         raise ValueError("rtl_sdr beendet – Stick frei? Läuft ein Scan?")
+    return True                                                         # gestartet (1.8.216: False = schon Live)
 W._watch_start = ws
 hw = {"rtlsdr": {"present": True}, "pmsdr": {"present": False}}
 W.DEV.detect_hardware = lambda max_age=10.0: hw
@@ -11735,6 +11739,97 @@ d.stop()
 # Live-Sitzung sagt dem Dekoder, ob ein Suchlauf läuft
 src = open(LIVE.__file__, encoding="utf-8").read()
 assert "self.dec.scanning = bool(self.scan)" in src
+PY
+
+echo "== 267 Dauerwache lässt eigenen Live-Start stehen, Bahndaten im Hintergrund, Protokolle ohne Scan begrenzt (1.8.216)"
+(cd bin && timeout 120 python3 - <<'PY') && ok "Live von Hand neu gestartet, während die Wache „aus“ sah: deine Frequenz bleibt; ohne Live startet die Wache wie bisher; Bahndaten fällig: Überflüge sofort mit den bisherigen, Abruf einmal im Hintergrund, danach neu gerechnet; scan-cycle.log beim Start und alle 15 min begrenzt" || bad "Dauerwache/Bahndaten/Protokolle 1.8.216"
+import json, os, threading, time, tempfile
+from pathlib import Path
+import webapp as W, satellites as SAT, logcap
+logs = []
+W.APPLOG.log = lambda *a, **k: logs.append((a, k))
+# 1) Dauerwache überschreibt einen eigenen Live-Start nicht mehr
+W.scan_running = lambda: False
+W.check_not_restricted = lambda f: None
+W._watch_stick_missing = lambda w: False
+W._held = lambda: False
+W.LIVE_YIELD = Path(tempfile.mkdtemp()) / "live_yield.json"
+class Dec:
+    kind = None
+    def set_kind(self, k): self.kind = k
+class Fake:
+    def __init__(self, cfg, device, freq, mode, sq, scan):
+        self.dec = Dec(); self.running = False; self.freq_hz = self.active_hz = freq; self.mode = mode
+        self.device = device; self._agc_gain = 0; self.keep_alive = False; self.watch_until = 0
+    def start(self): self.running = True
+    def stop(self):
+        self.running = False; time.sleep(0.6)               # wie LiveSession.stop: erst aus, dann warten auf rtl_sdr
+    def status(self): return {"text": "Empfang", "running": self.running}
+W.LIVE.LiveSession = Fake
+w = {"on": True, "freq_hz": 7_165_000, "mode": "usb", "device": "rtlsdr", "kind": "sstv"}
+W._watch_cfg = lambda: dict(w)
+W._watch.update(fails=0, retry_at=0.0, fail_logged=0.0)
+W._live = Fake(None, "rtlsdr", 7_165_000, "usb", 0, None); W._live.running = True      # läuft als Dauerwache
+user = threading.Thread(target=lambda: W.live_start({"freq_hz": 7_171_000, "mode": "usb", "device": "rtlsdr"}))
+user.start(); time.sleep(0.25)
+assert not W._live.running                                  # alte Sitzung hält gerade an: die Wache sieht „aus“
+W.watch_tick(); user.join()
+assert W._live.freq_hz == 7_171_000 and W._live.running, (W._live.freq_hz, W._live.running)
+ev = [a[2] for a, k in logs]
+assert "watch_restarted" not in ev and ev.count("start") == 1, ev
+assert W.live_start({"freq_hz": 7_165_000, "mode": "usb", "device": "rtlsdr"}, if_idle=True) is None and W._live.freq_hz == 7_171_000
+# … läuft wirklich nichts, startet sie wie bisher (mit ihren Einstellungen)
+W._live = None; logs.clear()
+W.watch_tick()
+assert W._live and W._live.freq_hz == 7_165_000 and W._live.keep_alive and W._live.dec.kind == "sstv"
+assert [a[2] for a, k in logs] == ["start", "watch_restarted"], logs
+# 2) Bahndaten: die Abfrage wartet nicht mehr auf den Abruf, er läuft im Hintergrund
+tmp = Path(tempfile.mkdtemp())
+SAT.TLE_FILE, SAT.TLE_LOCK = tmp / "tle.json", tmp / "tle.lock"
+now = time.time()
+need = {str(s["norad"]): ["X", "1", "2"] for s in SAT.SATELLITES}
+SAT._write_tle_file({"fetched": now - 3600, "tried": now - 3600, "tle": need, "errors": {}, "source": "CelesTrak", "not_found": [], "fails": 0})
+assert not SAT.tles_due()                                   # frisch und vollständig
+SAT._write_tle_file({"fetched": now - 13 * 3600, "tried": now - 13 * 3600, "tle": need, "errors": {}, "source": "", "not_found": [], "fails": 0})
+assert SAT.tles_due() and SAT.tles_due(force=True)          # älter als 12 h
+SAT._write_tle_file({"fetched": now - 13 * 3600, "tried": now - 60, "tle": need, "errors": {}, "source": "", "not_found": [], "fails": 1})
+assert not SAT.tles_due()                                   # Fehlschlag vor 1 min: 5 min warten
+SAT._write_tle_file({"fetched": now - 13 * 3600, "tried": now - 13 * 3600, "tle": need, "errors": {}, "source": "", "not_found": [], "fails": 0})
+calls, seen = [], []
+real_load = SAT.load_tles
+def slow_load(fetch=True, force=False):
+    calls.append(fetch)
+    if fetch:
+        time.sleep(1.5)                                     # CelesTrak antwortet langsam
+        SAT._write_tle_file({"fetched": time.time(), "tried": time.time(), "tle": need, "errors": {}, "source": "CelesTrak",
+                             "not_found": [], "fails": 0})
+    return {}, {"fetched": 0, "not_found": [], "errors": {}, "source": "", "tried": 0, "fails": 0}
+SAT.load_tles = slow_load
+SAT.upcoming = lambda ids, loc, **kw: (seen.append(kw), {"passes": [], "recordings": []})[1]
+W.load_settings = lambda: {"my_locator": "JO31aa", "selected_segments": {"Satelliten": ["all"]}, "selected_bands": ["Satelliten"],
+                           "active_device": "rtlsdr"}
+W._sat_cache.update(t=0.0, key=None, data=None)
+t0 = time.time(); r = W.sat_passes(); took = time.time() - t0
+assert took < 1.0 and r["tle_fetching"] and seen and seen[-1].get("fetch") is False, (took, r.get("tle_fetching"), seen)
+W._sat_cache["t"] = 0.0; W.sat_passes()                     # zweite Abfrage: kein zweiter Abruf
+for _ in range(40):
+    if not W._tle_bg["running"]:
+        break
+    time.sleep(0.1)
+assert calls.count(True) == 1 and not W._tle_bg["running"] and W._sat_cache["t"] == 0.0, (calls, W._tle_bg)
+assert not W.sat_passes()["tle_fetching"]
+SAT.load_tles = real_load
+src = open("webapp.py", encoding="utf-8").read()
+assert "prio=prio, fetch=False)" in src and "_tle_refresh_bg()" in src
+# 3) Textprotokolle werden auch ohne Scan begrenzt (beim Start und alle 15 min)
+ld = Path(tempfile.mkdtemp())
+(ld / "scan-cycle.log").write_bytes(b"x" * (logcap.MAX_BYTES + 10))
+(ld / "satellite.log").write_text("kurz\n")
+assert logcap.cap_logs(ld) == ["scan-cycle.log"] and (ld / "scan-cycle.1.log").exists() and not (ld / "scan-cycle.log").exists()
+assert (ld / "satellite.log").exists() and logcap.cap_logs(ld) == []
+m = src[src.index("def main():"):]
+hk = m[m.index("def housekeeping_loop():"):]
+assert "    cap_logs()\n" in m[:m.index("def housekeeping_loop():")] and "            cap_logs()\n" in hk[:300]
 PY
 
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
