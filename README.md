@@ -322,6 +322,11 @@ Not checked while FT8/FT4, RTTY or weather fax decode, while an SSTV picture com
 than about 2.3 kHz do not fit into the passband, one-tone signals entirely within 1.35–2.45 kHz count as analogue
 picture, and the mode itself is not identified.
 
+**Live recordings** are named after time, frequency and mode (`live_<UTC>_7.1650MHz_usb.wav`, at most 10 minutes
+each). Since 1.8.215, tuning to another frequency or mode during a recording closes the file and continues in a new
+one with the new frequency in its name, so no recording carries the wrong frequency; nothing is lost in between. The
+10 minutes count for the whole recording. A seek or channel list stays one file.
+
 **Shortwave broadcast schedule (EiBi):** in Live, below the frequency, Hesperos DX shows what the
 [EiBi](http://www.eibispace.de/) schedule (Eike Bierwirth, free to use) lists **on air right now** on that
 frequency (±5 kHz): station, language, target area, transmitter site with distance, until when – the most likely

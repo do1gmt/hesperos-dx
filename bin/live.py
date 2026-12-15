@@ -108,6 +108,7 @@ class LiveSession:
             except Exception:
                 pass
         try:
+            self.dec.scanning = bool(self.scan)          # Suchlauf/Kanalliste: Mitschnitt bleibt eine Datei (1.8.215)
             self.dec.feed(pcm_bytes, getattr(self, "active_hz", None) or self.freq_hz, self.mode)
         except Exception:
             pass

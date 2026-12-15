@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.8.215 – 2026-12-15
+
+- Live recording: tuning to another frequency or mode during a recording now closes the file and continues in a new
+  one named after the new frequency (e.g. `…_7.1650MHz_usb.wav`, then `…_7.1710MHz_usb.wav`). Before, the first file
+  ran on and kept the start frequency in its name although the rest came from elsewhere. Nothing is lost between the
+  files; the log notes "retuned – recording continues in a new file" with from/to. The time on the button and the
+  10-minute limit count for the whole recording, not per file. A seek or channel list stays one file.
+- Self-test 266.
+
 ## 1.8.214 – 2026-12-15
 
 - Dashboard in the background (tab not visible, phone locked): it no longer asks the Pi for the status every 2 s,

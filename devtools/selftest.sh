@@ -11675,5 +11675,67 @@ JS
 fi
 rm -f /tmp/hsp_set265.json
 
+echo "== 266 Live-Mitschnitt: beim Umstimmen neue Datei mit der neuen Frequenz (1.8.215)"
+(cd bin && timeout 120 python3 - <<'PY') && ok "Umgestimmt oder andere Betriebsart: neue Datei mit Frequenz im Namen, nichts verloren, Protokoll mit von/auf; Suchlauf und Kanalliste bleiben eine Datei; in derselben Sekunde zurückgestimmt: nichts überschrieben; Dauer und 10-min-Grenze gelten für den ganzen Mitschnitt" || bad "Mitschnitt beim Umstimmen"
+import time, wave
+import numpy as np
+import live_decode as LD, live as LIVE, webapp as W
+logs = []
+import applog
+applog.log = lambda *a, **k: logs.append((a, k))
+for f in LD.LIVE_DIR.glob("live_*.wav") if LD.LIVE_DIR.exists() else []:
+    f.unlink()
+blk = (np.sin(np.arange(2400) / 7) * 3000).astype("<i2").tobytes()           # 0,1 s
+def feed(d, n, f, m):
+    for _ in range(n):
+        d.feed(blk, f, m)
+    for _ in range(200):
+        if d.q.empty():
+            break
+        time.sleep(0.01)
+    time.sleep(0.1)
+d = LD.LiveDecoders(); d.set_kind("off")
+feed(d, 3, 7_165_000, "usb")
+d.record(True); feed(d, 10, 7_165_000, "usb")
+feed(d, 15, 7_171_000, "usb")                                                   # umgestimmt: neue Datei
+feed(d, 5, 7_171_000, "lsb")                                                    # andere Betriebsart: auch
+d.record(False)
+names = [r["name"] for r in d.recordings]
+assert len(names) == 3 and "_7.1650MHz_usb" in names[0] and "_7.1710MHz_usb" in names[1] and "_7.1710MHz_lsb" in names[2], names
+fr = [wave.open(str(LD.LIVE_DIR / n)).getnframes() for n in names]
+assert abs(fr[0] - 24000) <= 2400 and abs(fr[1] - 36000) <= 2400 and abs(fr[2] - 12000) <= 2400, fr      # nichts verloren
+sp = [k for a, k in logs if a[2] == "live_record_split"]
+assert len(sp) == 2 and sp[0]["from_mhz"] == 7.165 and sp[0]["to_mhz"] == 7.171 and sp[0]["file"] == names[1], sp
+assert len([a for a, k in logs if a[2] == "live_recorded"]) == 3
+# Suchlauf/Kanalliste: eine Datei, auch wenn die Frequenz springt
+d.scanning = True
+feed(d, 1, 145_500_000, "nfm"); d.record(True); feed(d, 5, 145_500_000, "nfm"); feed(d, 5, 145_525_000, "nfm"); d.record(False)
+assert len(d.recordings) == 4 and "145.5000" in d.recordings[3]["name"]
+d.scanning = False
+# zurückgestimmt in derselben Sekunde: nichts überschrieben
+feed(d, 1, 7_165_000, "usb"); d.record(True); feed(d, 2, 7_165_000, "usb"); feed(d, 2, 7_171_000, "usb"); feed(d, 2, 7_165_000, "usb"); d.record(False)
+nm = [r["name"] for r in d.recordings[4:]]
+assert len(nm) == 3 and len(set(nm)) == 3 and all((LD.LIVE_DIR / n).exists() for n in nm), nm
+# gleich nach dem Start umgestimmt (Block der alten Frequenz noch nicht da): keine leere Datei bleibt liegen
+n0 = len(d.recordings)
+feed(d, 1, 7_165_000, "usb"); d.freq_hz = 7_171_000; d.record(True); feed(d, 4, 7_165_000, "usb"); d.record(False)
+assert len(d.recordings) == n0 + 1 and "7.1650" in d.recordings[-1]["name"], d.recordings[n0:]
+assert not list(LD.LIVE_DIR.glob("*7.1710MHz_usb*.wav")) or all(f.stat().st_size > 44 for f in LD.LIVE_DIR.glob("*.wav"))
+# Dauer im Knopf und 10-min-Grenze gelten für den ganzen Mitschnitt, nicht je Datei
+LD.REC_MAX_S = 1.5
+n0 = len(d.recordings)
+feed(d, 1, 7_165_000, "usb"); d.record(True); feed(d, 8, 7_165_000, "usb")
+st = d.status()
+feed(d, 1, 7_171_000, "usb")
+assert d.rec and d.status()["rec_s"] >= st["rec_s"] and d.rec[5] < d.rec[2], (st, d.rec)
+time.sleep(1.6); feed(d, 3, 7_171_000, "usb")
+assert not d.rec and len(d.recordings) == n0 + 2, (d.rec, d.recordings[n0:])
+LD.REC_MAX_S = 600
+d.stop()
+# Live-Sitzung sagt dem Dekoder, ob ein Suchlauf läuft
+src = open(LIVE.__file__, encoding="utf-8").read()
+assert "self.dec.scanning = bool(self.scan)" in src
+PY
+
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

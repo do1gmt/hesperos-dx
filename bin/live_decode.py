@@ -346,7 +346,8 @@ class LiveDecoders:
         self._ring = collections.deque()      # (t_ende, samples) für FT8
         self._ring_n = 0
         self._next_slot = None
-        self.rec = None                       # (wave-Datei, Pfad, Start)
+        self.rec = None                       # (wave-Datei, Pfad, Dateistart, Frequenz, Betriebsart, Mitschnittstart)
+        self.scanning = False                 # Suchlauf/Kanalliste: beim Weiterspringen keine neue Datei (1.8.215)
         self._blk, self._blk_n, self._busy = [], 0, False         # CW/RTTY-Abschnitte, SSTV-Puffer
         self._sstv_last = 0.0
         self._sstv_img = None                                     # (Bildanfang im Ton, Datei, Ereignis-seq, Zeit)
@@ -360,7 +361,7 @@ class LiveDecoders:
     def feed(self, pcm_bytes, freq_hz, mode):
         self.freq_hz, self.mode = int(freq_hz or 0), mode
         try:
-            self.q.put_nowait((time.time(), pcm_bytes))
+            self.q.put_nowait((time.time(), pcm_bytes, self.freq_hz, mode, self.scanning))   # je Block: Mitschnitt genau teilen
         except queue.Full:
             pass                                               # Dekoder hinkt: lieber ein Stück auslassen
 
@@ -405,26 +406,38 @@ class LiveDecoders:
             ev = [e for e in self.events if e.get("rev", e["seq"]) > lim][:60]
         return {"kind": self.kind, "active": self.active, "note": self.note, "seq": self.seq, "events": ev, "data": self.data,
                 "sid": self.sid, "full": full,
-                "recording": bool(self.rec), "rec_s": round(time.time() - self.rec[2]) if self.rec else 0,
+                "recording": bool(self.rec), "rec_s": round(time.time() - self.rec[5]) if self.rec else 0,
                 "recordings": self.recordings[-5:]}
 
     # ---------------- Mitschnitt
-    def record(self, on):
+    def record(self, on, since=None, fm=None, split=False):
         if on and not self.rec:
             LIVE_DIR.mkdir(parents=True, exist_ok=True)
-            p = LIVE_DIR / f"live_{time.strftime('%Y%m%d_%H%M%S', time.gmtime())}_{self.freq_hz / 1e6:.4f}MHz_{self.mode}.wav"
+            f_hz, mode = fm or (self.freq_hz, self.mode)
+            p = LIVE_DIR / f"live_{time.strftime('%Y%m%d_%H%M%S', time.gmtime())}_{f_hz / 1e6:.4f}MHz_{mode}.wav"
+            k = 2
+            while p.exists():                                  # in derselben Sekunde zurückgestimmt: nicht überschreiben
+                p = p.with_name(f"{p.stem.split('~')[0]}~{k}.wav")
+                k += 1
             w = wave.open(str(p), "wb")
             w.setnchannels(1)
             w.setsampwidth(2)
             w.setframerate(RATE)
-            self.rec = (w, p, time.time())
+            self.rec = (w, p, time.time(), f_hz, mode, since or time.time())
         elif not on and self.rec:
-            w, p, t0 = self.rec
+            w, p, t0 = self.rec[:3]
             self.rec = None
+            empty = getattr(w, "_nframeswritten", 1) == 0
             try:
                 w.close()
             except Exception:
                 pass
+            if empty and split:                     # gleich nach dem Start umgestimmt: leere Datei nicht behalten
+                try:
+                    p.unlink()
+                except OSError:
+                    pass
+                return
             self.recordings.append({"name": p.name, "seconds": round(time.time() - t0), "size": p.stat().st_size})
             try:
                 from applog import log
@@ -451,14 +464,26 @@ class LiveDecoders:
     def _worker(self):
         while self.running:
             try:
-                t, pcm = self.q.get(timeout=0.5)
+                t, pcm, b_hz, b_mode, b_scan = self.q.get(timeout=0.5)
             except queue.Empty:
                 self._ft8_tick(time.time())
                 continue
+            if self.rec and not b_scan and (b_hz, b_mode) != tuple(self.rec[3:5]):
+                # 1.8.215: während des Mitschnitts umgestimmt – neue Datei mit der neuen Frequenz im Namen (vorher lief
+                # die alte weiter und trug die Startfrequenz, obwohl der Rest von woanders kam)
+                old, since = self.rec[3:5], self.rec[5]       # Dauer und 10-min-Grenze zählen für den ganzen Mitschnitt
+                self.record(False, split=True)
+                self.record(True, since=since, fm=(b_hz, b_mode))
+                try:
+                    from applog import log
+                    log("INFO", "live", "live_record_split", from_mhz=round(old[0] / 1e6, 4), to_mhz=round(b_hz / 1e6, 4),
+                        mode=b_mode, file=self.rec[1].name if self.rec else None)
+                except Exception:
+                    pass
             if self.rec:
                 try:
                     self.rec[0].writeframes(pcm)
-                    if time.time() - self.rec[2] > REC_MAX_S:
+                    if time.time() - self.rec[5] > REC_MAX_S:
                         self.record(False)
                 except Exception:
                     self.record(False)
