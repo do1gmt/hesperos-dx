@@ -10529,5 +10529,42 @@ src = (Path(sys.argv[1]) / "bin" / "diag.py").read_text(encoding="utf-8")
 assert '+ "\\nDateien:\\n" + file_sizes())' in src
 PY
 
+echo "== 257 Diagnosepaket: MAC im Gerätepfad geschwärzt; SSTV-Kopfsuche ohne numpy-Warnung (1.8.206)"
+(cd bin && timeout 120 python3 - <<'PY') && ok "MAC mit Doppelpunkten auch direkt vor oder nach einem Bindestrich (Gerätepfad von Companion und Room-Server), mit Bindestrichen wie bisher; sieben Gruppen, Uhrzeit, Datum bleiben" || bad "MAC im Gerätepfad"
+import diag as D
+sc = D.Scrub()
+t = sc.text('"port": "/dev/serial/by-id/usb-Espressif_USB_JTAG_serial_debug_unit_A4:CB:8F:00:11:22-if00", '
+            '"port": "/dev/serial/by-id/usb-Espressif_USB_JTAG_serial_debug_unit_90:70:69:00:33:44-if00" '
+            'a dc-39-6f-12-ab-cd b -11:22:33:44:55:66- c aa:bb:cc:dd:ee:ff:00 d aa-bb-cc-dd-ee-ff-00 e 2026-12-14 12:34:56 '
+            'f A4:CB:8F:00:11:22')
+assert "debug_unit_‹MAC 1›-if00" in t and "debug_unit_‹MAC 2›-if00" in t and "a ‹MAC 3› b -‹MAC 4›- c" in t, t
+assert "aa:bb:cc:dd:ee:ff:00" in t and "aa-bb-cc-dd-ee-ff-00" in t and "2026-12-14 12:34:56" in t and t.endswith("f ‹MAC 1›"), t
+PY
+(cd bin && timeout 180 python3 - <<'PY') && ok "SSTV-Kopfsuche: Rauschen und Töne in kurzen und langen Stücken, fortlaufend und am Stück – keine numpy-Warnung mehr (leeres Fenster vor dem Startbit am Blockanfang); Bilder werden weiter erkannt" || bad "SSTV ohne numpy-Warnung"
+import sys, warnings
+from pathlib import Path
+warnings.simplefilter("error", RuntimeWarning)
+sys.path.insert(0, str(Path.cwd().parent / "devtools"))
+import numpy as np, sstv_stream as SS, sstv_decode as SD, pd_sstv as P
+R = 24000; rng = np.random.default_rng(3)
+tests = [rng.normal(0, 0.1, R * 40).astype(np.float32), np.zeros(R * 10, np.float32),
+         np.sin(2 * np.pi * 1200 * np.arange(R * 10) / R).astype(np.float32)]
+for x in tests:
+    for ch in (0.3, 1, 15):
+        st, p = SS.SstvStream(R), 0
+        while p < len(x):
+            st.feed(x[p:p + int(ch * R)]); p += int(ch * R)
+    SD.decode_all(x, R, min_lines=0.05, auto_offset=True)
+a, _ = P.encode("PD 90", lead_s=3, tail_s=5, seed=2)
+st, got, p = SS.SstvStream(R), {}, 0
+while p < len(a):
+    for im in st.feed(a[p:p + int(0.3 * R)]):
+        got[im["start_abs"]] = im
+    p += int(0.3 * R)
+for im in st.feed(np.zeros(R * 35, np.float32)):
+    got[im["start_abs"]] = im
+assert [(g["mode"], g["complete"]) for g in got.values()] == [("PD 90", 1.0)], [(g["mode"], g["complete"]) for g in got.values()]
+PY
+
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

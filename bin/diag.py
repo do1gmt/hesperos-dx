@@ -251,7 +251,11 @@ def pmsdr_info(freqs=(3_573_000, 7_074_000, 14_074_000), secs=1.5):
 # ‹WLAN 1› …), damit man sie beim Lesen noch auseinanderhalten kann. Ebenso die aus der MAC gebildete Endung von
 # IPv6-Adressen (EUI-64, „…ff:fe…“). Die WLAN-Namen kommen aus den bekannten Verbindungen des NetworkManagers, der
 # aktuellen Verbindung und den Stellen, an denen ein Protokoll „SSID …“ bzw. "ssid": "…" schreibt.
-_MAC = re.compile(r"(?<![0-9A-Fa-f:-])[0-9A-Fa-f]{2}([:-])[0-9A-Fa-f]{2}(?:\1[0-9A-Fa-f]{2}){4}(?![0-9A-Fa-f:-])")
+# 1.8.206: je Trennzeichen eigene Grenzen – vorher galt ein Bindestrich neben einer MAC mit Doppelpunkten als Teil
+# einer längeren Zeichenkette, und die Seriennummer im Gerätepfad von MeshCore-Companion und Room-Server
+# (/dev/serial/by-id/usb-Espressif_USB_JTAG_serial_debug_unit_<MAC>-if00) blieb stehen.
+_MAC = re.compile(r"(?<![0-9A-Fa-f:])[0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5}(?![0-9A-Fa-f:])"
+                  r"|(?<![0-9A-Fa-f-])[0-9A-Fa-f]{2}(?:-[0-9A-Fa-f]{2}){5}(?![0-9A-Fa-f-])")
 _EUI = re.compile(r"(?i)(?<![0-9a-f])([0-9a-f]{1,4}):([0-9a-f]{0,2})ff:fe([0-9a-f]{2}):([0-9a-f]{1,4})(?![0-9a-f])")
 _SSID_AT = [(re.compile(r"(\bSSID: )(\S[^\n]*?)(\s*$)", re.M), False),                # iw dev … link
             (re.compile(r"""(?i)(\bSSID[ =:]*')([^'\n]+)(')"""), False),                   # wpa_supplicant, NetworkManager

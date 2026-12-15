@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.8.206 – 2026-12-15
+
+- Diagnostics: a MAC address with colons right before or after a hyphen was not replaced – so the serial number in
+  the device path of the MeshCore companion and the room server (`/dev/serial/by-id/usb-Espressif_…_unit_<MAC>-if00`)
+  stayed in the application log of the package. Colon and hyphen notation now have their own boundaries.
+- SSTV header search: at the start of a block the window before a possible start bit could be empty – numpy wrote
+  "Mean of empty slice" to the system log from time to time during Live (or, a little before, took almost the whole
+  block as window). Such a spot is skipped now; pictures are found as before.
+- Self-test 257.
+
 ## 1.8.205 – 2026-12-14
 
 - Kernel notices (memory limit, card errors, undervoltage) were reported again every minute – one kill of the web

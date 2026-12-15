@@ -151,8 +151,9 @@ def _find_vis_block(f, rate, start, length):
     n = min(len(f), start + length + int(320 * ms))
     step = int(2 * ms)
     while i < n - int(320 * ms):
-        if is1200[i] and np.mean(is1900[max(0, i - int(150 * ms)):i - int(2 * ms)]) > 0.85 \
-                and np.mean(is1200[i:i + int(20 * ms)]) > 0.8:
+        lo, hi = max(0, i - int(150 * ms)), i - int(2 * ms)     # 1.8.206: am Blockanfang leer (numpy-Warnung) bzw.
+        if is1200[i] and hi > lo and np.mean(is1900[lo:hi]) > 0.85 \
+                and np.mean(is1200[i:i + int(20 * ms)]) > 0.8:   # negativ (fast der ganze Block) – dann kein Startbit
             # genauen Anfang des Startbits suchen
             j = i
             while j > 0 and is1200[j - 1]:
