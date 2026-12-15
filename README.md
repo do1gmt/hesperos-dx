@@ -207,6 +207,8 @@ shortwave.
   side is at most 600 CSS pixels, so a phone stays a phone in landscape and a tablet counts as PC) or fixed under
   *Settings → Access & view → Operation & view → View profile*, where you can also take over the other profile or reset this one. An
   empty profile takes over the settings of the first browser that opens it.
+- **Sub-tabs on the phone** (since 1.8.208) stick under the top bar: they hide while you scroll down and come back
+  as soon as you swipe up (and always at the very top), together with the jump bar to the cards below them.
 
 ## Screenshots
 

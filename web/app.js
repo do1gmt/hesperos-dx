@@ -2206,6 +2206,28 @@
   }, { passive: true });
   const setTopbarH = () => document.documentElement.style.setProperty('--topbar-h', (document.querySelector('.topbar')?.offsetHeight || 56) + 'px');
   setTopbarH(); window.addEventListener('resize', setTopbarH);
+  // Handy (1.8.208): Unterreiter kleben unter der Kopfleiste und blenden sich beim Runterscrollen aus, beim Hochwischen
+  // (und ganz oben) wieder ein. Erst nach 24 px in einer Richtung, damit sie beim schnellen Wischen nicht zappeln.
+  const subBar = $('subTabs'), phoneQ = matchMedia('(max-width: 640px)');
+  let subY = window.scrollY, subAcc = 0, subHidden = false;
+  const subH = () => (!subBar.hidden && phoneQ.matches) ? subBar.offsetHeight : 0;
+  function subSet(hide) {
+    const h = subH();
+    subHidden = !!hide && h > 0;
+    subBar.classList.toggle('sub-hide', subHidden);
+    document.documentElement.style.setProperty('--subtabs-h', h + 'px');
+    document.documentElement.style.setProperty('--sub-h', (subHidden ? 0 : h) + 'px');
+  }
+  window.addEventListener('scroll', () => {
+    const y = Math.max(0, window.scrollY), d = y - subY; subY = y;
+    if (!phoneQ.matches || subBar.hidden || !d) return;
+    if (y < 8) { subAcc = 0; if (subHidden) subSet(false); return; }
+    subAcc = (Math.sign(d) === Math.sign(subAcc) ? subAcc : 0) + d;
+    if (subAcc > 24 && !subHidden && y > subBar.offsetHeight + 60) subSet(true);
+    else if (subAcc < -24 && subHidden) subSet(false);
+  }, { passive: true });
+  window.addEventListener('resize', () => subSet(subHidden));
+  if (phoneQ.addEventListener) phoneQ.addEventListener('change', () => subSet(false));
   setTimeout(jumpCurrent, 1500);                             // nach dem ersten Laden (Karten und Übersetzung stehen)
 
   // Reiter nach Aufgaben mit Unterreitern (1.8.81): die bisherigen Ansichten bleiben die Behälter der Karten,
@@ -2383,6 +2405,7 @@
   function renderSubTabs() {
     const main = VIEW_MAIN[curView], list = NAV[main] || [], bar = $('subTabs');
     bar.hidden = !list.length;
+    setTimeout(() => { if (typeof subSet === 'function') subSet(false); }, 0);   // nach dem Zeichnen: sichtbar, Höhe neu (1.8.208)
     bar.innerHTML = list.map(s => {
       // ohne sichtbare Karte (z. B. MeshCore ohne Node) bleibt der Unterreiter weg
       const ps = [...document.querySelectorAll(`section.view[data-view="${s.view}"] .panel${s.sub ? `[data-sub="${s.sub}"]` : ''}`)];

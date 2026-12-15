@@ -753,7 +753,13 @@ input[type=time] { color-scheme: dark; min-width: 7.5rem; }
   .jump-bar::-webkit-scrollbar { display: none; }
   .jump-chip { flex: 0 0 auto; padding: .3rem .7rem; border-radius: 999px; border: 1px solid var(--line); background: var(--panel);
                color: var(--text); font-size: .8rem; white-space: nowrap; }
-  .view .panel { scroll-margin-top: calc(var(--topbar-h, 56px) + 3.2rem); }
+  .view .panel { scroll-margin-top: calc(var(--topbar-h, 56px) + var(--subtabs-h, 0px) + 3.2rem); }
+  /* Unterreiter (1.8.208): kleben unter der Kopfleiste, beim Runterscrollen ausgeblendet, beim Hochwischen wieder da –
+     vorher rutschten sie nach wenigen Pixeln halb unter die Kopfleiste, und der Tipp landete dort */
+  .subtabs { position: sticky; top: var(--topbar-h, 56px); z-index: 24; padding: .3rem .6rem; background: var(--bar-bg);
+             backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); transition: transform .2s ease; }
+  .subtabs.sub-hide { transform: translateY(calc(-100% - 2px)); pointer-events: none; }
+  .jump-bar { top: calc(var(--topbar-h, 56px) + var(--sub-h, 0px)); transition: top .2s ease; }
   .to-top { display: block; position: fixed; right: .8rem; bottom: calc(4.6rem + env(safe-area-inset-bottom)); z-index: 26;
             width: 2.6rem; height: 2.6rem; border-radius: 50%; border: 1px solid var(--line); background: var(--panel);
             color: var(--text); font-size: 1.2rem; box-shadow: 0 2px 8px rgba(0,0,0,.4); }

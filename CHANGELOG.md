@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.8.208 – 2026-12-15
+
+- Phone: the sub-tabs (e.g. *System → State / Devices & network / Maintenance / Log*) slid half under the top bar after
+  scrolling only a few pixels, and a tap on them landed in the top bar – nothing happened; further down they were gone
+  until one scrolled all the way back. Now they stick under the top bar, hide when scrolling down and come back when
+  swiping up (and always at the very top); only after 24 px in one direction, so they do not flicker on a quick
+  swipe. The jump bar to the cards moves along, and a card one jumps to is not covered. PC unchanged.
+- Self-test 259.
+
 ## 1.8.207 – 2026-12-15
 
 - MeshCore: no MAC address in the dashboard any more. The fixed path of a USB device (`/dev/serial/by-id/…`)

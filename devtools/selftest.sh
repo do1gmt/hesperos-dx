@@ -10623,5 +10623,63 @@ assert "p.split('/').pop()" not in js and "d.port_setting.split('/')" not in js
 PY
 pkill -f "mesh_fake.py $MF" 2>/dev/null; rm -rf "$MF"
 
+echo "== 259 Handy: Unterreiter kleben unter der Kopfleiste, beim Runterscrollen weg, beim Hochwischen wieder da (1.8.208)"
+if command -v node >/dev/null && node -e "require('jsdom')" 2>/dev/null; then
+    timeout 60 node - "$SRC" <<'JS' | grep -q '^ok$' && ok "jsdom: oben sichtbar; runter ausgeblendet (Sprungleiste rückt hoch), Gegenbewegung unter 24 px ändert nichts, Hochwischen blendet ein (Sprungleiste rückt darunter), ganz oben immer sichtbar; Reiter ohne Unterreiter und PC unberührt; Stile im Handy-Block: klebend, ausgeblendet nicht antippbar, Karten-Abstand mit Unterreitern" || bad "Unterreiter auf dem Handy"
+const { JSDOM } = require('jsdom');
+const fs = require('fs');
+const src = process.argv[2];
+const css = fs.readFileSync(src + '/web/style.css', 'utf8');
+const rules = ['.subtabs { position: sticky; top: var(--topbar-h, 56px); z-index: 24;', '.subtabs.sub-hide { transform: translateY(calc(-100% - 2px)); pointer-events: none; }',
+               '.jump-bar { top: calc(var(--topbar-h, 56px) + var(--sub-h, 0px)); transition: top .2s ease; }',
+               'scroll-margin-top: calc(var(--topbar-h, 56px) + var(--subtabs-h, 0px) + 3.2rem)'];
+for (const s of rules) if (!css.includes(s)) throw new Error('css ' + s);
+const before = css.slice(0, css.indexOf(rules[0]));
+if (before.lastIndexOf('@media (max-width: 640px) {') < before.lastIndexOf('\n}\n')) throw new Error('nicht im Handy-Block');
+function run(phone) {
+  const html = fs.readFileSync(src + '/web/index.html', 'utf8').replace(/<script[^>]*src=[^>]*><\/script>/g, '');
+  const dom = new JSDOM(html, { runScripts: 'outside-only', url: 'http://localhost/' });
+  const w = dom.window;
+  w.fetch = () => new Promise(() => {}); w.scrollTo = () => {}; w.Element.prototype.scrollIntoView = () => {};
+  w.requestAnimationFrame = cb => setTimeout(cb, 0);
+  w.matchMedia = q => ({ matches: phone && /max-width: 640px/.test(q), addEventListener() {}, addListener() {} });
+  w.localStorage.setItem('lang', 'de');
+  const d = w.document, sb = d.getElementById('subTabs');
+  Object.defineProperty(sb, 'offsetHeight', { get: () => 48 });
+  w.eval(fs.readFileSync(src + '/web/i18n.js', 'utf8'));
+  w.eval(fs.readFileSync(src + '/web/app.js', 'utf8'));
+  const v = () => d.documentElement.style.getPropertyValue('--sub-h');
+  const to = y => { w.scrollY = y; w.dispatchEvent(new w.Event('scroll')); };
+  const down = (a, b) => { for (let y = a; y <= b; y += 40) to(y); };
+  return { w, d, sb, v, to, down, hid: () => sb.classList.contains('sub-hide') };
+}
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+(async () => {
+  let t = run(true);
+  t.d.querySelector('[data-main="system"]').click(); await sleep(30);
+  if (t.sb.hidden) throw new Error('System ohne Unterreiter');
+  if (t.hid() || t.v() !== '48px' || t.d.documentElement.style.getPropertyValue('--subtabs-h') !== '48px') throw new Error('oben: ' + t.v());
+  t.down(0, 720);
+  if (!t.hid() || t.v() !== '0px' || t.d.documentElement.style.getPropertyValue('--subtabs-h') !== '48px') throw new Error('runter: ' + t.v());
+  t.to(710); if (!t.hid()) throw new Error('10 px hoch blendet schon ein');
+  t.to(680); if (t.hid() || t.v() !== '48px') throw new Error('Hochwischen: ' + t.v());
+  t.to(700); if (t.hid()) throw new Error('20 px runter blendet schon aus');
+  t.down(700, 900); if (!t.hid()) throw new Error('wieder runter');
+  t.to(4); if (t.hid() || t.v() !== '48px') throw new Error('ganz oben');
+  t.down(0, 60); if (t.hid()) throw new Error('so weit oben schon weg');
+  t.d.querySelector('[data-main="uebersicht"]').click(); await sleep(30);          // ohne Unterreiter
+  t.down(0, 720);
+  if (!t.sb.hidden || t.hid() || t.v() !== '0px') throw new Error('Übersicht: ' + t.v());
+  t.d.querySelector('[data-main="system"]').click(); await sleep(30);              // zurück: sichtbar
+  if (t.hid() || t.v() !== '48px') throw new Error('nach Reiterwechsel: ' + t.v());
+  t = run(false);                                                                    // PC: nie
+  t.d.querySelector('[data-main="system"]').click(); await sleep(30);
+  t.down(0, 720);
+  if (t.hid() || t.v() !== '0px') throw new Error('PC: ' + t.v());
+  console.log('ok'); process.exit(0);
+})().catch(e => { console.log('fail ' + e.message); process.exit(1); });
+JS
+fi
+
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi
