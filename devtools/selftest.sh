@@ -4315,7 +4315,8 @@ for _ in range(40):
     if M.status()["servers"]:
         break
 s = M.status(); stop[0] = True
-assert s["servers"] and s["state"] != "connected" and len(s["unused"]) == 1 and "heltec" in s["unused"][0], s["unused"]
+heltec = glob.glob(sys.argv[2] + "/by-id/*heltec*")[0]                    # 1.8.207: Kennung statt Pfad
+assert s["servers"] and s["state"] != "connected" and s["unused"] == [M.port_id(heltec)], s["unused"]
 src = Path(sys.argv[1]); m = (src / "bin" / "mesh.py").read_text(); js = (src / "web" / "app.js").read_text()
 assert "time.time() - t0 > 900" in m and "(st.unused || []).length" in js and "automatisch erkennen (alle Geräte)" in js
 assert "Kann dieser Stick Kurzwelle empfangen (Direktabtastung, bis 28,8 MHz)?" in js and "Kurzwelle bleibt der PMSDR" not in js and "'an (Direktabtastung)'" in js
@@ -10565,6 +10566,62 @@ for im in st.feed(np.zeros(R * 35, np.float32)):
     got[im["start_abs"]] = im
 assert [(g["mode"], g["complete"]) for g in got.values()] == [("PD 90", 1.0)], [(g["mode"], g["complete"]) for g in got.values()]
 PY
+
+echo "== 258 Mesh: keine MAC im Dashboard – Anschlüsse nur mit kurzem Namen und Kennung (1.8.207)"
+MF=$(mktemp -d); (python3 "$SRC/devtools/mesh_fake.py" "$MF" > "$MF/o1" 2>&1 &); (python3 "$SRC/devtools/mesh_fake.py" "$MF" room > "$MF/o2" 2>&1 &); mfwait "$MF" 2
+(cd bin && HSP_MESH_DEV_GLOB="$MF/by-id/*" HSP_MESH_SYS_TTY="$MF/sys" timeout 90 python3 - "$SRC" "$MF" <<'PY') && ok "Companion und Room-Server mit MAC im Gerätepfad: Zustand, Auswahlliste (Name · Hersteller, Kennung), Server, Protokoll, Hinweis „Kein Zugriff“ und die Mesh-Ansicht des Dashboards ohne MAC; Kennung führt zum Pfad zurück, die gespeicherte Auswahl bleibt der feste Pfad" || bad "Mesh ohne MAC im Dashboard"
+import glob, json, os, re, sys, tempfile, threading, time
+from pathlib import Path
+src, d = Path(sys.argv[1]), sys.argv[2]
+MAC = re.compile(r"[0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5}")
+comp = glob.glob(d + "/by-id/*heltec*")[0]; room = glob.glob(d + "/by-id/*room*")[0]
+c_new = d + "/by-id/usb-Espressif_USB_JTAG_serial_debug_unit_A4:CB:8F:00:11:22-if00"
+r_new = d + "/by-id/usb-Espressif_USB_JTAG_serial_debug_unit_90:70:69:00:33:44-if00"
+os.rename(comp, c_new); os.rename(room, r_new)
+import webapp as W
+M = W.MESH
+M.DB = Path(tempfile.mkdtemp()) / "t.db"
+logs, stop = [], [False]
+threading.Thread(target=M.run, args=(lambda: "auto", lambda *a, **k: logs.append((a[2], k)), None, lambda: stop[0], 2), daemon=True).start()
+for _ in range(80):
+    time.sleep(0.5)
+    s = M.status()
+    if s["state"] == "connected" and s["servers"]:
+        break
+s = M.status()
+assert s["state"] == "connected" and s["servers"], s["state"]
+assert not MAC.search(json.dumps(s, ensure_ascii=False)), [m.group(0) for m in MAC.finditer(json.dumps(s))][:3]
+tty = lambda p: os.path.basename(os.path.realpath(p))
+assert s["port"] == tty(c_new) and {sv["port"] for sv in s["servers"]} == {tty(r_new)}, (s["port"], s["servers"])
+assert sorted((c["name"], c["vendor"]) for c in s["candidates"]) == sorted([(tty(c_new), "Espressif"), (tty(r_new), "Espressif")])
+assert {c["id"] for c in s["candidates"]} == {M.port_id(c_new), M.port_id(r_new)} and all(c["id"].startswith("dev:") for c in s["candidates"])
+assert M.port_from_id(M.port_id(r_new)) == r_new and M.port_from_id("dev:0000000000") is None
+gone = d + "/by-id/usb-Espressif_USB_JTAG_serial_debug_unit_11:22:33:44:55:66-if00"
+assert M.port_from_id(M.port_id(gone), also=[gone]) == gone and M.port_name(gone) == "usb-Espressif_USB_JTAG_serial_debug_unit_…-if00"
+ev = {e: k for e, k in logs}
+assert ev["mesh_connected"]["port"] == tty(c_new) and ev["mesh_server_connected"]["port"] == tty(r_new), ev
+assert not MAC.search(json.dumps(logs, ensure_ascii=False))
+# Mesh-Ansicht des Dashboards: gespeicherte Auswahl als Kennung und Name
+W.mesh_port = lambda: r_new
+ov = W.mesh_overview()
+assert ov["port_setting"] == M.port_id(r_new) and ov["port_setting_name"] == tty(r_new), (ov["port_setting"], ov["port_setting_name"])
+assert not MAC.search(json.dumps({k: ov[k] for k in ("status", "port_setting", "port_setting_name")}, ensure_ascii=False))
+W.mesh_port = lambda: "auto"
+assert W.mesh_overview()["port_setting"] == "auto" and W.mesh_overview()["port_setting_name"] == ""
+import notices as NT
+got = []
+NT.raise_ = lambda *a, **k: got.append(a)
+W.mesh_notice("access", c_new)
+assert got and got[0][4].startswith(tty(c_new) + " – ") and not MAC.search(got[0][4]), got
+stop[0] = True
+wa = (src / "bin" / "webapp.py").read_text(encoding="utf-8"); js = (src / "web" / "app.js").read_text(encoding="utf-8")
+seg = wa[wa.index('if path == "/api/mesh/port":'):wa.index('if path == "/api/band-profiles":')]
+assert 'port = MESH.port_from_id(port, also=[mesh_port()]) or ""' in seg and 'port=MESH.port_name(port) if dev else port' in seg
+assert '"port": pub' in seg and 'st["mesh_port"] = port' in seg
+assert "label: c.name + (c.vendor ? ' · ' + c.vendor : '')" in js and "d.port_setting.startsWith('dev:')" in js and "${d.port_setting_name}" in js
+assert "p.split('/').pop()" not in js and "d.port_setting.split('/')" not in js
+PY
+pkill -f "mesh_fake.py $MF" 2>/dev/null; rm -rf "$MF"
 
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

@@ -5090,9 +5090,9 @@
       : `${silent.join(', ')} am USB antwortet nicht – Reset-Knopf am Node drücken oder kurz abziehen; Hesperos versucht es dann sofort wieder (sonst alle 15 min).`)
       + (servers.length ? (EN ? ' Messages and heard nodes come only through a companion node.' : ' Nachrichten und gehörte Nodes kommen nur über einen Companion-Node.') : '');
     // „Node am USB“ fest auf ein Gerät: weitere gesteckte Geräte bleiben unbenutzt – deutlich sagen, wie es anders geht
-    if (d.port_setting.startsWith('/dev/') && (st.unused || []).length)
-      $('meshState').textContent += ' ' + (EN ? `– ${st.unused.length} more device(s) on USB not used, because "Node on USB" below is fixed to ${d.port_setting.split('/').pop()}. Choose "detect automatically" to use all of them.`
-        : `– ${st.unused.length} weitere(s) Gerät(e) am USB bleibt unbenutzt, weil unten „Node am USB“ fest auf ${d.port_setting.split('/').pop()} steht. „automatisch erkennen“ wählen, dann werden alle benutzt.`);
+    if (d.port_setting.startsWith('dev:') && (st.unused || []).length)
+      $('meshState').textContent += ' ' + (EN ? `– ${st.unused.length} more device(s) on USB not used, because "Node on USB" below is fixed to ${d.port_setting_name}. Choose "detect automatically" to use all of them.`
+        : `– ${st.unused.length} weitere(s) Gerät(e) am USB bleibt unbenutzt, weil unten „Node am USB“ fest auf ${d.port_setting_name} steht. „automatisch erkennen“ wählen, dann werden alle benutzt.`);
     // Statistik des Nodes (falls die Firmware sie kennt) an die Zustandszeile hängen
     const sx = st.stats || {};
     if (st.state === 'connected' && sx.uptime_s != null) {
@@ -5163,10 +5163,16 @@
     // Anschluss
     const ps = $('meshPort');
     if (Date.now() - meshPortTouched > 5000) {
-      const opts = ['auto', 'off', ...new Set([...(st.candidates || []), ...(d.port_setting.startsWith('/dev/') ? [d.port_setting] : [])])];
-      if ([...ps.options].map(o => o.value).join('|') !== opts.join('|'))
+      // 1.8.207: Kennung und kurzer Name statt des Pfads unter /dev/serial/by-id (der enthält die MAC)
+      const devs = (st.candidates || []).map(c => ({ id: c.id, label: c.name + (c.vendor ? ' · ' + c.vendor : '') }));
+      if (d.port_setting.startsWith('dev:') && !devs.some(c => c.id === d.port_setting))
+        devs.push({ id: d.port_setting, label: d.port_setting_name + (EN ? ' (not plugged in)' : ' (nicht gesteckt)') });
+      const sig = devs.map(c => c.id + '=' + c.label).join('|');
+      if (ps.dataset.sig !== sig || ps.options.length !== devs.length + 2) {
+        ps.dataset.sig = sig;
         ps.innerHTML = `<option value="auto">${EN ? 'detect automatically (all devices)' : 'automatisch erkennen (alle Geräte)'}</option><option value="off">${EN ? 'off' : 'aus'}</option>`
-          + opts.slice(2).map(p => `<option value="${esc(p)}" class="no-i18n">${esc(p.split('/').pop())}</option>`).join('');
+          + devs.map(c => `<option value="${esc(c.id)}" class="no-i18n">${esc(c.label)}</option>`).join('');
+      }
       ps.value = d.port_setting;
     }
   }

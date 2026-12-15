@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.8.207 – 2026-12-15
+
+- MeshCore: no MAC address in the dashboard any more. The fixed path of a USB device (`/dev/serial/by-id/…`)
+  contains the MAC of ESP32 boards (Heltec, T-Beam …) as serial number, and it appeared in the selection *Node on
+  USB*, in *System → Log* (connect, disconnect, no answer, open failed, port chosen, device back on USB) and in the
+  notice *No access to the mesh node*. Now only the short name is shown and logged (e.g. `ttyACM0`), in the selection
+  with the maker (`ttyACM0 · Espressif`); the dashboard chooses by an ID, the stored setting stays the fixed path, so a
+  fixed choice keeps working after a reboot. A chosen device that is not plugged in is listed as such.
+- Self-test 258.
+
 ## 1.8.206 – 2026-12-15
 
 - Diagnostics: a MAC address with colons right before or after a hyphen was not replaced – so the serial number in

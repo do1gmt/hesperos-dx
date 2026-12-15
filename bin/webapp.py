@@ -1644,7 +1644,7 @@ def mesh_notice(kind, port):
         if kind == "access":
             user = os.environ.get("USER") or os.environ.get("LOGNAME") or "pi"
             NT.raise_("mesh_access", "warn", "hardware", "Kein Zugriff auf den Mesh-Node",
-                      f"{port} – Hesperos DX darf die serielle Schnittstelle nicht öffnen.",
+                      f"{MESH.port_name(port)} – Hesperos DX darf die serielle Schnittstelle nicht öffnen.",   # ohne MAC (1.8.207)
                       fix="Benutzer in die Gruppe dialout aufnehmen und den Pi neu starten:",
                       cmd=f"sudo usermod -aG dialout {user}")
         else:
@@ -2040,7 +2040,10 @@ def mesh_overview(limit=100, before=None, nlimit=25, noffset=0, offset=0, chan="
     """Mesh-Karte: Nachrichten und gehörte Nodes je seitenweise (limit/offset, nlimit/noffset), Kanalwahl chan
     („dm“ = Direktnachrichten, sonst Kanalname, leer = alle außer dem schwarzen Brett)."""
     nt = []
-    out = {"status": MESH.status(), "port_setting": mesh_port(), "nodes": MESH.nodes(nlimit, noffset, nt),
+    ps = mesh_port()                                                       # Pfad mit MAC: nur Kennung und Name (1.8.207)
+    dev = ps not in ("auto", "off")
+    out = {"status": MESH.status(), "port_setting": MESH.port_id(ps) if dev else ps,
+           "port_setting_name": MESH.port_name(ps) if dev else "", "nodes": MESH.nodes(nlimit, noffset, nt),
            "radio_profiles": MESH.RADIO_PROFILES,
            "protected": AUTH.enabled(),                                   # private Kanäle möglich (1.8.124)
            "board": MESH.messages(50, kind="room")["messages"]}          # schwarzes Brett (Room-Server)
@@ -5178,14 +5181,20 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(dict(res, status=MESH.status()), 200 if res.get("ok") else 400)
             if path == "/api/mesh/port":
                 port = str(data.get("port", "auto")).strip() or "auto"
-                if port not in ("auto", "off") and not port.startswith("/dev/"):
+                if port.startswith("dev:"):              # Kennung aus der Auswahl (1.8.207: kein Pfad mit MAC im Dashboard)
+                    port = MESH.port_from_id(port, also=[mesh_port()]) or ""
+                    if not port:
+                        return self.send_json({"ok": False, "error": "Gerät nicht gefunden – steckt es noch?"}, 400)
+                elif port not in ("auto", "off") and not port.startswith("/dev/"):
                     return self.send_json({"ok": False, "error": "Ungültiger Anschluss"}, 400)
                 st = read_json(SETTINGS, {})
                 st["mesh_port"] = port
                 write_json(SETTINGS, st)
                 _MESH_PORT["t"] = 0
-                APPLOG.log("INFO", "webapp", "mesh_port_set", port=port)
-                return self.send_json({"ok": True, "port": port})
+                dev = port not in ("auto", "off")
+                pub = MESH.port_id(port) if dev else port
+                APPLOG.log("INFO", "webapp", "mesh_port_set", port=MESH.port_name(port) if dev else port)
+                return self.send_json({"ok": True, "port": pub})
             if path == "/api/band-profiles":                 # Profile in „Bänder & Betriebsarten“ (1.8.145)
                 return self.send_json({"ok": True, "settings": band_profile_action(str(data.get("action") or ""), data.get("name"))})
             if path == "/api/settings":

@@ -162,6 +162,37 @@ def _vendor(tty):
     return ""
 
 
+VENDOR_NAMES = {"303a": "Espressif", "10c4": "Silicon Labs", "1a86": "WCH", "239a": "Adafruit", "2886": "Seeed",
+                "1915": "Nordic"}
+_MAC_RX = re.compile(r"[0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5}")
+
+
+def port_name(p):
+    """Kurzer Name eines Anschlusses für Dashboard und Protokoll (1.8.207): „ttyACM0“ statt des festen Pfads unter
+    /dev/serial/by-id – der enthält bei den ESP32-Boards (Heltec, T-Beam …) die MAC als Seriennummer, und eine MAC
+    gehört nicht ins Dashboard. Ohne Gerät dahinter: der Name aus dem Pfad, MAC durch „…“ ersetzt."""
+    if not p:
+        return ""
+    real = os.path.realpath(p)
+    if real != os.path.abspath(p):                           # Verweis aufs Gerät: dessen Name (ttyACM0, ttyUSB0 …)
+        return os.path.basename(real)
+    return _MAC_RX.sub("…", os.path.basename(p))
+
+
+def port_id(p):
+    """Kennung eines Anschlusses fürs Dashboard (Auswahl „Node am USB“) statt des Pfads (1.8.207)."""
+    return "dev:" + hashlib.sha1(p.encode("utf-8")).hexdigest()[:10] if p else ""
+
+
+def port_from_id(pid, also=()):
+    """Pfad zu einer Kennung aus port_id: unter den gesteckten Geräten oder den Pfaden in also (die gespeicherte
+    Einstellung, auch wenn das Gerät gerade nicht steckt). None: unbekannt."""
+    for p in [c[0] for c in candidates()] + [x for x in also if x]:
+        if port_id(p) == pid:
+            return p
+    return None
+
+
 def candidates():
     """Serielle USB-Geräte, die ein LoRa-Node sein könnten: [(Pfad by-id, /dev/tty…, Hersteller)]."""
     out = []
@@ -1482,11 +1513,16 @@ def status():
     s["channels"] = {str(k): v for k, v in (s.get("channels") or {}).items() if show or k not in priv}
     s["private"] = [str(k) for k in sorted(priv)] if show else []
     s["private_hidden"] = 0 if show else len(priv)          # ohne Dashboard-Passwort: nur die Zahl
-    s["candidates"] = [p for p, _, _ in candidates()]
-    s["unused"] = [p for p in s["candidates"] if p not in _ACTIVE]   # gesteckt, aber nicht in Gebrauch
+    # 1.8.207: Anschlüsse nur mit kurzem Namen und Kennung – der Pfad unter /dev/serial/by-id enthält die MAC
+    cands = candidates()
+    unused = [p for p, _, _ in cands if p not in _ACTIVE]              # gesteckt, aber nicht in Gebrauch
+    s["port"] = port_name(s.get("port"))
+    s["candidates"] = [{"id": port_id(p), "name": port_name(p), "vendor": VENDOR_NAMES.get(v, "")} for p, _, v in cands]
+    s["unused"] = [port_id(p) for p in unused]
     # gesteckt, aber stumm (weder Companion noch Text-Konsole) – nur der Gerätename, keine MAC (1.8.197)
-    s["silent"] = sorted(os.path.basename(os.path.realpath(p)) for p in list(_FAILED) if p in s["unused"])
-    s["servers"] = [{k: v for k, v in sv.items() if not k.startswith("_")} for sv in list(SERVERS.values())]
+    s["silent"] = sorted(port_name(p) for p in list(_FAILED) if p in unused)
+    s["servers"] = [dict({k: v for k, v in sv.items() if not k.startswith("_")}, port=port_name(sv.get("port")))
+                    for sv in list(SERVERS.values())]
     s["rooms"] = [dict(r, key=k[:12]) for k, r in list(ROOMS.items())]
     return s
 
@@ -2502,14 +2538,14 @@ def _worker(p, log, notice, stop, failed):
     except NoAccess as e:
         failed[p] = (time.time(), _ident(p))
         STATUS.update(state="error", error="no_access", port=p)
-        log("WARN", "mesh", "mesh_no_access", port=p, error=str(e))
+        log("WARN", "mesh", "mesh_no_access", port=port_name(p), error=_MAC_RX.sub("…", str(e)))
         if notice:
             notice("access", p)
         _ACTIVE.pop(p, None)
         return
     except OSError as e:
         failed[p] = (time.time(), _ident(p))
-        log("DEBUG", "mesh", "mesh_open_failed", port=p, error=str(e))
+        log("DEBUG", "mesh", "mesh_open_failed", port=port_name(p), error=_MAC_RX.sub("…", str(e)))
         _ACTIVE.pop(p, None)
         return
     kind = None
@@ -2523,30 +2559,30 @@ def _worker(p, log, notice, stop, failed):
                 me, dev = STATUS["self"], STATUS["device"]
                 STATUS.update(state="connected", port=p, error="", since=_iso())
                 _CONNECTED_AT[0] = time.time()               # Nachholen nach dem Verbinden erkennen (1.8.166)
-                log("INFO", "mesh", "mesh_connected", port=p, node=me.get("name"), model=dev.get("model"),
+                log("INFO", "mesh", "mesh_connected", port=port_name(p), node=me.get("name"), model=dev.get("model"),
                     version=dev.get("version"), freq_mhz=me.get("freq_mhz"), sf=me.get("sf"), bw_khz=me.get("bw_khz"))
                 if notice:
                     notice("ok", p)
                 s.loop(lambda: stop(p))
-                log("INFO", "mesh", "mesh_stopped", port=p)
+                log("INFO", "mesh", "mesh_stopped", port=port_name(p))
                 return
         cli = CliSession(link, log, p)
         if cli.start():
             kind = _ACTIVE[p] = "server"
             sv = SERVERS[p]
-            log("INFO", "mesh", "mesh_server_connected", port=p, role=sv["role"], node=sv["name"], version=sv["version"],
+            log("INFO", "mesh", "mesh_server_connected", port=port_name(p), role=sv["role"], node=sv["name"], version=sv["version"],
                 board=sv["board"])
             if notice:
                 notice("ok", p)
             cli.loop(lambda: stop(p))
-            log("INFO", "mesh", "mesh_stopped", port=p)
+            log("INFO", "mesh", "mesh_stopped", port=port_name(p))
             return
         failed[p] = (time.time(), _ident(p))
-        log("INFO", "mesh", "mesh_no_answer", port=p, hint="keine MeshCore-Firmware mit Companion (USB) oder Text-Konsole?")
+        log("INFO", "mesh", "mesh_no_answer", port=port_name(p), hint="keine MeshCore-Firmware mit Companion (USB) oder Text-Konsole?")
     except (OSError, EOFError) as e:
-        log("WARN", "mesh", "mesh_lost", port=p, error=f"{type(e).__name__}: {e}")
+        log("WARN", "mesh", "mesh_lost", port=port_name(p), error=_MAC_RX.sub("…", f"{type(e).__name__}: {e}"))
         if kind == "companion":
-            STATUS.update(error=str(e))
+            STATUS.update(error=_MAC_RX.sub("…", str(e)))
     finally:
         link.close()
         _ACTIVE.pop(p, None)
@@ -2586,7 +2622,7 @@ def run(get_port, log, notice=None, stop=lambda: False, rescan=30):
                 failed.pop(p)
             elif _ident(p) != idn:
                 failed.pop(p)
-                log("INFO", "mesh", "mesh_port_back", port=os.path.basename(os.path.realpath(p)))
+                log("INFO", "mesh", "mesh_port_back", port=port_name(p))
         for p, _r, _v in cands:
             if p in failed or p in _ACTIVE:
                 continue

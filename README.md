@@ -873,7 +873,9 @@ or none) and the public #channels it listens to; the Pi keeps the node's clock r
 if it is more than 10 s off). The radio settings stay as they are. Battery, uptime, noise floor and airtime of
 the node are shown in the card's status line. Messages are kept for 90 days. The card stays hidden on a Pi without a node. If the Pi may not open the
 serial port, a notice says which command fixes it (`sudo usermod -aG dialout <user>`, then restart). *Node on USB*
-in the card switches detection off or picks a port.
+in the card switches detection off or picks a port. Since 1.8.207 ports appear in the dashboard, the log and notices
+only by their short name and maker (e.g. `ttyACM0 · Espressif`) – the fixed path under `/dev/serial/by-id` contains
+the MAC address of ESP32 boards as serial number; it is still what is stored, so a fixed choice survives a reboot.
 
 **Companion settings** (since 1.8.132, tab *⚙ Settings* of the MeshCore card), in sections:
 - *General*: name and position (locator, none, or clicked on a map – exact or rounded to about 1 or 10 km).
