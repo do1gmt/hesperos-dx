@@ -26,6 +26,37 @@ LIVE_LOCK = BASE / "data" / "live.lock"
 OUT_RATE = 24000          # Audio zum Browser (s16le mono)
 
 
+
+def busy_threads(skip=None, limit=12):
+    """Wo ist jeder Faden gerade? Je Faden die innerste Stelle in bin/ (Datei:Zeile Funktion) – für die Aufklärung
+    von Tonaussetzern (1.8.213, wie mem_jump im Webserver)."""
+    import sys
+    here = os.path.dirname(os.path.abspath(__file__))
+    names = {t.ident: t.name for t in threading.enumerate()}
+    out = []
+    for tid, fr in sys._current_frames().items():
+        if tid == skip:
+            continue
+        spot = None
+        while fr is not None:
+            if fr.f_code.co_filename.startswith(here):
+                spot = f"{os.path.basename(fr.f_code.co_filename)}:{fr.f_lineno} {fr.f_code.co_name}"
+                break
+            fr = fr.f_back
+        if spot and not spot.endswith((" serve_forever", " _gap_watch")):
+            out.append(f"{names.get(tid, '?')}: {spot}")
+    return sorted(out)[:limit]
+
+
+def _sysload():
+    """Last des Systems: 1-min-Mittel und laufende Prozesse (/proc/loadavg, z. B. „1.25 3/412“)."""
+    try:
+        with open("/proc/loadavg", encoding="ascii") as f:
+            a = f.read().split()
+        return f"{a[0]} {a[3]}"
+    except (OSError, IndexError):
+        return None
+
 class LiveSession:
     def __init__(self, cfg, device, freq_hz, mode, squelch_db=0.0, scan=None, on_status=None):
         self.cfg = cfg
@@ -118,6 +149,24 @@ class LiveSession:
         LIVE_LOCK.write_text(str(os.getpid()))
         self.thread = threading.Thread(target=self._run, daemon=True)
         self.thread.start()
+        threading.Thread(target=self._gap_watch, daemon=True, name="live-gapwatch").start()
+
+    # Tonaussetzer aufklären (1.8.213): bleibt das Lesen vom Stick länger als 0,25 s stehen, wird – während es steht –
+    # festgehalten, wo jeder Faden des Webservers gerade ist; der Protokolleintrag „live_gap“ nimmt das mit. Steht der
+    # Lesefaden selbst beim Lesen, lieferte der Stick nichts; steht er woanders oder rechnet ein anderer Faden, liegt es
+    # am Webserver. Dazu die Last des Systems. Kostet nichts: ein Blick alle 0,1 s.
+    def _gap_watch(self):
+        seen = None
+        while self.running:
+            time.sleep(0.1)
+            tr = getattr(self, "_t_read", None)
+            if not getattr(self, "_reading", False) or tr is None or tr == seen or time.time() - tr < 0.25:
+                continue
+            seen = tr
+            try:
+                self._gap_where = (tr, busy_threads(skip=threading.get_ident()), _sysload())
+            except Exception:
+                pass
 
     def stop(self):
         self.running = False
@@ -375,6 +424,7 @@ class LiveSession:
         idle_t = None
         # Ruckeln sichtbar machen: Rechenzeit je 20-ms-Block (gleitend) und Lücken beim Lesen vom Stick
         t_busy, t_read = 0.0, time.time()
+        self._t_read, self._reading, self._gap_where = t_read, True, None
         self.load_pct, self.gaps, self.gap_max = 0, 0, 0.0
         gap_log_t = 0.0
         base = f"{freq_hz/1e6:.4f} MHz ({self.mode})"
@@ -410,17 +460,20 @@ class LiveSession:
                 self.gap_max = max(self.gap_max, now_r - t_read)
                 if now_r - gap_log_t > 60:
                     gap_log_t = now_r
+                    gw = getattr(self, "_gap_where", None)
+                    gw = gw if gw and gw[0] == t_read else None      # festgehalten während genau dieser Lücke
                     try:
                         from applog import log as _alog
                         _alog("WARN", "live", "live_gap", seconds=round(now_r - t_read, 2), gaps=self.gaps,
-                              load_pct=self.load_pct, freq_hz=int(freq_hz))
+                              load_pct=self.load_pct, freq_hz=int(freq_hz),
+                              where=" | ".join(gw[1]) if gw else None, sysload=gw[2] if gw else None)
                     except Exception:
                         pass
             t_work = time.time()
             buf.append(demod.process(raw, self.squelch_db))
             t_busy = 0.95 * t_busy + 0.05 * (time.time() - t_work)
             self.load_pct = round(100 * t_busy / 0.02)
-            t_read = time.time()
+            t_read = self._t_read = time.time()
             if rds is not None and getattr(demod, "mpx", None) is not None:
                 try:
                     inf = rds.feed(demod.mpx)

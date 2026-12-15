@@ -5345,6 +5345,7 @@ sid = db.execute("INSERT INTO scan (time, band, center_hz, noise_db, rms_i, rms_
 pid = db.execute("INSERT INTO peak (scan_id, rf_hz, offset_hz, level_db, snr_db, mode) VALUES (?,?,?,?,?,?)", (sid, 14074000, 0, 10, 15, "ft8")).lastrowid
 pint = db.execute("INSERT INTO peak (scan_id, rf_hz, offset_hz, level_db, snr_db, mode, interference) VALUES (?,?,?,?,?,?,1)", (sid, 14075000, 0, 10, 15, "unknown")).lastrowid
 db.execute("INSERT INTO heard (peak_id, time, call, band, mode) VALUES (?,?,?,?,?)", (pid, t, "T140XX", "20m", "ft8"))
+ST.upsert_station(db, "T140XX", t, "20m", "ft8", None, None)               # wie beim Eintragen (Übersicht seit 1.8.213 daraus)
 db.commit(); db.close()
 try:
     W._ov_cache.update(t=0.0, data=None)
@@ -6067,6 +6068,8 @@ W.ensure_schema(); db = W.db_connect(); ST.ensure_tables(db)
 t = (datetime.now(timezone.utc) - timedelta(minutes=3)).isoformat(timespec="seconds")
 db.execute("INSERT INTO heard (peak_id, time, call, band, mode) VALUES (?,?,?,?,?)", (None, t, "T153XX", "20m", "ft8"))
 db.execute("INSERT INTO heard (peak_id, time, call, band, mode) VALUES (?,?,?,?,?)", (None, t, "T153XX", "40m", "ft8"))
+for b_ in ("20m", "40m"):
+    ST.upsert_station(db, "T153XX", t, b_, "ft8", None, None)              # wie beim Eintragen (Übersicht seit 1.8.213 daraus)
 db.commit(); db.close()
 try:
     W._ov_cache.update(t=0.0, data=None)
@@ -11465,6 +11468,101 @@ assert M.parse_advert(good + b"X\x01Y") is None                                 
 src = open(M.__file__, encoding="utf-8").read()
 assert src.count(".isprintable()") == 2 and 'if "\\n" in text or not printable(text):' in src, src.count(".isprintable()")
 PY
+
+echo "== 264 Schneller: Übersicht „Gehört“ aus der Stationsübersicht, Abfragen nach Zeitraum über den Zeitindex; Tonaussetzer festhalten (1.8.213)"
+(cd bin && timeout 200 python3 - <<'PY') && ok "Zeitindex (mit Band (band, time), ohne Zeitraum/Index keine Vorgabe); „Gehört“ mit gleicher Zahl, gleichen Rufzeichen und Bändern; Stationen-Reiter, Bandspanne, Live-Zeilen gleich wie bisher; Aussetzer: Stelle der Fäden während der Lücke, ohne den Wächter selbst, mit Systemlast" || bad "Schnellere Abfragen und Aussetzer"
+import random, sqlite3, threading, time
+from datetime import datetime, timedelta, timezone
+import webapp as W, stations as ST, wavelog as WL, live as LIVE
+W.ensure_schema()
+db = sqlite3.connect(str(W.DB)); ST.ensure_tables(db)
+now = datetime.now(timezone.utc); iso = lambda d: d.isoformat(timespec="seconds")
+rnd = random.Random(7)
+calls = [f"DL{n}TST" for n in range(300)]
+rows = []
+for i in range(20000):
+    t = now - timedelta(seconds=10 * 24 * 3600 * (20000 - i) / 20000)
+    age = (now - t).total_seconds()
+    if any(abs(age - d * 86400) < 300 for d in (1, 3, 7)) or age < 300:      # keine Einträge an den Grenzen der Zeiträume
+        continue
+    rows.append((-(5 * 10**7) - i // 8, iso(t), rnd.choice(calls), rnd.choice(["20m", "40m", "10m", "15m", "80m"]), 14074000, "FT8",
+                 rnd.choice(["JO62", "IO91", "", None]), -10, "x"))
+db.executemany("INSERT OR IGNORE INTO heard (peak_id, time, call, band, freq_hz, mode, grid, snr, info) VALUES (?,?,?,?,?,?,?,?,?)", rows)
+db.commit()
+ST.rebuild_stations(db); db.commit()
+# Helfer: Zeitindex, mit Band der (band, time)-Index, ohne Zeitraum oder ohne Index keine Vorgabe
+assert ST.heard_from(db, "2026") == "heard INDEXED BY heard_time" and ST.heard_from(db, "2026", True) == "heard INDEXED BY heard_band_time"
+assert ST.heard_from(db, "") == "heard" and ST.heard_from(db, None, True) == "heard"
+m = sqlite3.connect(":memory:"); m.execute("CREATE TABLE heard (time TEXT, call TEXT, band TEXT)")
+assert ST.heard_from(m, "2026") == "heard"
+since = iso(now - timedelta(hours=24))
+plan = lambda q, a: " ".join(r[3] for r in db.execute("EXPLAIN QUERY PLAN " + q, a))
+assert "heard_time" in plan(f"SELECT call, MAX(time) FROM {ST.heard_from(db, since)} WHERE time >= ? GROUP BY call", (since,))
+assert "heard_band_time" in plan(f"SELECT call FROM {ST.heard_from(db, since, True)} WHERE time >= ? AND band = ? GROUP BY call", (since, "20m"))
+# Übersicht „Gehört“: gleiche Zahl, gleiche Rufzeichen und Bänder wie die alte Abfrage über alle Einträge
+n_old = db.execute("SELECT COUNT(DISTINCT call) FROM heard WHERE time >= ?", (since,)).fetchone()[0]
+old = [dict(r) for r in db.execute("""SELECT call, MAX(time) last, GROUP_CONCAT(DISTINCT band) bands FROM heard WHERE time >= ?
+                                      GROUP BY call ORDER BY last DESC, call LIMIT 10""", (since,)).fetchall()] if False else None
+db.row_factory = sqlite3.Row
+old = [dict(r) for r in db.execute("""SELECT call, MAX(time) last, GROUP_CONCAT(DISTINCT band) bands FROM heard WHERE time >= ?
+                                      GROUP BY call ORDER BY last DESC LIMIT 10""", (since,))]
+n, last = W._ov_heard(since)
+assert n == n_old and n > 50, (n, n_old)
+assert [c["last"] for c in last] == [c["last"] for c in old] and {c["call"] for c in last} == {c["call"] for c in old}, (last, old)
+bo = {c["call"]: set(c["bands"].split(",")) for c in old}
+assert all(set(c["bands"].split(",")) == bo[c["call"]] for c in last)
+assert "station_last" in " ".join(r[3] for r in db.execute("EXPLAIN QUERY PLAN SELECT call, last FROM station WHERE last >= ? ORDER BY last DESC LIMIT 10", (since,)))
+# Stationen-Reiter, Karte, Bandspanne, Live-Zeilen, Bot: gleiche Ergebnisse wie ohne Vorgabe
+def old_stations(days, band=""):
+    s7 = iso(now - timedelta(days=days)); w, a = "time >= ?", [s7]
+    if band:
+        w += " AND band = ?"; a.append(band)
+    tot = db.execute(f"SELECT COUNT(DISTINCT call) FROM heard WHERE {w}", a).fetchone()[0]
+    rr = db.execute(f"SELECT call, COUNT(*) n, MAX(time) last FROM heard WHERE {w} GROUP BY call ORDER BY last DESC LIMIT 100", a).fetchall()
+    return tot, [(r[0], r[1], r[2]) for r in rr]
+for days, band in ((1, ""), (7, ""), (3, "20m")):
+    r = W.stations(days=days, band=band)
+    tot, rr = old_stations(days, band)
+    got = r["stations"] if isinstance(r, dict) and "stations" in r else r
+    assert (r.get("total") if isinstance(r, dict) else None) in (tot, None), (r.get("total"), tot)
+    lst = got if isinstance(got, list) else []
+    assert [(x["call"], x["n"]) for x in lst[:100]] == [(c, k) for c, k, _ in rr], (days, band)
+hs = W.heard_span(24.0)
+bands = {r[0] for r in db.execute("SELECT DISTINCT band FROM heard WHERE time >= ?", (since,))}
+assert hs and set(hs["bands"]) == bands & set(W.HF_BAND_MHZ), hs
+lh = W._ov_live_hits(iso(now - timedelta(hours=3)))
+ref = db.execute("SELECT band, mode, MAX(time) t, COUNT(DISTINCT call) n FROM heard WHERE time >= ? AND peak_id < 0 GROUP BY band, mode ORDER BY t DESC LIMIT 5",
+                 (iso(now - timedelta(hours=3)),)).fetchall()
+assert [(x["band"], x["calls"]) for x in lh] == [(r[0], r[3]) for r in ref], (lh, ref)
+src = open(W.__file__, encoding="utf-8").read() + open(WL.__file__, encoding="utf-8").read()
+assert src.count("ST.heard_from(db") >= 10, src.count("ST.heard_from(db")
+db.close()
+# Tonaussetzer: während das Lesen steht, wird festgehalten, wo die Fäden sind
+s = LIVE.LiveSession(W.scanner_config(), "rtlsdr", 145_500_000, "nfm", 0.0, None)
+def stuck(f):
+    s._reading, s._t_read = True, time.time()
+    time.sleep(0.8)
+    s.running = False
+s._rtl_listen = stuck
+s.start()
+for _ in range(40):
+    if getattr(s, "_gap_where", None):
+        break
+    time.sleep(0.1)
+gw = s._gap_where
+assert gw and gw[0] == s._t_read and any("_run" in x for x in gw[1]) and not any("_gap_watch" in x for x in gw[1]), gw
+assert gw[2] is None or len(gw[2].split()) == 2, gw
+s.stop()
+b = LIVE.busy_threads()
+assert all(": " in x and ".py:" in x for x in b), b
+src = open(LIVE.__file__, encoding="utf-8").read()
+blk = src[src.index('_alog("WARN", "live", "live_gap"'):][:400]
+assert "where=" in blk and "sysload=" in blk
+PY
+(node - "$SRC/web/app.js" "$SRC/web/i18n.js" <<'JS') && ok "Protokoll: Feldname Systemlast deutsch/englisch" || bad "Feldname Systemlast"
+const fs = require('fs'); const js = fs.readFileSync(process.argv[2], 'utf8'), i18n = fs.readFileSync(process.argv[3], 'utf8');
+if (!js.includes("sysload: 'Systemlast (1 min, Prozesse)'") || !i18n.includes("'Systemlast (1 min, Prozesse)': 'System load (1 min, processes)'")) throw new Error('sysload');
+JS
 
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

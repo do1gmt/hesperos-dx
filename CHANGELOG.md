@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.8.213 – 2026-12-15
+
+- Overview *Heard (24 h)*: number of callsigns and the last ten now come from the per-callsign summary (kept up to
+  date when stations are entered) instead of grouping all entries of 24 hours – on the Pi 1.5–3.7 s every two
+  minutes while the overview was open, now a few milliseconds (test database with 1 million entries: 3.5 s → 2 ms),
+  same result.
+- Queries on heard stations by time span (Live rows under *Now*, heard band span, *Stations* tab with a time span,
+  map, Wavelog comparison, activity, answer bot): SQLite used the callsign index and read the whole table; now it
+  reads only the time span (with a band: the band/time index). Same results; 24 h about 30×, 7 days 5×, 30 days 2×
+  faster.
+- Live audio dropouts: while reading from the stick stalls for more than 0.25 s, Hesperos notes where each thread of
+  the web server is at that moment and the system load; the log entry "live_gap" carries it (fields *Stand* and
+  *System load*). If the reading thread itself waits for the stick, the stick delivered nothing; if it is elsewhere or
+  another thread is busy, it is the web server – the next diagnostics package will show which.
+- Self-test 264.
+
 ## 1.8.212 – 2026-12-15
 
 - Live: when a Live session ended by itself – no listener for 90 s (browser closed), rtl_sdr stopped, stick pulled –

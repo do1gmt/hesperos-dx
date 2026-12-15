@@ -170,6 +170,22 @@ def rebuild_stations(db):
     return len(rows)
 
 
+def heard_from(db, since=None, band=False):
+    """„FROM …“ für Abfragen auf heard nach Zeitraum (1.8.213). SQLite nahm für „… WHERE time >= ? GROUP BY call“
+    den Rufzeichen-Index und las dafür die ganze Tabelle (1 Mio. Einträge: 1,7 s; dieselben 24 h über den Zeitindex:
+    60 ms). Mit Band der Index (band, time). Ohne Zeitraum – alles – entscheidet SQLite wie bisher. Fehlt der Index
+    (sehr alte oder fremde Datenbank), ohne Vorgabe."""
+    if not since:
+        return "heard"
+    idx = "heard_band_time" if band else "heard_time"
+    try:
+        if db.execute("SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = ?", (idx,)).fetchone():
+            return f"heard INDEXED BY {idx}"
+    except sqlite3.Error:
+        pass
+    return "heard"
+
+
 def ensure_summary(db):
     r = db.execute("SELECT v FROM meta WHERE k='station_summary'").fetchone()
     if not r or r[0] < "2":                               # Version 2: Locator nach Häufigkeit (grids)

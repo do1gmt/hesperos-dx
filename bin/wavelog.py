@@ -511,7 +511,8 @@ def new_heard(db, since_iso, limit=5):
     cdb, idx = CTY.load(), index()
     if not cdb:
         return None
-    rows = db.execute("""SELECT call, group_concat(DISTINCT band) bands, MAX(time) last FROM heard WHERE time >= ?
+    import stations as ST
+    rows = db.execute(f"""SELECT call, group_concat(DISTINCT band) bands, MAX(time) last FROM {ST.heard_from(db, since_iso)} WHERE time >= ?
                          GROUP BY call ORDER BY last DESC LIMIT 5000""", (since_iso,)).fetchall()
     ents, bands, items = set(), set(), []
     for call, bl, last in rows:
@@ -572,7 +573,8 @@ def overview(band="", missing="", limit=25, offset=0, heard_days=30):
         heard = {}
         try:
             since = time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime(time.time() - heard_days * 86400))
-            for g, n in db.execute(f"""SELECT substr(UPPER(grid), 1, 4) g, COUNT(DISTINCT call) FROM heard
+            import stations as ST
+            for g, n in db.execute(f"""SELECT substr(UPPER(grid), 1, 4) g, COUNT(DISTINCT call) FROM {ST.heard_from(db, since, bool(ba))}
                                        WHERE time >= ? AND grid IS NOT NULL AND grid != ''{bw} GROUP BY g""", [since] + ba):
                 if g and _GRID4.match(g) and g not in grids:
                     heard[g] = n
@@ -627,7 +629,8 @@ def _heard_now(hours=24):
     db = _db()
     try:
         try:
-            calls = db.execute("SELECT call, group_concat(DISTINCT band), MAX(time) FROM heard WHERE time >= ? GROUP BY call", (since,)).fetchall()
+            import stations as ST
+            calls = db.execute(f"SELECT call, group_concat(DISTINCT band), MAX(time) FROM {ST.heard_from(db, since)} WHERE time >= ? GROUP BY call", (since,)).fetchall()
         except sqlite3.Error:
             calls = []
     finally:
@@ -769,7 +772,8 @@ def propagation(band, days=30, local=False):
         since = time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime(time.time() - days * 86400))
         seen, memo = set(), {}
         try:
-            rows = db.execute(f"""SELECT call, CAST(substr({T}, 12, 2) AS INTEGER) h FROM heard
+            import stations as ST
+            rows = db.execute(f"""SELECT call, CAST(substr({T}, 12, 2) AS INTEGER) h FROM {ST.heard_from(db, since, True)}
                                   WHERE time >= ? AND band = ? GROUP BY call, h""", (since, band)).fetchall()
         except sqlite3.Error:
             rows = []

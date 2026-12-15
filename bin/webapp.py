@@ -1529,11 +1529,12 @@ def stations(days=30, q="", band="", limit=100, offset=0, wl=""):
         if band:
             where.append("band = ?"); args.append(band)
         w = " AND ".join(where)
-        total = db.execute(f"SELECT COUNT(DISTINCT call) FROM heard WHERE {w}", args).fetchone()[0]
+        hf = ST.heard_from(db, since, bool(band))                 # Zeitindex (1.8.213)
+        total = db.execute(f"SELECT COUNT(DISTINCT call) FROM {hf} WHERE {w}", args).fetchone()[0]
         rows = db.execute(f"""SELECT call, COUNT(*) n, MIN(time) first, MAX(time) last,
                                      group_concat(DISTINCT band) bands, group_concat(DISTINCT mode) modes,
                                      MAX(snr) best_snr, MAX(grid) grid, NULL lat, NULL lon
-                              FROM heard WHERE {w} GROUP BY call ORDER BY last DESC LIMIT ? OFFSET ?""",
+                              FROM {hf} WHERE {w} GROUP BY call ORDER BY last DESC LIMIT ? OFFSET ?""",
                            args + [lim, off]).fetchall()
     if wl:
         rows = WL.filter_rows(rows, wl)
@@ -1711,7 +1712,7 @@ def _bot_status(now=None):
         db = db_connect()
         try:
             ST.ensure_tables(db)
-            calls = db.execute("SELECT COUNT(DISTINCT call) FROM heard WHERE time >= ?", (since,)).fetchone()[0]
+            calls = db.execute(f"SELECT COUNT(DISTINCT call) FROM {ST.heard_from(db, since)} WHERE time >= ?", (since,)).fetchone()[0]
             hits, sstv = db.execute("""SELECT SUM(s.band != 'Satelliten'), SUM(p.mode = 'sstv') FROM peak p
                                        JOIN scan s ON s.id = p.scan_id WHERE s.time >= ?""", (since,)).fetchone()
         finally:
@@ -1742,7 +1743,7 @@ def _bot_dx(n):
     db = db_connect()
     try:
         ST.ensure_tables(db)
-        rows = db.execute("""SELECT call, band, MAX(time) last FROM heard WHERE time >= ? GROUP BY call
+        rows = db.execute(f"""SELECT call, band, MAX(time) last FROM {ST.heard_from(db, since)} WHERE time >= ? GROUP BY call
                              ORDER BY last DESC LIMIT 300""", (since,)).fetchall()
         new = set()
         try:
@@ -2093,8 +2094,9 @@ def stations_map(days=0, q="", band=""):
             where.append("call LIKE ?"); args.append(like)
         if band:
             where.append("band = ?"); args.append(band)
+        hf = ST.heard_from(db, since, bool(band))                 # Zeitindex (1.8.213)
         q2 = db.execute(f"""SELECT call, MAX(grid), MAX(snr), group_concat(DISTINCT mode), group_concat(DISTINCT band), MAX(time)
-                            FROM heard WHERE {' AND '.join(where)} GROUP BY call""", args).fetchall()
+                            FROM {hf} WHERE {' AND '.join(where)} GROUP BY call""", args).fetchall()
         rows = []
         for call, grid, snr, modes, bands, last in q2:
             la, lo = ST._latlon(grid)
@@ -2108,7 +2110,7 @@ def stations_map(days=0, q="", band=""):
     else:
         where2 = [x for x in where if x not in ("grid IS NOT NULL", "grid != ''")]
         miss = db.execute(f"""SELECT call, MAX(snr), group_concat(DISTINCT mode), group_concat(DISTINCT band), MAX(time)
-                              FROM heard WHERE {' AND '.join(where2)} GROUP BY call
+                              FROM {hf} WHERE {' AND '.join(where2)} GROUP BY call
                               HAVING COALESCE(MAX(grid), '') = ''""", args).fetchall()
     ext = AFT.qth_for(db, [m[0] for m in miss])
     n_ext = 0
@@ -3403,7 +3405,7 @@ def heard_span(hours=1.0, db=None):
     db = db or db_connect()
     try:
         ST.ensure_tables(db)
-        rows = db.execute("SELECT band, COUNT(DISTINCT call) n FROM heard WHERE time >= ? GROUP BY band", (since,)).fetchall()
+        rows = db.execute(f"SELECT band, COUNT(DISTINCT call) n FROM {ST.heard_from(db, since)} WHERE time >= ? GROUP BY band", (since,)).fetchall()
     finally:
         if own:
             db.close()
@@ -3503,7 +3505,7 @@ def _ov_live_hits(recent):
     Rufzeichen und letzter Zeit. Live steht in heard mit negativem peak_id (ein Eintrag je Takt/Paket)."""
     db = db_connect()
     try:
-        rows = db.execute("""SELECT band, mode, MIN(freq_hz) f, MAX(time) t, COUNT(DISTINCT call) n FROM heard
+        rows = db.execute(f"""SELECT band, mode, MIN(freq_hz) f, MAX(time) t, COUNT(DISTINCT call) n FROM {ST.heard_from(db, recent)}
                              WHERE time >= ? AND peak_id < 0 GROUP BY band, mode ORDER BY t DESC LIMIT 5""", (recent,)).fetchall()
     except sqlite3.OperationalError:                              # Tabelle gibt es noch nicht
         return []
@@ -3535,6 +3537,24 @@ def _iso_key(t):
         return datetime.fromisoformat(str(t).replace("Z", "+00:00")).timestamp()
     except ValueError:
         return 0
+
+
+def _ov_heard(since, limit=10):
+    """Übersicht „Gehört“: Zahl der Rufzeichen seit since und die zuletzt gehörten (1.8.213) – aus der Übersicht je
+    Rufzeichen (station.last = letzter Empfang, beim Eintragen mitgeführt). Vorher über alle Einträge der 24 h
+    gruppiert: auf dem Pi 1,5–3,7 s alle 2 min, solange die Übersicht offen ist. Die Bänder (24 h) nur für die gezeigten."""
+    db = db_connect()
+    try:
+        ST.ensure_tables(db)
+        ST.ensure_summary(db)
+        n = db.execute("SELECT COUNT(*) FROM station WHERE last >= ?", (since,)).fetchone()[0]
+        last = [dict(r) for r in db.execute("SELECT call, last FROM station WHERE last >= ? ORDER BY last DESC LIMIT ?", (since, limit))]
+        for c in last:
+            c["bands"] = db.execute("SELECT GROUP_CONCAT(DISTINCT band) FROM heard WHERE call = ? AND time >= ?",
+                                    (c["call"], since)).fetchone()[0] or ""
+    finally:
+        db.close()
+    return n, last
 
 
 def _overview_build():
@@ -3580,12 +3600,7 @@ def _overview_build():
             mark("sat")
             since = (datetime.now(timezone.utc) - timedelta(hours=24)).isoformat(timespec="seconds")
             try:
-                db = db_connect()
-                ST.ensure_tables(db)
-                n = db.execute("SELECT COUNT(DISTINCT call) FROM heard WHERE time >= ?", (since,)).fetchone()[0]
-                last = [dict(r) for r in db.execute("""SELECT call, MAX(time) last, GROUP_CONCAT(DISTINCT band) bands FROM heard
-                                                       WHERE time >= ? GROUP BY call ORDER BY last DESC LIMIT 10""", (since,))]
-                db.close()
+                n, last = _ov_heard(since)
                 try:                                             # gerade bei POTA/SOTA aktiv (1.8.102)
                     import xota as XO
                     if XO.config()["enabled"]:
