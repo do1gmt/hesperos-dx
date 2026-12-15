@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.8.214 – 2026-12-15
+
+- Dashboard in the background (tab not visible, phone locked): it no longer asks the Pi for the status every 2 s,
+  for notices, passes, location check and schedules – together about 5,000 requests an hour per open tab. Live is
+  asked only every 5 s while Live runs (enough to reconnect the audio after a pause for a pass) and not at all
+  without Live; the Live audio itself keeps playing. When the page becomes visible again, everything is fetched at
+  once.
+- Live status: the Pi now sends only the decodes that are new or were continued (RTTY text, growing SSTV picture,
+  weather fax) since the dashboard last asked, instead of the last 60 every second – with FT8 about 10–15 KB per
+  second and tab, now usually below 1 KB. The dashboard keeps the list itself; a new Live session starts it afresh.
+  Noticeable via VPN or mobile data.
+- Self-test 265.
+
 ## 1.8.213 – 2026-12-15
 
 - Overview *Heard (24 h)*: number of callsigns and the last ten now come from the per-callsign summary (kept up to

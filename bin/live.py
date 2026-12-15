@@ -238,7 +238,7 @@ class LiveSession:
                     pass
         self.proc = None
 
-    def status(self):
+    def status(self, since=0, sid=None):
         return {
             "running": self.running, "device": self.device, "freq_hz": self.freq_hz,
             "active_hz": self.active_hz, "mode": self.mode, "squelch_db": self.squelch_db,
@@ -248,7 +248,7 @@ class LiveSession:
             "gain": self._rtl_gain() if self.device == "rtlsdr" else None,
             "direct": bool(getattr(self, "direct", False)),           # Kurzwelle per Direktabtastung
             "text": self.status_text, "listeners": len(self.subscribers), "rate": OUT_RATE,
-            "decode": self.dec.status() if getattr(self, "dec", None) else None,
+            "decode": self.dec.status(since, sid) if getattr(self, "dec", None) else None,   # nur Neues (1.8.214)
             "watch": {"on": bool(self.keep_alive), "until": self.watch_until} if self.keep_alive else None,
         }
 

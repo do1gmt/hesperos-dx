@@ -976,6 +976,7 @@
   $('scanDecList').addEventListener('click', e => { const x = e.target.closest('[data-peak]'); if (!x) return;   // zum Treffer
     filter.id = x.dataset.peak; $('hits').innerHTML = ''; showView('hits'); loadHits(); });
   async function pollStatus() {
+    if (document.visibilityState === 'hidden') return;           // verdeckt: ruhen (1.8.214), beim Zurückkommen sofort
     let s;
     try { s = await api('/api/status'); } catch (e) { setPill('Server nicht erreichbar', 'error'); return; }
     checkVersion(s.version);
@@ -1947,7 +1948,33 @@
   $('liveVol').addEventListener('input', setVol); setVol();
   $('liveFallback').addEventListener('change', () => { if (live.active) { liveEnsureCtx(); liveAudio(); } });
 
-  async function pollLive() { try { const st = await api('/api/live/status'); if (st.active || live.active || st.paused || live.resumeAudio) liveSetUI(st); } catch (e) { } }
+  // 1.8.214: Der Pi schickt nur noch die seit der letzten Abfrage neuen oder fortgeschriebenen Dekodierungen (vorher
+  // jede Sekunde alle letzten 60, bei FT8 10–15 KB) – die Liste führt das Dashboard selbst, je Live-Sitzung (sid).
+  function liveDecMerge(d) {
+    const m = live.decm || (live.decm = { sid: null, seq: 0, ev: [] });
+    if (!d) { m.sid = null; m.seq = 0; m.ev = []; return d; }
+    if (d.full || d.sid !== m.sid) m.ev = [];
+    m.sid = d.sid; m.seq = d.seq;
+    for (const e of d.events || []) { const i = m.ev.findIndex(x => x.seq === e.seq); if (i >= 0) m.ev[i] = e; else m.ev.push(e); }
+    m.ev.sort((a, b) => b.seq - a.seq); if (m.ev.length > 60) m.ev.length = 60;
+    return Object.assign({}, d, { events: m.ev.slice() });
+  }
+  // Seite verdeckt (Hintergrund-Tab, Handy gesperrt): ohne Live gar nicht fragen, mit Live (Ton im Hintergrund) alle 5 s –
+  // das genügt, um den Ton nach einer Pause für einen Überflug wieder zu verbinden (1.8.214)
+  const pageShown = () => document.visibilityState !== 'hidden';
+  async function pollLive() {
+    if (!pageShown()) { if (!(live.active || live.resumeAudio)) return; live.awayN = (live.awayN || 0) + 1; if (live.awayN % 5) return; }
+    const m = live.decm;
+    try {
+      const st = await api('/api/live/status' + (m && m.sid ? `?since=${m.seq}&sid=${encodeURIComponent(m.sid)}` : ''));
+      st.decode = liveDecMerge(st.decode || null);
+      if (st.active || live.active || st.paused || live.resumeAudio) liveSetUI(st);
+    } catch (e) { }
+  }
+  document.addEventListener('visibilitychange', () => {   // wieder sichtbar: gleich frisch statt erst nach dem nächsten Takt
+    if (!pageShown()) return;
+    live.awayN = 0; pollLive(); pollStatus(); loadNotices(); loadSatPasses();
+  });
   // Treffer direkt live hören
   window.__liveFromHit = (h) => {
     const m = h.mode === 'am' ? 'am' : h.mode === 'wfm' ? 'wfm' : (h.sideband ? h.sideband.toLowerCase() : (['fm', 'relais', 'dv', 'aprs', 'pocsag', 'data', 'sat'].includes(h.mode) ? 'nfm' : (h.rf_hz < 10e6 ? 'lsb' : 'usb')));
@@ -2142,7 +2169,7 @@
   $('noticeAckAll').addEventListener('click', async () => { try { await post('/api/notices/ack', {}); loadNotices(); } catch (err) { toast(err.message); } });
   $('noticeShowOld').addEventListener('change', renderNotices);
   $('noticePill').addEventListener('click', () => { showView('system'); setTimeout(() => scrollToPanel($('panel-notices')), 100); });
-  loadNotices(); setInterval(loadNotices, 30000);
+  loadNotices(); setInterval(() => { if (document.visibilityState !== 'hidden') loadNotices(); }, 30000);
   $('notifyTest').addEventListener('click', async () => { note($('notifyNote'), 'sende …'); try { await post('/api/notify-test'); note($('notifyNote'), '✓ Testmail verschickt'); } catch (err) { note($('notifyNote'), 'Fehler: ' + err.message, true); } });
 
   // ---------- Bereiche (Tabs) ----------
@@ -3430,6 +3457,7 @@
     catch (e) { note($('schedNote'), 'Fehler: ' + e.message, true); return false; }
   }
   setInterval(async () => {                               // aktiver Zeitplan wechselt mit der Uhr
+    if (document.visibilityState === 'hidden') return;
     try { const d = await api('/api/settings'); Object.assign(settings, { schedule_active: d.schedule_active, pi_time: d.pi_time, pi_tz: d.pi_tz }); renderSchedules(); loadAntennas(); } catch (e) { }
   }, 60000);
   $('scAdd').addEventListener('click', async () => {
@@ -6080,7 +6108,7 @@
   $('locSame').addEventListener('click', () => answerLocation('ok'));
   $('locSave').addEventListener('click', () => answerLocation('save'));
   $('locInput').addEventListener('keydown', e => { if (e.key === 'Enter') answerLocation('save'); });
-  setTimeout(checkLocation, 1500); setInterval(checkLocation, 60000);
+  setTimeout(checkLocation, 1500); setInterval(() => { if (document.visibilityState !== 'hidden') checkLocation(); }, 60000);
 
   // ---------- EiBi im Scan (Chip „EiBi“, Karte „Kurzwellen-Rundfunk im Scan“) ----------
   async function loadEibiScan() {
@@ -6134,7 +6162,7 @@
     $('liveEibi').innerHTML = `<b>EiBi ${top.khz} kHz:</b> <b class="no-i18n">${esc(top.station)}</b> · ${(top.lang_name || top.lang) ? esc(top.lang_name || top.lang) + ' ' : ''}→ ${esc(top.target_name || top.target)} · <span class="muted">${esc(eibiSite(top))} · ${EN ? 'until' : 'bis'} ${utcHM(top.until)} ${tzLabel()}${top.unsure ? (EN ? ' · irregular' : ' · unregelmäßig') : ''}</span>`
       + (rest.length ? `<div class="muted eibi-alt">${EN ? 'also' : 'auch'}: ${rest.map(x => `${x.khz} <span class="no-i18n">${esc(x.station)}</span> (${esc(x.lang_name || x.lang || '')})`).join(' · ')}</div>` : '');
   }
-  setInterval(() => { if (!$('liveEibi').hidden || lf() < 30e6) eibiNow(true); }, 60000);
+  setInterval(() => { if (document.visibilityState !== 'hidden' && (!$('liveEibi').hidden || lf() < 30e6)) eibiNow(true); }, 60000);
   $('liveFreq').addEventListener('input', () => { clearTimeout(eibiT); eibiT = setTimeout(() => eibiNow(), 600); });
 
   let eibiTimer = null, eibiSeq = 0;
@@ -7131,7 +7159,7 @@
 
     setInterval(pollLive, 1000);
     setInterval(pollStatus, 2000);
-    loadSatPasses(); setInterval(loadSatPasses, 30000);
+    loadSatPasses(); setInterval(() => { if (pageShown()) loadSatPasses(); }, 30000);
     document.addEventListener('hsp:back', () => loadSatPasses());
     loadRadioWx();                                       // Funkwetter (afu.tools), alle 5 min bei offenem Scan-Reiter
     loadCalendar(); setInterval(() => { if (!document.hidden) loadCalendar(); }, 15 * 60000);

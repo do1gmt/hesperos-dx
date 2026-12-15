@@ -197,7 +197,9 @@ shortwave.
   "Devices · NESDR SMArt v5 in use") and gets a **red frame** when it needs attention (an SSTV event is running,
   the last run failed, restart needed, Wi-Fi lost, card almost full, …). *Notices* only appears when there is one.
   Unfold with ▸ – your choice is kept; *Reset arrangement* brings back this default. The hit list is only
-  reloaded while the Hits tab is open.
+  reloaded while the Hits tab is open. Since 1.8.214 a dashboard in the background (hidden tab, locked phone) leaves
+  the Pi alone – Live is asked every 5 s only while it runs, so the audio keeps playing – and fetches everything at
+  once when it is visible again; the Live decoder list is sent as "only what is new".
 - **Cards can be moved** with the grip ⠿ (drag with mouse or finger, or tap it and use ↑/↓). On a phone the *Scan*
   page shows its two columns as one list – the order there is kept separately (`scan-flat`).
 - **Full or half width** (PC, from 960 px): ⤢ next to the fold arrow makes a card span the whole width – the cards

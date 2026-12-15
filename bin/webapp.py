@@ -3251,10 +3251,11 @@ def _agc_key(freq_hz):
     return str(int(freq_hz) // 10_000_000)
 
 
-def live_status():
+def live_status(since=0, sid=None):
+    """Live fürs Dashboard; mit since/sid nur die seitdem neuen Dekodierungen (1.8.214)."""
     with _live_lock:
         if _live and _live.running:
-            st = _live.status()
+            st = _live.status(since, sid)
             # eingeregelte Verstärkung merken: beim nächsten Start dort beginnen statt neu einzuregeln
             if _live.device == "rtlsdr" and not getattr(_live, "gain", None) and getattr(_live, "_agc_gain", None):
                 agc = dict(live_state().get("agc") or {})
@@ -4718,7 +4719,11 @@ class Handler(BaseHTTPRequestHandler):
                 w = _live.wf if (_live and _live.running) else {"seq": 0, "row": []}
                 return self.send_json(dict(w, active_hz=getattr(_live, "active_hz", 0) if _live else 0))
             if path == "/api/live/status":
-                return self.send_json(live_status())
+                try:
+                    since = max(0, int(qs.get("since") or 0))
+                except ValueError:
+                    since = 0
+                return self.send_json(live_status(since, str(qs.get("sid") or "")[:16] or None))
             if path.startswith("/api/live/recording/"):
                 # Mitschnitt aus Live herunterladen (nur Dateinamen aus recordings/live/)
                 import live_decode as LD

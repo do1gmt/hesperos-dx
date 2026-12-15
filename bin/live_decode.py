@@ -22,6 +22,7 @@ auf sie (Warteschlange, im Zweifel wird ein Stück verworfen).
 import collections
 import json
 import math
+import os
 import queue
 import re
 import shutil
@@ -335,6 +336,7 @@ class LiveDecoders:
         self.freq_hz, self.mode = 0, "nfm"
         self.events = collections.deque(maxlen=200)
         self.seq = 0
+        self.sid = os.urandom(4).hex()        # Kennung dieser Sitzung: das Dashboard holt nur Neues (1.8.214)
         self.q = queue.Queue(maxsize=100)     # 100 Blöcke à 20–100 ms
         self.lock = threading.Lock()
         self.running = True
@@ -387,10 +389,22 @@ class LiveDecoders:
             self.events.appendleft(dict(seq=self.seq, t=time.time(), type=typ, text=text,
                                         freq_hz=self.freq_hz, band=band, **kw))
 
-    def status(self, since=0):
+    def _touch(self, ev):
+        """Eintrag wurde fortgeschrieben (RTTY-Text, wachsendes Bild …): neue Stände zählen, damit das Dashboard ihn
+        neu holt (rev). Aufruf mit self.lock."""
+        self.seq += 1
+        ev["rev"] = self.seq
+
+    def status(self, since=0, sid=None):
+        """Zustand fürs Dashboard. Mit since (und der Kennung sid dieser Sitzung) nur Einträge, die seitdem neu sind
+        oder fortgeschrieben wurden (1.8.214: vorher jede Sekunde alle letzten 60, bei FT8 10–15 KB); full sagt, ob
+        es die ganze Liste ist (erste Abfrage, neue Sitzung)."""
+        full = not since or sid != self.sid
+        lim = 0 if full else int(since)
         with self.lock:
-            ev = [e for e in self.events if e["seq"] > since][:60]
+            ev = [e for e in self.events if e.get("rev", e["seq"]) > lim][:60]
         return {"kind": self.kind, "active": self.active, "note": self.note, "seq": self.seq, "events": ev, "data": self.data,
+                "sid": self.sid, "full": full,
                 "recording": bool(self.rec), "rec_s": round(time.time() - self.rec[2]) if self.rec else 0,
                 "recordings": self.recordings[-5:]}
 
@@ -530,7 +544,9 @@ class LiveDecoders:
                     and abs(r["width_hz"] - cur["width_hz"]) <= 0.35 * max(r["width_hz"], cur["width_hz"]):
                 r.update(t_last=t, snr_db=max(r["snr_db"], cur["snr_db"]), raster_hz=cur["raster_hz"] or r["raster_hz"])
                 if d["ev"] is not None and cur["raster_hz"] and not d["ev"]["data"].get("raster_hz"):
-                    d["ev"]["data"]["raster_hz"] = cur["raster_hz"]       # Trägerabstand kam später sicher dazu
+                    with self.lock:
+                        d["ev"]["data"]["raster_hz"] = cur["raster_hz"]   # Trägerabstand kam später sicher dazu
+                        self._touch(d["ev"])
                 return
         try:
             b = band_of(self.freq_hz) if self.freq_hz else None
@@ -789,7 +805,7 @@ class LiveDecoders:
                     ev = next((e for e in self.events if e["seq"] == R["seq"]), None) if R["seq"] is not None else None
                     if ev and len(ev["text"]) < 4000:
                         ev.update(text=ev["text"] + val, t=time.time())
-                        self.seq += 1
+                        self._touch(ev)
                         done = True
                 if not done:
                     self._add("RTTY", val.lstrip("\n"), detail=R.get("detail") or "")
@@ -852,7 +868,7 @@ class LiveDecoders:
                     ev = next((e for e in self.events if e["seq"] == st["seq"]), None)
                 if ev:
                     ev.update(text=tail, detail=f"laufend · Qualität {res['quality']} %", t=time.time())
-                    self.seq += 1
+                    self._touch(ev)
             if not ev:
                 self._add("NAVTEX", tail, detail=f"laufend · Qualität {res['quality']} %")
                 st["seq"] = self.seq
@@ -894,7 +910,7 @@ class LiveDecoders:
                         ev = next((e for e in self.events if e["seq"] == F["seq"]), None)
                     if ev:
                         ev.update(text=text, img=img, t=time.time())
-                        self.seq += 1
+                        self._touch(ev)
                 if not ev:
                     self._add("WEFAX", text, img=img)
                     F["seq"] = self.seq
@@ -949,7 +965,7 @@ class LiveDecoders:
                 ev = next((e for e in self.events if e["seq"] == self._sstv_img[2]), None)
             if ev:
                 ev.update(text=text, img=img, t=time.time())
-                self.seq += 1
+                self._touch(ev)
         if not ev:
             self._add("SSTV", text, img=img)
             self._sstv_img = (self._sstv_img[0], name, self.seq, start)

@@ -11518,15 +11518,14 @@ def old_stations(days, band=""):
     if band:
         w += " AND band = ?"; a.append(band)
     tot = db.execute(f"SELECT COUNT(DISTINCT call) FROM heard WHERE {w}", a).fetchone()[0]
-    rr = db.execute(f"SELECT call, COUNT(*) n, MAX(time) last FROM heard WHERE {w} GROUP BY call ORDER BY last DESC LIMIT 100", a).fetchall()
-    return tot, [(r[0], r[1], r[2]) for r in rr]
+    rr = db.execute(f"SELECT call, COUNT(*) n, MAX(time) last FROM heard WHERE {w} GROUP BY call ORDER BY last DESC", a).fetchall()
+    return tot, [(r[0], r[1], r[2]) for r in rr if r[0].endswith("TST")]
 for days, band in ((1, ""), (7, ""), (3, "20m")):
-    r = W.stations(days=days, band=band)
+    r = W.stations(days=days, band=band, limit=5000)
     tot, rr = old_stations(days, band)
     got = r["stations"] if isinstance(r, dict) and "stations" in r else r
-    assert (r.get("total") if isinstance(r, dict) else None) in (tot, None), (r.get("total"), tot)
-    lst = got if isinstance(got, list) else []
-    assert [(x["call"], x["n"]) for x in lst[:100]] == [(c, k) for c, k, _ in rr], (days, band)
+    lst = [x for x in (got if isinstance(got, list) else []) if x["call"].endswith("TST")]   # nur die eigenen (andere Abschnitte
+    assert lst and [(x["call"], x["n"]) for x in lst] == [(c, k) for c, k, _ in rr], (days, band)  # legen Stationen an den Grenzen an)
 hs = W.heard_span(24.0)
 bands = {r[0] for r in db.execute("SELECT DISTINCT band FROM heard WHERE time >= ?", (since,))}
 assert hs and set(hs["bands"]) == bands & set(W.HF_BAND_MHZ), hs
@@ -11563,6 +11562,118 @@ PY
 const fs = require('fs'); const js = fs.readFileSync(process.argv[2], 'utf8'), i18n = fs.readFileSync(process.argv[3], 'utf8');
 if (!js.includes("sysload: 'Systemlast (1 min, Prozesse)'") || !i18n.includes("'Systemlast (1 min, Prozesse)': 'System load (1 min, processes)'")) throw new Error('sysload');
 JS
+
+echo "== 265 Dashboard im Hintergrund ruhig, Live-Status nur mit Neuem (1.8.214)"
+(cd bin && timeout 120 python3 - <<'PY') && ok "Live-Status: mit Stand und Sitzungskennung nur neue und fortgeschriebene Dekodierungen (80 FT8-Zeilen: über 8 KB → unter 600 Byte), andere Sitzung oder ohne Stand alles; durchgereicht bis zur Schnittstelle" || bad "Live-Status nur mit Neuem"
+import time
+import live_decode as LD, live as LIVE, webapp as W
+d = LD.LiveDecoders(); d.set_kind("off")
+for i in range(3):
+    d._add("FT8", f"CQ DL{i}AA JO62", snr=-5)
+st = d.status()
+assert st["full"] and len(st["events"]) == 3 and st["seq"] == 3 and len(st["sid"]) == 8, st
+assert d.status(3, st["sid"])["events"] == [] and d.status(3, st["sid"])["full"] is False
+d._add("FT8", "CQ DL9ZZ JN58")
+with d.lock:
+    ev = [e for e in d.events if e["seq"] == 1][0]; ev.update(text="CQ DL0AA JO62 (weiter)"); d._touch(ev)
+r = d.status(3, st["sid"])
+assert [e["seq"] for e in r["events"]] == [4, 1] and r["events"][1]["text"].endswith("(weiter)") and r["seq"] == 5 and not r["full"], r
+assert d.status(5, "fremd")["full"] and len(d.status(5, "fremd")["events"]) == 4            # andere Sitzung: alles
+assert d.status(5, None)["full"] and d.status(0, st["sid"])["full"]
+big = LD.LiveDecoders(); big.set_kind("off")
+for i in range(80):
+    big._add("FT8", f"CQ DL{i}XYZ JO62 sehr lange Nachricht zum Messen", snr=-10, audio_hz=1000 + i, slot="12:00:00", rf_hz=14_074_000 + i)
+import json
+full_b, inc_b = len(json.dumps(big.status())), len(json.dumps(big.status(big.seq, big.sid)))
+assert full_b > 8000 and inc_b < 600, (full_b, inc_b)
+d.stop(); big.stop()
+src = open(LD.__file__, encoding="utf-8").read()
+assert src.count("self.seq += 1") == 2 and src.count("self._touch(") >= 5, (src.count("self.seq += 1"), src.count("self._touch("))
+# durchgereicht: Sitzung und Webserver
+s = LIVE.LiveSession(W.scanner_config(), "rtlsdr", 145_500_000, "nfm", 0.0, None)
+s.dec._add("APRS", "DL1ABC>APRS")
+x = s.status(1, s.dec.sid)["decode"]; assert x["events"] == [] and not x["full"]
+assert s.status()["decode"]["full"]
+class Fake:
+    running = True; device = "pmsdr"
+    def status(self, since=0, sid=None): return {"since": since, "sid": sid}
+W._live = Fake()
+assert W.live_status(7, "abc") == {"since": 7, "sid": "abc", "active": True}
+s.dec.stop(); W._live = None
+import json
+json.dump({'settings': W.load_settings(), 'bandplan': {'bands': W.bandplan(), 'modes': W.MODE_LABELS}}, open('/tmp/hsp_set265.json', 'w'))
+PY
+if command -v node >/dev/null && node -e "require('jsdom')" 2>/dev/null; then
+    timeout 90 node - "$SRC" /tmp/hsp_set265.json <<'JS' | grep -q '^ok$' && ok "jsdom: Liste aus voll + Neuem zusammengeführt (fortgeschriebener Eintrag ersetzt, neue Sitzung von vorn); verdeckt: kein Status, keine Hinweise, Live nur alle 5 s und ohne Live gar nicht; beim Zurückkommen sofort frisch" || bad "Dashboard im Hintergrund"
+const { JSDOM } = require('jsdom'); process.on('unhandledRejection', () => {});
+const fs = require('fs');
+const src = process.argv[2], all = JSON.parse(fs.readFileSync(process.argv[3], 'utf8'));
+const html = fs.readFileSync(src + '/web/index.html', 'utf8').replace(/<script[^>]*src=[^>]*><\/script>/g, '');
+const dom = new JSDOM(html, { runScripts: 'outside-only', url: 'http://localhost/', pretendToBeVisual: true });
+const w = dom.window, d = w.document, calls = [];
+let vis = 'visible', step = 0;
+Object.defineProperty(d, 'visibilityState', { configurable: true, get: () => vis });
+Object.defineProperty(d, 'hidden', { configurable: true, get: () => vis === 'hidden' });
+const resp = o => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(o), text: () => Promise.resolve(JSON.stringify(o)), headers: { get: () => 'application/json' } });
+const t = Date.now() / 1000;
+const on = dec => ({ active: true, running: true, text: 'Empfang 14.0740 MHz (usb)', level_db: -50, mode: 'usb', active_hz: 14074000, decode: Object.assign({ kind: 'auto', active: 'ft8', note: '', recordings: [] }, dec) });
+const ev = (seq, text, rev) => Object.assign({ seq, t: t + seq, type: 'FT8', text, band: '20m', freq_hz: 14074000 }, rev ? { rev } : {});
+w.fetch = (u, o) => { const url = String(u); calls.push(url);
+  if (url.startsWith('/api/settings')) return resp(all.settings);
+  if (url.startsWith('/api/bandplan')) return resp(all.bandplan);
+  if (url.startsWith('/api/status')) return resp({ state: 'idle', hardware: { rtlsdr: { present: true }, pmsdr: { present: false } } });
+  if (url.startsWith('/api/live/status')) {
+    if (step === 9) return resp({ active: false, running: false, text: 'aus', level_db: -120, listeners: 0 });
+    if (!url.includes('since=')) return resp(on({ seq: 2, sid: 'aa', full: true, events: [ev(2, 'CQ DL1AAA JO62'), ev(1, 'CQ DL2BBB JO31')] }));
+    if (url.includes('since=2&sid=aa')) return resp(on({ seq: 3, sid: 'aa', full: false, events: [ev(3, 'CQ DL3CCC JN58'), ev(1, 'CQ DL2BBB JO31 weiter', 3)] }));
+    if (url.includes('since=3&sid=aa') && step >= 2) return resp(on({ seq: 1, sid: 'bb', full: true, events: [ev(1, 'CQ DL9ZZZ JN49')] }));
+    const m = url.match(/since=(\d+)&sid=(\w+)/);
+    return resp(on({ seq: Number(m[1]), sid: m[2], full: false, events: [] }));
+  }
+  return resp({}); };
+w.scrollTo = () => {}; w.Element.prototype.scrollIntoView = () => {};
+w.matchMedia = q => ({ matches: false, addEventListener() {}, addListener() {} });
+w.localStorage.setItem('lang', 'de');
+w.eval(fs.readFileSync(src + '/web/i18n.js', 'utf8'));
+w.eval(fs.readFileSync(src + '/web/app.js', 'utf8'));
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const list = () => [...d.querySelectorAll('#liveDecList .live-dec-ev')].map(x => x.textContent.replace(/\s+/g, ' ').trim());
+const n = p => calls.filter(c => c.startsWith(p)).length;
+(async () => {
+  for (let i = 0; i < 40 && list().length < 2; i++) await sleep(100);
+  let l = list();
+  if (l.length !== 2 || !l[0].includes('CQ DL1AAA') || !l[1].includes('CQ DL2BBB JO31')) throw new Error('voll ' + JSON.stringify(l));
+  if (!calls.some(c => c.includes('/api/live/status?since=2&sid=aa'))) await sleep(1200);
+  for (let i = 0; i < 20 && list().length < 3; i++) await sleep(100);
+  l = list();
+  if (l.length !== 3 || !l[0].includes('DL3CCC') || !l[1].includes('DL1AAA') || !l[2].includes('JO31 weiter')) throw new Error('neu ' + JSON.stringify(l));
+  if (!calls.some(c => c.includes('since=2&sid=aa'))) throw new Error('nicht mit Stand gefragt');
+  step = 2;
+  for (let i = 0; i < 25 && !(list().length === 1); i++) await sleep(100);
+  l = list();
+  if (l.length !== 1 || !l[0].includes('DL9ZZZ')) throw new Error('neue Sitzung ' + JSON.stringify(l));
+  // verdeckt mit Live: Status ruht, Live alle 5 s
+  vis = 'hidden'; d.dispatchEvent(new w.Event('visibilitychange'));
+  let s0 = n('/api/status'), l0 = n('/api/live/status'), no0 = n('/api/notices');
+  await sleep(5600);
+  const ls = n('/api/live/status') - l0;
+  if (n('/api/status') !== s0 || n('/api/notices') !== no0 || ls < 1 || ls > 2) throw new Error(`verdeckt: status ${n('/api/status') - s0}, live ${ls}`);
+  // wieder sichtbar: sofort frisch
+  s0 = n('/api/status'); l0 = n('/api/live/status'); no0 = n('/api/notices');
+  vis = 'visible'; d.dispatchEvent(new w.Event('visibilitychange'));
+  await sleep(80);
+  if (n('/api/status') <= s0 || n('/api/live/status') <= l0 || n('/api/notices') <= no0) throw new Error('nicht sofort frisch');
+  // Live aus, verdeckt: gar keine Abfrage
+  step = 9; await sleep(1300);
+  vis = 'hidden'; d.dispatchEvent(new w.Event('visibilitychange'));
+  l0 = n('/api/live/status'); s0 = n('/api/status');
+  await sleep(5600);
+  if (n('/api/live/status') !== l0 || n('/api/status') !== s0) throw new Error('ohne Live verdeckt gefragt: ' + (n('/api/live/status') - l0));
+  console.log('ok'); process.exit(0);
+})().catch(e => { console.log('fail ' + e.message); process.exit(1); });
+JS
+fi
+rm -f /tmp/hsp_set265.json
 
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi
