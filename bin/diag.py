@@ -457,6 +457,11 @@ def write(fileobj, stream=True, scrub=None):
                     d = json.loads(b)
                     if isinstance(d.get("mesh_bot"), dict) and d["mesh_bot"].get("channels"):
                         d["mesh_bot"]["channels"] = f"{len(d['mesh_bot']['channels'])} Kanäle"
+                    t = d.get("trx")
+                    if isinstance(t, dict):                  # Kartenangaben (Name, QTH, Locator) nicht ins Paket (1.8.227)
+                        for k in ("name", "qth", "loc"):
+                            if t.get(k):
+                                t[k] = "gesetzt"
                     b = json.dumps(d, indent=2, ensure_ascii=False).encode("utf-8")
                 add(arc, b)
         except Exception as e:

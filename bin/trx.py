@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Funkgerät am Pi: CAT über Hamlib (rigctl), Ton über eine USB-Soundkarte – erster Baustein für SSTV senden (1.8.226).
+"""Funkgerät am Pi: CAT über Hamlib (rigctl), Ton über eine USB-Soundkarte – SSTV senden (1.8.226), Empfang über das
+Funkgerät und Antwort-/73-Karten (1.8.227).
 
 Gedacht für den Yaesu FT-450/FT-450D am CAT-Kabel (seriell) und einer USB-Soundkarte am DATA-Anschluss; jedes andere
 Funkgerät, das Hamlib kennt, geht über die Modellnummer. Zum Ausprobieren ohne Funkgerät: Modell 1 (Hamlib-Dummy,
@@ -57,7 +58,10 @@ def cfg(settings):
             "port": str(t.get("port") or ""), "baud": baud if baud in BAUDS else 4800, "audio": str(t.get("audio") or ""),
             "max_w": max(5, min(100, mw)), "bands": [b for b, _, _ in BANDS if b in (t.get("bands") or [])],
             "tx_mode": t.get("tx_mode") if t.get("tx_mode") in TX_MODES else "keep",
-            "sstv_mode": t.get("sstv_mode") if t.get("sstv_mode") in SSTV_MODES else "martin1"}
+            "sstv_mode": t.get("sstv_mode") if t.get("sstv_mode") in SSTV_MODES else "martin1",
+            "rx": bool(t.get("rx")),                         # Live unter 56 MHz über das Funkgerät hören (1.8.227)
+            "name": str(t.get("name") or "")[:24], "qth": str(t.get("qth") or "")[:32],
+            "loc": str(t.get("loc") or "")[:6]}                # für die Karten: Name, QTH, Locator (selbst eingetragen)
 
 
 PORT_RE = re.compile(r"^/dev/(serial/by-id/[\w.:+@-]+|tty(USB|ACM)\d{1,2})$")
@@ -66,9 +70,21 @@ AUDIO_RE = re.compile(r"^plughw:CARD=[\w-]{1,32},DEV=\d{1,2}$")
 
 def validate(data, old):
     c = cfg({"trx": old or {}})
-    for k in ("enabled",):
+    for k in ("enabled", "rx"):
         if k in data:
             c[k] = bool(data[k])
+    for k, n in (("name", 24), ("qth", 32)):
+        if k in data:
+            v = str(data[k] or "").strip()
+            if len(v) > n or any(ch in v for ch in "\n\r\t"):
+                raise ValueError(f"{'Name' if k == 'name' else 'QTH'}: höchstens {n} Zeichen")
+            c[k] = v
+    if "loc" in data:
+        v = str(data["loc"] or "").strip()
+        v = v[:2].upper() + v[2:4] + v[4:6].lower()
+        if v and not LOC_RE.match(v):
+            raise ValueError("Locator: 4 oder 6 Stellen wie AB12 oder AB12cd")
+        c["loc"] = v
     if "model" in data:
         if int(data["model"]) not in MODELS:
             raise ValueError("Unbekanntes Funkgerät")
@@ -146,7 +162,36 @@ def band_of(hz):
 
 
 # ---------------- CAT über rigctl
+LOC_RE = re.compile(r"^[A-R]{2}[0-9]{2}([a-x]{2})?$")
+CALL_RE = re.compile(r"^[A-Z0-9]{1,3}[0-9][A-Z0-9]{0,4}[A-Z](/[A-Z0-9]{1,4})?$")
+RSV_RE = re.compile(r"^[1-5][1-9][1-9]$")
+RX_MAX_HZ = 56_000_000                       # FT-450: Empfang bis 56 MHz
+
+
 def _rig(c, *args, timeout=6):
+    """Ein rigctl-Aufruf – über eine Sperrdatei nacheinander (Live stimmt ab, „CAT prüfen“, Sendung)."""
+    import fcntl
+    TXDIR.mkdir(parents=True, exist_ok=True)
+    with open(TXDIR / "cat.lock", "w") as lk:
+        end = time.time() + timeout
+        while True:
+            try:
+                fcntl.flock(lk, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except OSError:
+                if time.time() > end:
+                    raise RuntimeError("Funkgerät gerade belegt (CAT)")
+                time.sleep(0.05)
+        return _rig_now(c, *args, timeout=timeout)
+
+
+def tune(c, freq_hz, mode):
+    """Funkgerät auf Frequenz und Betriebsart stellen (Live über das Funkgerät)."""
+    m = {"usb": "USB", "lsb": "LSB", "am": "AM", "nfm": "FM", "wfm": "FM"}.get(mode, "USB")
+    _rig(c, "F", int(freq_hz), "M", m, 0)
+
+
+def _rig_now(c, *args, timeout=6):
     cmd = ["rigctl", "-m", str(c["model"])]
     if c["model"] != 1:
         if not c.get("port"):
@@ -203,7 +248,7 @@ def render(img_path, mode, call, out_dir=TXDIR):
     import pysstv.color as PC
     name, cls, secs = SSTV_MODES[mode]
     raw = Path(img_path).read_bytes()
-    key = hashlib.sha256(raw + f"|{mode}|{call}".encode()).hexdigest()[:16]
+    key = hashlib.sha256(raw + f"|{mode}|{call}|fsk2".encode()).hexdigest()[:16]
     out_dir.mkdir(parents=True, exist_ok=True)
     wav = out_dir / f"tx_{mode}_{key}.wav"
     if wav.exists():
@@ -214,7 +259,8 @@ def render(img_path, mode, call, out_dir=TXDIR):
     im = Image.open(img_path).convert("RGB")
     im = _fit(im, klass.WIDTH, klass.HEIGHT)
     s = klass(im, RATE, 16)
-    s.fskid_payload = str(call or "")[:12]
+    if call:
+        s.add_fskid_text(str(call)[:12].upper())            # Rahmen 0x20 0x2A … 0x01 wie MMSSTV (1.8.227: vorher roh – unlesbar)
     tmp = wav.with_suffix(".tmp.wav")
     s.write_wav(str(tmp))
     os.replace(tmp, wav)
@@ -229,6 +275,63 @@ def _fit(im, w, h):
     bg = Image.new("RGB", (w, h), (0, 0, 0))
     bg.paste(im, ((w - im.width) // 2, (h - im.height) // 2))
     return bg
+
+
+CARD_IMG = TXDIR / "card.png"
+CARD_KINDS = ("reply", "73")
+
+
+def _font(size, bold=True):
+    from PIL import ImageFont
+    for f in ("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+              "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"):
+        try:
+            return ImageFont.truetype(f, size)
+        except OSError:
+            continue
+    try:
+        return ImageFont.load_default(size=size)
+    except TypeError:
+        return ImageFont.load_default()
+
+
+def card_lines(kind, d):
+    """Textzeilen der Antwort- bzw. 73-Karte aus den Angaben d (call, mycall, rsv, name, qth, locator, utc, freq_mhz)."""
+    first = f"{d.get('call') or '?'} de {d.get('mycall') or '?'}"
+    who = " · ".join(x for x in (d.get("name"), d.get("qth"), d.get("locator")) if x)
+    when = f"{d.get('utc') or ''} UTC" + (f" · {d['freq_mhz']} MHz" if d.get("freq_mhz") else "")
+    if kind == "73":
+        return [first, "TNX QSO · 73", who, when]
+    return [first, f"UR RSV {d.get('rsv') or '595'}", who, when]
+
+
+def render_card(kind, d, their=None, base=None, out=None):
+    """Antwort- oder 73-Karte: dein CQ-Bild als Hintergrund (sonst dunkel), unten ein Band mit den Zeilen, oben rechts
+    klein das Bild der Gegenstation. 640×496 – wird beim Senden auf die Betriebsart gebracht."""
+    from PIL import Image, ImageDraw
+    W, H = 640, 496
+    base = Path(base or CQ_IMG)
+    im = Image.open(base).convert("RGB") if base.exists() else Image.new("RGB", (W, H), (18, 30, 48))
+    im = _fit(im, W, H)
+    dr = ImageDraw.Draw(im, "RGBA")
+    lines = [x for x in card_lines(kind, d) if x]
+    band_h = 34 + 46 * len(lines)
+    dr.rectangle([0, H - band_h, W, H], fill=(0, 0, 0, 175))
+    y = H - band_h + 16
+    for i, t in enumerate(lines):
+        f = _font(40 if i == 0 else 30, bold=i < 2)
+        dr.text((22, y), t, font=f, fill=(255, 214, 10) if i == 0 else (255, 255, 255))
+        y += 46
+    if their and Path(their).exists():
+        th = Image.open(their).convert("RGB")
+        th.thumbnail((200, 156))
+        x0, y0 = W - th.width - 14, 14
+        dr.rectangle([x0 - 4, y0 - 4, x0 + th.width + 3, y0 + th.height + 3], fill=(255, 255, 255, 230))
+        im.paste(th, (x0, y0))
+    out = Path(out or CARD_IMG)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    im.save(out, "PNG")
+    return out
 
 
 def wav_seconds(p):

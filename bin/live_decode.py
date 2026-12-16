@@ -1008,10 +1008,43 @@ class LiveDecoders:
             st = self._sstv = self._sstv or SS.SstvStream(RATE)
             for im in st.feed(a):
                 self._sstv_show(im, t - (st.n - im["start_abs"]) / RATE, t)
+            self._fsk_check(a, t)
         except Exception as e:
             self.note = f"SSTV-Dekoder: {type(e).__name__}: {e}"
         finally:
             self._busy = False
+
+    def _fsk_check(self, a, t):
+        """FSK-ID nach dem Bild (1.8.227): das Rufzeichen, das MMSSTV/QSSTV digital hinter das Bild hängen. Gesucht wird
+        im neuen Ton samt den letzten 4 s davor (die ID kann über die Grenze zweier Läufe gehen). Es gehört zum zuletzt
+        gezeigten Bild, wenn das höchstens 5 min alt ist – bestätigen muss man es trotzdem (Gegenstation kann sich
+        vertippt haben oder ein anderer sendete)."""
+        import fskid
+        tail = getattr(self, "_fsk_tail", None)
+        x = np.concatenate([tail, a]) if tail is not None and len(tail) else a
+        self._fsk_tail = a[-RATE * 4:]
+        if not self._sstv_img or t - self._sstv_img[3] > 300:
+            return
+        call = fskid.decode(x, RATE)
+        if not call or getattr(self, "_sstv_fsk", (None, None)) == (self._sstv_img[0], call):
+            return
+        self._sstv_fsk = (self._sstv_img[0], call)
+        import liveimages as LI
+        name = self._sstv_img[1]
+        md = LI._meta(REPORTS / name)
+        if md:
+            md["fsk_call"] = call
+            LI.write_meta(REPORTS / name, **md)
+        with self.lock:
+            ev = next((e for e in self.events if e["seq"] == self._sstv_img[2]), None)
+            if ev and "FSK-ID" not in ev.get("text", ""):
+                ev.update(text=ev["text"] + f" · FSK-ID {call}", t=time.time())
+                self._touch(ev)
+        try:
+            from applog import log
+            log("INFO", "live", "sstv_fskid", call=call, image=name, freq_hz=int(self.freq_hz))
+        except Exception:
+            pass
 
     def _sstv_show(self, im, start, t):
         """Ein (wachsendes) Bild speichern, für die Webseite vormerken und als Ereignis zeigen bzw. auffrischen."""
@@ -1026,9 +1059,10 @@ class LiveDecoders:
         SD.save_png(im["image"], REPORTS / name)
         import liveimages as LI                          # Beschreibung für „Bilder aus Live“
         ov = self.overload(start, t)                     # während des Bildes übersteuert? (1.8.224)
+        fsk = getattr(self, "_sstv_fsk", (None, None))
+        extra = dict({"overload": ov} if ov else {}, **({"fsk_call": fsk[1]} if fsk[0] == im["start_abs"] else {}))
         LI.write_meta(REPORTS / name, kind="sstv", freq_hz=int(self.freq_hz), mode=self.mode, image_mode=im.get("mode"),
-                      complete=round(float(im.get("complete") or 0), 3), start=start, antenna=self.antenna,
-                      **({"overload": ov} if ov else {}))
+                      complete=round(float(im.get("complete") or 0), 3), start=start, antenna=self.antenna, **extra)
         self._publish(REPORTS / name, im, start)
         text, img = f"{im['mode']} – {round(im['complete'] * 100)} % der Zeilen{self.overload_text(ov)}", f"/files/{name}?v={int(t)}"
         ev = None

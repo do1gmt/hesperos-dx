@@ -56,6 +56,11 @@ a { color: var(--accent); }
 .trx-prog { height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; }
 .trx-prog i { display: block; height: 100%; width: 0; background: var(--red); transition: width .5s linear; }
 .trx-box.sending > summary { color: var(--red); font-weight: 700; }
+.trx-card { margin: .4rem 0; }
+.trx-card > summary, .trx-setup > summary { cursor: pointer; }
+.trx-their { display: flex; align-items: center; gap: .5rem; margin: .3rem 0; }
+.trx-their img { width: 64px; height: auto; border-radius: 4px; display: block; }
+#trxCCall { text-transform: uppercase; }
 .btn-danger { background: var(--red); color: #fff; border-color: var(--red); }
 .fav-item { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .6rem; padding: .35rem 0; border-bottom: 1px solid var(--line); }
 .fav-item input { flex: 1 1 10rem; min-width: 0; }
@@ -1484,6 +1489,7 @@ p.node-telem { background: none; border-left-color: var(--line); padding: .2rem 
 .bot-via-row .check { white-space: nowrap; }
 
 /* Live-Bilder: während Übersteuerung empfangen (1.8.224) */
+.liveimg-fsk { display: inline-block; font-size: .72rem; font-weight: 600; color: var(--accent); border: 1px solid var(--accent); border-radius: 4px; padding: 0 .3rem; line-height: 1.35; vertical-align: 1px; }
 .liveimg-ovl { display: inline-block; font-size: .72rem; font-weight: 600; color: var(--amber); border: 1px solid var(--amber); border-radius: 4px; padding: 0 .3rem; line-height: 1.35; vertical-align: 1px; }
 
 /* Node-Steckbrief: Knopf „⬇ PDF“ in der Überschrift (1.8.225) */

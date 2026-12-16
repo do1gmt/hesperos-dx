@@ -2232,7 +2232,8 @@ def trx_info(st=None):
     return {"config": TRX.cfg(st), "models": [{"id": k, "name": v} for k, v in TRX.MODELS.items()],
             "bauds": list(TRX.BAUDS), "bands": [b for b, _, _ in TRX.BANDS], "ports": TRX.ports(busy),
             "audio": TRX.audio_devices(), "sstv_modes": [{"id": k, "name": v[0], "secs": v[2]} for k, v in TRX.SSTV_MODES.items()],
-            "tx": TRX.tx_state(), "image": TRX.CQ_IMG.exists(), "call": st.get("my_call") or "", "password": AUTH.enabled()}
+            "tx": TRX.tx_state(), "image": TRX.CQ_IMG.exists(), "card": TRX.CARD_IMG.exists(),
+            "call": st.get("my_call") or "", "password": AUTH.enabled(), "rx_max_hz": TRX.RX_MAX_HZ}
 
 
 def trx_send(data, ip):
@@ -2240,8 +2241,9 @@ def trx_send(data, ip):
     import trx as TRX
     st = read_json(SETTINGS, {})
     c = TRX.cfg(st)
-    if not TRX.CQ_IMG.exists():
-        raise ValueError("Erst ein Bild hochladen")
+    img = TRX.CARD_IMG if data.get("image") == "card" else TRX.CQ_IMG       # CQ-Bild oder gebaute Karte (1.8.227)
+    if not img.exists():
+        raise ValueError("Erst eine Karte bauen" if img == TRX.CARD_IMG else "Erst ein Bild hochladen")
     mode = str(data.get("mode") or c["sstv_mode"])
     if mode not in TRX.SSTV_MODES:
         raise ValueError("SSTV-Betriebsart: unbekannt")
@@ -2252,14 +2254,54 @@ def trx_send(data, ip):
     if why:
         APPLOG.log("WARN", "trx", "trx_tx_refused", why=why, freq_hz=rs["freq_hz"])
         raise ValueError(why)
-    wav, secs = TRX.render(TRX.CQ_IMG, mode, st.get("my_call") or "")
+    wav, secs = TRX.render(img, mode, st.get("my_call") or "")
     real = TRX.wav_seconds(wav)
     if _live and _live.running:                              # Stick während des Sendens pausieren, danach weiter
         write_json(LIVE_YIELD, {"why": "tx", "until": time.time() + real + 15, "sat": "Senden (Funkgerät)"})
-    meta = {"freq_hz": rs["freq_hz"], "mode": mode, "name": TRX.SSTV_MODES[mode][0], "rig_mode": rs.get("mode")}
+    meta = {"freq_hz": rs["freq_hz"], "mode": mode, "name": TRX.SSTV_MODES[mode][0], "rig_mode": rs.get("mode"),
+            "image": "card" if img == TRX.CARD_IMG else "cq"}
     s = TRX.start_tx(c, wav, meta)
-    APPLOG.log("INFO", "trx", "trx_tx_start", freq_hz=rs["freq_hz"], mode=mode, secs=round(real, 1), max_w=c["max_w"], ip=ip)
+    APPLOG.log("INFO", "trx", "trx_tx_start", freq_hz=rs["freq_hz"], mode=mode, secs=round(real, 1), max_w=c["max_w"], ip=ip,
+               image=meta["image"])
     return s
+
+
+def trx_card(data):
+    """Antwort- oder 73-Karte bauen (1.8.227): Rufzeichen der Gegenstation muss bestätigt sein (aus der FSK-ID
+    vorgeschlagen oder getippt), RSV, dazu Name/QTH/Locator aus der Einrichtung, Datum/Zeit UTC, Frequenz vom Funkgerät
+    (sonst die von Live) und klein das empfangene Bild."""
+    import trx as TRX
+    st = read_json(SETTINGS, {})
+    c = TRX.cfg(st)
+    kind = str(data.get("kind") or "reply")
+    if kind not in TRX.CARD_KINDS:
+        raise ValueError("Karte: Antwort oder 73")
+    call = str(data.get("call") or "").strip().upper()
+    if not TRX.CALL_RE.match(call):
+        raise ValueError("Rufzeichen der Gegenstation: so nicht gültig")
+    if not data.get("confirmed"):
+        raise ValueError("Rufzeichen erst bestätigen (Haken „Rufzeichen stimmt“)")
+    rsv = str(data.get("rsv") or "595").strip()
+    if not TRX.RSV_RE.match(rsv):
+        raise ValueError("RSV: drei Ziffern, z. B. 595")
+    their = None
+    if data.get("their"):
+        import liveimages as LI
+        their = LI.checked(data["their"])
+    freq = None
+    try:
+        freq = TRX.status(c)["freq_hz"] if c["enabled"] else None
+    except Exception:
+        pass
+    if not freq and _live and _live.running:
+        freq = int(_live.active_hz or _live.freq_hz)
+    d = {"call": call, "mycall": (st.get("my_call") or "").upper(), "rsv": rsv, "name": c.get("name"), "qth": c.get("qth"),
+         "locator": c.get("loc"), "utc": time.strftime("%d.%m.%Y %H:%M", time.gmtime()),
+         "freq_mhz": f"{freq / 1e6:.3f}" if freq else None}
+    TRX.render_card(kind, d, their=their)
+    APPLOG.log("INFO", "trx", "trx_card", kind=kind, call=call, rsv=rsv if kind == "reply" else None,
+               image=their.name if their else None)
+    return {"ok": True, "kind": kind, "call": call, "lines": TRX.card_lines(kind, d)}
 
 
 def trx_start_safe():
@@ -3725,6 +3767,9 @@ def _watch_stick_missing(w):
     try:
         hw = DEV.detect_hardware()
         dev = w.get("device") or live_device_for(int(w["freq_hz"]))
+        if dev == "trx":
+            import trx as TRX
+            return not TRX.cfg(load_settings())["enabled"]
         return not (hw.get("rtlsdr" if dev == "rtlsdr" else "pmsdr") or {}).get("present", True)
     except Exception:
         return False
@@ -4400,6 +4445,10 @@ def live_device_for(freq, settings=None):
     """Gerät nach der Frequenz: Kurzwelle an die PMSDR, alles ab 24 MHz an den Stick – sonst das unter Scan gewählte
     (der Suchlauf landete sonst bei 7 MHz auf dem Stick und sprang auf 24 MHz). Unter 24 MHz kann auch ein Stick mit
     Direktabtastung (z. B. NESDR SMArt v5) übernehmen."""
+    import trx as TRX
+    t = TRX.cfg(settings or load_settings())
+    if t["enabled"] and t.get("rx") and t.get("audio") and 30_000 <= freq < TRX.RX_MAX_HZ:
+        return "trx"                                 # Haken „Live über das Funkgerät“ (1.8.227)
     hw = DEV.detect_hardware()
     import sdrcaps as SC
     main = STK.effective_main()
@@ -4482,7 +4531,19 @@ def live_start(data, log_fail=True, if_idle=False):
                     freq = p["channels_hz"][0]
         # beim Suchlauf keine rtl_fm-Rauschsperre: der Regler dient dort als Suchlauf-Schwelle
         sq = 0.0 if (scan and scan.get("kind") == "seek") else float(data.get("squelch_db", 0))
+        if device == "trx":
+            import trx as TRX
+            t = TRX.cfg(settings)
+            if not (t["enabled"] and t.get("audio")):
+                raise ValueError("Funkgerät nicht eingerichtet – Live → Senden mit dem Funkgerät")
+            if not 30_000 <= freq < TRX.RX_MAX_HZ:
+                raise ValueError("Über das Funkgerät nur 30 kHz bis 56 MHz")
+            if mode == "wfm":
+                mode = "nfm"
+            scan = None
         _live = LIVE.LiveSession(scanner_config(), device, freq, mode, sq, scan)
+        if device == "trx":
+            _live.trx_cfg = t
         _live.dec.set_kind(_live_dec_kind[0])                 # gewählter Live-Dekoder bleibt über Neustarts
         g0 = (live_state().get("agc") or {}).get(_agc_key(freq))
         if g0:
@@ -5040,11 +5101,12 @@ class Handler(BaseHTTPRequestHandler):
                                        "routes": MESH.node_routes(qq.get("key", [""])[0], home, nn)})
             if path == "/api/trx":                               # Funkgerät / SSTV senden (1.8.226)
                 return self.send_json(trx_info())
-            if path == "/api/trx/image.png":
+            if path in ("/api/trx/image.png", "/api/trx/card.png"):           # CQ-Bild bzw. gebaute Karte (1.8.227)
                 import trx as TRX
-                if not TRX.CQ_IMG.exists():
+                f = TRX.CARD_IMG if path.endswith("card.png") else TRX.CQ_IMG
+                if not f.exists():
                     return self.send_json({"error": "kein Bild"}, 404)
-                body = TRX.CQ_IMG.read_bytes()
+                body = f.read_bytes()
                 self.send_response(200)
                 self.send_header("Content-Type", "image/png")
                 self.send_header("Content-Length", str(len(body)))
@@ -5444,7 +5506,8 @@ class Handler(BaseHTTPRequestHandler):
                             x["pub"] = pst.get(PUB.key_for(LIM.REPORTS / x["name"]))
                 except Exception:
                     pub_on = False
-                return self.send_json({"images": items, "publish": pub_on, "keep_days": LIM.KEEP_DAYS})
+                trx_on = bool(((read_json(SETTINGS, {}) or {}).get("trx") or {}).get("enabled"))   # „↩ Antworten“ (1.8.227)
+                return self.send_json({"images": items, "publish": pub_on, "keep_days": LIM.KEEP_DAYS, "trx": trx_on})
             if path == "/api/live/thumb":
                 import liveimages as LIM
                 try:
@@ -5833,6 +5896,11 @@ class Handler(BaseHTTPRequestHandler):
                 im.save(TRX.CQ_IMG, "PNG")
                 APPLOG.log("INFO", "webapp", "trx_image_set", w=im.width, h=im.height)
                 return self.send_json({"ok": True, "w": im.width, "h": im.height})
+            if path == "/api/trx/card":                       # Antwort-/73-Karte bauen (1.8.227)
+                try:
+                    return self.send_json(trx_card(data))
+                except (ValueError, RuntimeError, OSError) as e:
+                    return self.send_json({"ok": False, "error": str(e)}, 400)
             if path == "/api/trx/send":
                 try:
                     return self.send_json({"ok": True, "tx": trx_send(data, self.client_ip())})

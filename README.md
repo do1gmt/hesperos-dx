@@ -1108,8 +1108,26 @@ inside a ticked band, without a scan and without another transmission – otherw
 crash of the web server release the PTT in any case, it is checked afterwards (`trx_ptt_stuck` if not), and the web server
 releases it at start as well. Live on the stick pauses while transmitting and carries on afterwards. As a last resort
 switch on the time-out timer (TOT) in the radio. Emergency on the Pi: `python3 bin/trx.py off`. Try it with a dummy
-load first. Next blocks: receiving via the radio's sound card, the card editor, callsign recognition (FSK ID and text)
-and the attended automatic QSO.
+load first.
+
+**Receive through the radio, FSK ID, reply and 73 cards** (since 1.8.227): under *Set up*, *Listen to Live below 56 MHz
+through the radio* makes Live use the radio for 30 kHz–56 MHz: the radio demodulates, Hesperos tunes it via CAT
+(frequency and mode, in the background so the audio keeps running) and listens to its sound card (48 kHz mono, 24 kHz
+for the decoders and the browser). The waterfall shows the audio range 0–3 kHz next to the dial frequency (below it on
+LSB). No search or channel lists through the radio; above 56 MHz Live switches to the stick as before. All CAT commands
+(Live, *Check CAT*, the transmission) go one after the other through a lock file. While transmitting, Live pauses.
+**FSK ID:** if the other station sends its callsign digitally after the picture (MMSSTV/QSSTV), Live reads it, adds it
+to the SSTV event (`· FSK-ID N0CALL`) and to the picture under *Images from Live* (badge *FSK N0CALL*, log
+`sstv_fskid`). It belongs to the last picture if that is at most 5 minutes old. Our own FSK ID now uses the proper frame
+(0x20 0x2A … 0x01) – before 1.8.227 other programs could not read it. **Cards:** *Reply card / 73 card* builds a card
+from your CQ image: callsign of the other station, `UR RSV 595` (reply) or `TNX QSO · 73`, your name/QTH/locator
+(entered under *Set up*, 4 or 6 characters), date/time UTC and the frequency from the radio (else from Live), with a small
+copy of the other station's picture top right (640×496, fitted to the mode when sending). *↩ Reply* under *Images from
+Live* (only with the radio set up) fills in everything: callsign from the FSK ID, picture and mode of the other station.
+You always confirm the callsign yourself (*Callsign is right*); the card is built only then (`trx_card`), and *▶ Transmit
+card* is enabled only for the card as built – change a field and it has to be built again. Transmitting the card goes
+through the same checks as the CQ image. Name, QTH and locator are left out of diagnostic packages. Next block: the
+attended automatic QSO and reading the callsign from the picture text.
 
 **Secret commands just for you** (since 1.8.222): below the answer bot, *Just for you – secret commands* adds commands
 that only your own node can use. They work by direct message only (in a channel the sender name is just text, anyone

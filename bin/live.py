@@ -209,6 +209,16 @@ class LiveSession:
         # (das Dashboard schickt sie bei jedem Abstimmen mit – dadurch startete die PMSDR jedes Mal neu)
         if self.device != "rtlsdr" or gain == getattr(self, "gain", None):
             gain = None
+        if self.device == "trx" and self.running:   # Funkgerät: per CAT umstimmen, die Soundkarte läuft weiter (1.8.227)
+            if freq_hz is not None:
+                self.freq_hz = int(freq_hz)
+            if mode is not None:
+                self.mode = mode
+            if squelch_db is not None:
+                self.squelch_db = float(squelch_db)
+            self.scan = None
+            self._trx_want = (self.freq_hz, self.mode)
+            return
         # PMSDR: innerhalb des 48-kHz-Fensters nur die Ablage im Rechner ändern – sofort, ohne die
         # Soundkarte neu zu öffnen (vorher dauerte jeder Klick mehrere Sekunden)
         if (self.device != "rtlsdr" and self.running and gain is None
@@ -283,7 +293,9 @@ class LiveSession:
                 self.restart_wanted.clear()
                 LIVE_LOCK.write_text(str(os.getpid()))
                 t0 = time.time()
-                if self.device == "rtlsdr":
+                if self.device == "trx":
+                    self._trx_listen()
+                elif self.device == "rtlsdr":
                     if self.scan and self.scan.get("kind") == "seek":
                         self._rtl_seek()
                     elif self.scan:
@@ -838,6 +850,66 @@ class LiveSession:
         self._agc = min(target, self._agc * 1.05) if target > self._agc else target   # schnell runter, langsam rauf
         audio = audio * self._agc
         return (np.clip(audio, -1, 1) * 32767).astype("<i2").tobytes()
+
+    # Empfang über das Funkgerät (1.8.227): der FT-450 macht die Demodulation, Hesperos stimmt ihn per CAT ab und hört
+    # seinen Ton über die USB-Soundkarte (48 kHz mono → 24 kHz für Dekoder und Browser). Der Wasserfall zeigt den
+    # Tonbereich 0–3 kHz neben der eingestellten Frequenz (bei LSB darunter). Umstimmen per CAT im Hintergrund, damit
+    # der Ton weiterläuft. Suchlauf und Kanallisten gibt es hier nicht.
+    def _trx_cat(self, want):
+        import trx as TRX
+        try:
+            TRX.tune(self._trx_c, want[0], want[1])
+            self._trx_err = None
+        except Exception as e:
+            self._trx_err = str(e)[:120]
+
+    def _trx_listen(self):
+        c = self._trx_c = getattr(self, "trx_cfg", None) or {}              # setzt der Webserver beim Start
+        if not c.get("enabled") or not c.get("audio"):
+            self.status_text = "Funkgerät nicht eingerichtet (Live → Senden mit dem Funkgerät)"
+            return
+        if self.scan:
+            self.scan = None
+            self.status_text = "Suchlauf geht über das Funkgerät nicht – Empfang auf der Frequenz"
+        self._trx_want, done = (self.freq_hz, self.mode), None
+        self._trx_err = None
+        rate = 48000
+        cmd = ["arecord", "-D", c["audio"], "-f", "S16_LE", "-r", str(rate), "-c", "1", "-t", "raw"]
+        try:
+            self.proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        except OSError as e:
+            self.status_text = f"Fehler: Soundkarte des Funkgeräts – {e}"
+            return
+        cat = None
+        t_last = 0.0
+        while self.running and not self.restart_wanted.is_set():
+            want = self._trx_want
+            if want != done and (cat is None or not cat.is_alive()):
+                done = want
+                cat = threading.Thread(target=self._trx_cat, args=(want,), daemon=True, name="trx-cat")
+                cat.start()
+                self.active_hz = want[0]
+            raw = self.proc.stdout.read(rate // 10 * 2)
+            if not raw:
+                if self.proc.poll() is not None:
+                    self.status_text = "Fehler: Soundkarte des Funkgeräts liefert nichts (belegt oder abgezogen?)"
+                    break
+                continue
+            x = np.frombuffer(raw[: len(raw) // 4 * 4], dtype="<i2").astype(np.float64)
+            pcm = ((x[0::2] + x[1::2]) / 2).astype("<i2").tobytes()         # 48 → 24 kHz (Mittel aus zwei)
+            try:
+                lsb = self.mode == "lsb"
+                self._wf_tuned = self.freq_hz
+                self._wf_row(x / 32768.0, rate, self.freq_hz + (-1500 if lsb else 1500), 3000)
+            except Exception:
+                pass
+            self._level(pcm)
+            self._publish(pcm)
+            if time.time() - t_last > 1:
+                t_last = time.time()
+                self.status_text = (f"Empfang über das Funkgerät {self.freq_hz/1e6:.4f} MHz ({self.mode})"
+                                    + (f" · CAT: {self._trx_err}" if self._trx_err else ""))
+        self._kill()
 
     def _pmsdr_listen(self):
         from devices import PmsdrDevice

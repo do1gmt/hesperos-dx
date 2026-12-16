@@ -91,6 +91,7 @@ def listing(limit=300):
                     "keep": p.name in keep, "freq_hz": md.get("freq_hz"), "demod": md.get("mode"),
                     "image_mode": md.get("image_mode"), "complete": md.get("complete"), "lines": md.get("lines"),
                     "overload": md.get("overload"),                       # während des Bildes übersteuert (1.8.224)
+                    "fsk_call": md.get("fsk_call"),                       # Rufzeichen aus der FSK-ID (1.8.227)
                     "expires": None if p.name in keep else st.st_mtime + KEEP_DAYS * 86400})
     out.sort(key=lambda x: x["t"], reverse=True)
     return out[:limit]

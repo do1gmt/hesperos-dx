@@ -740,6 +740,25 @@ window.addEventListener('load', function () { setTimeout(function () { try { ses
           <div class="trx-prog" id="trxProg" hidden><i id="trxBar"></i></div>
         </div>
       </div>
+      <details class="trx-card" id="trxCardBox"><summary>Antwortkarte / 73-Karte</summary>
+        <div class="trx-send">
+          <div class="trx-img"><img id="trxCImg" alt="" hidden><span class="muted" id="trxCNoImg">noch keine Karte</span></div>
+          <div class="trx-ctl">
+            <div class="mesh-set-row">
+              <label class="field"><span>Karte</span><select id="trxCKind"><option value="reply">Antwort (mit RSV)</option><option value="73">73 – Danke fürs QSO</option></select></label>
+              <label class="field"><span>Rufzeichen der Gegenstation</span><input type="text" id="trxCCall" maxlength="14" autocomplete="off" spellcheck="false" autocapitalize="characters"></label>
+              <label class="field"><span>RSV</span><input type="text" id="trxCRsv" maxlength="3" inputmode="numeric" value="595"></label>
+              <label class="field"><span>Senden in</span><select id="trxCMode"></select></label>
+            </div>
+            <div class="muted" id="trxCFsk" aria-live="polite"></div>
+            <label class="check check-long"><input type="checkbox" id="trxCOk"> <span>Rufzeichen stimmt (selbst geprüft)</span></label>
+            <div class="trx-their" id="trxCTheirBox" hidden><img id="trxCTheir" alt=""><span class="muted" id="trxCTheirName"></span> <button type="button" class="btn btn-small" id="trxCTheirX" title="ohne Bild der Gegenstation">✕</button></div>
+            <div class="row"><button type="button" class="btn" id="trxCBuild">Karte bauen</button>
+              <button type="button" class="btn btn-primary" id="trxCSend" disabled>▶ Karte senden</button></div>
+          </div>
+        </div>
+        <p class="hint">Dein Bild aus „Bild (PNG/JPEG)“ ist der Hintergrund, unten stehen Rufzeichen, RSV, Name/QTH/Locator (unter Einrichten), Datum/Zeit UTC und die Frequenz, oben rechts klein das Bild der Gegenstation. Unter „Bilder aus Live“ füllt „↩ Antworten“ alles aus: Rufzeichen aus der FSK-ID, Bild und Betriebsart der Gegenstation. Das Rufzeichen bestätigst immer du.</p>
+      </details>
       <details class="trx-setup" id="trxSetup"><summary>Einrichten</summary>
         <label class="check check-long"><input type="checkbox" id="trxOn"> <span>Funkgerät eingerichtet – Senden erlauben (nur mit Dashboard-Passwort, nur aus dem Heimnetz)</span></label>
         <div class="mesh-set-row">
@@ -751,6 +770,12 @@ window.addEventListener('load', function () { setTimeout(function () { try { ses
           <label class="field"><span>Betriebsart beim Senden</span><select id="trxTxMode"><option value="keep">wie am Funkgerät eingestellt</option><option value="ssb">LSB unter 10 MHz, sonst USB</option><option value="data">DATA (PKT-LSB/USB)</option></select></label>
         </div>
         <div class="check-list" id="trxBands"></div>
+        <label class="check check-long"><input type="checkbox" id="trxRx"> <span>Live unter 56 MHz über das Funkgerät hören (Soundkarte des Funkgeräts als Eingang, Abstimmen per CAT)</span></label>
+        <div class="mesh-set-row">
+          <label class="field"><span>Name (für die Karten)</span><input type="text" id="trxName" maxlength="24" autocomplete="off"></label>
+          <label class="field"><span>QTH (für die Karten)</span><input type="text" id="trxQth" maxlength="32" autocomplete="off"></label>
+          <label class="field"><span>Locator (4 oder 6 Stellen)</span><input type="text" id="trxLoc" maxlength="6" autocomplete="off" spellcheck="false"></label>
+        </div>
         <p class="hint">Sendebänder: nur die Bänder deiner Zeugnisklasse ankreuzen (AFuV Anlage 1) – außerhalb wird nie gesendet. Gesendet wird auf der Frequenz, auf der das Funkgerät steht. Jede Sendung trägt dein Rufzeichen auch digital (FSK-ID). Die Sendung läuft in einem eigenen Prozess: STOPP, eine harte Höchstdauer (Bilddauer + 8 s) und ein Absturz des Webservers lassen die Sendetaste in jedem Fall los; beim Start des Webservers wird sie sicherheitshalber losgelassen. Als letzte Notbremse den Zeitbegrenzer (TOT) im Funkgerät einschalten. SSTV ist Dauerstrich für die ganze Bilddauer – lieber mit halber Leistung. Nur senden, wenn du an der Station bist: mit Klasse E ist Remote-Betrieb nicht erlaubt, ein unbesetzter Automatikbetrieb braucht ein eigenes Rufzeichen. Erst mit Dummy Load ausprobieren. Notfall auf dem Pi: python3 bin/trx.py off</p>
       </details>
       <div class="save-note" id="trxNote" aria-live="polite"></div>

@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.8.227 – 2026-12-16
+
+- **Live through the radio:** tick *Listen to Live below 56 MHz through the radio* under *📻 Send SSTV (radio) → Set up*
+  and Live uses the radio for 30 kHz–56 MHz – tuned via CAT, audio from its USB sound card to the decoders and the
+  browser, waterfall of the audio range next to the dial frequency. CAT commands one after the other (lock file).
+  Pauses while transmitting; the continuous watch works through the radio too.
+- **FSK ID read:** the callsign the other station sends digitally after its SSTV picture appears at the event and at the
+  picture (*FSK N0CALL*); log `sstv_fskid`.
+- **Fix:** our own FSK ID (1.8.226) was sent without the proper frame and could not be read by other programs.
+- **Reply and 73 cards:** built from your CQ image with callsign, RSV, name/QTH/locator, date/time UTC, frequency and a
+  small copy of the other station's picture; *↩ Reply* under *Images from Live* fills everything in. The callsign must
+  be confirmed; *▶ Transmit card* only for the card as built. Log `trx_card`.
+- English text for the long hint under *Set up*. Card details left out of diagnostic packages.
+- Self-test 279.
+
 ## 1.8.226 – 2026-12-16
 
 - Answer bot, secret commands – the full set: `!net`, `!sys`, `!log`, `!hinw`, `!logtg`, `!diag` (at most every 10 min),

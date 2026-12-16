@@ -13348,5 +13348,269 @@ const $ = id => d.getElementById(id);
 JS
 fi
 
+echo "== 279 SSTV: Live über das Funkgerät, FSK-ID lesen, Antwort-/73-Karte (1.8.227)"
+(cd bin && timeout 240 python3 - <<'PY') && ok "FSK-ID richtig gerahmt und gelesen (verrauscht, verschoben, über zwei Läufe; nicht aus Rauschen/Dauerton), am letzten Bild; Gerätewahl unter 56 MHz; CAT-Sperre; Live über eine gespielte Soundkarte: Wasserfall neben der Frequenz, Umstimmen ohne Neustart; Karte nur mit bestätigtem Rufzeichen, Vorschau, Karte senden" || bad "Live über das Funkgerät / FSK-ID / Karten"
+import json, os, sys, threading, time, urllib.request
+from pathlib import Path
+import numpy as np
+import trx as T, fskid as FK, live as L, live_decode as LD, liveimages as LI, webapp as W
+from PIL import Image
+sys.path.insert(0, str(Path(T.__file__).parent / "vendor"))
+import pysstv.color as PC
+# FSK-ID: unser Sendeton trägt sie jetzt im richtigen Rahmen; der Leser findet sie auch verrauscht und verschoben
+T.TXDIR.mkdir(parents=True, exist_ok=True)
+s = PC.Robot36(Image.new("RGB", (320, 240), (10, 120, 30)), 24000, 16); s.add_fskid_text("DL0ABC")
+x = np.array(list(s.gen_samples()), dtype=np.float64) / 32768.0
+tail = x[-24000 * 4:]
+assert FK.decode(tail, 24000) == "DL0ABC"
+rng = np.random.default_rng(7)
+assert FK.decode(np.concatenate([rng.normal(0, .1, 30000), tail * .3 + rng.normal(0, .12, len(tail))]), 24000) == "DL0ABC"
+assert FK.decode(rng.normal(0, .3, 24000 * 6), 24000) is None and FK.decode(np.zeros(100), 24000) is None
+assert FK.decode(np.sin(2 * np.pi * 1900 * np.arange(24000 * 3) / 24000), 24000) is None          # Dauerton: kein Rufzeichen
+src = Path(T.__file__).read_text()
+assert 's.add_fskid_text(str(call)[:12].upper())' in src and "s.fskid_payload = " not in src
+# FSK-ID im Live-Dekoder: gehört zum zuletzt gezeigten Bild (höchstens 5 min alt), Beschreibung und Ereignis bekommen sie
+d = LD.LiveDecoders.__new__(LD.LiveDecoders)
+d.lock, d.events, d.freq_hz, d.seq = threading.Lock(), [], 14_230_000, 1
+d._touch = lambda ev: None
+LI.REPORTS.mkdir(parents=True, exist_ok=True)
+name = "live_sstv_20261216_120000.png"; Image.new("RGB", (32, 32)).save(LI.REPORTS / name)
+LI.write_meta(LI.REPORTS / name, kind="sstv", image_mode="Robot 36", complete=1.0)
+d.events.append({"seq": 1, "text": "Robot 36 – 100 % der Zeilen", "t": 0})
+d._sstv_img = (12345, name, 1, time.time() - 60)
+a = (tail * 32767).astype(np.int16).astype(np.float64) / 32768.0
+d._fsk_check(a[: len(a) // 2], time.time()); d._fsk_check(a[len(a) // 2:], time.time())   # über die Grenze zweier Läufe
+assert d._sstv_fsk == (12345, "DL0ABC") and LI._meta(LI.REPORTS / name)["fsk_call"] == "DL0ABC"
+assert d.events[0]["text"].endswith("· FSK-ID DL0ABC")
+assert next(i for i in LI.listing() if i["name"] == name)["fsk_call"] == "DL0ABC"
+d._fsk_check(a, time.time()); assert d.events[0]["text"].count("FSK-ID") == 1                    # kein zweites Mal
+d._sstv_img = (999, name, 1, time.time() - 400); d._sstv_fsk = (None, None); d._fsk_tail = None
+d._fsk_check(a, time.time()); assert d._sstv_fsk == (None, None)                                  # Bild zu alt
+# Einstellung: Empfang über das Funkgerät, Name/QTH/Locator für die Karten
+c = T.validate({"enabled": True, "model": 1, "bands": ["20m"], "audio": "plughw:CARD=Device,DEV=0", "rx": True,
+                "name": "Tom", "qth": "Testort", "loc": "ab12CD"}, {})
+assert c["rx"] is True and c["name"] == "Tom" and c["loc"] == "AB12cd"
+for bad in ({"loc": "XY99zz"}, {"loc": "AB1"}, {"name": "x" * 25}, {"qth": "a\nb"}):
+    try:
+        T.validate(bad, c); raise SystemExit(f"angenommen: {bad}")
+    except ValueError:
+        pass
+# Gerätewahl: Haken an → unter 56 MHz das Funkgerät, darüber wie bisher; ohne Soundkarte nicht
+st = {"trx": c, "active_device": "rtlsdr"}
+assert W.live_device_for(14_230_000, st) == "trx" and W.live_device_for(50_200_000, st) == "trx"
+W.DEV.detect_hardware = lambda: {"rtlsdr": {"present": True}, "pmsdr": {"present": False}}
+W.STK.effective_main = lambda: None
+assert W.live_device_for(145_500_000, st) == "rtlsdr"
+assert W.live_device_for(145_500_000, {"trx": dict(c, rx=False), "active_device": "rtlsdr"}) == "rtlsdr"
+assert W.live_device_for(28_500_000, {"trx": dict(c, audio=""), "active_device": "rtlsdr"}) != "trx"
+# CAT nacheinander: eine Sperrdatei für alle rigctl-Aufrufe (Live, Prüfen, Sendung)
+assert "fcntl.flock(lk, fcntl.LOCK_EX | fcntl.LOCK_NB)" in src and 'TXDIR / "cat.lock"' in src
+import fcntl
+calls = []
+T._rig_now = lambda c, *a, timeout=6: calls.append(a) or ""
+with open(T.TXDIR / "cat.lock", "w") as lk:
+    fcntl.flock(lk, fcntl.LOCK_EX)
+    try:
+        T._rig(c, "f", timeout=0.3); raise SystemExit("Sperre nicht beachtet")
+    except RuntimeError as e:
+        assert "belegt" in str(e)
+T.tune(c, 14_230_000, "usb"); assert calls[-1] == ("F", 14230000, "M", "USB", 0)
+T.tune(c, 3_730_000, "lsb"); assert calls[-1] == ("F", 3730000, "M", "LSB", 0)
+# Live über das Funkgerät mit einer gespielten Soundkarte: 1,2-kHz-Ton → Wasserfall neben der Frequenz, 24 kHz an
+# Dekoder und Browser, Umstimmen per CAT ohne Neustart der Soundkarte
+fake = Path("/tmp/hsp_fakebin"); fake.mkdir(exist_ok=True)
+(fake / "arecord").write_text("#!/usr/bin/env python3\nimport sys, time, math, struct\n"
+    "n = 0\nwhile True:\n    b = b''.join(struct.pack('<h', int(8000 * math.sin(2 * math.pi * 1200 * (n + i) / 48000))) for i in range(4800))\n"
+    "    n += 4800\n    try:\n        sys.stdout.buffer.write(b); sys.stdout.buffer.flush()\n    except BrokenPipeError:\n        break\n    time.sleep(0.1)\n")
+(fake / "arecord").chmod(0o755)
+os.environ["PATH"] = f"{fake}:{os.environ['PATH']}"
+tuned = []
+T.tune = lambda c, f, m: tuned.append((f, m))
+ls = L.LiveSession({}, "trx", 14_230_000, "usb")
+ls.trx_cfg = c
+got = []
+ls.dec.feed = lambda pcm, f, m: got.append((len(pcm), f, m))
+ls.keep_alive = True
+ls.start()
+time.sleep(1.6)
+assert ls.running and ls.status_text.startswith("Empfang über das Funkgerät 14.2300 MHz (usb)"), ls.status_text
+assert tuned and tuned[0] == (14_230_000, "usb"), tuned
+assert got and all(n == 4800 and f == 14_230_000 for n, f, m in got[:5]), got[:3]               # 100 ms bei 24 kHz, 16 bit
+row, wf = ls.wf["row"], ls.wf
+assert wf["center_hz"] == 14_231_500 and wf["span_hz"] == 3000 and len(row) == 256
+top = np.flatnonzero(np.array(row) >= max(row)); peak = (top[0] + top[-1]) / 2
+assert abs((peak / 255) * 3000 - 1200) < 80, (peak, row)                                        # Ton bei 1200 Hz über der Frequenz
+proc = ls.proc
+ls.tune(freq_hz=7_074_000, mode="usb"); time.sleep(0.6)
+assert tuned[-1] == (7_074_000, "usb") and ls.proc is proc and ls.active_hz == 7_074_000          # Soundkarte lief weiter
+ls.tune(freq_hz=3_730_000, mode="lsb"); time.sleep(0.6)
+assert ls.wf["center_hz"] == 3_728_500                                                          # LSB: Tonbereich darunter
+ls.stop(); assert not ls.running and proc.poll() is not None
+# nicht eingerichtet → klarer Hinweis statt Absturz
+ls2 = L.LiveSession({}, "trx", 14_230_000, "usb"); ls2.trx_cfg = dict(c, audio="")
+ls2.running = True; ls2._trx_listen(); assert "nicht eingerichtet" in ls2.status_text
+# Dauerwache: fehlt das Funkgerät (ausgeschaltet), gar nicht erst versuchen
+W.load_settings = lambda: {"trx": dict(c, enabled=False)}
+assert W._watch_stick_missing({"device": "trx", "freq_hz": 14_230_000}) is True
+# Karte bauen: Zeilen, Bild der Gegenstation oben rechts, Größe 640×496
+d0 = {"call": "DL0ABC", "mycall": "DO1GMT", "rsv": "595", "name": "Tom", "qth": "Testort", "locator": "AB12cd", "utc": "16.12.2026 12:00", "freq_mhz": "14.230"}
+assert T.card_lines("reply", d0) == ["DL0ABC de DO1GMT", "UR RSV 595", "Tom · Testort · AB12cd", "16.12.2026 12:00 UTC · 14.230 MHz"]
+assert T.card_lines("73", d0)[1] == "TNX QSO · 73"
+Image.new("RGB", (640, 480), (0, 0, 255)).save(T.CQ_IMG)
+their = LI.REPORTS / name; Image.new("RGB", (320, 256), (255, 0, 0)).save(their)
+out = T.render_card("reply", d0, their=their)
+im = Image.open(out).convert("RGB"); assert im.size == (640, 496)
+assert im.getpixel((540, 60))[0] > 200 and im.getpixel((540, 60))[2] < 60                      # rot: Bild der Gegenstation
+assert im.getpixel((100, 100))[2] > 200                                                         # blau: dein CQ-Bild
+assert sum(im.getpixel((300, 470))) < 400                                                       # dunkles Band unten
+print("ok-py")
+# Webserver: Karte bauen nur mit bestätigtem Rufzeichen, Vorschau, Senden der Karte, „↩ Antworten“ nur mit Funkgerät
+import shutil
+st = W.read_json(W.SETTINGS, {}); st.update(my_call="DO1GMT", trx=c); W.write_json(W.SETTINGS, st)
+W.load_settings = lambda: W.read_json(W.SETTINGS, {})
+T.status = lambda c: {"freq_hz": 14_230_000, "mode": "USB", "power_w": 30, "ptt": False, "band": "20m"}
+srv = W._Server(("127.0.0.1", 0), W.Handler); threading.Thread(target=srv.serve_forever, daemon=True).start()
+op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+base = f"http://127.0.0.1:{srv.server_address[1]}"
+def post(path, body):
+    r = urllib.request.Request(base + path, data=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
+    try:
+        return json.load(op.open(r, timeout=90))
+    except urllib.error.HTTPError as e:
+        return json.load(e)
+T.CARD_IMG.unlink(missing_ok=True)
+assert "bestätigen" in post("/api/trx/card", {"call": "DL0ABC", "rsv": "595"})["error"]
+assert "nicht gültig" in post("/api/trx/card", {"call": "DL0", "confirmed": True})["error"]
+assert "RSV" in post("/api/trx/card", {"call": "DL0ABC", "rsv": "605", "confirmed": True})["error"]
+assert "nicht gefunden" in post("/api/trx/card", {"call": "DL0ABC", "confirmed": True, "their": "../settings.json"})["error"]
+assert "Karte bauen" in post("/api/trx/send", {"mode": "robot36", "image": "card"})["error"]
+r = post("/api/trx/card", {"kind": "reply", "call": "dl0abc", "rsv": "577", "confirmed": True, "their": name})
+assert r["ok"] and r["call"] == "DL0ABC" and r["lines"][0] == "DL0ABC de DO1GMT" and r["lines"][1] == "UR RSV 577" and "14.230 MHz" in r["lines"][3], r
+assert op.open(base + "/api/trx/card.png", timeout=30).read()[:4] == b"\x89PNG"
+info = json.load(op.open(base + "/api/trx", timeout=30)); assert info["card"] is True and info["config"]["rx"] is True
+assert json.load(op.open(base + "/api/live/images", timeout=30))["trx"] is True
+r = post("/api/trx/card", {"kind": "73", "call": "DL0ABC", "confirmed": True}); assert r["lines"][1] == "TNX QSO · 73"
+try:
+    W.live_start({"freq_hz": 145_500_000, "mode": "nfm", "device": "trx"}); raise SystemExit("2 m über das Funkgerät angenommen")
+except ValueError as e:
+    assert "30 kHz bis 56 MHz" in str(e)
+if shutil.which("rigctl"):
+    W.AUTH.enabled = lambda: True
+    W.scan_running = lambda: False
+    r = post("/api/trx/send", {"mode": "robot36", "image": "card"})
+    assert r["ok"] and r["tx"]["active"] and r["tx"]["image"] == "card", r
+    assert post("/api/trx/stop", {})["stopped"] is True
+    for _ in range(50):
+        if not T.tx_state()["active"]:
+            break
+        time.sleep(0.1)
+    assert T.tx_state()["ptt_off"]
+srv.shutdown()
+print("ok")
+PY
+rm -rf /tmp/hsp_fakebin
+(cd bin && python3 -c "import json, webapp as W; json.dump({'settings': W.load_settings(), 'bandplan': {'bands': W.bandplan(), 'modes': W.MODE_LABELS}}, open('/tmp/hsp_set279.json', 'w'))")
+if command -v node >/dev/null && node -e "require('jsdom')" 2>/dev/null; then
+    timeout 90 node - "$SRC" /tmp/hsp_set279.json <<'JS' | grep -q '^ok$' && ok "jsdom: FSK-Abzeichen, „↩ Antworten“ füllt Rufzeichen/Bild/Betriebsart, Karte erst nach Bestätigung, nach Änderung neu bauen, Karte senden; Empfang/Locator speichern; ohne Funkgerät kein Antworten" || bad "Dashboard Antwortkarte"
+const { JSDOM } = require('jsdom'); process.on('unhandledRejection', () => {});
+const fs = require('fs');
+const src = process.argv[2], all = JSON.parse(fs.readFileSync(process.argv[3], 'utf8'));
+const html = fs.readFileSync(src + '/web/index.html', 'utf8').replace(/<script[^>]*src=[^>]*><\/script>/g, '');
+const dom = new JSDOM(html, { runScripts: 'outside-only', url: 'http://localhost/', pretendToBeVisual: true });
+const w = dom.window, d = w.document, posts = [];
+const t = Date.now() / 1000;
+const imgs = [{ name: 'live_sstv_20261216_201700.png', kind: 'sstv', t: '2026-12-16T20:17:00Z', size: 1000, mtime: t, keep: false, image_mode: 'Scottie 1', complete: 1, fsk_call: 'DL0ABC' },
+              { name: 'live_sstv_20261216_201900.png', kind: 'sstv', t: '2026-12-16T20:19:00Z', size: 1000, mtime: t, keep: false, image_mode: 'Robot 36', complete: 1 }];
+let trxOn = true, card = false;
+const info = () => ({ config: { enabled: true, model: 1027, port: '', baud: 4800, audio: 'plughw:CARD=Device,DEV=0', max_w: 50, bands: ['20m'], tx_mode: 'keep', sstv_mode: 'martin1', rx: false, name: '', qth: '', loc: '' },
+  models: [{ id: 1027, name: 'Yaesu FT-450' }], bauds: [4800], bands: ['20m'], ports: [], audio: [{ id: 'plughw:CARD=Device,DEV=0', name: 'USB Audio' }],
+  sstv_modes: [{ id: 'martin1', name: 'Martin 1', secs: 115 }, { id: 'robot36', name: 'Robot 36', secs: 38 }, { id: 'scottie1', name: 'Scottie 1', secs: 110 }, { id: 'pd120', name: 'PD120', secs: 127 }],
+  tx: { active: false }, image: true, card, call: 'DO1GMT', password: true });
+const resp = o => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(o), text: () => Promise.resolve(JSON.stringify(o)), headers: { get: () => 'application/json' } });
+w.fetch = (u, o) => { const url = String(u);
+  if (o && o.method === 'POST') { const b = JSON.parse(o.body || '{}'); posts.push([url, b]);
+    if (url === '/api/trx/card') { card = true; return resp({ ok: true, kind: b.kind, call: b.call.toUpperCase(), lines: [] }); }
+    if (url === '/api/trx/send') return resp({ ok: true, tx: { active: true, start: t, secs: 110, freq_hz: 14230000, name: 'Scottie 1' } });
+    if (url === '/api/trx') return resp(Object.assign(info(), { ok: true })); return resp({ ok: true }); }
+  if (url.startsWith('/api/trx')) return resp(info());
+  if (url.startsWith('/api/settings')) return resp(all.settings);
+  if (url.startsWith('/api/bandplan')) return resp(all.bandplan);
+  if (url.startsWith('/api/status')) return resp({ state: 'idle', hardware: { rtlsdr: { present: true }, pmsdr: { present: false } } });
+  if (url.startsWith('/api/live/images')) return resp({ images: imgs, publish: false, trx: trxOn });
+  return resp({}); };
+w.confirm = () => true; w.scrollTo = () => {}; w.Element.prototype.scrollIntoView = () => {};
+w.matchMedia = q => ({ matches: false, addEventListener() {}, addListener() {} });
+w.localStorage.setItem('lang', 'de');
+w.eval(fs.readFileSync(src + '/web/i18n.js', 'utf8'));
+w.eval(fs.readFileSync(src + '/web/app.js', 'utf8'));
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const $ = id => d.getElementById(id);
+(async () => {
+  await sleep(600);
+  d.querySelector('.tabs-main [data-main="empfang"]').click(); await sleep(300);
+  const live = [...d.querySelectorAll('#subTabs button')].find(b => b.textContent.trim() === 'Live'); if (live) live.click();
+  for (let i = 0; i < 40 && !d.querySelector('#liveImgList figure'); i++) await sleep(100);
+  const figs = [...d.querySelectorAll('#liveImgList figure')];
+  if (figs.length !== 2) throw new Error('Bilder ' + figs.length);
+  const f0 = figs.find(f => f.dataset.li === imgs[0].name), f1 = figs.find(f => f.dataset.li === imgs[1].name);
+  const fsk = f0.querySelector('.liveimg-fsk');
+  if (!fsk || fsk.textContent !== 'FSK DL0ABC' || f1.querySelector('.liveimg-fsk')) throw new Error('FSK-Abzeichen');
+  if (!f0.querySelector('[data-li-act="reply"]') || !f1.querySelector('[data-li-act="reply"]')) throw new Error('Antworten-Knopf fehlt');
+  f0.querySelector('[data-li-act="reply"]').click(); await sleep(400);
+  if (!$('trxBox').open || !$('trxCardBox').open) throw new Error('Kasten nicht offen');
+  if ($('trxCCall').value !== 'DL0ABC' || $('trxCOk').checked || $('trxCMode').value !== 'scottie1' || $('trxCTheirBox').hidden) throw new Error('vorausgefüllt ' + $('trxCCall').value + ' ' + $('trxCMode').value);
+  if (!$('trxCFsk').textContent.includes('aus der FSK-ID: DL0ABC')) throw new Error('FSK-Hinweis ' + $('trxCFsk').textContent);
+  if (!$('trxCSend').disabled) throw new Error('Senden ohne Karte frei');
+  $('trxCBuild').click(); await sleep(200);                  // ohne Haken: Server lehnt ab (hier: gespielte Antwort ok) – Senden bleibt zu
+  if (!$('trxCSend').disabled) throw new Error('Senden ohne Bestätigung frei');
+  $('trxCOk').checked = true; $('trxCOk').dispatchEvent(new w.Event('change')); await sleep(50);
+  $('trxCBuild').click(); await sleep(300);
+  const b = posts.filter(p => p[0] === '/api/trx/card').at(-1)[1];
+  if (JSON.stringify(b) !== JSON.stringify({ kind: 'reply', call: 'DL0ABC', rsv: '595', their: imgs[0].name, confirmed: true })) throw new Error('Kartendaten ' + JSON.stringify(b));
+  if ($('trxCSend').disabled || $('trxCImg').hidden) throw new Error('Karte gebaut, Senden zu');
+  $('trxCRsv').value = '599'; $('trxCRsv').dispatchEvent(new w.Event('input')); await sleep(50);
+  if (!$('trxCSend').disabled) throw new Error('geändert, aber alte Karte sendbar');
+  $('trxCBuild').click(); await sleep(300);
+  $('trxCSend').click(); await sleep(300);
+  if (JSON.stringify(posts.filter(p => p[0] === '/api/trx/send').at(-1)) !== JSON.stringify(['/api/trx/send', { mode: 'scottie1', image: 'card' }])) throw new Error('Senden der Karte');
+  // zweites Bild ohne FSK-ID: Rufzeichen leer, Hinweis „vom Bild ablesen“, Betriebsart Robot 36
+  f1.querySelector('[data-li-act="reply"]').click(); await sleep(300);
+  if ($('trxCCall').value !== '' || !$('trxCFsk').textContent.includes('vom Bild ablesen') || $('trxCMode').value !== 'robot36') throw new Error('ohne FSK');
+  $('trxCTheirX').click(); if (!$('trxCTheirBox').hidden) throw new Error('Bild entfernen');
+  // Einrichten: Empfang über das Funkgerät, Locator
+  $('trxRx').checked = true; $('trxRx').dispatchEvent(new w.Event('change', { bubbles: true })); await sleep(200);
+  if (JSON.stringify(posts.at(-1)) !== JSON.stringify(['/api/trx', { rx: true }])) throw new Error('Empfang ' + JSON.stringify(posts.at(-1)));
+  $('trxLoc').value = 'ab12cd'; $('trxLoc').dispatchEvent(new w.Event('change', { bubbles: true })); await sleep(200);
+  if (JSON.stringify(posts.at(-1)) !== JSON.stringify(['/api/trx', { loc: 'ab12cd' }])) throw new Error('Locator');
+  // ohne Funkgerät kein „Antworten“
+  trxOn = false; d.querySelector('[data-li-act="keep"]').click(); await sleep(500);
+  if (d.querySelector('[data-li-act="reply"]') || !d.querySelector('.liveimg-fsk')) throw new Error('Antworten ohne Funkgerät');
+  console.log('ok'); process.exit(0);
+})().catch(e => { console.log('FEHLER ' + e.message); process.exit(1); });
+JS
+    timeout 60 node - "$SRC" <<'JS' | grep -q '^ok$' && ok "Englisch: langer Funkgeräte-Hinweis, Kartenhinweis, Empfang über das Funkgerät, FSK-ID am Ereignis, Fehlermeldungen" || bad "englische Texte Funkgerät/Karten"
+const fs = require('fs'), { JSDOM } = require('jsdom');
+const d = new JSDOM('<body></body>', { runScripts: 'outside-only', url: 'http://x/' });
+d.window.localStorage.setItem('lang', 'en'); d.window.fetch = () => Promise.reject(new Error('aus'));
+d.window.eval(fs.readFileSync(process.argv[2] + '/web/i18n.js', 'utf8'));
+const t = d.window.I18N.t, bad = [];
+const html = fs.readFileSync(process.argv[2] + '/web/index.html', 'utf8');
+const hint = html.match(/<p class="hint">(Sendebänder: nur die Bänder[\s\S]*?)<\/p>/)[1], card = html.match(/<p class="hint">(Dein Bild aus „Bild[\s\S]*?)<\/p>/)[1];
+const want = {
+  [hint]: null, [card]: null, 'Antwortkarte / 73-Karte': 'Reply card / 73 card', 'Rufzeichen stimmt (selbst geprüft)': 'Callsign is right (checked myself)',
+  'Live unter 56 MHz über das Funkgerät hören (Soundkarte des Funkgeräts als Eingang, Abstimmen per CAT)': null,
+  'Rufzeichen erst bestätigen (Haken „Rufzeichen stimmt“)': 'Confirm the callsign first (tick “Callsign is right”)',
+  'Empfang über das Funkgerät 14.2300 MHz (usb)': 'Receiving via the radio 14.2300 MHz (usb)',
+  'Empfang über das Funkgerät 7.0740 MHz (usb) · CAT: Funkgerät gerade belegt (CAT)': null,
+  'Robot 36 – 100 % der Zeilen · FSK-ID DL0ABC': 'Robot 36 – 100 % of the lines · FSK-ID DL0ABC',
+  'Funkgerät: Antwort-/73-Karte gebaut': 'Radio: reply/73 card built', 'SSTV: Rufzeichen aus der FSK-ID gelesen': 'SSTV: callsign read from the FSK-ID',
+  'Über das Funkgerät nur 30 kHz bis 56 MHz': null, 'Locator: 4 oder 6 Stellen wie AB12 oder AB12cd': null, 'Erst eine Karte bauen': 'Build a card first',
+};
+for (const [k, v] of Object.entries(want)) { const r = t(k); if (r === k || (v && r !== v) || /[äöüß]/.test(r)) bad.push(k.slice(0, 60) + ' → ' + r.slice(0, 80)); }
+if (bad.length) { console.log(bad.join('\n')); process.exit(1); }
+console.log('ok');
+JS
+fi
+
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi
