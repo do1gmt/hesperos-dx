@@ -145,6 +145,27 @@ def send_push(title, text, c, image=None, priority="default"):
             r.read()
 
 
+def send_rich(title, html, c):
+    """Telegram „Rich Message“ (Bot API 10.1, Juni 2026; 1.8.223): Überschrift und HTML mit Tabellen – der Antwortbot
+    schickt Listen damit als gestreifte Tabelle (abwechselnd hell/dunkel pro Zeile). html muss fremde Texte schon
+    maskiert enthalten. Nur Telegram; Fehler wie bei send_push (urllib) – der Aufrufer schickt dann den Text."""
+    import html as H
+    import urllib.request
+    import station as STN
+    if c.get("push") != "telegram":
+        raise ValueError("Tabellen gibt es nur bei Telegram")
+    if STN.custom():                                   # mehrere Stationen: wer meldet sich?
+        title = f"{STN.name()}: {title}"
+    tok, chat = str(c.get("tg_token") or "").strip(), str(c.get("tg_chat") or "").strip()
+    if not tok or not chat:
+        raise ValueError("Telegram: Bot-Token und Chat-ID angeben")
+    body = json.dumps({"chat_id": chat, "rich_message": {"html": f"<h3>{H.escape(title)}</h3>{html}"}}).encode("utf-8")
+    req = urllib.request.Request(f"https://api.telegram.org/bot{tok}/sendRichMessage", data=body,
+                                 headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=15) as r:
+        r.read()
+
+
 OUTBOX_MAX = 50                    # so viele Nachrichten werden ohne Internet aufgehoben
 OUTBOX_MAX_AGE_S = 3 * 86400
 

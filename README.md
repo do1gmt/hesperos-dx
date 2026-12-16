@@ -1096,7 +1096,10 @@ Enter your node there (search by name or start of the key; companions only, up t
 | `!cmds` | the list of these commands. |
 
 Per command you tick where the answer goes – *Mesh*, *Telegram* or both, at least one. Via Telegram the 150-byte limit
-does not apply. If Telegram cannot go out right now (no internet, not set up), a short answer comes via the mesh
+does not apply, and since 1.8.223 lists (`!mesh`, `!cmds`) come as a striped table – rows alternately light and dark –
+using Telegram's rich messages (`sendRichMessage`, Bot API 10.1, June 2026; node names from other devices are escaped).
+If Telegram refuses the table (older interface, format error), the same answer goes out as plain text and the log says
+why (`tg_rich_failed`); with ntfy it is always plain text. If Telegram cannot go out right now (no internet, not set up), a short answer comes via the mesh
 instead, so a command is never swallowed; answers are not queued for later. Flood adverts go out at most every
 10 minutes per node (every repeater in the mesh forwards them); test mode lifts that.
 
@@ -1113,7 +1116,7 @@ Anyone else sending one of these commands gets no answer, as for an unknown comm
 (`mesh_bot_denied`), and three tries within 10 minutes block the sender with the answer bot's levels. Every command
 run is logged (`mesh_bot_owner`: command, sender, answer via). The settings (your nodes, the ways per command) are in
 the settings file and so in every backup; `data/meshbot_blocks.json` and `data/meshbot_owner.json` are in the backup
-too (since 1.8.222; your node's key is public). More commands (status, logs, scan, Live on a frequency) follow in 1.8.223.
+too (since 1.8.222; your node's key is public). More commands (status, logs, scan, Live on a frequency) follow in 1.8.224.
 
 **To the website** (since 1.8.115): *Send to the website* in the MeshCore card sends what the MeshCore devices
 on the Pi send and receive to the WordPress plugin "DO1GMT LoRa Monitor" (version 0.10.0 or later) – directly, no

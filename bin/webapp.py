@@ -1938,12 +1938,27 @@ def clock_synced():
         return Path("/run/systemd/timesync/synchronized").exists()
 
 
-def _bot_push(title, text):
+def _bot_push(title, text, rich=None):
     """Antwort des Bots über Telegram/ntfy (1.8.222): {"ok"} oder {"ok": False, "why": off|net|err, "error"}.
-    Nicht in den Postausgang – eine Antwort, die Stunden später kommt, hilft nicht; ohne Netz antwortet der Bot übers Mesh."""
+    Nicht in den Postausgang – eine Antwort, die Stunden später kommt, hilft nicht; ohne Netz antwortet der Bot übers Mesh.
+    rich (1.8.223): dieselbe Antwort als HTML mit gestreifter Tabelle – bei Telegram zuerst so; lehnt Telegram sie ab
+    (alte Schnittstelle, Formatfehler), geht der Text raus und das Protokoll sagt warum."""
     raw = read_json(SETTINGS, {}).get("notify") or {}
     if not NOTIFY.push_on(raw):
         return {"ok": False, "why": "off"}
+    if rich and raw.get("push") == "telegram":
+        try:
+            NOTIFY.send_rich(title, rich, raw)
+            return {"ok": True, "rich": True}
+        except Exception as e:
+            if NOTIFY._network_error(e):
+                return {"ok": False, "why": "net", "error": f"{type(e).__name__}"[:40]}
+            why = f"{type(e).__name__}"
+            try:                                        # Telegram sagt in der Antwort, was ihm nicht passt (ohne Token)
+                why += ": " + str(json.loads(e.read().decode("utf-8", "replace")).get("description") or "")[:120]
+            except Exception:
+                pass
+            APPLOG.log("WARN", "notify", "tg_rich_failed", error=why)
     try:
         NOTIFY.send_push(title, text, raw)
         return {"ok": True}

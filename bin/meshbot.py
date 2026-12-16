@@ -829,6 +829,48 @@ def mesh_long(nodes, only=None, en=False, now=None, per=15):
     return "\n".join(lines) if lines else mesh_short(nodes, 400, only, en, now)
 
 
+def _esc(t):
+    """Fremde Texte (Node-Namen kommen von fremden Geräten) für Telegram-HTML maskieren."""
+    import html
+    return html.escape(str(t or ""), quote=True)
+
+
+def mesh_rich(nodes, only=None, en=False, now=None, per=15):
+    """!mesh für Telegram als gestreifte Tabelle (1.8.223): je Art eine Überschrift und eine Tabelle Name · zuletzt ·
+    Weg · SNR, abwechselnd hell/dunkel pro Zeile (Telegram „Rich Message“). None, wenn nichts gehört wurde."""
+    now = now or time.time()
+    T = (lambda de, e: e) if en else (lambda de, e: de)
+    num = (lambda v: f"{v:+.1f}") if en else (lambda v: f"{v:+.1f}".replace(".", ","))
+    out = []
+    for t, lab in MESH_GROUPS:
+        if only and t != only:
+            continue
+        ns = [n for n in nodes if n.get("type") == t]
+        if not ns:
+            continue
+        rows = []
+        for n in ns[:per]:
+            h = n.get("hops")
+            way = "–" if h is None else (T("direkt", "direct") if h == 0 else f"{h} Hop" + ("" if h == 1 else "s"))
+            snr = num(n["snr"]) if n.get("snr") is not None else "–"
+            rows.append(f"<tr><td>{_esc(n.get('name') or n['key'][:6])}</td><td align=\"right\">{_esc(_ago(now - n['time'], en))}</td>"
+                        f"<td>{_esc(way)}</td><td align=\"right\">{_esc(snr)}</td></tr>")
+        out.append(f"<h4>{_esc(t)} ({len(ns)})</h4><table striped compact><tr><th>Name</th><th>{T('zuletzt', 'last')}</th>"
+                   f"<th>{T('Weg', 'path')}</th><th>SNR</th></tr>{''.join(rows)}</table>")
+        if len(ns) > per:
+            out.append(f"<p>{_esc(T(f'… und {len(ns) - per} weitere', f'… and {len(ns) - per} more'))}</p>")
+    return "".join(out) or None
+
+
+def cmds_rich(en=False):
+    """!cmds für Telegram als gestreifte Tabelle (1.8.223)."""
+    use = (lambda u: u.replace("[aus]", "[off]").replace("[Name]", "[name]")) if en else (lambda u: u)
+    rows = "".join(f"<tr><td><code>{_esc(use(u))}</code></td><td>{_esc(e if en else d)}</td></tr>"
+                   for u, d, e in (OWNER_HELP[k] for k in OWNER_COMMANDS))
+    return (f"<table striped compact><tr><th>{'Command' if en else 'Befehl'}</th><th>{'What' if en else 'Was'}</th></tr>"
+            f"{rows}</table>")
+
+
 def cmds_text(c, en=False, long=False):
     """!cmds: die geheimen Befehle – kurz fürs Mesh, mit Erklärung für Telegram."""
     use = (lambda u: u.replace("[aus]", "[off]").replace("[Name]", "[name]")) if en else (lambda u: u)
@@ -875,12 +917,15 @@ def owner_answer(cmd, args, msg, c, p, en=False, now=None, limit=150):
     T = (lambda de, e: e) if en else (lambda de, e: de)
     now = now or time.time()
     if cmd == "cmds":
-        return {"short": cmds_text(c, en), "long": T("Geheime Befehle:\n", "Secret commands:\n") + cmds_text(c, en, True), "ok": True}
+        return {"short": cmds_text(c, en), "long": T("Geheime Befehle:\n", "Secret commands:\n") + cmds_text(c, en, True),
+                "rich": cmds_rich(en), "ok": True}
     if cmd == "mesh":
         only = MESH_FILTER.get(args.split(" ")[0].lower()) if args else None
         nodes = [n for n in (p["heard"](24) or []) if not n.get("own")]
+        rich = mesh_rich(nodes, only, en, now)
         return {"short": mesh_short(nodes, limit, only, en, now),
-                "long": T("Mesh – zuletzt gehört (24 h)\n", "Mesh – heard last (24 h)\n") + mesh_long(nodes, only, en, now), "ok": True}
+                "long": T("Mesh – zuletzt gehört (24 h)\n", "Mesh – heard last (24 h)\n") + mesh_long(nodes, only, en, now),
+                "rich": (f"<p>{T('zuletzt gehört (24 h)', 'heard last (24 h)')}</p>" + rich) if rich else None, "ok": True}
     if cmd == "tstmsg":
         r = p["push"](T("Testnachricht", "Test message"),
                       T(f"Testnachricht über MeshCore angefordert ({msg.get('sender') or '?'}). 73!",
@@ -962,7 +1007,8 @@ def owner_handle(own, msg, c, settings, p, send, log=None, limit_dm=150, now=Non
     used, short = [], res.get("short") or ""
     tg_bad = bool(res.get("tg_failed")) and "tg" in via
     if "tg" in via and res.get("long") is not None:
-        r = p["push"]("Hesperos DX · !" + cmd, res["long"]) if p.get("push") else {"ok": False, "why": "off"}
+        r = (p["push"]("Hesperos DX · !" + cmd, res["long"], **({"rich": res["rich"]} if res.get("rich") else {}))
+             if p.get("push") else {"ok": False, "why": "off"})
         if r.get("ok"):
             used.append("tg")
         else:

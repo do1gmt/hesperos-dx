@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.8.223 – 2026-12-16
+
+- Answer bot, secret commands: answers via Telegram come as a **striped table** (rows alternately light and dark) –
+  `!mesh` one table per kind (name, last heard, path, SNR), `!cmds` command and meaning. Uses Telegram's rich messages
+  (`sendRichMessage`, Bot API 10.1); node names from other devices are escaped. If Telegram refuses the table, the
+  same answer goes out as plain text as before and the log says why (`tg_rich_failed`); no internet: no second try,
+  short answer via the mesh. ntfy stays plain text.
+- Self-test 274.
+
 ## 1.8.222 – 2026-12-16
 
 - Answer bot: **secret commands just for you** – `!mesh [rep|room|sens|chat]` (nodes heard in 24 h, as many as fit),

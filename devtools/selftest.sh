@@ -12422,7 +12422,7 @@ nodes += [{"key": "o" * 12, "name": "EIGEN", "type": "Repeater", "time": now, "h
 push_ok = {"v": {"ok": True}}
 known = {"v": {K}}
 P = {"prefix_keys": lambda p: known["v"], "clock_ok": lambda: True, "heard": lambda h: nodes,
-     "push": lambda t, x: (pushes.append((t, x)), push_ok["v"])[1], "hm": lambda t: time.strftime("%H:%M", time.localtime(t)),
+     "push": lambda t, x, rich=None: (pushes.append((t, x)), push_ok["v"])[1], "hm": lambda t: time.strftime("%H:%M", time.localtime(t)),
      "advert_node": lambda: (adv.append(1), {"ok": True})[1], "node": lambda: {"name": "Hesperos"},
      "rooms": lambda: [{"key": "ee" * 6, "name": "Mesh Room Ansbach", "role_id": "room_server"}],
      "advert_server": lambda k: (srv.append(k), {"ok": True})[1], "set_test": lambda on: (tests.append(on), now + 3600 if on else 0)[1]}
@@ -12661,6 +12661,79 @@ const change = el => el.dispatchEvent(new w.Event('change', { bubbles: true }));
 })().catch(e => { console.log('FEHLER ' + e.message); process.exit(1); });
 JS
 fi
+
+echo "== 274 Antwortbot: Telegram-Antworten als gestreifte Tabelle, Rückfall auf Text (1.8.223)"
+(cd bin && timeout 60 python3 - <<'PY') && ok "!mesh je Art als Tabelle (höchstens 15 Zeilen, Rest gezählt), !cmds als Tabelle, fremde Namen maskiert; Bot gibt Tabelle und Text weiter; sendRichMessage mit JSON, nur Telegram; abgelehnt → Text und Protokoll (ohne Token), ohne Netz kein zweiter Versuch, ntfy immer Text" || bad "Telegram-Tabelle"
+import io, json, time, urllib.error, urllib.request
+import meshbot as MB, notify as NOTIFY, webapp as W
+now = time.time()
+nodes = [{"key": "r%011d" % i, "name": f"DB0R{i}", "type": "Repeater", "time": now - 60 * i, "hops": i % 3, "snr": 4.5} for i in range(17)]
+nodes += [{"key": "s0", "name": "<b>Böse & Co</b>", "type": "Sensor", "time": now - 120, "hops": None, "snr": None}]
+# !mesh als gestreifte Tabelle: je Art Überschrift und Tabelle, höchstens 15 Zeilen, fremde Namen maskiert
+h = MB.mesh_rich(nodes, None, False, now)
+assert h.count("<table striped compact>") == 2 and "<h4>Repeater (17)</h4>" in h and "<h4>Sensor (1)</h4>" in h, h
+assert "<th>Name</th><th>zuletzt</th><th>Weg</th><th>SNR</th>" in h and h.count("<tr><td>DB0R") == 15, h
+assert '<tr><td>DB0R1</td><td align="right">1m</td><td>1 Hop</td><td align="right">+4,5</td></tr>' in h, h
+assert "&lt;b&gt;Böse &amp; Co&lt;/b&gt;" in h and "<b>Böse" not in h and "<p>… und 2 weitere</p>" in h, h
+assert '<td>–</td><td align="right">–</td>' in h
+e = MB.mesh_rich(nodes, "Sensor", True, now)
+assert "Repeater" not in e and "<th>last</th><th>path</th>" in e and e.count("<tr><td>") == 1
+assert MB.mesh_rich([], None) is None
+c = MB.cmds_rich()
+assert c.startswith("<table striped compact><tr><th>Befehl</th><th>Was</th></tr>") and c.count("<tr><td><code>") == len(MB.OWNER_COMMANDS)
+assert "<code>!nolimit [off]</code>" in MB.cmds_rich(True)
+# Bot gibt die Tabelle an Telegram weiter, den Text als Rückfall
+K = "ab12cd34ef56" + "0" * 52
+o = MB.validate({"owner_on": True, "owner_add": {"key": K, "name": "Tom"}, "owner_via": {"mesh": ["tg"], "cmds": ["tg"]}}, {})
+MB.OWNER_STATE.unlink(missing_ok=True); MB._owner_state = None
+got = []
+P = {"prefix_keys": lambda p: {K}, "clock_ok": lambda: True, "heard": lambda hh: nodes, "hm": lambda t: "12:00",
+     "push": lambda t, x, rich=None: (got.append((t, x, rich)), {"ok": True})[1]}
+msg = lambda text, ts: {"kind": "dm", "text": text, "sender": "Tom", "sender_key": K[:12], "sender_ts": int(ts)}
+assert MB.handle(msg("!mesh", now), {"mesh_bot": o}, {}, P, lambda kw: {"ok": True}) is None
+assert got[-1][0] == "Hesperos DX · !mesh" and got[-1][2].startswith("<p>zuletzt gehört (24 h)</p><h4>Repeater (17)</h4>") and "DB0R0" in got[-1][1]
+assert MB.handle(msg("!cmds", now + 1), {"mesh_bot": o}, {}, P, lambda kw: {"ok": True}) is None and got[-1][2] == MB.cmds_rich()
+MB.OWNER_STATE.unlink(missing_ok=True)
+# Versand: sendRichMessage mit JSON, Überschrift maskiert; nur Telegram
+sent = []
+class R:
+    def __init__(self, req): sent.append(req)
+    def __enter__(self): return self
+    def __exit__(self, *a): return False
+    def read(self): return b"{}"
+urllib.request.urlopen, real = (lambda req, timeout=None: R(req)), urllib.request.urlopen
+cfg = {"push": "telegram", "tg_token": "123:ABC", "tg_chat": "42"}
+NOTIFY.send_rich("A <&> B", "<p>x</p>", cfg)
+rq = sent[-1]
+assert rq.full_url == "https://api.telegram.org/bot123:ABC/sendRichMessage" and rq.get_header("Content-type") == "application/json"
+assert json.loads(rq.data) == {"chat_id": "42", "rich_message": {"html": "<h3>A &lt;&amp;&gt; B</h3><p>x</p>"}}, rq.data
+try:
+    NOTIFY.send_rich("t", "<p>x</p>", {"push": "ntfy", "ntfy_url": "https://x"}); raise SystemExit("ntfy angenommen")
+except ValueError:
+    pass
+urllib.request.urlopen = real
+# Webserver: Tabelle zuerst; abgelehnt → Text und Protokoll; ohne Netz → kein zweiter Versuch
+st = W.read_json(W.SETTINGS, {}); st["notify"] = cfg; W.write_json(W.SETTINGS, st)
+calls, logs = [], []
+W.APPLOG.log = lambda *a, **k: logs.append((a[2], k))
+W.NOTIFY.send_push = lambda t, x, c, **k: calls.append(("text", t, x))
+W.NOTIFY.send_rich = lambda t, h, c: calls.append(("rich", t, h))
+assert W._bot_push("T", "plain", "<p>r</p>") == {"ok": True, "rich": True} and calls == [("rich", "T", "<p>r</p>")]
+def refuse(t, h, c):
+    raise urllib.error.HTTPError("u", 400, "Bad Request", {}, io.BytesIO(b'{"ok":false,"description":"Bad Request: can\'t parse rich message"}'))
+calls.clear(); W.NOTIFY.send_rich = refuse
+assert W._bot_push("T", "plain", "<p>r</p>") == {"ok": True} and calls == [("text", "T", "plain")]
+assert logs[-1][0] == "tg_rich_failed" and "can't parse rich message" in logs[-1][1]["error"] and "123:ABC" not in logs[-1][1]["error"], logs
+def offline(t, h, c):
+    raise urllib.error.URLError("no route")
+calls.clear(); W.NOTIFY.send_rich = offline
+assert W._bot_push("T", "plain", "<p>r</p>")["why"] == "net" and calls == []
+calls.clear()
+assert W._bot_push("T", "plain") == {"ok": True} and calls == [("text", "T", "plain")]          # ohne Tabelle: wie bisher
+st["notify"] = {"push": "ntfy", "ntfy_url": "https://x"}; W.write_json(W.SETTINGS, st); calls.clear()
+assert W._bot_push("T", "plain", "<p>r</p>") == {"ok": True} and calls == [("text", "T", "plain")]   # ntfy: immer Text
+print("ok")
+PY
 
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi
