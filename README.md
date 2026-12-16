@@ -883,7 +883,8 @@ view → Further names for the dashboard* (`*.example.org` for all names below i
 itself count with the name the proxy serves. Both servers also tell the browser not to show them inside foreign
 pages (`X-Frame-Options`, `frame-ancestors 'self'`) and not to guess file types (`nosniff`). Adding a fallback Wi-Fi
 no longer passes its password to `nmcli` as an argument (it was briefly visible in the process list); it is written
-straight into NetworkManager's file, which only root can read.
+straight into NetworkManager's file, which only root can read. Since 1.8.220 the log says which way was taken (`wifi_psk_stored`: "straight
+into the file", or as a warning "via nmcli" if that was not possible).
 
 **Access from anywhere:** use a VPN (Tailscale, or WireGuard on the router such as a FRITZ!Box) instead of
 opening a port – step by step in [docs/remote-access.md](docs/remote-access.md). The built-in server speaks plain

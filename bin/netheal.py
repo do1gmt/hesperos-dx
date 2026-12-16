@@ -321,6 +321,10 @@ def scan_detail(iface=None):
     return res, None
 
 
+PSK_WAY_FILE = "direkt in die Datei (nie in der Prozessliste)"
+PSK_WAY_NMCLI = "über nmcli (kurz in der Prozessliste sichtbar)"
+
+
 def add_fallback(ssid, psk=""):
     """Ausweich-WLAN anlegen; Reihenfolge = Priorität (zuerst angelegtes zuerst), immer unter dem Haupt-WLAN."""
     ssid = str(ssid or "").strip()
@@ -333,6 +337,14 @@ def add_fallback(ssid, psk=""):
     ok, out = helper("add", ssid, prio, input=(psk or "") + "\n")
     if not ok:
         raise ValueError("Anlegen fehlgeschlagen: " + (out.splitlines() or ["?"])[-1])
+    if psk:
+        # 1.8.220: festhalten, wie das Passwort hineinkam – seit 1.8.218 direkt in die Datei von NetworkManager (nie in
+        # der Prozessliste), im Ausweg über nmcli (dann kurz sichtbar). Vorher wurde die Meldung des Hilfsskripts
+        # beim Gelingen verworfen, man sah es nirgends.
+        if "Passwort über nmcli gesetzt" in out:
+            _applog("WARN", "wifi_psk_stored", way=PSK_WAY_NMCLI)
+        else:
+            _applog("INFO", "wifi_psk_stored", way=PSK_WAY_FILE)
     return prio
 
 

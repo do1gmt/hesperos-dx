@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.8.220 – 2026-12-16
+
+- Fallback Wi-Fi: the log now says how the password was stored – "Wi-Fi password stored · straight into the file
+  (never in the process list)" (INFO), or as a warning "via nmcli (briefly visible in the process list)" when the
+  way of 1.8.218 was not possible. Before, the note of the helper script was dropped when adding worked, so it showed
+  nowhere. No password or network name in the entry.
+- Self-test 43 (satellite horizon) compares passes by time instead of by key and says what is missing; it failed
+  once depending on the time of day.
+- Self-test 271.
+
 ## 1.8.219 – 2026-12-15
 
 - Dashboard opens faster: its files go out compressed (app.js 638 → 197 KB, all together 1.12 → 0.34 MB) and with an

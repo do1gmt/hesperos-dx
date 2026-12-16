@@ -1373,19 +1373,27 @@ echo "== 43 Satelliten: Horizont rundherum und Mindesthöhe"
 (cd bin && timeout 120 python3 - <<'PY') && ok "aufgenommen wird nur über dem Horizont, zu niedrige Überflüge stehen ungeplant in der Liste" || bad "Horizont/Mindesthöhe"
 import satellites as S
 ids = [s["id"] for s in S.SATELLITES]          # alle (1.8.68: mit nur zwölf gab es je nach Uhrzeit keinen Überflug über 20°)
-a = S.upcoming(ids, "JN59HH", fetch=False, past_s=0, settings={})
+# a mit 30 min Rückblick und Vergleich über die Zeit statt über den Schlüssel: steht ein Satellit gerade über 0°, aber
+# noch unter 20°, beginnt seine Suche in b erst jetzt (anderer Schlüssel) – der Test schlug dann je nach Uhrzeit
+# fehl (1.8.220)
+a = S.upcoming(ids, "JN59HH", fetch=False, past_s=1800, settings={})
 b = S.upcoming(ids, "JN59HH", fetch=False, past_s=0, settings={"sat_horizon": 20, "sat_min_el": 30})
 assert a["horizon"] == 0 and a["min_max_el"] == 10 and b["horizon"] == 20 and b["min_max_el"] == 30
-A = {p["key"]: p for p in a["passes"]}
-assert b["passes"] and all(p["key"] in A for p in b["passes"])
+def outer(p):                                                                  # derselbe Überflug über 0°
+    sat = p["key"].rsplit("_", 1)[0]
+    m = [q for q in a["passes"] if q["key"].rsplit("_", 1)[0] == sat and q["aos"] <= p["aos"] and q["los"] >= p["los"]]
+    return m[0] if m else None
+assert b["passes"], ("keine Überflüge", len(a["passes"]), a.get("problem"), b.get("problem"))
+assert all(outer(p) for p in b["passes"]), [p["key"] for p in b["passes"] if not outer(p)][:3]
 assert not [p for p in b["passes"] if p["max_el"] < 20]                       # nie über dem Horizont: entfällt
 for p in b["passes"]:
-    q = A[p["key"]]
+    q = outer(p)
     assert q["aos"] < p["aos"] < p["los"] < q["los"]                          # nur der Teil über 20°
     if p["max_el"] < 30:
         assert p.get("below") and p["status"] == "skipped" and not p.get("rec")
+B = {p["key"]: p for p in b["passes"]}
 for r in b["recordings"]:
-    assert all(A[k]["max_el"] >= 30 for k in r["keys"])
+    assert all(B[k]["max_el"] >= 30 for k in r["keys"])
 assert len(b["recordings"]) < len(a["recordings"])
 PY
 
@@ -12223,6 +12231,27 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 })().catch(e => { console.log('FEHLER ' + e.message); process.exit(1); });
 JS
 fi
+
+echo "== 271 Ausweich-WLAN: Protokoll sagt, wie das Passwort gespeichert wurde (1.8.220)"
+(cd bin && timeout 60 python3 - "$SRC" <<'PY') && ok "direkt in die Datei → INFO, Ausweg über nmcli → WARN, offenes Netz nichts; ohne Passwort und SSID im Eintrag; Texte da" || bad "WLAN-Passwort im Protokoll"
+import sys
+import netheal as N, applog
+logs = []
+applog.log = lambda *a, **k: logs.append((a, k))
+N.networks = lambda: []
+out = [""]
+N.helper = lambda *a, **k: (True, out[0])
+N.add_fallback("Test", "geheim12345")                                   # neuer Weg geklappt
+out[0] = "Passwort über nmcli gesetzt (Datei nicht beschreibbar)"
+N.add_fallback("Test2", "geheim12345")                                  # Ausweg
+N.add_fallback("Offen", "")                                             # offenes Netz: nichts zu melden
+ev = [(a[0], a[2], k.get("way")) for a, k in logs if a[2] == "wifi_psk_stored"]
+assert ev == [("INFO", "wifi_psk_stored", N.PSK_WAY_FILE), ("WARN", "wifi_psk_stored", N.PSK_WAY_NMCLI)], ev
+assert all("geheim" not in repr(x) for x in logs) and all("Test" not in repr(k) for a, k in logs), logs   # kein Passwort, keine SSID
+js = open(sys.argv[1] + "/web/app.js", encoding="utf-8").read(); i18n = open(sys.argv[1] + "/web/i18n.js", encoding="utf-8").read()
+assert "'wifi_psk_stored': 'WLAN-Passwort gespeichert'" in js and "way: 'Weg'" in js
+assert f'"{N.PSK_WAY_FILE}":' in i18n and f'"{N.PSK_WAY_NMCLI}":' in i18n
+PY
 
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi
