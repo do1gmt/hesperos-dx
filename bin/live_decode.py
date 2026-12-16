@@ -355,7 +355,48 @@ class LiveDecoders:
         self.data = None                                          # gerade erkanntes Datensignal (1.8.209)
         self._ds = {"buf": [], "n": 0, "key": None, "hits": 0, "miss": 0, "last": None, "acc": None, "cur": None, "ev": None}
         self.recordings = []
+        self._clip = collections.deque(maxlen=1800)              # Übersteuerung je Sekunde, 30 min (1.8.224)
+        self._clip_cur = None                                     # [Sekunde, größter Anteil, Blöcke, Blöcke darüber]
+        self._clip_lock = threading.Lock()
         threading.Thread(target=self._worker, daemon=True).start()
+
+    # ---------------- Übersteuerung (1.8.224)
+    CLIP_WARN = 0.002                         # wie die Statuszeile: mehr als 0,2 % der Werte am Anschlag
+    CLIP_MARK_SHARE = 0.1                     # Bild „übersteuert“, wenn in mindestens 10 % seiner Sekunden übersteuert
+
+    def clip(self, t, frac):
+        """Vom Live-Empfang je Block (100 ms): Anteil der Werte am Anschlag. Je Sekunde zusammengefasst – größter
+        Anteil und ob die Sekunde übersteuert war (mindestens die Hälfte der Blöcke über der Schwelle)."""
+        sec = int(t)
+        with self._clip_lock:
+            c = self._clip_cur
+            if c is None or c[0] != sec:
+                if c is not None and c[2]:
+                    self._clip.append((c[0], c[1], c[3] * 2 >= c[2]))
+                c = self._clip_cur = [sec, 0.0, 0, 0]
+            c[1] = max(c[1], float(frac))
+            c[2] += 1
+            c[3] += frac > self.CLIP_WARN
+
+    def overload(self, t0, t1):
+        """Übersteuerung während eines Bildes (t0 bis t1): {"max_pct", "share"} oder None, wenn in weniger als 10 % der
+        Sekunden übersteuert (einzelne Spitzen zählen nicht)."""
+        with self._clip_lock:
+            rows = [x for x in self._clip if t0 - 1 <= x[0] <= t1]
+            c = self._clip_cur
+            if c and c[2] and t0 - 1 <= c[0] <= t1:
+                rows.append((c[0], c[1], c[3] * 2 >= c[2]))
+        if not rows:
+            return None
+        share = sum(1 for x in rows if x[2]) / len(rows)
+        if share < self.CLIP_MARK_SHARE:
+            return None
+        return {"max_pct": round(max(x[1] for x in rows) * 100, 1), "share": round(share, 2)}
+
+    @staticmethod
+    def overload_text(ov):
+        """„ · übersteuert (bis 35,3 %)“ für die Dekodierungen, sonst ""."""
+        return f" · übersteuert (bis {ov['max_pct']:g} %)".replace(".", ",") if ov else ""
 
     # ---------------- vom Live-Empfang
     def feed(self, pcm_bytes, freq_hz, mode):
@@ -629,7 +670,7 @@ class LiveDecoders:
             self._nav = {"seen": set(), "seq": None}
         elif kind == "wefax":
             import wefax as WF
-            self._fax = {"dec": WF.Decoder(), "img": None, "seq": None, "saved": 0.0, "acc": []}
+            self._fax = {"dec": WF.Decoder(), "img": None, "seq": None, "saved": 0.0, "acc": [], "t0": None}
             self.note = "Wetterfax: wartet auf den Startton bzw. zeichnet sofort – das Bild wächst mit"
         if kind in ("packet", "pocsag"):
             self._start_mm(kind)
@@ -914,20 +955,24 @@ class LiveDecoders:
         F["acc"] = []
         evs = F["dec"].feed(resample_poly(a, 1, 3).astype(np.float32))
         if "start" in evs:
-            F["img"], F["seq"] = None, None
+            F["img"], F["seq"], F["t0"] = None, None, t
         if (t - F["saved"] >= 10 or "stop" in evs) and F["dec"].lines:
             F["saved"] = t
             try:
                 import wefax as WF
                 if F["img"] is None:
                     F["img"] = f"live_wefax_{time.strftime('%Y%m%d_%H%M%S', time.gmtime(t))}.png"
+                    if F.get("t0") is None:
+                        F["t0"] = t
                 REPORTS.mkdir(parents=True, exist_ok=True)
                 WF.save_png(F["dec"].image(), REPORTS / F["img"])
                 n = len(F["dec"].lines)
+                ov = self.overload(F.get("t0") or t, t)       # während des Bildes übersteuert? (1.8.224)
                 import liveimages as LI                      # Beschreibung für „Bilder aus Live“
                 LI.write_meta(REPORTS / F["img"], kind="wefax", freq_hz=int(self.freq_hz), mode=self.mode, lines=n,
-                              done="stop" in evs, antenna=self.antenna)
-                text = f"Wetterfax · {n} Zeilen ({n // 2 // 60} min {n // 2 % 60} s)" + (" · fertig" if "stop" in evs else "")
+                              done="stop" in evs, antenna=self.antenna, **({"overload": ov} if ov else {}))
+                text = (f"Wetterfax · {n} Zeilen ({n // 2 // 60} min {n // 2 % 60} s)" + (" · fertig" if "stop" in evs else "")
+                        + self.overload_text(ov))
                 img = f"/files/{F['img']}?v={int(t)}"
                 ev = None
                 with self.lock:
@@ -980,10 +1025,12 @@ class LiveDecoders:
         REPORTS.mkdir(parents=True, exist_ok=True)
         SD.save_png(im["image"], REPORTS / name)
         import liveimages as LI                          # Beschreibung für „Bilder aus Live“
+        ov = self.overload(start, t)                     # während des Bildes übersteuert? (1.8.224)
         LI.write_meta(REPORTS / name, kind="sstv", freq_hz=int(self.freq_hz), mode=self.mode, image_mode=im.get("mode"),
-                      complete=round(float(im.get("complete") or 0), 3), start=start, antenna=self.antenna)
+                      complete=round(float(im.get("complete") or 0), 3), start=start, antenna=self.antenna,
+                      **({"overload": ov} if ov else {}))
         self._publish(REPORTS / name, im, start)
-        text, img = f"{im['mode']} – {round(im['complete'] * 100)} % der Zeilen", f"/files/{name}?v={int(t)}"
+        text, img = f"{im['mode']} – {round(im['complete'] * 100)} % der Zeilen{self.overload_text(ov)}", f"/files/{name}?v={int(t)}"
         ev = None
         with self.lock:
             if self._sstv_img[2] is not None:                      # dasselbe Bild: Eintrag auffrischen

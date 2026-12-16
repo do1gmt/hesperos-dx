@@ -53,7 +53,10 @@ shortwave.
   from Live* (Live tab) – thumbnails (made in RAM, not on the SD card), full size on tap, download, delete, filter
   by SSTV / weather fax / ★. They are deleted after 30 days unless kept with ★ (`data/live_keep.json`, in every
   backup); SSTV pictures can be sent to your website with "↑ To website". Since 1.8.219 *Delete all without ★* clears
-  the chosen filter (all, SSTV or weather fax) with one question instead of one image at a time.
+  the chosen filter (all, SSTV or weather fax) with one question instead of one image at a time. Since 1.8.224 an image
+  received while the stick's input was overloaded (in at least 10 % of its seconds more than 0.2 % of the values at the
+  limit) is marked *overloaded*, with the peak share on hover; the decode line says the same ("· übersteuert (bis
+  35,3 %)") – that explains stripes and colour noise in such pictures.
 - **Shortwave broadcasting with the [EiBi](http://www.eibispace.de/) schedule:** in Live the station on the tuned
   frequency and a list of everything on air now (tap to listen); as chip *EiBi* in the scan a check of every
   scheduled broadcast with carrier level – a log of what was heard per band.
@@ -574,6 +577,12 @@ sampling"), switches direct sampling on below 24 MHz (Live and scan; the driver'
 FT8/FT4, CW/RTTY and SSTV detection as with the PMSDR. There is no gain control in this mode (in Live the gain
 field stays in place, greyed out as *n/a (HF)*, since 1.8.197), and an HF antenna
 (long wire, dipole) has to be connected to the stick. The RTL-SDR Blog V4 needs the Blog driver for HF.
+An overload here cannot be turned down: the status line says so since 1.8.224 (*attenuator in front or more distance
+to the transmitter* instead of *reduce gain*) – the distortion arises in the converter, software cannot remove it.
+If more than 10 % of the values stay at the limit for more than 5 s (in any band), a notice appears once
+(*Stick input heavily overloaded*, at most once an hour, no push; log `live_overload`) – usually your own transmitter
+is too close, and a signal that strong can damage the stick's input. It goes away after 10 minutes without heavy
+overload or when Live stops.
 
 ## Installation
 
@@ -1116,7 +1125,7 @@ Anyone else sending one of these commands gets no answer, as for an unknown comm
 (`mesh_bot_denied`), and three tries within 10 minutes block the sender with the answer bot's levels. Every command
 run is logged (`mesh_bot_owner`: command, sender, answer via). The settings (your nodes, the ways per command) are in
 the settings file and so in every backup; `data/meshbot_blocks.json` and `data/meshbot_owner.json` are in the backup
-too (since 1.8.222; your node's key is public). More commands (status, logs, scan, Live on a frequency) follow in 1.8.224.
+too (since 1.8.222; your node's key is public). More commands (status, logs, scan, Live on a frequency) follow in 1.8.225.
 
 **To the website** (since 1.8.115): *Send to the website* in the MeshCore card sends what the MeshCore devices
 on the Pi send and receive to the WordPress plugin "DO1GMT LoRa Monitor" (version 0.10.0 or later) – directly, no

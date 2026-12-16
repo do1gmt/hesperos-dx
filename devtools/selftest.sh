@@ -12735,5 +12735,131 @@ assert W._bot_push("T", "plain", "<p>r</p>") == {"ok": True} and calls == [("tex
 print("ok")
 PY
 
+echo "== 275 Live: Übersteuerung bei Kurzwelle richtig benannt, übersteuerte Bilder gekennzeichnet, Hinweis bei starker Übersteuerung (1.8.224)"
+(cd bin && timeout 60 python3 - <<'PY') && ok "Übersteuerung je Sekunde gemerkt (einzelne Spitzen zählen nicht), SSTV-Bild mit Vermerk in Beschreibung, Liste und Dekodierung, sauberes ohne; starke Übersteuerung: nach 5 s einmal Hinweis ohne Push und Protokoll, höchstens einmal pro Stunde auch über Sitzungen, 10 min ruhig oder Live beendet → weg; Statuszeile bei Direktabtastung ohne „Verstärkung senken“" || bad "Übersteuerung Live"
+import json, time
+from pathlib import Path
+import live_decode as LD, live as LIVE, liveimages as LI, notices as NT
+d = LD.LiveDecoders(); d.set_kind("off")
+t0 = 1_800_000_000.0
+# je Sekunde zusammengefasst: übersteuert, wenn mindestens die Hälfte der Blöcke über 0,2 %
+for s in range(100):
+    for b in range(10):
+        d.clip(t0 + s + b / 10, 0.353 if (20 <= s < 50 and b < 6) else (0.004 if (s == 70 and b == 0) else 0.0))
+ov = d.overload(t0 + 10, t0 + 60)
+assert ov == {"max_pct": 35.3, "share": 0.58}, ov                # 30 von 52 Sekunden
+assert d.overload(t0 + 60, t0 + 99) is None                       # eine einzelne Spitze zählt nicht
+assert d.overload(t0 + 200, t0 + 300) is None and d.overload(t0 + 45, t0 + 49)["share"] == 1.0
+assert LD.LiveDecoders.overload_text(ov) == " · übersteuert (bis 35,3 %)" and LD.LiveDecoders.overload_text(None) == ""
+# SSTV-Bild: Vermerk in der Beschreibung (Bilder aus Live) und bei den Dekodierungen
+import sstv_decode as SD
+SD.save_png = lambda img, path: Path(path).write_bytes(b"png")
+d.freq_hz, d.mode = 3_730_000, "usb"
+d._publish = lambda *a: None
+d._sstv_show({"start_abs": 1, "image": None, "mode": "Robot 36", "complete": 1.0}, t0 + 15, t0 + 52)
+name = d._sstv_img[1]
+md = json.loads((LD.REPORTS / name).with_suffix(".json").read_text())
+assert md["overload"] == {"max_pct": 35.3, "share": round(30 / 39, 2)}, md
+ev = [e for e in d.events if e["type"] == "SSTV"][0]
+assert ev["text"] == "Robot 36 – 100 % der Zeilen · übersteuert (bis 35,3 %)", ev
+it = next(x for x in LI.listing() if x["name"] == name)
+assert it["overload"]["max_pct"] == 35.3
+# sauberes Bild: kein Vermerk
+d._sstv_img = None
+d._sstv_show({"start_abs": 2, "image": None, "mode": "Robot 36", "complete": 1.0}, t0 + 60, t0 + 99)
+n2 = d._sstv_img[1]
+assert "overload" not in json.loads((LD.REPORTS / n2).with_suffix(".json").read_text())
+assert [e for e in d.events if e["type"] == "SSTV"][0]["text"] == "Robot 36 – 100 % der Zeilen"
+for n in (name, n2):
+    (LD.REPORTS / n).unlink(); (LD.REPORTS / n).with_suffix(".json").unlink()
+d.stop()
+# starke Übersteuerung: nach 5 s einmal Hinweis und Protokoll, höchstens einmal pro Stunde; 10 min ruhig → weg
+raised, cleared, logs = [], [], []
+NT.raise_ = lambda *a, **k: raised.append((a, k))
+NT.clear = lambda nid, note="": cleared.append((nid, note))
+import applog
+applog.log = lambda *a, **k: logs.append((a[2], k))
+s = LIVE.LiveSession.__new__(LIVE.LiveSession)
+LIVE._OVERLOAD.update(said=0.0, active=False, last=0.0)
+for i in range(60):                                               # 6 s mit 35 % am Anschlag
+    s._overload_watch(t0 + i / 10, 0.353, 3_730_000, True, None)
+assert len(raised) == 1 and raised[0][0][0] == "live_overload" and raised[0][1]["notify"] is False, raised
+assert raised[0][0][3] == "Eingang des Sticks massiv übersteuert (35 % am Anschlag, 3.7300 MHz)"
+assert "Dämpfungsglied" in raised[0][1]["fix"] and "keine Verstärkung" in raised[0][1]["fix"]
+assert logs == [("live_overload", {"clip_pct": 35.3, "freq_hz": 3_730_000, "direct": True, "gain": None})], logs
+assert NT.english(raised[0][0][3]).startswith("Stick input heavily overloaded") and NT.english(raised[0][1]["fix"]).startswith("Shortwave")
+for i in range(100):                                              # kurze Pause, wieder übersteuert: kein zweiter Hinweis
+    s._overload_watch(t0 + 10 + i / 10, 0.0 if i < 50 else 0.4, 3_730_000, True, None)
+assert len(raised) == 1 and not cleared
+s._overload_watch(t0 + 30 + 600, 0.0, 3_730_000, True, None)       # 10 min ruhig
+assert cleared == [("live_overload", "seit 10 min nicht mehr übersteuert")] and not LIVE._OVERLOAD["active"]
+for i in range(60):                                               # innerhalb der Stunde wieder: still
+    s._overload_watch(t0 + 700 + i / 10, 0.5, 3_730_000, True, None)
+assert len(raised) == 1
+s2 = LIVE.LiveSession.__new__(LIVE.LiveSession)                   # auch nicht aus einer neuen Sitzung (Favorit)
+for i in range(60):
+    s2._overload_watch(t0 + 800 + i / 10, 0.5, 3_730_000, True, None)
+assert len(raised) == 1
+for i in range(60):                                               # nach einer Stunde: wieder, mit Verstärkung
+    s._overload_watch(t0 + 3700 + i / 10, 0.2, 145_500_000, False, 40.2)
+assert len(raised) == 2 and "Verstärkung im Live-Kasten senken" in raised[1][1]["fix"] and logs[-1][1]["gain"] == 40.2
+assert 0.05 < 0.10 and True
+s._overload_watch(t0 + 3800, 0.05, 145_500_000, False, 40.2)      # 5 % ist keine starke Übersteuerung
+# Live beendet: Hinweis weg
+LIVE.overload_clear("Live beendet")
+assert cleared[-1] == ("live_overload", "Live beendet")
+src = Path(LIVE.__file__).read_text(encoding="utf-8")
+assert 'if demod.clip_frac > 0.002 and ds:' in src and "bei Kurzwelle mit dem Stick lässt sich nichts " in src
+assert '"herunterregeln: Dämpfungsglied davor oder mehr Abstand zum Sender")' in src
+assert "self.dec.clip(t_work, demod.clip_frac)" in src and "self._overload_watch(time.time(), demod.clip_frac, int(freq_hz), bool(ds), gain)" in src
+assert 'if _OVERLOAD["active"]:\n            overload_clear("Live beendet")' in src
+print("ok")
+PY
+(cd bin && python3 -c "import json, webapp as W; json.dump({'settings': W.load_settings(), 'bandplan': {'bands': W.bandplan(), 'modes': W.MODE_LABELS}}, open('/tmp/hsp_set275.json', 'w'))")
+if command -v node >/dev/null && node -e "require('jsdom')" 2>/dev/null; then
+    timeout 90 node - "$SRC" /tmp/hsp_set275.json <<'JS' | grep -q '^ok$' && ok "jsdom: übersteuertes Live-Bild mit Vermerk und Anteil im Tooltip, sauberes ohne; englische Muster da" || bad "Live-Bilder übersteuert"
+const { JSDOM } = require('jsdom'); process.on('unhandledRejection', () => {});
+const fs = require('fs');
+const src = process.argv[2], all = JSON.parse(fs.readFileSync(process.argv[3], 'utf8'));
+const html = fs.readFileSync(src + '/web/index.html', 'utf8').replace(/<script[^>]*src=[^>]*><\/script>/g, '');
+const dom = new JSDOM(html, { runScripts: 'outside-only', url: 'http://localhost/', pretendToBeVisual: true });
+const w = dom.window, d = w.document;
+const t = Date.now() / 1000;
+const imgs = [{ name: 'live_sstv_20261216_201700.png', kind: 'sstv', t: '2026-12-16T20:17:00Z', size: 1000, mtime: t, keep: false, image_mode: 'Robot 36', complete: 1,
+                overload: { max_pct: 35.3, share: 0.77 } },
+              { name: 'live_sstv_20261216_201900.png', kind: 'sstv', t: '2026-12-16T20:19:00Z', size: 1000, mtime: t, keep: false, image_mode: 'Robot 36', complete: 1 }];
+const resp = o => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(o), text: () => Promise.resolve(JSON.stringify(o)), headers: { get: () => 'application/json' } });
+w.fetch = (u, o) => { const url = String(u);
+  if (o && o.method === 'POST') return resp({ ok: true });
+  if (url.startsWith('/api/settings')) return resp(all.settings);
+  if (url.startsWith('/api/bandplan')) return resp(all.bandplan);
+  if (url.startsWith('/api/status')) return resp({ state: 'idle', hardware: { rtlsdr: { present: true }, pmsdr: { present: false } } });
+  if (url.startsWith('/api/live/images')) return resp({ images: imgs, publish: false });
+  return resp({}); };
+w.confirm = () => true; w.scrollTo = () => {}; w.Element.prototype.scrollIntoView = () => {};
+w.matchMedia = q => ({ matches: false, addEventListener() {}, addListener() {} });
+w.localStorage.setItem('lang', 'de');
+w.eval(fs.readFileSync(src + '/web/i18n.js', 'utf8'));
+w.eval(fs.readFileSync(src + '/web/app.js', 'utf8'));
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+(async () => {
+  await sleep(600);
+  d.querySelector('.tabs-main [data-main="empfang"]').click(); await sleep(300);
+  const live = [...d.querySelectorAll('#subTabs button')].find(b => b.textContent.trim() === 'Live'); if (live) live.click();
+  for (let i = 0; i < 40 && !d.querySelector('#liveImgList figure'); i++) await sleep(100);
+  const figs = [...d.querySelectorAll('#liveImgList figure')];
+  if (figs.length !== 2) throw new Error('Bilder ' + figs.length);
+  const ov = figs.find(f => f.dataset.li === imgs[0].name).querySelector('.liveimg-ovl');
+  if (!ov || ov.textContent !== 'übersteuert' || !ov.title.includes('bis 35,3 % am Anschlag, in 77 % der Zeit')) throw new Error('Vermerk ' + (ov && ov.outerHTML));
+  if (figs.find(f => f.dataset.li === imgs[1].name).querySelector('.liveimg-ovl')) throw new Error('sauberes Bild mit Vermerk');
+  // englische Oberfläche: Muster für die Statuszeile bei Kurzwelle und den Vermerk bei den Dekodierungen
+  const P = fs.readFileSync(src + '/web/i18n.js', 'utf8');
+  if (!P.includes("' · OVERLOAD ($1 %) – shortwave with the stick has no gain to lower: attenuator in front or more distance to the transmitter'")) throw new Error('Übersetzung Statuszeile');
+  if (!P.includes("[/ · übersteuert \\(bis ([\\d,.]+) %\\)/g, ' · overloaded (up to $1 %)']")) throw new Error('Übersetzung Dekodierung');
+  console.log('ok'); process.exit(0);
+})().catch(e => { console.log('FEHLER ' + e.message); process.exit(1); });
+JS
+fi
+
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.8.224 – 2026-12-16
+
+- Live on shortwave with the stick (direct sampling): the overload warning said "reduce gain", although there is no
+  gain in this mode. Now: *bei Kurzwelle mit dem Stick lässt sich nichts herunterregeln: Dämpfungsglied davor oder mehr
+  Abstand zum Sender*. Seen while receiving the own SSTV transmission on 80 m with 35 % of the values at the limit.
+- Images from Live: SSTV pictures and weather fax charts received while the input was overloaded (in at least 10 % of
+  their seconds) are marked *overloaded* in *Images from Live* (peak share on hover) and in the decodes line.
+- Heavy overload (more than 10 % at the limit for more than 5 s): one notice in the dashboard – usually an own
+  transmitter too close, a signal that strong can damage the stick – with what helps (attenuator, disconnect while
+  transmitting, gain); at most once an hour, no push, log `live_overload`; gone after 10 min without heavy overload or
+  when Live stops.
+- Self-test 275.
+
 ## 1.8.223 – 2026-12-16
 
 - Answer bot, secret commands: answers via Telegram come as a **striped table** (rows alternately light and dark) –

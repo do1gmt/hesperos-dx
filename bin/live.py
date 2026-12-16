@@ -23,6 +23,7 @@ from scipy.signal import butter, ellip, sosfilt, sosfilt_zi
 
 BASE = Path(__file__).resolve().parent.parent
 LIVE_LOCK = BASE / "data" / "live.lock"
+_OVERLOAD = {"said": 0.0, "active": False, "last": 0.0}   # Hinweis „massiv übersteuert“ über alle Sitzungen (1.8.224)
 OUT_RATE = 24000          # Audio zum Browser (s16le mono)
 
 
@@ -56,6 +57,16 @@ def _sysload():
         return f"{a[0]} {a[3]}"
     except (OSError, IndexError):
         return None
+
+def overload_clear(note):
+    """Hinweis „Eingang massiv übersteuert“ wegnehmen (die Stundengrenze für den nächsten bleibt)."""
+    _OVERLOAD["active"] = False
+    try:
+        import notices as NT
+        NT.clear("live_overload", note)
+    except Exception:
+        pass
+
 
 class LiveSession:
     def __init__(self, cfg, device, freq_hz, mode, squelch_db=0.0, scan=None, on_status=None):
@@ -181,6 +192,8 @@ class LiveSession:
             self.dec.stop()
         except Exception:
             pass
+        if _OVERLOAD["active"]:
+            overload_clear("Live beendet")
         LIVE_LOCK.unlink(missing_ok=True)
 
     def _pm_in_window(self, f):
@@ -371,6 +384,44 @@ class LiveSession:
             self._agc_next = now + 10
         return new
 
+    HEAVY_CLIP, HEAVY_S, HEAVY_GAP_S, HEAVY_CLEAR_S = 0.10, 5.0, 3600, 600
+
+    def _overload_watch(self, now, frac, freq_hz, direct, gain):
+        """Starke Übersteuerung (1.8.224): liegen länger als 5 s mehr als 10 % der Werte am Anschlag, einmal ein
+        Hinweis im Dashboard (höchstens einmal pro Stunde, ohne Push) und ein Protokolleintrag – meist steht ein
+        eigener Sender zu nah, und ein starkes Signal kann den Eingang des Sticks beschädigen. 10 min ohne starke
+        Übersteuerung nehmen den Hinweis wieder weg."""
+        if frac > self.HEAVY_CLIP:
+            self._heavy_since = getattr(self, "_heavy_since", None) or now
+            _OVERLOAD["last"] = now
+            if now - self._heavy_since >= self.HEAVY_S and now - _OVERLOAD["said"] >= self.HEAVY_GAP_S:
+                _OVERLOAD.update(said=now, active=True)
+                f = f"{freq_hz / 1e6:.4f} MHz"
+                fix = ("Kurzwelle mit dem Stick (Direktabtastung) hat keine Verstärkung zum Senken: ein Dämpfungsglied "
+                       "(20–30 dB) zwischen Antenne und Stick, beim eigenen Senden die Antenne trennen oder eine "
+                       "Empfangsantenne weiter weg vom Sender." if direct else
+                       "Verstärkung im Live-Kasten senken oder auf „automatisch“ stellen; beim eigenen Senden die "
+                       "Antenne trennen oder ein Dämpfungsglied (20–30 dB) davor.")
+                try:
+                    import notices as NT
+                    NT.raise_("live_overload", "warn", "live",
+                              f"Eingang des Sticks massiv übersteuert ({round(frac * 100)} % am Anschlag, {f})",
+                              "Meist steht ein eigener Sender zu nah. Die Verzerrung entsteht schon im Wandler – "
+                              "Software kann sie nicht mehr entfernen. Ein so starkes Signal kann den Eingang des Sticks "
+                              "beschädigen.", fix=fix, notify=False)
+                except Exception:
+                    pass
+                try:
+                    from applog import log as _alog
+                    _alog("WARN", "live", "live_overload", clip_pct=round(frac * 100, 1), freq_hz=freq_hz,
+                          direct=direct, gain=None if direct else gain)
+                except Exception:
+                    pass
+            return
+        self._heavy_since = None
+        if _OVERLOAD["active"] and now - _OVERLOAD["last"] >= self.HEAVY_CLEAR_S:
+            overload_clear("seit 10 min nicht mehr übersteuert")
+
     def _rtl_gain(self):
         rtl = self.cfg.get("rtlsdr", {}) if isinstance(self.cfg.get("rtlsdr"), dict) else {}
         g = getattr(self, "gain", None)
@@ -476,6 +527,7 @@ class LiveSession:
                         pass
             t_work = time.time()
             buf.append(demod.process(raw, self.squelch_db))
+            self.dec.clip(t_work, demod.clip_frac)        # Bilder merken sich, ob sie übersteuert empfangen wurden (1.8.224)
             t_busy = 0.77 * t_busy + 0.23 * (time.time() - t_work)     # wie bisher 0,95 je 20 ms
             self.load_pct = round(100 * t_busy / blk_s)
             t_read = self._t_read = time.time()
@@ -521,7 +573,10 @@ class LiveSession:
             self.clip_pct = round(demod.clip_frac * 100, 2)
             self.level_db = demod.snr_db - 60.0        # Balken: 0 dB Abstand = leer, 50 dB = voll
             warn = ""
-            if demod.clip_frac > 0.002 and not agc:
+            if demod.clip_frac > 0.002 and ds:               # Direktabtastung: es gibt keine Verstärkung zum Senken (1.8.224)
+                warn = (f" · ÜBERSTEUERT ({demod.clip_frac*100:.1f} %) – bei Kurzwelle mit dem Stick lässt sich nichts "
+                        "herunterregeln: Dämpfungsglied davor oder mehr Abstand zum Sender")
+            elif demod.clip_frac > 0.002 and not agc:
                 warn = f" · ÜBERSTEUERT ({demod.clip_frac*100:.1f} %) – Verstärkung senken"
             elif agc:
                 warn = f" · Verstärkung automatisch {gain:g} dB"
@@ -530,6 +585,7 @@ class LiveSession:
             if self.gaps:
                 warn += f" · {self.gaps}× Lücke (bis {self.gap_max:.1f} s)"
             self.status_text = f"Empfang {base} · SNR {demod.snr_db:.0f} dB{warn}"
+            self._overload_watch(time.time(), demod.clip_frac, int(freq_hz), bool(ds), gain)
             self._publish(pcm)
             if hold_until_silent:
                 if demod.snr_db >= (hold_thr if hold_thr is not None else 8.0):

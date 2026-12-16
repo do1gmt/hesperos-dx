@@ -174,6 +174,13 @@ def is_active(nid):
 import re as _re
 
 EN_EXACT = {
+    # 1.8.224
+    "Meist steht ein eigener Sender zu nah. Die Verzerrung entsteht schon im Wandler – Software kann sie nicht mehr entfernen. Ein so starkes Signal kann den Eingang des Sticks beschädigen.":
+        "Usually an own transmitter is too close. The distortion arises in the converter already – software cannot remove it any more. A signal this strong can damage the stick's input.",
+    "Kurzwelle mit dem Stick (Direktabtastung) hat keine Verstärkung zum Senken: ein Dämpfungsglied (20–30 dB) zwischen Antenne und Stick, beim eigenen Senden die Antenne trennen oder eine Empfangsantenne weiter weg vom Sender.":
+        "Shortwave with the stick (direct sampling) has no gain to lower: an attenuator (20–30 dB) between antenna and stick, disconnect the antenna while transmitting yourself, or a receive antenna further away from the transmitter.",
+    "Verstärkung im Live-Kasten senken oder auf „automatisch“ stellen; beim eigenen Senden die Antenne trennen oder ein Dämpfungsglied (20–30 dB) davor.":
+        "Lower the gain in the Live box or set it to “automatic”; disconnect the antenna while transmitting yourself or put an attenuator (20–30 dB) in front.",
     # 1.8.211
     "Probeprüfung der Sicherung: Fehler gefunden": "Backup test check: error found",
     "System → Sicherung → „Jetzt sichern“, danach „Jetzt probeweise prüfen“. Bleibt der Fehler: Sicherungsziel prüfen (Stick am PC prüfen, anderes Ziel wählen).":
@@ -405,6 +412,8 @@ EN_RX = [
     (r"^Kommt das öfter vor: Diagnose herunterladen \(System → Dienste\) und mitschicken\.$",
      "If this happens often: download the diagnostics (System → Services) and send them along."),
     (r"^Notfall-Seite wurde neu gestartet$", "Rescue page was restarted"),
+    (r"^Eingang des Sticks massiv übersteuert \((\d+) % am Anschlag, ([\d.]+) MHz\)$",
+     lambda m: f"Stick input heavily overloaded ({m.group(1)} % at the limit, {m.group(2)} MHz)"),
     (r"^Dauerwache ([\d.]+) MHz (\S+)( bis (.+))?$", lambda m: f"Continuous watch {m.group(1)} MHz {m.group(2)}" + (f" until {m.group(4)}" if m.group(4) else "")),
     (r"^Live läuft ohne Browser weiter .*$", "Live keeps running without a browser (decoders only). Scans pause meanwhile; satellite passes "
      "interrupt the watch briefly, then it continues on the same frequency."),

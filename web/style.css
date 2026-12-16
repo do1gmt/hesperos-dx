@@ -1473,3 +1473,6 @@ p.node-telem { background: none; border-left-color: var(--line); padding: .2rem 
 .bot-via-row .bot-via-cmd { flex: 1 1 16rem; min-width: 0; }
 .bot-via-ways { display: flex; gap: .2rem .9rem; flex: 0 0 auto; }
 .bot-via-row .check { white-space: nowrap; }
+
+/* Live-Bilder: während Übersteuerung empfangen (1.8.224) */
+.liveimg-ovl { display: inline-block; font-size: .72rem; font-weight: 600; color: var(--amber); border: 1px solid var(--amber); border-radius: 4px; padding: 0 .3rem; line-height: 1.35; vertical-align: 1px; }
