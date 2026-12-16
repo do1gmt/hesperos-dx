@@ -23,7 +23,7 @@ from collections import OrderedDict
 from datetime import datetime, timezone, timedelta
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from pathlib import Path
-from urllib.parse import urlparse, parse_qs
+from urllib.parse import urlparse, parse_qs, quote
 
 import numpy as np
 from scipy.signal import butter, sosfiltfilt, resample_poly
@@ -4681,6 +4681,27 @@ class Handler(BaseHTTPRequestHandler):
                 qth = [round(home[0], 5), round(home[1], 5)] if home else None
                 return self.send_json({"node": node, "qth": qth, "qth_src": home[2] if home else None,
                                        "routes": MESH.node_routes(qq.get("key", [""])[0], home, nn)})
+            if path == "/api/mesh/node.pdf":                     # Steckbrief als PDF (1.8.225) – auf dem Pi gebaut, ohne Zusatzpakete
+                import nodepdf as NPDF
+                q = parse_qs(urlparse(self.path).query)
+                st = read_json(SETTINGS, {})
+                d = mesh_node_info(q.get("key", [""])[0], st)
+                if not d:
+                    return self.send_json({"error": "Node unbekannt"}, 404)
+                body = NPDF.build(d, st, "en" if q.get("lang", [""])[0] == "en" else "de")
+                name = NPDF.filename(d)
+                import unicodedata                           # Rückfall für alte Browser: ü → ue, é → e
+                ascii_name = unicodedata.normalize("NFKD", name.translate(str.maketrans({"ä": "ae", "ö": "oe", "ü": "ue", "Ä": "Ae", "Ö": "Oe", "Ü": "Ue", "ß": "ss"}))
+                                                   ).encode("ascii", "ignore").decode() or "Node.pdf"
+                self.send_response(200)
+                self.send_header("Content-Type", "application/pdf")
+                self.send_header("Content-Disposition", f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(name)}")
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(body)
+                APPLOG.log("INFO", "webapp", "mesh_node_pdf", name=d.get("name"), kb=round(len(body) / 1024, 1))
+                return
             if path == "/api/mesh/node":                         # Steckbrief eines Nodes (1.8.154)
                 d = mesh_node_info(parse_qs(urlparse(self.path).query).get("key", [""])[0])
                 return self.send_json(d or {"error": "Node unbekannt"}, 200 if d else 404)

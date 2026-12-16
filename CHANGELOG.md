@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.8.225 – 2026-12-16
+
+- MeshCore node profile as **PDF**: *⬇ PDF* in the heading of the card (search, contacts, node list) downloads
+  `Node <name> <date>.pdf`. Built on the Pi on demand with a small own PDF writer (`bin/minipdf.py`, standard fonts,
+  no extra packages, a few KB): everything the card shows including both history charts, the full public key, stored
+  telemetry, status, neighbours, owner, ping, the latest messages (never from private channels) and your note; dashboard
+  language and time setting. Emoji in names and the map are left out. Log `mesh_node_pdf`.
+- Self-test 276.
+
 ## 1.8.224 – 2026-12-16
 
 - Live on shortwave with the stick (direct sampling): the overload warning said "reduce gain", although there is no

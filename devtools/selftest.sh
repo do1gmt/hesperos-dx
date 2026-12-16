@@ -12861,5 +12861,128 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 JS
 fi
 
+echo "== 276 MeshCore: Steckbrief eines Nodes als PDF (1.8.225)"
+(cd bin && timeout 120 python3 - <<'PY') && ok "eigener PDF-Baustein (Querverweise, gepackte Seiten, Umlaute, Umbruch nach Breite, Emoji weg); Steckbrief mit allen Zeilen der Karte, Rundung wie im Dashboard, deutsch/englisch, nie private Kanäle, lange Listen über Seiten; Abruf als Datei mit sauberem Namen, unbekannt → 404" || bad "Steckbrief als PDF"
+import json, re, threading, time, urllib.request, zlib
+import minipdf as M, nodepdf as NP, webapp as W, mesh as MESH
+# Baustein: Text bereinigen, Breiten, Umbruch
+assert M.clean("Rep 🚒 › ich · Ø +2,0 – „x“ 🏛️") == "Rep › ich · Ø +2,0 – „x“"
+assert abs(M.width("Hallo", "F1", 10) - 22.78) < 0.01 and M.width("Hallo", "F2", 10) > M.width("Hallo", "F1", 10)
+assert M.width("abc", "F3", 10) == 18.0
+ws = M.wrap("eins zwei drei vier fünf sechs sieben acht neun zehn", 80)
+assert len(ws) > 1 and all(M.width(x) <= 80 for x in ws), ws
+assert M.wrap("a" * 200, 100) and all(M.width(x) <= 100 for x in M.wrap("a" * 200, 100))
+def check(pdf):
+    """Aufbau prüfen: Kopf, Ende, jeder Verweis der Querverweistabelle zeigt auf sein Objekt; Text der Seiten zurück."""
+    assert pdf.startswith(b"%PDF-1.4\n") and pdf.rstrip().endswith(b"%%EOF")
+    sx = int(pdf[pdf.rindex(b"startxref") + 10:].split()[0])
+    assert pdf[sx:sx + 4] == b"xref"
+    lines = pdf[sx:].split(b"\n")
+    n = int(lines[1].split()[1])
+    for i in range(1, n):
+        off = int(lines[2 + i][:10])
+        assert pdf[off:].startswith(f"{i} 0 obj".encode()), i
+    text = []
+    for m in re.finditer(rb"stream\n(.*?)\nendstream", pdf, re.S):
+        ops = zlib.decompress(m.group(1)).decode("latin-1")
+        text += [bytes.fromhex(h).decode("cp1252") for h in re.findall(r"<([0-9a-f]+)> Tj", ops)]
+    return text
+now = time.time()
+iso = lambda t: time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime(t))
+d = {"key": "a1b2c3d4e5f6", "pubkey": "a1b2c3d4e5f6" + "0" * 52, "name": "Test-Node 🚑", "type": "Repeater", "km": 0.42,
+     "has_pos": True, "lat": 49.5, "lon": 10.9, "first_seen": iso(now - 86400), "last_seen": iso(now), "last_advert": iso(now),
+     "adverts": {"count": 3, "count_30d": 3, "last_snr": 5.25, "best_snr": -3.25, "avg_snr": 1.0, "last_rssi": -70, "best_rssi": -65,
+                 "last_hops": 0, "usual_hops": 0, "min_hops": 0, "via": [{"name": "Rep 🚒", "sure": False, "count": 2}]},
+     "route": [{"h": "aa", "name": "Rep 🚒", "sure": False}],
+     "paths": [{"count": 2, "path": [], "last": iso(now)}, {"count": 1, "path": [{"h": "aa", "name": "Rep"}], "last": iso(now)}],
+     "history": [[iso(now - i * 60), float(i % 4), -70] for i in range(8)], "per_day": [["2026-12-15", 1], ["2026-12-16", 2]],
+     "clock": {"offset_s": -600}, "names": ["Test-Node 🚑", "Alt"],
+     "messages": {"count": 2, "last": iso(now), "recent": [{"time": iso(now), "kind": "chan", "channel_name": "#test", "text": "öffentlich", "private": False},
+                                                          {"time": iso(now), "kind": "chan", "channel_name": "Geheim", "text": "GEHEIMER TEXT", "private": True}]},
+     "telemetry": {"time": iso(now), "values": [{"type": "voltage", "value": 3.987, "unit": "V", "ch": 1}]},
+     "status": None, "neighbours": {"time": iso(now), "total": 0, "items": []}, "owner": None,
+     "trace": {"time": iso(now), "ok": False}, "contact": None, "bot_blocked": {"until": None}}
+txt = check(NP.build(d, {"time_mode": "utc"}, "de"))
+joined = "\n".join(txt)
+for want in ("Test-Node", "Repeater · a1b2c3d4e5f6", "Entfernung", "420 m", "49,50000, 10,90000", "zuletzt +5,3 dB · bestes -3,3 dB · Ø +1,0 dB",
+             "Rep? (2×)", "Test-Node › Rep? › ich", "geht 10 min nach", "a1b2c3d4e5f6" + "0" * 52, "Alt", "gesperrt (dauerhaft)",
+             "Telemetrie", "3,99 V", "Keine Nachbarn gemeldet.", "Ping", "Keine Antwort – gerade nicht erreichbar.",
+             "#test: öffentlich", "ohne private Kanäle", "UTC", "Hesperos DX · Node-Steckbrief · erstellt "):
+    assert any(want in x for x in txt), (want, joined)
+assert "GEHEIM" not in joined and "Geheim" not in joined and "🚑" not in joined          # private Kanäle verlassen den Pi nie
+assert "2× direkt" in joined
+en = "\n".join(check(NP.build(d, {"time_mode": "utc"}, "en")))
+assert "Distance" in en and "0.42" not in en and "420 m" in en and "last +5.3 dB" in en and "10 min slow" in en and "without private channels" in en
+assert NP.filename(d, now).startswith("Node Test-Node ") and NP.filename(d, now).endswith(".pdf")
+assert re.fullmatch(r"[\w .-]+", NP.filename({"name": "A/B\\C:D*?\"<>| 🚑"}, now)) and NP.filename({"name": "🚑"}, now).startswith("Node ")
+# lange Listen gehen über mehrere Seiten
+big = dict(d, paths=[{"count": 1, "path": [{"h": "x", "name": f"Repeater-{i}-mit-langem-Namen"} for i in range(8)], "last": iso(now)} for _ in range(60)])
+pdf = NP.build(big, {"time_mode": "utc"}, "de")
+assert pdf.count(b"/Type /Page ") >= 2 and len(check(pdf)) > 100
+# Webserver: Abruf als Datei, Name mit Umlaut sauber, unbekannter Node 404
+K = "c0ffee" * 10 + "abcd"
+MESH.store_advert({"key": K, "adv_ts": 1, "name": "Kühl-Node 🚒", "type": 1, "lat": None, "lon": None, "snr": 4.0, "rssi": -80, "hops": 2, "path": []})
+srv = W._Server(("127.0.0.1", 0), W.Handler); threading.Thread(target=srv.serve_forever, daemon=True).start()
+op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+r = op.open(f"http://127.0.0.1:{srv.server_address[1]}/api/mesh/node.pdf?key={K[:12]}&lang=de", timeout=30)
+body = r.read()
+cd = r.headers["Content-Disposition"]
+assert r.headers["Content-Type"] == "application/pdf" and r.headers["Cache-Control"] == "no-store", dict(r.headers)
+assert cd.startswith('attachment; filename="Node Kuehl-Node ') and '.pdf"; ' in cd, cd
+assert "filename*=UTF-8''Node%20K%C3%BChl-Node%20" in cd, cd
+t = check(body)
+assert any("Kühl-Node" in x for x in t) and any("2 · meist 2" in x or "zuletzt 2" in x for x in t), t[:20]
+try:
+    op.open(f"http://127.0.0.1:{srv.server_address[1]}/api/mesh/node.pdf?key=ffffffffffff", timeout=30); raise SystemExit("404 fehlt")
+except urllib.error.HTTPError as e:
+    assert e.code == 404
+srv.shutdown()
+print("ok")
+PY
+(cd bin && python3 -c "import json, webapp as W; json.dump({'settings': W.load_settings(), 'bandplan': {'bands': W.bandplan(), 'modes': W.MODE_LABELS}}, open('/tmp/hsp_set276.json', 'w'))")
+if command -v node >/dev/null && node -e "require('jsdom')" 2>/dev/null; then
+    timeout 90 node - "$SRC" /tmp/hsp_set276.json <<'JS' | grep -q '^ok$' && ok "jsdom: Knopf „⬇ PDF“ in der Überschrift des Steckbriefs (Download-Link mit Schlüssel und Sprache), Platz für das ✕" || bad "Dashboard PDF-Knopf"
+const { JSDOM } = require('jsdom'); process.on('unhandledRejection', () => {});
+const fs = require('fs');
+const src = process.argv[2], all = JSON.parse(fs.readFileSync(process.argv[3], 'utf8'));
+const html = fs.readFileSync(src + '/web/index.html', 'utf8').replace(/<script[^>]*src=[^>]*><\/script>/g, '');
+const dom = new JSDOM(html, { runScripts: 'outside-only', url: 'http://localhost/', pretendToBeVisual: true });
+const w = dom.window, d = w.document;
+const node = { key: 'a1b2c3d4e5f6', name: 'Test-Node', type: 'Companion', adverts: {}, messages: {}, has_pos: false };
+const resp = o => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(o), text: () => Promise.resolve(JSON.stringify(o)), headers: { get: () => 'application/json' } });
+w.fetch = (u, o) => { const url = String(u);
+  if (o && o.method === 'POST') return resp({ ok: true });
+  if (url.startsWith('/api/settings')) return resp(all.settings);
+  if (url.startsWith('/api/bandplan')) return resp(all.bandplan);
+  if (url.startsWith('/api/mesh/node')) return resp(node);
+  if (url.startsWith('/api/mesh/search')) return resp({ nodes: [{ key: node.key, name: node.name, type: 'Companion' }], contacts: [] });
+  if (url.startsWith('/api/mesh')) return resp({ status: { state: 'connected', channels: {} }, messages: [], nodes: [] });
+  if (url.startsWith('/api/status')) return resp({ state: 'idle', hardware: { rtlsdr: { present: true }, pmsdr: { present: false } } });
+  return resp({}); };
+w.confirm = () => true; w.scrollTo = () => {}; w.Element.prototype.scrollIntoView = () => {};
+w.matchMedia = q => ({ matches: false, addEventListener() {}, addListener() {} });
+w.localStorage.setItem('lang', 'de');
+w.eval(fs.readFileSync(src + '/web/i18n.js', 'utf8'));
+w.eval(fs.readFileSync(src + '/web/app.js', 'utf8'));
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+(async () => {
+  await sleep(800);
+  const tab = d.querySelector('[data-meshtab="find"]'); if (tab) tab.click();
+  await sleep(300);
+  const q = d.querySelector('#meshFinder .mf-q'); q.value = 'Test'; q.dispatchEvent(new w.Event('input')); await sleep(600);
+  const hit = d.querySelector('#meshFinder .mf-hit'); if (!hit) throw new Error('kein Treffer'); hit.click();
+  for (let i = 0; i < 30 && !d.querySelector('.node-card'); i++) await sleep(100);
+  const a = d.querySelector('.node-card .node-card-h .node-pdf');
+  if (!a) throw new Error('kein PDF-Knopf');
+  if (a.getAttribute('href') !== '/api/mesh/node.pdf?key=a1b2c3d4e5f6&lang=de' || !a.hasAttribute('download') || a.textContent.trim() !== '⬇ PDF')
+    throw new Error('Knopf ' + a.outerHTML);
+  if (!d.querySelector('.node-card-h > span .no-i18n') || d.querySelector('.node-card-h > span .no-i18n').textContent !== 'Test-Node') throw new Error('Name');
+  const css = fs.readFileSync(src + '/web/style.css', 'utf8');
+  if (!css.includes('.node-inline .node-card-h .node-pdf { margin-right: 2.4rem; }')) throw new Error('Platz für ✕');
+  console.log('ok'); process.exit(0);
+})().catch(e => { console.log('FEHLER ' + e.message); process.exit(1); });
+JS
+fi
+
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi
