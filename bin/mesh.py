@@ -1612,6 +1612,60 @@ def nodes(limit=1000, offset=0, total=None):
             for k, n, t, la, lo, adv, fs, ls in rows]
 
 
+def heard_recent(hours=24, rows=800):
+    """Zuletzt gehörte Nodes für den Antwortbot (!mesh, 1.8.222): je Node die jüngste Ankündigung der letzten hours
+    Stunden – neueste zuerst, mit Art, Sprüngen und SNR; dazu Nodes, die nur über die Kontaktliste des Companions als
+    gehört gelten. Liest die Ankündigungen von hinten (Index der Zeilennummer) statt die ganze Tabelle zu gruppieren.
+    own: der eigene Companion oder ein Server am USB."""
+    since = _iso(time.time() - hours * 3600)
+    db = _db()
+    try:
+        ensure_tables(db)
+        rs = db.execute("SELECT key, name, type, time, hops, snr FROM mesh_advert ORDER BY id DESC LIMIT ?", (int(rows),)).fetchall()
+        nodes = db.execute("SELECT key, name, type, last_seen FROM mesh_node WHERE last_seen >= ?", (since,)).fetchall()
+    finally:
+        db.close()
+    own = {(STATUS.get("self") or {}).get("key", "")[:12]} | {(sv.get("_key") or sv.get("key") or "")[:12] for sv in SERVERS.values()}
+    out, seen = [], set()
+
+    def ts(iso):
+        try:
+            return datetime.fromisoformat(iso).timestamp()
+        except (TypeError, ValueError):
+            return 0.0
+    for k, n, t, tm, h, snr in rs:
+        if not tm or tm < since:                 # weiterlesen statt aufhören: nach einem Uhrsprung (NTP) stimmt die Reihenfolge nicht
+            continue
+        if k[:12] in seen:
+            continue
+        seen.add(k[:12])
+        out.append({"key": k[:12], "name": n or k[:8], "type": NODE_TYPES.get(t, str(t)), "time": ts(tm), "hops": h,
+                    "snr": snr, "own": k[:12] in own})
+    for k, n, t, ls in nodes:
+        if k[:12] not in seen:
+            seen.add(k[:12])
+            out.append({"key": k[:12], "name": n or k[:8], "type": NODE_TYPES.get(t, str(t)), "time": ts(ls), "hops": None,
+                        "snr": None, "own": k[:12] in own})
+    return sorted(out, key=lambda x: -x["time"])
+
+
+def prefix_keys(prefix):
+    """Alle dem Pi bekannten vollen Schlüssel mit diesem Anfang (Node-Liste und Ankündigungen) – für den Antwortbot:
+    zwei Nodes mit demselben Anfang, dann keine geheimen Befehle (1.8.222)."""
+    p = str(prefix or "").lower()[:12]
+    if len(p) < 12 or any(c not in "0123456789abcdef" for c in p):
+        return set()
+    db = _db()
+    try:
+        ensure_tables(db)
+        rng = (p, p + "g")
+        a = {r[0] for r in db.execute("SELECT key FROM mesh_node WHERE key >= ? AND key < ?", rng)}
+        b = {r[0] for r in db.execute("SELECT DISTINCT key FROM mesh_advert WHERE key >= ? AND key < ?", rng)}
+    finally:
+        db.close()
+    return {k for k in a | b if len(k) == 64}
+
+
 def node_search(q, limit=20):
     """Suche nach Nodes (1.8.154): Teil des Namens (Groß/klein egal) oder Anfang des Schlüssels (Hex). Zuletzt gehörte
     zuerst. Rückgabe [{key (12 Zeichen), name, type, last_seen}]."""

@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.8.222 – 2026-12-16
+
+- Answer bot: **secret commands just for you** – `!mesh [rep|room|sens|chat]` (nodes heard in 24 h, as many as fit),
+  `!tstmsg` (test message via Telegram, the answer says whether it went out), `!smah` (flood advert of the Hesperos
+  node), `!smar [name]` (flood advert of the room server on USB), `!nolimit [aus]` (test mode 1 h without limits on or
+  off) and `!cmds` (the list). Only by direct message from a node you enter in the dashboard (recognised by its key,
+  not its name; up to 3), also when the answer bot is off; never in the help, no answer to anyone else (logged once an
+  hour, three tries in 10 min block the sender). Protection against a recorded message sent again: the send time must
+  be newer than the last one accepted and, with the Pi's clock set, at most 10 min off it (otherwise the bot tells you
+  your clock is wrong). Two known nodes with the same key start: no secret commands.
+- Per command the answer goes via *Mesh*, *Telegram* or both (at least one); via Telegram without the 150-byte limit
+  (`!mesh` up to 15 nodes per kind with path and SNR). If Telegram cannot go out, a short answer comes via the mesh.
+- Flood adverts at most every 10 min per node (the answer says from when again), test mode lifts it.
+- Backup: the answer bot's blocks (`meshbot_blocks.json`, missing so far) and the state of the secret commands
+  (`meshbot_owner.json`).
+- Self-test 273.
+
 ## 1.8.221 – 2026-12-16
 
 - Listen in without restarting: when Live already runs (continuous watch, another device), the dashboard only offered

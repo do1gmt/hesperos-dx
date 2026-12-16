@@ -624,6 +624,17 @@ window.addEventListener('load', function () { setTimeout(function () { try { ses
           <button type="button" class="btn btn-small" id="meshBotTest">Testbetrieb 1 h (ohne Grenzen)</button>
           <span class="muted" id="meshBotTestNote" aria-live="polite"></span>
         </div>
+        <div id="meshBotOwnerWrap" class="bot-owner">
+          <h4 class="sub">Nur für dich – geheime Befehle <small class="muted" id="meshBotOwnerSum"></small></h4>
+          <label class="check check-long"><input type="checkbox" id="meshBotOwnerOn"> <span>Geheime Befehle an – nur per Direktnachricht von deinem Node, auch wenn der Antwortbot oben aus ist</span></label>
+          <div class="bot-owners" id="meshBotOwners"></div>
+          <div class="mesh-set-row"><label class="field mesh-text"><span>Deinen Node eintragen (Name oder Anfang des Schlüssels)</span>
+            <input type="search" id="meshBotOwnerQ" maxlength="32" autocomplete="off" placeholder="z. B. Handy"></label></div>
+          <div class="chips" id="meshBotOwnerHits"></div>
+          <div class="bot-via" id="meshBotVia"></div>
+          <p class="hint" id="meshBotViaNote"></p>
+          <p class="hint">Erkannt wirst du am Schlüssel deines Nodes, nicht am Namen: eine Direktnachricht kann nur schreiben, wer den privaten Schlüssel dieses Nodes hat. In Kanälen gelten die Befehle nie – dort ist der Absendername nur Text. Die Befehle stehen nicht in der Hilfe; Fremde bekommen keine Antwort, das Protokoll vermerkt den Versuch, dreimal in 10 Minuten sperrt sie wie oben. Jede Nachricht muss neuer sein als die letzte angenommene und, wenn die Uhr des Pi gestellt ist, höchstens 10 Minuten von ihr abweichen – so lässt sich eine mitgeschnittene Nachricht nicht noch einmal senden. Kennt der Pi zwei Nodes mit demselben Schlüsselanfang, gehen die Befehle nicht. Flood-Adverts höchstens alle 10 Minuten je Node, im Testbetrieb ohne Grenze. Kann Telegram gerade nicht raus, kommt eine kurze Antwort übers Mesh.</p>
+        </div>
         <div id="meshBotBlockWrap">
           <h4 class="sub">Gesperrte Absender <small class="muted" id="meshBotBlockSum"></small></h4>
           <div id="meshBotBlocks"></div>

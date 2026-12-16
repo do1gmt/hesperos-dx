@@ -1464,3 +1464,12 @@ p.node-telem { background: none; border-left-color: var(--line); padding: .2rem 
   .subtabs[hidden] { display: none; }
   .view .panel { scroll-margin-top: calc(var(--topbar-h, 48px) + var(--tabsmain-h, 44px) + var(--subbar-h, 0px) + .6rem); }
 }
+
+/* Antwortbot: geheime Befehle (1.8.222) */
+.bot-owner { border-top: 1px solid var(--line); margin-top: .6rem; padding-top: .4rem; }
+.bot-owners .bot-block .no-i18n { overflow-wrap: anywhere; }
+.bot-via { display: grid; gap: .1rem; margin: .4rem 0; }
+.bot-via-row { display: flex; flex-wrap: wrap; align-items: center; gap: .2rem .9rem; padding: .3rem 0; border-bottom: 1px solid var(--line); }
+.bot-via-row .bot-via-cmd { flex: 1 1 16rem; min-width: 0; }
+.bot-via-ways { display: flex; gap: .2rem .9rem; flex: 0 0 auto; }
+.bot-via-row .check { white-space: nowrap; }

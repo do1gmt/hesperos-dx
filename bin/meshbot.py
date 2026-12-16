@@ -12,6 +12,9 @@ Befehle (deutsch und englisch, Groß-/Kleinschreibung egal, nur am Anfang der Na
   !hilfe, !help           Kurzinfo: Name, Locator, Sendedaten, was !ping liefert, eingeschaltete Befehle –
                           auch „help“, „hilfe“, „info“ oder „?“ allein (ohne !)
 
+Geheime Befehle nur für den Besitzer (1.8.222, siehe owner_* weiter unten): !mesh, !tstmsg, !smah, !smar, !nolimit,
+!cmds – nur per Direktnachricht von einem eingetragenen Node, nie in der Hilfe, Fremde bekommen keine Antwort.
+
 Wo: nur auf Direktnachrichten („dm“) oder zusätzlich in gewählten Kanälen („dm_channel“, bis 8; Antwort immer im
 Kanal der Anfrage, nie in Public – 1.8.112). Die Hilfe darf zwei Nachrichten brauchen, alles andere bleibt eine. Einstellungen unter mesh_bot in config/web_settings.json, im Dashboard Empfang → MeshCore → Antwortbot.
 
@@ -78,7 +81,7 @@ def cfg(settings):
             "channels": chans, "commands": cmds, "lang": c.get("lang") if c.get("lang") in LANGS else "auto",
             "bare": bool(c.get("bare")),             # Befehle auch ohne „!“ (1.8.150), Vorgabe aus
             "cap": int(c["cap"]) if str(c.get("cap")) in [str(x) for x in CAPS] else CAP_DEFAULT,   # 1.8.152
-            "test_until": float(c.get("test_until") or 0)}
+            "test_until": float(c.get("test_until") or 0), "owner": owner_cfg(c.get("owner"))}
 
 
 def is_en(c, settings):
@@ -122,6 +125,7 @@ def validate(data, old=None):
         if not isinstance(data["commands"], list) or any(x not in COMMANDS for x in data["commands"]):
             raise ValueError("Unbekannter Befehl")
         c["commands"] = [x for x in COMMANDS if x in data["commands"]]
+    c["owner"] = owner_validate(data, c["owner"])
     return c
 
 
@@ -556,6 +560,9 @@ def handle(msg, settings, channels, providers, send, log=None, limit_dm=150, lim
     """Eine empfangene Nachricht prüfen und ggf. antworten (im eigenen Faden aufrufen – send wartet auf den Node).
     Rückgabe der gesendete Text oder None."""
     c = cfg(settings)
+    own = parse_owner(msg.get("text"))
+    if own and c["owner"]["on"]:                          # geheime Befehle (1.8.222) – eigener Weg, eigene Regeln
+        return owner_handle(own, msg, c, settings, providers, send, log, limit_dm)
     hit = applies(msg, c, channels)
     if not hit:
         return None
@@ -603,3 +610,374 @@ def handle(msg, settings, channels, providers, send, log=None, limit_dm=150, lim
             **({"dist": msg["_dist"]} if msg.get("_dist") else {}),           # !ping: Entfernung oder warum nicht (1.8.195)
             **({} if r.get("ok") else {"error": r.get("error")}))
     return text if r.get("ok") else None
+
+
+
+# ---------- geheime Befehle nur für den Besitzer (1.8.222) ----------
+# Wer: eingetragene Nodes (Dashboard → Antwortbot → „Nur für dich“), erkannt am Schlüssel, nicht am Namen. Eine
+# Direktnachricht entschlüsselt der Node nur mit dem Schlüssel, den er mit diesem Kontakt teilt – als Besitzer schreiben
+# kann also nur, wer dessen privaten Schlüssel hat. Kanäle nie: dort ist der Absendername nur Text.
+# Gemeldet wird nur der Anfang des Schlüssels (6 Byte): kennt der Pi zwei Nodes mit demselben Anfang, gibt es keine
+# geheimen Befehle (owner_auth). Gegen erneut gesendete (mitgeschnittene) Nachrichten: jede Sendezeit muss neuer sein als
+# die letzte angenommene (gespeichert), und bei gestellter Uhr des Pi höchstens 10 min von ihr abweichen.
+# Fremde bekommen keine Antwort (wie bei einem unbekannten Befehl); das Protokoll vermerkt den Versuch, dreimal in
+# 10 min führt zu den Sperrstufen des Bots. Nicht in der Hilfe; !cmds zeigt die Liste nur dem Besitzer.
+OWNER_COMMANDS = ("mesh", "tstmsg", "smah", "smar", "nolimit", "cmds")
+OWNER_VIA = ("mesh", "tg")                    # Antwort übers Mesh und/oder über Telegram (Push), je Befehl, mindestens eins
+OWNER_MAX = 3
+OWNER_SKEW_S = 600                            # Sendezeit höchstens 10 min neben der Uhr des Pi (nur bei gestellter Uhr)
+ADVERT_GAP_S = 600                            # Flood-Advert je Node höchstens alle 10 min – außer im Testbetrieb
+WARN_GAP_S = 3600                             # dieselbe Warnung im Protokoll höchstens einmal pro Stunde
+OWNER_STATE = BLOCKS.with_name("meshbot_owner.json")
+_owner_state = None                           # {"last_ts": {Anfang: Sendezeit}, "lock": {Ziel: Zeit}}
+_warned = {}                                  # (Ereignis, Absender) → Zeit der letzten Warnung
+MESH_GROUPS = (("Repeater", "Rep"), ("Room", "Room"), ("Sensor", "Sens"), ("Companion", "Chat"))
+MESH_FILTER = {"rep": "Repeater", "rpt": "Repeater", "repeater": "Repeater", "room": "Room", "rooms": "Room",
+               "sens": "Sensor", "sensor": "Sensor", "sensoren": "Sensor", "sensors": "Sensor", "chat": "Companion",
+               "comp": "Companion", "companion": "Companion"}
+OWNER_HELP = {
+    "mesh": ("!mesh [rep|room|sens|chat]", "zuletzt gehörte Nodes (24 h), so viele wie passen",
+             "nodes heard last (24 h), as many as fit"),
+    "tstmsg": ("!tstmsg", "Testnachricht über Telegram – die Antwort sagt, ob sie rausging",
+               "test message via Telegram – the answer says whether it went out"),
+    "smah": ("!smah", "Flood-Advert des Hesperos-Nodes", "flood advert of the Hesperos node"),
+    "smar": ("!smar [Name]", "Flood-Advert des Room-Servers am USB", "flood advert of the room server on USB"),
+    "nolimit": ("!nolimit [aus]", "1 h ohne Grenzen (Testbetrieb) an oder aus", "1 h without limits (test mode) on or off"),
+    "cmds": ("!cmds", "diese Liste", "this list"),
+}
+
+
+def _hexkey(k):
+    k = str(k or "").strip().lower()
+    return k if 12 <= len(k) <= 64 and all(x in "0123456789abcdef" for x in k) else ""
+
+
+def owner_cfg(o):
+    """Bereich mesh_bot.owner: an/aus, eingetragene Nodes (Schlüssel, so lang bekannt, mindestens 12 Zeichen; Name zum
+    Anzeigen), Antwortwege je Befehl."""
+    o = o if isinstance(o, dict) else {}
+    keys, seen = [], set()
+    for x in o.get("keys") if isinstance(o.get("keys"), list) else []:
+        k = _hexkey((x or {}).get("key") if isinstance(x, dict) else x)
+        if k and k[:12] not in seen:
+            seen.add(k[:12])
+            keys.append({"key": k, "name": str((x or {}).get("name") or "")[:32] if isinstance(x, dict) else ""})
+    via_in = o.get("via") if isinstance(o.get("via"), dict) else {}
+    via = {}
+    for cmd in OWNER_COMMANDS:
+        v = via_in.get(cmd)
+        v = [w for w in OWNER_VIA if w in v] if isinstance(v, list) else []
+        via[cmd] = v or ["mesh"]
+    return {"on": bool(o.get("on")), "keys": keys[:OWNER_MAX], "via": via}
+
+
+def owner_validate(data, old):
+    """Eingaben aus dem Dashboard: owner_on, owner_add {key, name} (Schlüssel schon vom Webserver aufgelöst),
+    owner_remove (Schlüsselanfang), owner_via {Befehl: [Wege]} – mindestens ein Weg."""
+    o = owner_cfg(old)
+    if "owner_on" in data:
+        o["on"] = bool(data["owner_on"])
+    if "owner_add" in data:
+        a = data["owner_add"] if isinstance(data["owner_add"], dict) else {"key": data["owner_add"]}
+        k = _hexkey(a.get("key"))
+        if not k:
+            raise ValueError("Node: Schlüssel fehlt")
+        if not any(x["key"][:12] == k[:12] for x in o["keys"]):
+            if len(o["keys"]) >= OWNER_MAX:
+                raise ValueError(f"Höchstens {OWNER_MAX} Nodes")
+            o["keys"].append({"key": k, "name": str(a.get("name") or "")[:32]})
+    if "owner_remove" in data:
+        k = _hexkey(data["owner_remove"])
+        o["keys"] = [x for x in o["keys"] if not (k and x["key"][:12] == k[:12])]
+    if "owner_via" in data:
+        v = data["owner_via"]
+        if not isinstance(v, dict):
+            raise ValueError("Antwortwege: falsches Format")
+        for cmd, ways in v.items():
+            if cmd not in OWNER_COMMANDS or not isinstance(ways, list) or any(w not in OWNER_VIA for w in ways):
+                raise ValueError("Unbekannter Befehl oder Weg")
+            if not ways:
+                raise ValueError("Mindestens einen Weg ankreuzen (Mesh oder Telegram)")
+            o["via"][cmd] = [w for w in OWNER_VIA if w in ways]
+    return o
+
+
+def parse_owner(text):
+    """„!mesh rep“ → ("mesh", "rep"), sonst None. Nur mit „!“ und nur am Anfang – auch ohne „Befehle ohne !“."""
+    m = re.match(r"^\s*!([A-Za-z]{2,12})(?:\s+(.*))?$", str(text or "").strip(), re.S)
+    if not m or m.group(1).lower() not in OWNER_COMMANDS:
+        return None
+    return m.group(1).lower(), " ".join(str(m.group(2) or "").split())[:40]
+
+
+def _load_owner_state():
+    global _owner_state
+    if _owner_state is None:
+        try:
+            d = json.loads(OWNER_STATE.read_text(encoding="utf-8"))
+            _owner_state = d if isinstance(d, dict) else {}
+        except (OSError, ValueError):
+            _owner_state = {}
+        _owner_state.setdefault("last_ts", {})
+        _owner_state.setdefault("lock", {})
+    return _owner_state
+
+
+def _save_owner_state():
+    """Nur nach einem angenommenen Befehl schreiben – das ist selten."""
+    try:
+        OWNER_STATE.parent.mkdir(parents=True, exist_ok=True)
+        tmp = OWNER_STATE.with_suffix(".tmp")
+        tmp.write_text(json.dumps(_owner_state), encoding="utf-8")
+        os.replace(tmp, OWNER_STATE)
+    except OSError:
+        pass
+
+
+def _warn_once(event, who, now):
+    """True, wenn diese Warnung jetzt ins Protokoll darf (je Ereignis und Absender höchstens einmal pro Stunde)."""
+    k = (event, who)
+    if now - _warned.get(k, 0) < WARN_GAP_S:
+        return False
+    _warned[k] = now
+    if len(_warned) > 300:
+        for x in [x for x, t in _warned.items() if now - t > WARN_GAP_S]:
+            _warned.pop(x, None)
+    return True
+
+
+def owner_auth(sender, owners, prefix_keys=None):
+    """("ok", Eintrag) · ("stranger", None) · ("ambiguous", Eintrag). sender: Schlüsselanfang aus der Direktnachricht.
+    prefix_keys(Anfang) → alle dem Pi bekannten vollen Schlüssel mit diesem Anfang (Node-Liste und Adverts)."""
+    s12 = _hexkey(sender)[:12]
+    o = next((x for x in owners if s12 and x["key"][:12] == s12), None)
+    if not o:
+        return "stranger", None
+    known = set(prefix_keys(s12)) if prefix_keys else set()
+    if (len(o["key"]) == 64 and any(k != o["key"] for k in known)) or (len(o["key"]) < 64 and len(known) > 1):
+        return "ambiguous", o
+    return "ok", o
+
+
+def _ago(sec, en=False):
+    m = int(max(0, sec) // 60)
+    if m < 1:
+        return "now" if en else "jetzt"
+    if m < 60:
+        return f"{m}m"
+    h = m // 60
+    return f"{h}h" if h < 48 else f"{h // 24}d"
+
+
+def mesh_short(nodes, limit, only=None, en=False, now=None):
+    """!mesh fürs Mesh: je Art die Zahl der in 24 h gehörten Nodes und reihum die zuletzt gehörten, solange es in
+    limit Bytes passt („Rep 5: DB0ABC 2m, XY 9m · Sens 1: … · Chat 12: …“)."""
+    now = now or time.time()
+    groups = [(t, lab, [n for n in nodes if n.get("type") == t]) for t, lab in MESH_GROUPS if not only or t == only]
+    groups = [g for g in groups if g[2]]
+    if not groups:
+        return (("No nodes heard in the last 24 h" if en else "In den letzten 24 h keine Nodes gehört")
+                + (f" ({only})" if only else ""))
+    shown = {t: 0 for t, _, _ in groups}
+
+    def build():
+        out = []
+        for t, lab, ns in groups:
+            names = ", ".join(f"{n.get('name') or n['key'][:6]} {_ago(now - n['time'], en)}" for n in ns[:shown[t]])
+            out.append(f"{lab} {len(ns)}" + (f": {names}" if names else ""))
+        return " · ".join(out)
+    full = set()
+    while len(full) < len(groups):
+        moved = False
+        for t, _, ns in groups:
+            if t in full:
+                continue
+            if shown[t] >= len(ns):
+                full.add(t)
+                continue
+            shown[t] += 1
+            if len(build().encode("utf-8")) > limit:
+                shown[t] -= 1
+                full.add(t)
+            else:
+                moved = True
+        if not moved:
+            break
+    return fit(build(), limit)
+
+
+def mesh_long(nodes, only=None, en=False, now=None, per=15):
+    """!mesh für Telegram: ohne 150-Byte-Grenze – je Art bis 15 Nodes mit Alter, Weg und SNR, eine Zeile je Node."""
+    now = now or time.time()
+    T = (lambda de, e: e) if en else (lambda de, e: de)
+    num = (lambda v: f"{v:+.1f}") if en else (lambda v: f"{v:+.1f}".replace(".", ","))
+    lines = []
+    for t, lab in MESH_GROUPS:
+        if only and t != only:
+            continue
+        ns = [n for n in nodes if n.get("type") == t]
+        if not ns:
+            continue
+        lines.append(f"{t} ({len(ns)})")
+        for n in ns[:per]:
+            h = n.get("hops")
+            way = "" if h is None else (T("direkt", "direct") if h == 0 else f"{h} Hop" + ("" if h == 1 else "s"))
+            extra = ", ".join(x for x in (way, f"SNR {num(n['snr'])}" if n.get("snr") is not None else "") if x)
+            lines.append(f"• {n.get('name') or n['key'][:6]} – {_ago(now - n['time'], en)}" + (f" ({extra})" if extra else ""))
+        if len(ns) > per:
+            lines.append(T(f"  … und {len(ns) - per} weitere", f"  … and {len(ns) - per} more"))
+    return "\n".join(lines) if lines else mesh_short(nodes, 400, only, en, now)
+
+
+def cmds_text(c, en=False, long=False):
+    """!cmds: die geheimen Befehle – kurz fürs Mesh, mit Erklärung für Telegram."""
+    use = (lambda u: u.replace("[aus]", "[off]").replace("[Name]", "[name]")) if en else (lambda u: u)
+    if long:
+        return "\n".join(f"{use(u)} – {e if en else d}" for u, d, e in (OWNER_HELP[k] for k in OWNER_COMMANDS))
+    return " ".join(use(OWNER_HELP[k][0]) for k in OWNER_COMMANDS)
+
+
+def _advert(target, p, c, now, en):
+    """!smah / !smar: Flood-Advert, je Ziel höchstens alle 10 min (Testbetrieb: ohne Grenze). Rückgabe (Text, ok)."""
+    T = (lambda de, e: e) if en else (lambda de, e: de)
+    hm = p.get("hm") or _hm
+    if target == "node":
+        name, run = ((p.get("node") or (lambda: {}))() or {}).get("name") or "Hesperos", p.get("advert_node")
+    else:
+        rooms = (p.get("rooms") or (lambda: []))() or []
+        want = str(target[1] or "").lower()
+        r = next((x for x in rooms if want and want in str(x.get("name") or "").lower()), None) or (rooms[0] if rooms and not want else None)
+        if not r:
+            return (T("Kein Room-Server am USB", "No room server on USB") if not rooms
+                    else T(f"Kein Room-Server „{target[1]}“ am USB", f"No room server \"{target[1]}\" on USB")), False
+        name, key = r.get("name") or "Room", r.get("key")
+        run = (lambda: p["advert_server"](key)) if p.get("advert_server") else None
+        target = "room:" + str(key)
+    st = _load_owner_state()
+    last = float(st["lock"].get(target) or 0)
+    test = float(c.get("test_until") or 0) > now
+    if not test and now - last < ADVERT_GAP_S:
+        return T(f"Advert {name} schon vor {int((now - last) // 60) or 1} min – wieder ab {hm(last + ADVERT_GAP_S)} (oder !nolimit)",
+                 f"Advert {name} already {int((now - last) // 60) or 1} min ago – again from {hm(last + ADVERT_GAP_S)} (or !nolimit)"), False
+    if not run:
+        return T("Advert geht gerade nicht", "Advert not possible right now"), False
+    r = run() or {}
+    if not r.get("ok"):
+        return T(f"Advert {name}: {r.get('error') or 'Fehler'}", f"Advert {name}: {r.get('error') or 'error'}"), False
+    st["lock"][target] = now
+    _save_owner_state()
+    return T(f"Flood-Advert {name} gesendet", f"Flood advert {name} sent"), True
+
+
+def owner_answer(cmd, args, msg, c, p, en=False, now=None, limit=150):
+    """Antwort auf einen geheimen Befehl: {"short": fürs Mesh, "long": für Telegram (None = Telegram gibt es hier
+    schon als Handlung, z. B. die Testnachricht), "tg_failed": Telegram ging nicht raus, "ok"}."""
+    T = (lambda de, e: e) if en else (lambda de, e: de)
+    now = now or time.time()
+    if cmd == "cmds":
+        return {"short": cmds_text(c, en), "long": T("Geheime Befehle:\n", "Secret commands:\n") + cmds_text(c, en, True), "ok": True}
+    if cmd == "mesh":
+        only = MESH_FILTER.get(args.split(" ")[0].lower()) if args else None
+        nodes = [n for n in (p["heard"](24) or []) if not n.get("own")]
+        return {"short": mesh_short(nodes, limit, only, en, now),
+                "long": T("Mesh – zuletzt gehört (24 h)\n", "Mesh – heard last (24 h)\n") + mesh_long(nodes, only, en, now), "ok": True}
+    if cmd == "tstmsg":
+        r = p["push"](T("Testnachricht", "Test message"),
+                      T(f"Testnachricht über MeshCore angefordert ({msg.get('sender') or '?'}). 73!",
+                        f"Test message requested via MeshCore ({msg.get('sender') or '?'}). 73!"))
+        ok = r.get("ok")
+        why = {"off": T("nicht eingerichtet", "not set up"), "net": T("nicht erreichbar (kein Internet?)", "not reachable (no internet?)")}
+        short = (T("Telegram: Testnachricht gesendet ✓", "Telegram: test message sent ✓") if ok
+                 else T("Telegram: ", "Telegram: ") + why.get(r.get("why"), r.get("error") or T("Fehler", "error")))
+        return {"short": short, "long": None, "tg_failed": not ok, "ok": ok}
+    if cmd in ("smah", "smar"):
+        text, ok = _advert("node" if cmd == "smah" else ("room", args), p, c, now, en)
+        return {"short": text, "long": text, "ok": ok}
+    if cmd == "nolimit":
+        off = args.lower() in ("aus", "off", "0", "ende", "end", "stop")
+        until = p["set_test"](not off)
+        hm = p.get("hm") or _hm
+        text = (T("Testbetrieb aus – Grenzen gelten wieder", "Test mode off – limits apply again") if off
+                else T(f"1 h ohne Grenzen bis {hm(until)}", f"1 h without limits until {hm(until)}"))
+        return {"short": text, "long": text, "ok": True}
+    return {"short": "", "long": None, "ok": False}
+
+
+def owner_handle(own, msg, c, settings, p, send, log=None, limit_dm=150, now=None):
+    """Geheimen Befehl prüfen, ausführen und auf den gewählten Wegen beantworten. Rückgabe der Text fürs Mesh oder None."""
+    now = now or time.time()
+    cmd, args = own
+    sender, name = msg.get("sender_key") or "", msg.get("sender") or "?"
+    if msg.get("outgoing") or msg.get("kind") != "dm" or not sender:
+        return None                                      # Kanal, Room-Server-Beitrag, eigene Nachricht: nie
+    state, o = owner_auth(sender, c["owner"]["keys"], p.get("prefix_keys"))
+    if state == "stranger":
+        if blocked(sender, now):
+            return None
+        if log and _warn_once("mesh_bot_denied", sender, now):
+            log("WARN", "mesh", "mesh_bot_denied", cmd=cmd, sender=name)
+        if not c["owner"]["keys"]:                        # noch niemand eingetragen: nicht sperren (sonst träfe es dich beim Ausprobieren)
+            return None
+        with _LOCK:
+            e = _strike(sender, name, now)                # dreimal in 10 min → Sperrstufen des Bots
+        if e and log:
+            log("WARN", "mesh", "mesh_bot_blocked", sender=name, level=e["level"],
+                until=None if e["until"] is None else time.strftime("%Y-%m-%d %H:%M", time.gmtime(e["until"])) + " UTC")
+        return None
+    if state == "ambiguous":
+        if log and _warn_once("mesh_bot_owner_ambiguous", sender, now):
+            log("WARN", "mesh", "mesh_bot_owner_ambiguous", sender=name)
+        return None
+    en = is_en(c, settings)
+    T = (lambda de, e: e) if en else (lambda de, e: de)
+    k12 = sender[:12]
+    ts = msg.get("sender_ts")
+    st = _load_owner_state()
+    last = float(st["last_ts"].get(k12) or 0)
+    clock_ok = bool((p.get("clock_ok") or (lambda: False))())
+    if clock_ok and last > now + OWNER_SKEW_S:            # gemerkte Zeit liegt in der Zukunft (Uhr ging mal vor): vergessen
+        last = 0
+    if not ts or ts <= last:                              # schon gehabt: doppelt empfangen oder erneut gesendet
+        if log and _warn_once("mesh_bot_replay", sender, now):
+            log("WARN", "mesh", "mesh_bot_replay", cmd=cmd, sender=name)
+        return None
+    if clock_ok and abs(now - ts) > OWNER_SKEW_S:         # Uhr des Pi gestellt, Sendezeit passt nicht dazu
+        if _warn_once("mesh_bot_owner_clock", sender, now):
+            m = round(abs(ts - now) / 60)
+            if log:
+                log("WARN", "mesh", "mesh_bot_owner_clock", cmd=cmd, sender=name, skew_min=round((ts - now) / 60))
+            send({"to": sender, "text": fit(T(f"!{cmd} nicht ausgeführt: Sendezeit weicht {m} min von der Uhr des Pi ab – "
+                                              "Uhr deines Geräts prüfen",
+                                              f"!{cmd} not run: send time is {m} min off the Pi's clock – check your device's clock"), limit_dm)})
+        return None
+    st["last_ts"][k12] = ts
+    _save_owner_state()
+    try:
+        res = owner_answer(cmd, args, msg, c, p, en, now, limit_dm)
+    except Exception as e:
+        if log:
+            log("WARN", "mesh", "mesh_bot_failed", cmd=cmd, error=f"{type(e).__name__}: {e}")
+        res = {"short": T(f"!{cmd}: Fehler", f"!{cmd}: error"), "long": None, "ok": False}
+    via = c["owner"]["via"].get(cmd) or ["mesh"]
+    used, short = [], res.get("short") or ""
+    tg_bad = bool(res.get("tg_failed")) and "tg" in via
+    if "tg" in via and res.get("long") is not None:
+        r = p["push"]("Hesperos DX · !" + cmd, res["long"]) if p.get("push") else {"ok": False, "why": "off"}
+        if r.get("ok"):
+            used.append("tg")
+        else:
+            tg_bad = True
+            short = T("Telegram ", "Telegram ") + ({"off": T("nicht eingerichtet", "not set up"), "net": T("nicht erreichbar", "not reachable")}
+                                                     .get(r.get("why"), T("Fehler", "error"))) + " – " + short
+    elif "tg" in via and res.get("long") is None and not tg_bad:
+        used.append("tg")                                 # die Handlung selbst ging über Telegram (!tstmsg)
+    sent = None
+    if "mesh" in via or tg_bad:                           # Telegram ging nicht: kurze Antwort übers Mesh
+        r = send({"to": sender, "text": fit(short, limit_dm)}) or {}
+        if r.get("ok"):
+            used.append("mesh")
+            sent = fit(short, limit_dm)
+    if log:
+        log("INFO" if res.get("ok") else "WARN", "mesh", "mesh_bot_owner", cmd=cmd, sender=name, via="+".join(used) or "—",
+            ok=bool(res.get("ok")))
+    return sent

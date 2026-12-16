@@ -44,7 +44,8 @@ FORMAT = 1
 SCOPES = ("settings", "data", "all")
 SECRET_KEYS = ("smtp_pass", "tg_token", "ntfy_token")
 DATA_SMALL = ("sticks.json", "sat_stats.json", "sat_results.json", "fm_gain.json", "pskreporter_state.json", "live_state.json", "antennas.json",
-              "notify_state.json", "tle.json", "ui_prefs.json", "live_keep.json")
+              "notify_state.json", "tle.json", "ui_prefs.json", "live_keep.json",
+              "meshbot_blocks.json", "meshbot_owner.json")        # Antwortbot: Sperren, geheime Befehle (1.8.222)
 DATABASES = ("scanner.db", "sysmon.db")
 # Bausteine einer Sicherung (1.8.85: Häkchen statt drei Stufen). Einstellungen sind immer dabei.
 PARTS = ("data", "images", "protected", "recordings", "spectra")

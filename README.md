@@ -1081,6 +1081,40 @@ already plugged in; while no companion answers, the card still shows the saved s
 waits for the node (since 1.8.197 – before, the card showed an empty form then, and one click saved it over the real
 settings; now only the field you change is saved). Messages the node hands over after (re)connecting (older than 2 minutes) are not answered (since 1.8.166). In a channel the answer starts with `@[sender] ` (since 1.8.162) – the mention the MeshCore apps use for “reply” – and the signal report then leaves out “pong Name”.
 
+**Secret commands just for you** (since 1.8.222): below the answer bot, *Just for you – secret commands* adds commands
+that only your own node can use. They work by direct message only (in a channel the sender name is just text, anyone
+could type yours), even when the answer bot above is off, are never in the help and get no answer from anyone else.
+Enter your node there (search by name or start of the key; companions only, up to 3 – e.g. phone and handheld).
+
+| Command | What it does |
+|---|---|
+| `!mesh` `[rep\|room\|sens\|chat]` | nodes heard in the last 24 h (adverts, plus nodes the companion counts as heard), newest first, own devices left out. Via mesh the count per kind and, in turns, the names with age as far as one message goes (`Rep 9: DB0ABC 2m, XY 9m · Sens 3: WX1 5m · Chat 20: …`); via Telegram up to 15 per kind, one line each with path and SNR. With a kind only that one. |
+| `!tstmsg` | sends a test message via Telegram (or ntfy); the mesh answer says whether it went out, was refused or Telegram is not set up – which also tells you from the mesh whether the Pi has internet. |
+| `!smah` | flood advert of the Hesperos companion. |
+| `!smar` `[name]` | flood advert of the room server on the Pi's USB (its console command `advert`); with several, part of the name picks one. |
+| `!nolimit` `[aus\|off]` | switches the answer bot's test mode (1 h without limits) on – or off again, same as the button. |
+| `!cmds` | the list of these commands. |
+
+Per command you tick where the answer goes – *Mesh*, *Telegram* or both, at least one. Via Telegram the 150-byte limit
+does not apply. If Telegram cannot go out right now (no internet, not set up), a short answer comes via the mesh
+instead, so a command is never swallowed; answers are not queued for later. Flood adverts go out at most every
+10 minutes per node (every repeater in the mesh forwards them); test mode lifts that.
+
+How you are recognised: by your node's key, not its name. The companion decrypts a direct message only with the key it
+shares with that contact, so only whoever holds your node's private key can write as you. Two more guards:
+- *Recorded and sent again:* each command's send time must be newer than the last one accepted (kept in
+  `data/meshbot_owner.json`, survives restarts), and when the Pi's clock is set (NTP, checked like
+  `timedatectl`'s *NTPSynchronized*) at most 10 minutes off it. If your device's clock is wrong, the bot tells you so
+  – only you. Without a set clock (no internet after booting) only "newer than the last one" counts.
+- *Same key start:* a direct message reports only the first 6 bytes of the sender's key; if the Pi knows two nodes
+  with the same start, the secret commands do not work and the log says why.
+
+Anyone else sending one of these commands gets no answer, as for an unknown command; the log notes it once an hour
+(`mesh_bot_denied`), and three tries within 10 minutes block the sender with the answer bot's levels. Every command
+run is logged (`mesh_bot_owner`: command, sender, answer via). The settings (your nodes, the ways per command) are in
+the settings file and so in every backup; `data/meshbot_blocks.json` and `data/meshbot_owner.json` are in the backup
+too (since 1.8.222; your node's key is public). More commands (status, logs, scan, Live on a frequency) follow in 1.8.223.
+
 **To the website** (since 1.8.115): *Send to the website* in the MeshCore card sends what the MeshCore devices
 on the Pi send and receive to the WordPress plugin "DO1GMT LoRa Monitor" (version 0.10.0 or later) – directly, no
 MQTT server needed. You choose what goes out, as a fixed set of choices:

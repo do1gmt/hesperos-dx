@@ -1925,23 +1925,72 @@ def mesh_node_info(key, st=None):
     return d
 
 
+def clock_synced():
+    """Uhr des Pi gestellt (NTP)? Wie timedatectl „NTPSynchronized“: der Kernel meldet über adjtimex(), ob ein
+    Zeitdienst die Uhr führt – unabhängig davon, welcher (timesyncd, chrony, ntpd). Ohne Internet nach dem Start
+    nein; dann prüft der Antwortbot nur, dass jede Sendezeit neuer ist als die letzte (1.8.222)."""
+    try:
+        import ctypes
+        libc = ctypes.CDLL(None, use_errno=True)
+        buf = ctypes.create_string_buffer(512)                  # struct timex, modes = 0: nur lesen
+        return libc.adjtimex(buf) not in (-1, 5)                # 5 = TIME_ERROR: nicht synchron
+    except Exception:
+        return Path("/run/systemd/timesync/synchronized").exists()
+
+
+def _bot_push(title, text):
+    """Antwort des Bots über Telegram/ntfy (1.8.222): {"ok"} oder {"ok": False, "why": off|net|err, "error"}.
+    Nicht in den Postausgang – eine Antwort, die Stunden später kommt, hilft nicht; ohne Netz antwortet der Bot übers Mesh."""
+    raw = read_json(SETTINGS, {}).get("notify") or {}
+    if not NOTIFY.push_on(raw):
+        return {"ok": False, "why": "off"}
+    try:
+        NOTIFY.send_push(title, text, raw)
+        return {"ok": True}
+    except Exception as e:
+        return {"ok": False, "why": "net" if NOTIFY._network_error(e) else "err", "error": f"{type(e).__name__}"[:40]}
+
+
+def _bot_set_test(on):
+    """!nolimit: Testbetrieb (1 h ohne Grenzen) an oder aus – wie der Knopf im Dashboard. Rückgabe: bis wann."""
+    import meshbot as MB
+    st = read_json(SETTINGS, {})
+    c = MB.validate({"test": bool(on)}, st.get("mesh_bot"))
+    st["mesh_bot"] = c
+    write_json(SETTINGS, st)
+    APPLOG.log("INFO", "webapp", "mesh_bot_test", on=bool(on), via="mesh",
+               until=time.strftime("%H:%M", time.localtime(c["test_until"])) if on else None)
+    return c["test_until"]
+
+
+def _bot_owner_providers(st, ms):
+    """Was die geheimen Befehle brauchen (1.8.222) – nur gebaut, wenn einer kam."""
+    return {"prefix_keys": MESH.prefix_keys, "clock_ok": clock_synced, "push": _bot_push, "set_test": _bot_set_test,
+            "heard": lambda h: MESH.heard_recent(h), "hm": lambda t: __import__("timefmt").hm(t, st),
+            "advert_node": lambda: MESH.command("advert", timeout=20, flood=True),
+            "rooms": lambda: [x for x in (ms.get("servers") or []) if x.get("role_id") == "room_server" and x.get("key")],
+            "advert_server": lambda key: MESH.server_command(key, "advert", timeout=20)}
+
+
 def mesh_bot(data):
     """Antwortbot (1.8.100): im eigenen Faden – der Lesefaden des Nodes wartet nie, das Senden wartet auf den Node."""
     import meshbot as MB
     st = read_json(SETTINGS, {})
     c = MB.cfg(st)
+    own = c["owner"]["on"] and MB.parse_owner(data.get("text"))      # geheime Befehle (1.8.222): auch bei Bot aus
     if not c["enabled"] or not MB.parse(data.get("text"), c["bare"]):   # 1.8.151: Schalter „ohne !“ auch hier
-        return
+        if not own:
+            return
 
     def run():
         try:
             import afutools as AFT
             ms = MESH.status()
             MB.handle(data, st, ms.get("channels") or {},
-                      {"status": _bot_status, "passes": lambda n: next_passes(n), "wx": AFT.wx, "dx": _bot_dx, "span": lambda: heard_span(1.0),
-                       "via": MESH.via_names, "grid": _bot_grid(st), "dist": lambda k, name=None: _bot_dist(k, st, ms, name),
-                       "local": lambda t: __import__("timefmt").fmt(t, "%H:%M", st, m="local"),
-                       "node": lambda: ms.get("self") or {}},
+                      dict({"status": _bot_status, "passes": lambda n: next_passes(n), "wx": AFT.wx, "dx": _bot_dx, "span": lambda: heard_span(1.0),
+                            "via": MESH.via_names, "grid": _bot_grid(st), "dist": lambda k, name=None: _bot_dist(k, st, ms, name),
+                            "local": lambda t: __import__("timefmt").fmt(t, "%H:%M", st, m="local"),
+                            "node": lambda: ms.get("self") or {}}, **(_bot_owner_providers(st, ms) if own else {})),
                       lambda kw: MESH.command("send", timeout=20, **kw), log=APPLOG.log,
                       limit_dm=MESH.MAX_DM, limit_chan=MESH.MAX_CHAN, me=(ms.get("self") or {}).get("name") or "")
         except Exception as e:
@@ -5347,9 +5396,21 @@ class Handler(BaseHTTPRequestHandler):
                     APPLOG.log("INFO", "webapp", "mesh_bot_unblocked", sender=(e or {}).get("name"))
                     return self.send_json({"ok": True, "blocks": MB.blocks_list()})
                 st = read_json(SETTINGS, {})
+                if "owner_add" in data:                       # geheime Befehle (1.8.222): Node aus der Liste wählen
+                    k = str(data.get("owner_add") or "").lower()[:12]
+                    d = MESH.node_detail(k) if len(k) == 12 else None
+                    if not d:
+                        return self.send_json({"ok": False, "error": "Node unbekannt"}, 400)
+                    data = dict(data, owner_add={"key": d.get("key_full") or d["key"], "name": d.get("name") or ""})
                 c = MB.validate(data, st.get("mesh_bot"))
                 st["mesh_bot"] = c
                 write_json(SETTINGS, st)
+                if any(k in data for k in ("owner_on", "owner_add", "owner_remove", "owner_via")):
+                    o = c["owner"]
+                    APPLOG.log("INFO", "webapp", "mesh_bot_owner_set", on=o["on"], n=len(o["keys"]),
+                               names=", ".join(x["name"] or x["key"][:8] for x in o["keys"]) or None,
+                               via=" ".join(f"{k}:{'+'.join(v)}" for k, v in o["via"].items() if v != ["mesh"]) or None)
+                    return self.send_json({"ok": True, "mesh_bot": c, "blocks": MB.blocks_list()})
                 if "test" in data:
                     APPLOG.log("INFO", "webapp", "mesh_bot_test", on=bool(data["test"]),
                                until=time.strftime("%H:%M", time.localtime(c["test_until"])) if data["test"] else None)

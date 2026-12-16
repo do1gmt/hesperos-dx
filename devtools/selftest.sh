@@ -12373,5 +12373,294 @@ const $ = id => d.getElementById(id);
 JS
 fi
 
+echo "== 273 Antwortbot: geheime Befehle nur für den Besitzer, Antwort über Mesh oder Telegram (1.8.222)"
+(cd bin && timeout 60 python3 - <<'PY') && ok "Besitzer am Schlüssel erkannt, nur Direktnachricht, nie in Hilfe/Kanal; Fremde still, einmal protokolliert, dreimal gesperrt; doppelte/alte Nachricht nicht noch einmal; Uhr gestellt: 10 min Fenster, sonst Hinweis nur an dich; gleicher Schlüsselanfang gesperrt; gespeichert über Neustart; Mesh/Telegram je Befehl, Rückfall aufs Mesh; !mesh passt in 150 Byte; Flood-Advert 10 min, Testbetrieb ohne; !nolimit an/aus" || bad "geheime Befehle (Bot)"
+import json, time
+import meshbot as MB
+MB.OWNER_STATE.unlink(missing_ok=True); MB.BLOCKS.unlink(missing_ok=True)
+MB._owner_state = None; MB._blocks = None; MB._warned.clear(); MB._strikes.clear()
+K = "ab12cd34ef56" + "0" * 52                       # Besitzer (voller Schlüssel)
+X = "99887766554433221100" + "f" * 44               # Fremder
+# Einstellungen: Vorgabe, Eintragen, Grenzen, Wege
+c0 = MB.cfg({})
+assert c0["owner"] == {"on": False, "keys": [], "via": {k: ["mesh"] for k in MB.OWNER_COMMANDS}}, c0["owner"]
+o = MB.validate({"owner_on": True, "owner_add": {"key": K, "name": "Tom-Handy"}}, {})
+o = MB.validate({"owner_add": {"key": K[:12] + "1" * 52, "name": "doppelt"}}, o)          # gleicher Anfang: nicht doppelt
+assert o["owner"]["on"] and o["owner"]["keys"] == [{"key": K, "name": "Tom-Handy"}], o["owner"]
+for i in range(2):
+    o = MB.validate({"owner_add": {"key": f"{i}" * 64}}, o)
+try:
+    MB.validate({"owner_add": {"key": "7" * 64}}, o); raise SystemExit("mehr als 3")
+except ValueError:
+    pass
+o = MB.validate({"owner_remove": "0" * 12}, o); o = MB.validate({"owner_remove": "1" * 12}, o)
+assert [x["key"] for x in o["owner"]["keys"]] == [K]
+for bad in ({"mesh": []}, {"mesh": ["sms"]}, {"ping": ["mesh"]}, ["mesh"]):
+    try:
+        MB.validate({"owner_via": bad}, o); raise SystemExit(f"angenommen: {bad}")
+    except ValueError:
+        pass
+o = MB.validate({"owner_via": {"cmds": ["tg"], "tstmsg": ["tg"]}}, o)
+assert o["owner"]["via"]["cmds"] == ["tg"] and o["owner"]["via"]["mesh"] == ["mesh"]
+assert MB.cfg({"mesh_bot": json.loads(json.dumps(o))})["owner"] == o["owner"]                # bleibt beim Speichern
+# erkennen: nur mit „!“, nur am Anfang, nie in Hilfe oder öffentlicher Liste
+assert MB.parse_owner("!mesh rep") == ("mesh", "rep") and MB.parse_owner(" !MESH ") == ("mesh", "")
+assert MB.parse_owner("!smar Mesh  Room") == ("smar", "Mesh Room") and MB.parse_owner("mesh") is None
+assert MB.parse_owner("!ping") is None and MB.parse_owner("bitte !mesh") is None
+for w in MB.OWNER_COMMANDS:
+    assert MB.parse("!" + w) is None and MB.parse(w, bare=True) is None, w
+    for lang in (False, True):
+        h = MB.help_text(MB.cfg({"mesh_bot": {"commands": list(MB.COMMANDS)}}), {"grid": "AA00aa"}, lang)
+        assert ("!" + w) not in h, (w, h)
+# Ablauf
+now = time.time()
+sent, pushes, logs, adv, srv, tests = [], [], [], [], [], []
+nodes = [{"key": "r%011d" % i, "name": f"DB0R{i}", "type": "Repeater", "time": now - 60 * i, "hops": i % 3, "snr": 4.5} for i in range(9)]
+nodes += [{"key": "s%011d" % i, "name": f"WX{i}", "type": "Sensor", "time": now - 300 * i, "hops": 1, "snr": -3.0} for i in range(3)]
+nodes += [{"key": "c%011d" % i, "name": f"Chatter{i}", "type": "Companion", "time": now - 30 * i, "hops": None, "snr": None} for i in range(20)]
+nodes += [{"key": "o" * 12, "name": "EIGEN", "type": "Repeater", "time": now, "hops": 0, "snr": 9, "own": True}]
+push_ok = {"v": {"ok": True}}
+known = {"v": {K}}
+P = {"prefix_keys": lambda p: known["v"], "clock_ok": lambda: True, "heard": lambda h: nodes,
+     "push": lambda t, x: (pushes.append((t, x)), push_ok["v"])[1], "hm": lambda t: time.strftime("%H:%M", time.localtime(t)),
+     "advert_node": lambda: (adv.append(1), {"ok": True})[1], "node": lambda: {"name": "Hesperos"},
+     "rooms": lambda: [{"key": "ee" * 6, "name": "Mesh Room Ansbach", "role_id": "room_server"}],
+     "advert_server": lambda k: (srv.append(k), {"ok": True})[1], "set_test": lambda on: (tests.append(on), now + 3600 if on else 0)[1]}
+send = lambda kw: (sent.append(kw), {"ok": True})[1]
+log = lambda *a, **k: logs.append((a[2], k))
+st = {"mesh_bot": o}
+def dm(text, key=K, ts=None, kind="dm"):
+    return {"kind": kind, "text": text, "sender": "Tom" if key == K else "Fremd", "sender_key": key[:12] if kind == "dm" else None,
+            "sender_ts": int(now if ts is None else ts), "channel": 1}
+ev = lambda: [e for e, _ in logs]
+# Fremder: keine Antwort, Protokoll einmal, dreimal → gesperrt
+for i in range(3):
+    assert MB.handle(dm("!mesh", X, now + i), st, {}, P, send, log, me="H") is None
+assert not sent and ev().count("mesh_bot_denied") == 1 and "mesh_bot_blocked" in ev(), logs
+assert MB.blocked(X[:12])
+# Kanal (Name ist nur Text) und eigene Nachricht: nie
+assert MB.handle(dm("!mesh", K, kind="chan"), st, {"1": "Test"}, P, send, log) is None and not sent
+assert MB.handle(dict(dm("!mesh"), outgoing=True), st, {}, P, send, log) is None and not sent
+# Besitzer: !mesh – je Art Zahl und Namen, passt in 150 Byte, ohne eigene Geräte
+t = MB.handle(dm("!mesh", ts=now - 5), st, {}, P, send, log, limit_dm=150)
+assert t and sent[-1]["to"] == K[:12] and len(t.encode()) <= 150 and t.startswith("Rep 9: DB0R0 jetzt") and "Chat 20" in t and "EIGEN" not in t, t
+assert "Sens 3" in t and ev()[-1] == "mesh_bot_owner" and logs[-1][1]["via"] == "mesh", (t, logs[-1])
+# dieselbe Nachricht noch einmal (doppelt empfangen / mitgeschnitten und erneut gesendet): nichts
+n0 = len(sent)
+assert MB.handle(dm("!mesh", ts=now - 5), st, {}, P, send, log) is None and len(sent) == n0 and "mesh_bot_replay" in ev()
+assert MB.handle(dm("!mesh", ts=now - 60), st, {}, P, send, log) is None and len(sent) == n0           # älter als die letzte
+# Uhr des Pi gestellt, Sendezeit 1 h daneben: nicht ausgeführt, Hinweis nur an den Besitzer
+assert MB.handle(dm("!smah", ts=now + 3600), st, {}, P, send, log) is None and not adv
+assert sent[-1]["to"] == K[:12] and "60 min" in sent[-1]["text"] and "mesh_bot_owner_clock" in ev(), sent[-1]
+# Uhr des Pi nicht gestellt (ohne Internet nach dem Start): nur „neuer als die letzte“ zählt
+P2 = dict(P, clock_ok=lambda: False)
+assert MB.handle(dm("!mesh rep", ts=now + 7200), st, {}, P2, send, log)
+assert sent[-1]["text"].startswith("Rep 9: DB0R0") and "Chat" not in sent[-1]["text"], sent[-1]
+# gemerkte Zeit liegt jetzt in der Zukunft: mit gestellter Uhr wird sie vergessen, Befehle gehen wieder
+assert MB.handle(dm("!mesh", ts=now + 1), st, {}, P, send, log)
+# zweiter Node mit demselben Schlüsselanfang bekannt: keine geheimen Befehle
+known["v"] = {K, K[:12] + "e" * 52}
+n0 = len(sent)
+assert MB.handle(dm("!mesh", ts=now + 2), st, {}, P, send, log) is None and len(sent) == n0 and "mesh_bot_owner_ambiguous" in ev()
+known["v"] = {K}
+# gespeichert: nach dem Neustart des Webservers gilt die letzte Sendezeit weiter
+MB._owner_state = None
+assert json.loads(MB.OWNER_STATE.read_text())["last_ts"][K[:12]] == int(now + 1)
+assert MB.handle(dm("!mesh", ts=now + 1), st, {}, P, send, log) is None
+# !cmds nur über Telegram: ganze Liste dort, nichts übers Mesh
+n0 = len(sent)
+assert MB.handle(dm("!cmds", ts=now + 3), st, {}, P, send, log) is None and len(sent) == n0
+assert pushes[-1][0] == "Hesperos DX · !cmds" and "!smar [Name]" in pushes[-1][1] and "!nolimit" in pushes[-1][1], pushes[-1]
+assert logs[-1][1]["via"] == "tg"
+# Telegram nicht erreichbar: kurze Antwort übers Mesh
+push_ok["v"] = {"ok": False, "why": "net"}
+t = MB.handle(dm("!cmds", ts=now + 4), st, {}, P, send, log)
+assert t.startswith("Telegram nicht erreichbar – !mesh") and logs[-1][1]["via"] == "mesh", t
+# !tstmsg: über Telegram angehakt – die Testnachricht selbst ist die Antwort; geht sie nicht raus, sagt es das Mesh
+push_ok["v"] = {"ok": True}; n0, p0 = len(sent), len(pushes)
+assert MB.handle(dm("!tstmsg", ts=now + 5), st, {}, P, send, log) is None and len(sent) == n0 and len(pushes) == p0 + 1
+assert pushes[-1][0] == "Testnachricht" and "Tom" in pushes[-1][1]
+push_ok["v"] = {"ok": False, "why": "off"}
+assert MB.handle(dm("!tstmsg", ts=now + 6), st, {}, P, send, log) == "Telegram: nicht eingerichtet"
+st_m = {"mesh_bot": MB.validate({"owner_via": {"tstmsg": ["mesh"]}}, o)}
+push_ok["v"] = {"ok": True}
+assert MB.handle(dm("!tstmsg", ts=now + 7), st_m, {}, P, send, log) == "Telegram: Testnachricht gesendet ✓"
+# Flood-Advert: einmal, dann 10 min Sperre (Antwort sagt bis wann); Testbetrieb hebt sie auf
+assert MB.handle(dm("!smah", ts=now + 8), st, {}, P, send, log) == "Flood-Advert Hesperos gesendet" and adv == [1]
+t = MB.handle(dm("!smah", ts=now + 9), st, {}, P, send, log)
+assert t.startswith("Advert Hesperos schon vor 1 min – wieder ab ") and t.endswith("(oder !nolimit)") and adv == [1], t
+assert MB.handle(dm("!smar", ts=now + 10), st, {}, P, send, log) == "Flood-Advert Mesh Room Ansbach gesendet" and srv == ["ee" * 6]
+assert MB.handle(dm("!smar ansbach", ts=now + 11), st, {}, P, send, log).startswith("Advert Mesh Room Ansbach schon vor")
+assert MB.handle(dm("!smar Berlin", ts=now + 12), st, {}, P, send, log) == "Kein Room-Server „Berlin“ am USB"
+assert MB.handle(dm("!smar", ts=now + 13), st, {}, dict(P, rooms=lambda: []), send, log) == "Kein Room-Server am USB"
+st_t = {"mesh_bot": dict(o, test_until=now + 600)}
+assert MB.handle(dm("!smah", ts=now + 14), st_t, {}, P, send, log) == "Flood-Advert Hesperos gesendet" and adv == [1, 1]
+# !nolimit an/aus
+assert MB.handle(dm("!nolimit", ts=now + 15), st, {}, P, send, log).startswith("1 h ohne Grenzen bis ") and tests == [True]
+assert MB.handle(dm("!nolimit aus", ts=now + 16), st, {}, P, send, log) == "Testbetrieb aus – Grenzen gelten wieder" and tests == [True, False]
+# Englisch
+st_en = {"mesh_bot": dict(o, lang="en")}
+assert MB.handle(dm("!mesh sens", ts=now + 17), st_en, {}, P, send, log).startswith("Sens 3: WX0 now")
+# geheime Befehle aus: „!mesh“ ist dann einfach unbekannt – keine Antwort, kein Protokoll
+n0, l0 = len(sent), len(logs)
+st_off = {"mesh_bot": dict(o, owner=dict(o["owner"], on=False), enabled=True)}
+assert MB.handle(dm("!mesh", ts=now + 18), st_off, {}, P, send, log) is None and len(sent) == n0 and len(logs) == l0
+# !mesh für Telegram: eine Zeile je Node, mit Weg und SNR, je Art höchstens 15
+lg = MB.mesh_long([n for n in nodes if not n.get("own")], None, False, now)
+assert "Repeater (9)" in lg and "• DB0R1 – 1m (1 Hop, SNR +4,5)" in lg and "… und 5 weitere" in lg, lg
+assert MB.mesh_short([], 150) == "In den letzten 24 h keine Nodes gehört"
+MB.OWNER_STATE.unlink(missing_ok=True); MB.BLOCKS.unlink(missing_ok=True)
+print("ok")
+PY
+(cd bin && timeout 120 python3 - <<'PY') && ok "Webserver: zuletzt gehörte Nodes (neueste zuerst, eigene markiert, älter als 24 h weg), Schlüsselanfang, Uhr-Prüfung, Telegram nicht eingerichtet sauber; geheimer Befehl auch bei Bot aus, nur wenn eingeschaltet; Node eintragen: Schlüssel und Name vom Pi; Weg leer abgelehnt; Sperren und Zustand in der Sicherung" || bad "geheime Befehle (Webserver)"
+import json, threading, time, urllib.request
+import webapp as W, mesh as MESH, meshbot as MB
+# zuletzt gehört: jüngste Ankündigung je Node, neueste zuerst; eigene Geräte markiert; älter als 24 h nicht
+K1, K2, K3 = "a1" * 32, "b2" * 32, "c3" * 32
+now = time.time()
+for i, (k, n, t, h) in enumerate(((K1, "DB0AAA", 2, 1), (K2, "WX-Sensor", 4, 0), (K1, "DB0AAA", 2, 0), (K3, "Hesperos", 1, 0))):
+    assert MESH.store_advert({"key": k, "adv_ts": 1000 + i, "name": n, "type": t, "lat": None, "lon": None, "snr": 5.25, "rssi": -90,
+                              "hops": h, "path": []})
+db = MESH._db(); db.execute("INSERT INTO mesh_advert (time, key, adv_ts, name, type, hops, path) VALUES (?,?,?,?,?,?,?)",
+                            (MESH._iso(now - 30 * 3600), "d4" * 32, 1, "ALT", 2, 0, "")); db.commit(); db.close()
+MESH.STATUS["self"] = {"key": K3}
+hr = MESH.heard_recent(24)
+assert [x["name"] for x in hr] == ["Hesperos", "DB0AAA", "WX-Sensor"], hr
+assert hr[0]["own"] and not hr[1]["own"] and hr[1]["hops"] == 0 and hr[1]["type"] == "Repeater" and hr[2]["type"] == "Sensor", hr
+assert abs(hr[1]["time"] - now) < 60
+# Schlüsselanfang: alle bekannten vollen Schlüssel
+assert MESH.prefix_keys(K1[:12]) == {K1} and MESH.prefix_keys("00" * 6) == set() and MESH.prefix_keys("xyz") == set()
+assert isinstance(W.clock_synced(), bool)
+# Telegram nicht eingerichtet: sauber „off“, kein Postausgang
+assert W._bot_push("t", "x") == {"ok": False, "why": "off"}
+# !nolimit: wie der Knopf im Dashboard
+u = W._bot_set_test(True)
+assert u > now + 3500 and W.read_json(W.SETTINGS, {})["mesh_bot"]["test_until"] == u
+assert W._bot_set_test(False) == 0
+# Weiche im Webserver: geheimer Befehl kommt auch bei ausgeschaltetem Bot an – nur wenn die geheimen Befehle an sind
+calls = []
+MB.handle = lambda msg, st, ch, p, send, **k: calls.append((msg["text"], sorted(p)))
+class T:
+    def __init__(self, target=None, **k): self.t = target
+    def start(self): self.t()
+W.threading.Thread, real_thread = T, W.threading.Thread
+MESH.status = lambda: {"channels": {}, "servers": [{"key": "ee" * 6, "name": "Room", "role_id": "room_server"}]}
+st = W.read_json(W.SETTINGS, {})
+st["mesh_bot"] = {"enabled": False, "owner": {"on": False}}; W.write_json(W.SETTINGS, st)
+W.mesh_bot({"text": "!mesh", "kind": "dm", "sender_key": "ab" * 6})
+assert calls == []
+st["mesh_bot"]["owner"]["on"] = True; W.write_json(W.SETTINGS, st)
+W.mesh_bot({"text": "!mesh", "kind": "dm", "sender_key": "ab" * 6}); W.mesh_bot({"text": "!ping", "kind": "dm", "sender_key": "ab" * 6})
+assert len(calls) == 1 and calls[0][0] == "!mesh", calls
+for k in ("prefix_keys", "clock_ok", "push", "set_test", "heard", "hm", "advert_node", "rooms", "advert_server"):
+    assert k in calls[0][1], (k, calls[0][1])
+W.threading.Thread = real_thread
+# Dashboard: Node eintragen – Schlüssel und Name kommen vom Pi, nicht aus der Anfrage
+srv = W._Server(("127.0.0.1", 0), W.Handler); threading.Thread(target=srv.serve_forever, daemon=True).start()
+op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+def post(body):
+    r = urllib.request.Request(f"http://127.0.0.1:{srv.server_address[1]}/api/mesh/bot", data=json.dumps(body).encode(),
+                               headers={"Content-Type": "application/json"})
+    try:
+        return json.load(op.open(r, timeout=30))
+    except urllib.error.HTTPError as e:
+        return json.load(e)
+d = post({"owner_add": K1[:12]})
+o = d["mesh_bot"]["owner"]
+assert d["ok"] and o["keys"] == [{"key": K1, "name": "DB0AAA"}], d
+assert post({"owner_add": "ff" * 6}) == {"ok": False, "error": "Node unbekannt"}
+assert post({"owner_via": {"mesh": []}})["error"].startswith("Mindestens einen Weg")
+assert post({"owner_via": {"mesh": ["tg"]}})["mesh_bot"]["owner"]["via"]["mesh"] == ["tg"]
+assert W.read_json(W.SETTINGS, {})["mesh_bot"]["owner"]["keys"][0]["key"] == K1                 # in den Einstellungen (Sicherung)
+assert post({"owner_remove": K1[:12]})["mesh_bot"]["owner"]["keys"] == []
+srv.shutdown()
+import backup as BK
+assert "meshbot_blocks.json" in BK.DATA_SMALL and "meshbot_owner.json" in BK.DATA_SMALL
+print("ok")
+PY
+(cd bin && python3 -c "import json, webapp as W; json.dump({'settings': W.load_settings(), 'bandplan': {'bands': W.bandplan(), 'modes': W.MODE_LABELS}}, open('/tmp/hsp_set273.json', 'w'))")
+if command -v node >/dev/null && node -e "require('jsdom')" 2>/dev/null; then
+    timeout 90 node - "$SRC" /tmp/hsp_set273.json <<'JS' | grep -q '^ok$' && ok "jsdom: geheime Befehle an, Node suchen (nur Companions) und eintragen, Haken Mesh/Telegram je Befehl gespeichert, letzter Haken bleibt mit Hinweis, entfernen; ohne Telegram der Hinweis" || bad "Dashboard geheime Befehle"
+const { JSDOM } = require('jsdom'); process.on('unhandledRejection', () => {});
+const fs = require('fs');
+const src = process.argv[2], all = JSON.parse(fs.readFileSync(process.argv[3], 'utf8'));
+const html = fs.readFileSync(src + '/web/index.html', 'utf8').replace(/<script[^>]*src=[^>]*><\/script>/g, '');
+const dom = new JSDOM(html, { runScripts: 'outside-only', url: 'http://localhost/', pretendToBeVisual: true });
+const w = dom.window, d = w.document, posts = [];
+const via0 = { mesh: ['mesh'], tstmsg: ['mesh'], smah: ['mesh'], smar: ['mesh'], nolimit: ['mesh'], cmds: ['mesh'] };
+let bot = { enabled: false, where: 'dm', channels: [], commands: ['ping'], lang: 'auto', bare: false, cap: 20, test_until: 0,
+  owner: { on: false, keys: [], via: JSON.parse(JSON.stringify(via0)) } };
+const K = 'ab12cd34ef56' + '0'.repeat(52);
+all.settings.mesh_bot = bot; all.settings.notify = {};
+const resp = o => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(o), text: () => Promise.resolve(JSON.stringify(o)), headers: { get: () => 'application/json' } });
+w.fetch = (u, o) => { const url = String(u);
+  if (o && o.method === 'POST') { const b = JSON.parse(o.body || '{}'); posts.push([url, b]);
+    if (url === '/api/mesh/bot') {                       // wie der Pi: nur die Felder der Anfrage ändern
+      const ow = bot.owner;
+      if ('owner_on' in b) ow.on = b.owner_on;
+      if ('owner_add' in b) ow.keys.push({ key: K, name: 'Tom-Handy' });
+      if ('owner_remove' in b) ow.keys = ow.keys.filter(k => k.key.slice(0, 12) !== b.owner_remove);
+      if ('owner_via' in b) Object.assign(ow.via, b.owner_via);
+      return resp({ ok: true, mesh_bot: JSON.parse(JSON.stringify(bot)), blocks: [] }); }
+    return resp({ ok: true }); }
+  if (url.startsWith('/api/mesh/bot')) return resp({ mesh_bot: JSON.parse(JSON.stringify(bot)), blocks: [], now: Date.now() / 1000 });
+  if (url.startsWith('/api/mesh/search')) return resp({ nodes: [{ key: K.slice(0, 12), name: 'Tom-Handy', type: 'Companion' }, { key: 'ffeeddccbbaa', name: 'DB0XYZ', type: 'Repeater' }], contacts: [] });
+  if (url.startsWith('/api/settings')) return resp(all.settings);
+  if (url.startsWith('/api/bandplan')) return resp(all.bandplan);
+  if (url.startsWith('/api/mesh')) return resp({ status: { state: 'connected', channels: {} }, messages: [], nodes: [] });
+  if (url.startsWith('/api/status')) return resp({ state: 'idle', hardware: { rtlsdr: { present: true }, pmsdr: { present: false } } });
+  return resp({}); };
+w.confirm = () => true; w.scrollTo = () => {}; w.Element.prototype.scrollIntoView = () => {};
+w.matchMedia = q => ({ matches: false, addEventListener() {}, addListener() {} });
+w.localStorage.setItem('lang', 'de');
+w.eval(fs.readFileSync(src + '/web/i18n.js', 'utf8'));
+w.eval(fs.readFileSync(src + '/web/app.js', 'utf8'));
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const $ = id => d.getElementById(id);
+const change = el => el.dispatchEvent(new w.Event('change', { bubbles: true }));
+(async () => {
+  await sleep(1200);
+  const tab = d.querySelector('[data-meshtab="set"]'); if (tab) tab.click();
+  for (let i = 0; i < 40 && !d.querySelector('[data-mbv]'); i++) await sleep(100);
+  const rows = d.querySelectorAll('.bot-via-row');
+  if (rows.length !== 6) throw new Error('Zeilen ' + rows.length);
+  if (!rows[0].textContent.includes('!mesh [rep|room|sens|chat]') || !rows[0].textContent.includes('Telegram')) throw new Error('Zeile 1: ' + rows[0].textContent);
+  const box = (k, way) => d.querySelector(`[data-mbv="${k}"][data-way="${way}"]`);
+  if (!box('mesh', 'mesh').checked || box('mesh', 'tg').checked) throw new Error('Vorgabe nur Mesh');
+  if (!$('meshBotOwnerSum').textContent.includes('aus')) throw new Error('Summe ' + $('meshBotOwnerSum').textContent);
+  // Push nicht eingerichtet: Hinweis, Antworten kommen dann übers Mesh
+  if ($('meshBotViaNote').hidden || !$('meshBotViaNote').textContent.includes('nicht eingerichtet')) throw new Error('Hinweis Telegram');
+  // geheime Befehle an
+  $('meshBotOwnerOn').checked = true; change($('meshBotOwnerOn')); await sleep(200);
+  if (JSON.stringify(posts.at(-1)) !== JSON.stringify(['/api/mesh/bot', { owner_on: true }])) throw new Error('an: ' + JSON.stringify(posts.at(-1)));
+  if (!$('meshBotOwnerSum').textContent.includes('kein Node')) throw new Error('Summe ohne Node ' + $('meshBotOwnerSum').textContent);
+  // Node suchen und eintragen (nur Companions zur Wahl)
+  $('meshBotOwnerQ').value = 'Tom'; $('meshBotOwnerQ').dispatchEvent(new w.Event('input')); await sleep(600);
+  const hits = d.querySelectorAll('[data-mboa]');
+  if (hits.length !== 1 || !hits[0].textContent.includes('Tom-Handy')) throw new Error('Treffer ' + $('meshBotOwnerHits').textContent);
+  hits[0].click(); await sleep(200);
+  if (JSON.stringify(posts.at(-1)) !== JSON.stringify(['/api/mesh/bot', { owner_add: K.slice(0, 12) }])) throw new Error('eintragen: ' + JSON.stringify(posts.at(-1)));
+  if (!$('meshBotOwners').textContent.includes('Tom-Handy') || $('meshBotOwnerQ').value) throw new Error('Liste ' + $('meshBotOwners').textContent);
+  // Telegram dazu: beide Wege gespeichert
+  box('mesh', 'tg').checked = true; change(box('mesh', 'tg')); await sleep(200);
+  if (JSON.stringify(posts.at(-1)) !== JSON.stringify(['/api/mesh/bot', { owner_via: { mesh: ['mesh', 'tg'] } }])) throw new Error('Weg: ' + JSON.stringify(posts.at(-1)));
+  // nur Telegram: Mesh weg
+  box('cmds', 'tg').checked = true; change(box('cmds', 'tg')); await sleep(150);
+  box('cmds', 'mesh').checked = false; change(box('cmds', 'mesh')); await sleep(200);
+  if (JSON.stringify(posts.at(-1)) !== JSON.stringify(['/api/mesh/bot', { owner_via: { cmds: ['tg'] } }])) throw new Error('nur tg: ' + JSON.stringify(posts.at(-1)));
+  // letzten Haken weg: nicht gespeichert, Haken bleibt, Hinweis
+  const n0 = posts.length;
+  box('cmds', 'tg').checked = false; change(box('cmds', 'tg')); await sleep(200);
+  if (posts.length !== n0 || !box('cmds', 'tg').checked) throw new Error('mindestens einer: ' + JSON.stringify(posts.slice(n0)));
+  if (!$('meshBotNote').textContent.includes('Mindestens ein Weg')) throw new Error('Hinweis ' + $('meshBotNote').textContent);
+  // entfernen
+  d.querySelector('[data-mbor]').click(); await sleep(200);
+  if (JSON.stringify(posts.at(-1)) !== JSON.stringify(['/api/mesh/bot', { owner_remove: K.slice(0, 12) }])) throw new Error('entfernen: ' + JSON.stringify(posts.at(-1)));
+  if (d.querySelector('[data-mbor]')) throw new Error('noch da');
+  console.log('ok'); process.exit(0);
+})().catch(e => { console.log('FEHLER ' + e.message); process.exit(1); });
+JS
+fi
+
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi
