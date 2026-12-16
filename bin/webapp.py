@@ -3015,6 +3015,38 @@ def watch_follow(freq_hz=None, mode=None, kind=None, gain=None, keep_gain=False)
     return new
 
 
+def watch_keep(st, data):
+    """Live von Hand neu gestartet (Favorit, „Hören“, anderes Gerät), während die Dauerwache an ist (1.8.221): die neue
+    Sitzung wird die Dauerwache und nimmt sie mit (Frequenz, Betriebsart, Gerät, Verstärkung). Vorher lief die neue
+    Sitzung ohne „weiterlaufen“, ihre Antwort meldete „keine Wache“ – das Dashboard nahm den Haken weg und schickte die
+    Wache nicht neu, auf dem Pi blieb sie auf der alten Frequenz und kam dort zurück, sobald der Browser zu war („bei
+    Favoriten verschwindet die Dauerwache“). Suchlauf und Kanalliste bleiben außen vor."""
+    w = _watch_cfg()
+    if not w or not isinstance(st, dict):
+        return st
+    scan = bool(data.get("seek") or data.get("preset"))
+    with _live_lock:
+        cur = _live if (_live and _live.running) else None
+        if cur and not scan:
+            cur.keep_alive = True
+            cur.watch_until = float(w.get("until") or 0)
+    if cur and not scan:
+        new = dict(w, freq_hz=int(cur.active_hz or cur.freq_hz), mode=cur.mode, device=cur.device,
+                   kind=_live_dec_kind[0], gain=getattr(cur, "gain", None))
+        if new != w:
+            live_state()["watch"] = new
+            _live_state["dirty"] = True
+            _live_state_write()                                  # gleich: von Hand gewählt, nicht beim Durchstimmen
+            _watch_follow["noticed"] = (new["freq_hz"], new["mode"], new.get("kind"))
+            try:
+                _watch_notice(new)
+            except Exception:
+                pass
+            APPLOG.log("INFO", "live", "watch_moved", freq_hz=new["freq_hz"], mode=new["mode"], kind=new.get("kind"))
+    w = _watch_cfg() or w
+    return dict(st, watch={"on": True, "until": float(w.get("until") or 0)})
+
+
 def _held():
     """Nach Stromausfall angehalten (bin/powerhold.py)? Entscheidet beim ersten Fragen nach dem Systemstart mit."""
     try:
@@ -3326,7 +3358,8 @@ def live_status(since=0, sid=None):
                 if agc.get(k) != _live._agc_gain:
                     agc[k] = _live._agc_gain
                     live_state_update({"agc": agc})
-            return dict(st, active=True)
+            w = _watch_cfg()                                 # 1.8.221: ob Dauerwache, sagt ihre Einstellung, nicht die Sitzung
+            return dict(st, active=True, watch={"on": True, "until": float(w.get("until") or 0)} if w else None)
     if _watch.get("resume") or (_watch_cfg() and _watch.get("why")):
         # angehalten für einen Überflug oder den Scan zu Beginn eines Zeitplans – geht danach von selbst weiter
         return {"active": False, "running": False, "text": "aus", "level_db": -120, "listeners": 0,
@@ -5778,7 +5811,7 @@ class Handler(BaseHTTPRequestHandler):
                 APPLOG.log("INFO", "notify", "test_mail_sent", to=raw.get("mail_to"))
                 return self.send_json({"ok": True})
             if path == "/api/live/start":
-                return self.send_json({"ok": True, "live": live_start(data)})
+                return self.send_json({"ok": True, "live": watch_keep(live_start(data), data)})
             if path == "/api/antennas":
                 import antennas as AN
                 d = AN.set_profiles(data.get("profiles"))

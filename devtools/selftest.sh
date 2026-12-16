@@ -11610,7 +11610,7 @@ class Fake:
     running = True; device = "pmsdr"
     def status(self, since=0, sid=None): return {"since": since, "sid": sid}
 W._live = Fake()
-assert W.live_status(7, "abc") == {"since": 7, "sid": "abc", "active": True}
+assert W.live_status(7, "abc") == {"since": 7, "sid": "abc", "active": True, "watch": None}   # Wache seit 1.8.221 aus der Einstellung
 s.dec.stop(); W._live = None
 import json
 json.dump({'settings': W.load_settings(), 'bandplan': {'bands': W.bandplan(), 'modes': W.MODE_LABELS}}, open('/tmp/hsp_set265.json', 'w'))
@@ -12252,6 +12252,126 @@ js = open(sys.argv[1] + "/web/app.js", encoding="utf-8").read(); i18n = open(sys
 assert "'wifi_psk_stored': 'WLAN-Passwort gespeichert'" in js and "way: 'Weg'" in js
 assert f'"{N.PSK_WAY_FILE}":' in i18n and f'"{N.PSK_WAY_NMCLI}":' in i18n
 PY
+
+echo "== 272 Dauerwache: hier mithören ohne Neustart, Favorit nimmt die Wache mit; Unterreiter kleben auf Tablet und PC (1.8.221)"
+(cd bin && timeout 60 python3 - "$SRC" <<'PY') && ok "Live von Hand neu gestartet: neue Sitzung wird die Dauerwache (Frequenz, Betriebsart, Ende), sofort gespeichert, Zustand meldet die Wache; Suchlauf und ohne Wache unverändert; Tablet/PC: Haupt- und Unterreiter kleben untereinander, Höhen bei jeder Änderung neu" || bad "Dauerwache übernehmen / Leisten"
+import sys, time
+SRC = sys.argv[1] if len(sys.argv) > 1 else ".."
+sys.argv[1:] = []
+import webapp as W
+logs = []
+W.APPLOG.log = lambda *a, **k: logs.append((a, k))
+W.scan_running = lambda: False
+W.check_not_restricted = lambda f: None
+class Dec:
+    kind = None
+    def set_kind(self, k): self.kind = k
+class Fake:
+    def __init__(self, cfg, device, freq, mode, sq, scan):
+        self.dec = Dec(); self.running = False; self.freq_hz = self.active_hz = freq; self.mode = mode; self.scan = scan
+        self.device = device; self._agc_gain = 0; self.keep_alive = False; self.watch_until = 0; self.gain = None
+    def start(self): self.running = True
+    def stop(self): self.running = False
+    def status(self, *a): return {"text": "Empfang", "running": self.running, "freq_hz": self.freq_hz, "mode": self.mode,
+                                  "watch": {"on": True} if self.keep_alive else None}
+W.LIVE.LiveSession = Fake
+until = time.time() + 7200
+W.live_state()["watch"] = {"on": True, "freq_hz": 14_230_000, "mode": "usb", "device": "rtlsdr", "until": until, "kind": "sstv",
+                           "gain": None, "since": time.time()}
+W._live = Fake(None, "rtlsdr", 14_230_000, "usb", 0, None); W._live.running = True; W._live.keep_alive = True
+W._live_dec_kind[0] = "sstv"
+# Favorit (Live von Hand neu gestartet): neue Sitzung wird die Dauerwache, die Wache zieht mit
+data = {"freq_hz": 7_171_000, "mode": "usb", "device": "rtlsdr"}
+st = W.watch_keep(W.live_start(data), data)
+assert W._live.freq_hz == 7_171_000 and W._live.keep_alive and W._live.watch_until == until, vars(W._live)
+w = W._watch_cfg()
+assert (w["freq_hz"], w["mode"], w["kind"], w["until"]) == (7_171_000, "usb", "sstv", until), w
+assert st.get("watch") and st["watch"]["on"] and st["watch"]["until"] == until, st
+assert [k for a, k in logs if a[2] == "watch_moved"][-1]["freq_hz"] == 7_171_000
+disk = __import__("json").loads(W.LIVE_STATE.read_text(encoding="utf-8"))["watch"]
+assert disk["freq_hz"] == 7_171_000, disk                                    # sofort gespeichert
+ls = W.live_status()
+assert ls["active"] and ls["watch"] and ls["watch"]["until"] == until, ls     # Zustand sagt „Dauerwache an“
+# Suchlauf aus der Dauerwache: keine Wache auf dem Suchlauf, Einstellung bleibt
+data = {"freq_hz": 7_171_000, "mode": "usb", "device": "rtlsdr", "seek": "up"}
+st = W.watch_keep(W.live_start(data), data)
+assert not W._live.keep_alive and W._watch_cfg()["freq_hz"] == 7_171_000 and st["watch"]["on"]
+# ohne Dauerwache: nichts dazu
+W.live_state()["watch"] = {"on": False}
+data = {"freq_hz": 3_730_000, "mode": "lsb", "device": "rtlsdr"}
+st = W.watch_keep(W.live_start(data), data)
+assert not W._live.keep_alive and not st.get("watch") and not W.live_status().get("watch")
+W._live = None
+src = open(SRC + "/bin/webapp.py", encoding="utf-8").read()
+assert '"live": watch_keep(live_start(data), data)' in src
+js = open(SRC + "/web/app.js", encoding="utf-8").read(); css = open(SRC + "/web/style.css", encoding="utf-8").read()
+assert "if ($('liveWatch').checked && !(d.live && d.live.watch)) liveWatchSend(true);" in js
+# Tablet/PC: Haupt- und Unterreiter kleben untereinander, Höhen werden bei jeder Änderung neu gemessen
+m = css[css.rindex("@media (min-width: 641px) {"):]
+assert ".tabs-main { top: var(--topbar-h, 48px); }" in m and "position: sticky; top: calc(var(--topbar-h, 48px) + var(--tabsmain-h, 44px))" in m
+assert "new ResizeObserver(() => setTopbarH())" in js and "r.setProperty('--tabsmain-h'" in js
+PY
+(cd bin && python3 -c "import json, webapp as W; json.dump({'settings': W.load_settings(), 'bandplan': {'bands': W.bandplan(), 'modes': W.MODE_LABELS}}, open('/tmp/hsp_set272.json', 'w'))")
+if command -v node >/dev/null && node -e "require('jsdom')" 2>/dev/null; then
+    timeout 90 node - "$SRC" /tmp/hsp_set272.json <<'JS' | grep -q '^ok$' && ok "jsdom: Dauerwache läuft schon → „Hier mithören“ (Karte und Banner) verbindet nur den Ton, Lautstärke von 0 auf 50 %, Live und Wache bleiben unberührt; Favorit wählen → Haken bleibt, Wache auf der neuen Frequenz" || bad "Mithören / Favorit mit Dauerwache"
+const { JSDOM } = require('jsdom'); process.on('unhandledRejection', () => {});
+const fs = require('fs');
+const src = process.argv[2], all = JSON.parse(fs.readFileSync(process.argv[3], 'utf8'));
+const html = fs.readFileSync(src + '/web/index.html', 'utf8').replace(/<script[^>]*src=[^>]*><\/script>/g, '');
+const dom = new JSDOM(html, { runScripts: 'outside-only', url: 'http://localhost/', pretendToBeVisual: true });
+const w = dom.window, d = w.document, posts = [], gets = [];
+let watch = { on: true, freq_hz: 14230000, mode: 'usb', device: 'rtlsdr' }, freq = 14230000;
+const resp = o => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(o), text: () => Promise.resolve(JSON.stringify(o)), headers: { get: () => 'application/json' } });
+w.fetch = (u, o) => { const url = String(u); gets.push(url);
+  if (o && o.method === 'POST') { const b = JSON.parse(o.body || '{}'); posts.push([url, b]);
+    if (url === '/api/live/start') { freq = b.freq_hz; if (watch) watch = Object.assign({}, watch, { freq_hz: freq });   // wie der Pi seit 1.8.221
+      return resp({ ok: true, live: Object.assign({ active: true, freq_hz: freq, mode: b.mode, device: 'rtlsdr' }, watch ? { watch: { on: true, until: 0 } } : {}) }); }
+    if (url === '/api/live/watch') { watch = b.on ? { on: true, freq_hz: freq, mode: 'usb', device: 'rtlsdr' } : null; return resp({ ok: true }); }
+    return resp({ ok: true }); }
+  if (url.startsWith('/api/live/audio'))                      // Tonstrom: bleibt offen (es wird gespielt)
+    return Promise.resolve({ ok: true, status: 200, headers: { get: () => '24000' }, body: { getReader: () => ({ read: () => new Promise(() => {}), cancel: () => Promise.resolve() }) } });
+  if (url.startsWith('/api/settings')) return resp(all.settings);
+  if (url.startsWith('/api/bandplan')) return resp(all.bandplan);
+  if (url.startsWith('/api/live/status')) return resp({ active: true, freq_hz: freq, active_hz: freq, mode: 'usb', device: 'rtlsdr', text: 'Empfang', watch });
+  if (url.startsWith('/api/live/favorites')) return resp({ favorites: [{ name: 'SSTV 40m', freq_hz: 7171000, mode: 'usb' }, { name: '20m', freq_hz: 14230000, mode: 'usb' }] });
+  if (url.startsWith('/api/status')) return resp({ state: 'idle', live_active: true, live_watch: watch, hardware: { rtlsdr: { present: true }, pmsdr: { present: false } } });
+  return resp({}); };
+class FakeCtx { constructor() { this.state = 'suspended'; this.currentTime = 0; } resume() { this.state = 'running'; return Promise.resolve(); }
+  createGain() { return { gain: { value: 1 }, connect() {} }; } get destination() { return {}; } createBuffer() { return { getChannelData: () => new Float32Array(1), duration: 0 }; } createBufferSource() { return { connect() {}, start() {} }; } }
+w.AudioContext = FakeCtx; w.confirm = () => true;
+w.scrollTo = () => {}; w.Element.prototype.scrollIntoView = () => {};
+w.matchMedia = q => ({ matches: false, addEventListener() {}, addListener() {} });
+w.localStorage.setItem('lang', 'de'); w.localStorage.setItem('liveVol', '0');
+w.eval(fs.readFileSync(src + '/web/i18n.js', 'utf8'));
+w.eval(fs.readFileSync(src + '/web/app.js', 'utf8'));
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const $ = id => d.getElementById(id);
+(async () => {
+  // Dauerwache läuft schon, der Browser kommt dazu: „Hier mithören“ statt nur „Stopp“, auch im Banner
+  for (let i = 0; i < 40 && $('liveListen').hidden; i++) await sleep(100);
+  if ($('liveListen').hidden || !$('liveStart').hidden || $('liveStop').hidden) throw new Error('Knöpfe ' + [$('liveListen').hidden, $('liveStart').hidden, $('liveStop').hidden]);
+  for (let i = 0; i < 40 && $('liveBannerListen').hidden; i++) await sleep(100);
+  if ($('liveBannerListen').hidden) throw new Error('Banner ohne Mithören');
+  if ($('liveWatch').checked !== true) throw new Error('Haken Dauerwache fehlt');
+  const n0 = posts.length;
+  $('liveListen').click(); await sleep(400);
+  if (!gets.some(u => u.startsWith('/api/live/audio'))) throw new Error('Ton nicht verbunden');
+  if (posts.slice(n0).some(p => ['/api/live/start', '/api/live/stop', '/api/live/watch'].includes(p[0]))) throw new Error('Live angefasst ' + JSON.stringify(posts.slice(n0)));
+  if (!$('liveListen').hidden || !$('liveBannerListen').hidden) throw new Error('Knopf bleibt sichtbar');
+  if ($('liveVol').value !== '50') throw new Error('Lautstärke ' + $('liveVol').value);
+  // Favorit wählen: Dauerwache bleibt (Start, dann die Wache auf die neue Frequenz)
+  const sel = $('liveFav'); const opt = [...sel.options].find(o => o.textContent.includes('SSTV 40m'));
+  if (!opt) throw new Error('Favorit fehlt');
+  sel.value = opt.value; sel.dispatchEvent(new w.Event('change')); await sleep(500);
+  const st = posts.findIndex(p => p[0] === '/api/live/start' && p[1].freq_hz === 7171000);
+  if (st < 0) throw new Error('Favorit: ' + JSON.stringify(posts.slice(n0)));
+  if (posts.slice(st).some(p => p[0] === '/api/live/watch')) throw new Error('Wache doppelt geschickt');   // zieht der Pi selbst mit
+  if (!$('liveWatch').checked) throw new Error('Haken Dauerwache nach Favorit weg');                  // war der Fehler
+  if (!watch || watch.freq_hz !== 7171000) throw new Error('Dauerwache weg ' + JSON.stringify(watch));
+  console.log('ok'); process.exit(0);
+})().catch(e => { console.log('FEHLER ' + e.message); process.exit(1); });
+JS
+fi
 
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

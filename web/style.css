@@ -1453,3 +1453,14 @@ p.node-telem { background: none; border-left-color: var(--line); padding: .2rem 
 @media (pointer: coarse) {
   input[type="range"] { min-height: 36px; }
 }
+
+/* 1.8.221: Tablet und PC – die Hauptreiter kleben unter dem echten Kopf (vorher fest 48 px, der Kopf ist 51 px oder mit
+   Hinweis- und Dauerwache-Anzeige höher), die Unterreiter kleben darunter (vorher rutschten sie beim Scrollen nach
+   etwa 40 px halb unter die Hauptreiter – Foto vom iPad). Am Handy bleibt alles wie in 1.8.208. */
+@media (min-width: 641px) {
+  .tabs-main { top: var(--topbar-h, 48px); }
+  .subtabs { position: sticky; top: calc(var(--topbar-h, 48px) + var(--tabsmain-h, 44px)); z-index: 24;
+             padding-bottom: .5rem; background: var(--bg); }
+  .subtabs[hidden] { display: none; }
+  .view .panel { scroll-margin-top: calc(var(--topbar-h, 48px) + var(--tabsmain-h, 44px) + var(--subbar-h, 0px) + .6rem); }
+}

@@ -47,7 +47,7 @@ window.addEventListener('load', function () { setTimeout(function () { try { ses
 
 <main class="views">
 <div class="live-banner hold-banner" id="holdBanner" hidden role="alert"><span class="dot"></span><span id="holdBannerText">Nach einem Stromausfall angehalten</span><button type="button" class="btn btn-small" id="holdRelease">Weiterlaufen lassen</button></div>
-<div class="live-banner" id="liveBanner" hidden role="status"><span class="dot"></span><span id="liveBannerText"></span><button type="button" class="btn btn-small" id="liveBannerGo">Zu Live</button><button type="button" class="btn btn-small btn-danger" id="liveBannerStop">Live beenden</button></div>
+<div class="live-banner" id="liveBanner" hidden role="status"><span class="dot"></span><span id="liveBannerText"></span><button type="button" class="btn btn-small" id="liveBannerListen" hidden title="Den Ton hier im Browser hören – die Dauerwache läuft weiter">🔊 Mithören</button><button type="button" class="btn btn-small" id="liveBannerGo">Zu Live</button><button type="button" class="btn btn-small btn-danger" id="liveBannerStop">Live beenden</button></div>
 
 <section class="view" data-view="overview">
   <div class="ov-head"><h2 class="ov-title">Übersicht</h2><span class="ov-age" id="ovAge" hidden></span></div>
@@ -693,6 +693,7 @@ window.addEventListener('load', function () { setTimeout(function () { try { ses
     <div class="row">
       <button class="btn btn-primary" id="liveStart">Hören</button>
       <button class="btn" id="liveStop" hidden>Stopp</button>
+      <button class="btn btn-primary" id="liveListen" hidden title="Live läuft schon (z. B. als Dauerwache) – den Ton hier im Browser hören, ohne Live neu zu starten">🔊 Hier mithören</button>
       <button class="btn" id="liveSeekDown" title="Suchlauf abwärts ab der eingestellten Frequenz">◀◀ Suchlauf</button>
       <button class="btn" id="liveSeekUp" title="Suchlauf aufwärts ab der eingestellten Frequenz">Suchlauf ▶▶</button>
       <button class="btn btn-seekstop" id="liveSeekStop" hidden title="Suchlauf beenden und auf der aktuellen Frequenz weiterhören">■ Suchlauf anhalten</button>

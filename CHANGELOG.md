@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.8.221 – 2026-12-16
+
+- Listen in without restarting: when Live already runs (continuous watch, another device), the dashboard only offered
+  "Stop" – the only way to sound was Stop + Listen, which ended the continuous watch. Now *🔊 Listen here* (Live card)
+  and *🔊 Listen* (yellow banner) connect just the audio; Live and the watch keep running. Browsers only play sound
+  after a tap, so it cannot start by itself. If the volume is at 0 %, the tap sets it to 50 %.
+- Choosing a favourite keeps the continuous watch: a Live start by hand (favourite, Listen, other receiver) while the
+  watch is on now makes the new session the watch and moves it along (frequency, mode, receiver, gain; saved at once,
+  notice renamed, `watch_moved`). Before, the new session ran without "keep running", its answer said "no watch", the
+  dashboard took the tick away, and on the Pi the watch stayed on the old frequency and came back there once the
+  browser was closed. Live status now reports the watch from its setting, not from the session. A seek or channel
+  list is left out.
+- Tablet and PC: the sub-tabs (Scan, Live, Satellites …) stay below the main tabs while scrolling; before, they slid
+  half under the main tabs after about 40 px (photo from the iPad) – only phones had this fixed (1.8.208). The main
+  tabs now stick where the header really ends (before a fixed 48 px, the header is 51 px or more), and the heights are
+  measured again whenever a bar changes (e.g. the header becomes two lines), not only on resize. Cards jumped to do not
+  land under the bars.
+- Self-test 272.
+
 ## 1.8.220 – 2026-12-16
 
 - Fallback Wi-Fi: the log now says how the password was stored – "Wi-Fi password stored · straight into the file

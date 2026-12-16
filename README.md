@@ -206,6 +206,9 @@ shortwave.
   dashboard go out compressed (1.12 MB → 0.34 MB) and the browser keeps them, asking only whether they changed (after
   an update it gets the new ones at once): measured at 4 Mbit/s, as on the road, opening took 2.6 s every time, now
   1.1 s the first time and 0.4 s after that.
+- **Bars stay in place:** on phones the sub-tabs hide while scrolling down and come back when swiping up (1.8.208); on
+  tablets and PCs the main tabs and sub-tabs stay below the header (1.8.221) – before, the sub-tabs slid half under
+  the main tabs.
 - **Cards can be moved** with the grip ⠿ (drag with mouse or finger, or tap it and use ↑/↓). On a phone the *Scan*
   page shows its two columns as one list – the order there is kept separately (`scan-flat`).
 - **Full or half width** (PC, from 960 px): ⤢ next to the fold arrow makes a card span the whole width – the cards
@@ -421,7 +424,9 @@ Since 1.8.216 it leaves a Live you just started by hand alone (before, it could 
 looked in the second while Live restarted). Since 1.8.219 it follows you: tuning, another mode, decoder or gain
 while it is on moves the continuous watch along (saved and noted once nothing has changed for 10 s, log
 `watch_moved`); before, it kept the values from switching it on and went back there after a pass, an update or a
-restart of the stick. A seek or channel list does not move it.
+restart of the stick. A seek or channel list does not move it. Since 1.8.221 choosing a favourite (or any Live start
+by hand) keeps the watch and moves it too, and a browser that comes along while it runs gets *🔊 Listen here* /
+*🔊 Listen* (banner) to hear it without stopping anything.
 A scan started with *Scan now* while a pass is running or about to begin waits and starts by itself afterwards (the
 scan box says "Waiting: pass SakhaCube running – the scan starts afterwards by itself"; *Stop* drops only the waiting
 request, never the pass; after an hour of waiting it expires). If Live is running, the scan box says that Live has

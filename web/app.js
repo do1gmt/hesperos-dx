@@ -1041,10 +1041,12 @@
   function liveBanner(s, busy) {
     const lw = s.live_watch, lp = s.live_paused, on = !!(s.live_active || lw || lp);
     $('liveBanner').hidden = !on || busy;
-    if (!on || busy) { $('scanNow').title = ''; return; }
+    if (!on || busy) { $('scanNow').title = ''; live.srvActive = false; liveListenUI(); return; }
     const what = lw ? `${EN ? 'Continuous watch' : 'Dauerwache'} ${(lw.freq_hz / 1e6).toFixed(4)} MHz ${String(lw.mode || '').toUpperCase()}${lw.until ? (EN ? ' until ' : ' bis ') + tfmt(lw.until, { date: false }) : ''}${lw.paused_for ? (EN ? ' (paused: ' : ' (pausiert: ') + whyText(lw.paused_for) + ')' : ''}` : lp ? `${EN ? 'Live' : 'Live'} ${(lp.freq_hz / 1e6).toFixed(4)} MHz ${String(lp.mode || '').toUpperCase()} ${EN ? '(paused: ' : '(pausiert: '}${whyText(lp.why)}${EN ? ', continues afterwards)' : ', geht danach weiter)'}` : (EN ? 'Live reception running' : 'Live-Empfang läuft');
     $('liveBannerText').textContent = lp && !lw && !s.live_active ? what : EN ? `${what} – scans pause until Live is stopped. Satellite passes and the start of a schedule interrupt briefly.` : `${what} – Scans ruhen, bis Live beendet ist. Satellitenüberflüge und der Beginn eines Zeitplans unterbrechen kurz.`;
     $('liveBannerGo').hidden = curView === 'live';
+    live.srvActive = !!(s.live_active || lw) && !lp;           // auf dem Pi läuft etwas zum Mithören (1.8.221)
+    liveListenUI();
     $('scanNow').title = 'Live-Empfang läuft – erst Live beenden';
     if (s.scan_interval_minutes !== 0) $('nextRun').textContent = 'nach Live-Empfang';
   }
@@ -1730,6 +1732,27 @@
     if (on && st.watch && st.watch.until && !$('liveWatchUntil').parentElement.contains(document.activeElement)) {
       $('liveWatchUntil').value = tfmt(st.watch.until, { date: false, label: false });     // in der eingestellten Zeit
     }
+    liveListenUI();
+  }
+  // „Hier mithören“ (1.8.221): lief Live schon (Dauerwache, anderes Gerät), zeigte das Dashboard nur „Stopp“ – zum Ton
+  // kam man nur über Stopp + Hören, und das beendete die Dauerwache. Ein Tipp verbindet jetzt nur den Ton; Browser
+  // spielen Ton erst nach einem Tipp ab, darum geht es nicht von allein.
+  function liveListening() {
+    const el = $('liveAudio');
+    return !!(live.playing || live.connecting) || (!el.hidden && !!el.getAttribute('src') && !el.paused);
+  }
+  function liveListenUI() {
+    const show = !!(live.active || live.srvActive) && !liveListening();
+    $('liveListen').hidden = !(show && live.active);
+    $('liveBannerListen').hidden = !show;
+  }
+  async function liveListen() {
+    liveEnsureCtx();                                           // synchron im Tipp, sonst bleibt der Browser stumm
+    if (Number($('liveVol').value) === 0) {                    // stand auf 0 %: wer „mithören“ tippt, will etwas hören
+      $('liveVol').value = 50; $('liveVol').dispatchEvent(new Event('input'));
+      toast(EN ? 'Volume was at 0 % – now 50 %' : 'Lautstärke stand auf 0 % – jetzt 50 %');
+    }
+    await liveAudio();
   }
   function liveEnsureCtx() {
     // muss synchron im Klick passieren, sonst bleibt der Browser stumm
@@ -1746,7 +1769,8 @@
       const d = await post('/api/live/start', body);
       liveSetUI(Object.assign({ active: true }, d.live));
       if (d.live && d.live.retuned) { liveRetuned(d.live.retuned); body = Object.assign({}, body, { freq_hz: d.live.retuned.to }); }
-      if ($('liveWatch').checked) liveWatchSend(true);
+      // Dauerwache: zieht der Pi seit 1.8.221 selbst mit (Antwort mit „watch“) – nur einschalten, wenn sie noch aus war
+      if ($('liveWatch').checked && !(d.live && d.live.watch)) liveWatchSend(true);
       if (!body.preset && !body.seek) liveRemember(body.freq_hz, body.mode);
       await liveAudio();
     } catch (e) {
@@ -1759,6 +1783,10 @@
     }
   }
   async function liveAudio() {
+    live.connecting = true; liveListenUI();
+    try { await liveAudioConnect(); } finally { live.connecting = false; liveListenUI(); }
+  }
+  async function liveAudioConnect() {
     const el = $('liveAudio');
     if ($('liveFallback').checked) {
       el.hidden = false; el.src = '/api/live/stream.wav?t=' + Date.now();
@@ -1774,11 +1802,12 @@
     const r = await fetch('/api/live/audio', { cache: 'no-store' });
     if (!r.ok) { $('liveText').textContent = 'Audio-Strom nicht verfügbar (' + r.status + ')'; return; }
     live.rate = Number(r.headers.get('X-Audio-Rate') || 24000);
-    live.reader = r.body.getReader(); live.nextT = 0;
+    const rd = live.reader = r.body.getReader(); live.nextT = 0;
+    live.playing = true;
     let carry = new Uint8Array(0);
     (async () => {
       while (true) {
-        const { value, done } = await live.reader.read();
+        const { value, done } = await rd.read();
         if (done) break;
         let buf = new Uint8Array(carry.length + value.length); buf.set(carry); buf.set(value, carry.length);
         const n = Math.floor(buf.length / 2);
@@ -1796,17 +1825,21 @@
         if (live.nextT > now + live.lead + 0.5) continue;       // zu weit voraus (Uhren laufen auseinander): Stück auslassen
         src.start(live.nextT); live.nextT += ab.duration;
       }
-    })().catch(() => { });
+    })().catch(() => { }).finally(() => { if (live.reader === rd) { live.playing = false; liveListenUI(); } });
   }
   async function liveStop() {
     live.resumeAudio = false;
     try { await post('/api/live/stop'); } catch (e) { }
     if (live.reader) { try { await live.reader.cancel(); } catch (e) { } live.reader = null; }
+    live.playing = false;
     const el = $('liveAudio'); el.pause(); el.removeAttribute('src'); el.hidden = true;
     liveSetUI({ active: false });
   }
   $('liveStart').addEventListener('click', () => liveStart({ freq_hz: lf(), mode: $('liveMode').value, squelch_db: Number($('liveSquelch').value), gain: $('liveGain').value }));
   $('liveStop').addEventListener('click', liveStop);
+  $('liveListen').addEventListener('click', liveListen);
+  $('liveBannerListen').addEventListener('click', liveListen);
+  ['playing', 'pause', 'ended', 'error', 'emptied'].forEach(ev => $('liveAudio').addEventListener(ev, liveListenUI));
   // ausstehendes Nachstimmen (Feld verlassen) verwerfen – es würde den Suchlauf sofort wieder beenden
   const liveSeek = dir => (clearTimeout(tuneTimer), liveStart({ seek: dir, freq_hz: lf(), mode: $('liveMode').value, step_hz: Number($('liveStep').value), squelch_db: Number($('liveSquelch').value), gain: $('liveGain').value }));
   $('liveSeekUp').addEventListener('click', () => liveSeek('up'));
@@ -2243,8 +2276,19 @@
       if (cur) bar.scrollTo({ left: cur.offsetLeft - bar.clientWidth / 2 + cur.clientWidth / 2, behavior: 'smooth' });
     }, 120);
   }, { passive: true });
-  const setTopbarH = () => document.documentElement.style.setProperty('--topbar-h', (document.querySelector('.topbar')?.offsetHeight || 56) + 'px');
+  // Höhen der Leisten (1.8.221: auch Hauptreiter und Unterreiter, für Tablet und PC) – neu gemessen, sobald sich eine
+  // Leiste ändert (z. B. erscheint die Dauerwache-Anzeige und der Kopf wird zweizeilig), nicht nur bei neuer Fenstergröße
+  const setTopbarH = () => {
+    const H = sel => { const e = document.querySelector(sel); return e && !e.hidden ? e.offsetHeight : 0; }, r = document.documentElement.style;
+    r.setProperty('--topbar-h', (H('.topbar') || 56) + 'px');
+    r.setProperty('--tabsmain-h', H('.tabs-main') + 'px');
+    r.setProperty('--subbar-h', H('#subTabs') + 'px');
+  };
   setTopbarH(); window.addEventListener('resize', setTopbarH);
+  if (window.ResizeObserver) {
+    const ro = new ResizeObserver(() => setTopbarH());
+    ['.topbar', '.tabs-main', '#subTabs'].forEach(sel => { const e = document.querySelector(sel); if (e) ro.observe(e); });
+  }
   // Handy (1.8.208): Unterreiter kleben unter der Kopfleiste und blenden sich beim Runterscrollen aus, beim Hochwischen
   // (und ganz oben) wieder ein. Erst nach 24 px in einer Richtung, damit sie beim schnellen Wischen nicht zappeln.
   const subBar = $('subTabs'), phoneQ = matchMedia('(max-width: 640px)');
