@@ -622,7 +622,11 @@ def handle(msg, settings, channels, providers, send, log=None, limit_dm=150, lim
 # die letzte angenommene (gespeichert), und bei gestellter Uhr des Pi höchstens 10 min von ihr abweichen.
 # Fremde bekommen keine Antwort (wie bei einem unbekannten Befehl); das Protokoll vermerkt den Versuch, dreimal in
 # 10 min führt zu den Sperrstufen des Bots. Nicht in der Hilfe; !cmds zeigt die Liste nur dem Besitzer.
-OWNER_COMMANDS = ("mesh", "tstmsg", "smah", "smar", "nolimit", "cmds")
+OWNER_COMMANDS = ("mesh", "tstmsg", "smah", "smar", "nolimit", "cmds",
+                  "net", "sys", "log", "hinw", "logtg", "diag", "scan", "live", "wache", "stop", "pause", "reboot", "ja")   # 1.8.226
+CONFIRM_S = 60                                # Rückfrage: „!ja“ binnen 60 s
+DIAG_GAP_S = 600                              # Diagnosepaket höchstens alle 10 min
+_pending = {}                                 # Schlüsselanfang → {"cmd", "args", "until"} (Rückfrage offen)
 OWNER_VIA = ("mesh", "tg")                    # Antwort übers Mesh und/oder über Telegram (Push), je Befehl, mindestens eins
 OWNER_MAX = 3
 OWNER_SKEW_S = 600                            # Sendezeit höchstens 10 min neben der Uhr des Pi (nur bei gestellter Uhr)
@@ -644,6 +648,20 @@ OWNER_HELP = {
     "smar": ("!smar [Name]", "Flood-Advert des Room-Servers am USB", "flood advert of the room server on USB"),
     "nolimit": ("!nolimit [aus]", "1 h ohne Grenzen (Testbetrieb) an oder aus", "1 h without limits (test mode) on or off"),
     "cmds": ("!cmds", "diese Liste", "this list"),
+    "net": ("!net", "Internet, Telegram, WLAN (normal oder Ausweich, ohne Namen)", "internet, Telegram, Wi-Fi (normal or fallback, no names)"),
+    "sys": ("!sys", "Temperatur, Last, freier Speicher, Spannung, letzte Sicherung", "temperature, load, free storage, voltage, last backup"),
+    "log": ("!log", "Fehler und Warnungen der letzten 24 h, die letzte Meldung", "errors and warnings of the last 24 h, the last entry"),
+    "hinw": ("!hinw", "offene Hinweise", "open notices"),
+    "logtg": ("!logtg", "Protokoll der letzten 24 h an Telegram", "log of the last 24 h to Telegram"),
+    "diag": ("!diag", "Diagnosepaket an Telegram (höchstens alle 10 min)", "diagnostic package to Telegram (at most every 10 min)"),
+    "scan": ("!scan", "Scan jetzt – läuft Live/Dauerwache: Rückfrage, die Wache macht danach weiter", "scan now – Live/continuous watch running: asks first, the watch carries on afterwards"),
+    "live": ("!live <MHz> [Betriebsart] [bis HH:MM|2h] · !live fav <Nr|Name>", "Live als Dauerwache, Betriebsart sonst aus dem Bandplan",
+             "Live as continuous watch, mode else from the band plan"),
+    "wache": ("!wache <MHz> [Betriebsart] [bis HH:MM|2h]", "wie !live", "like !live"),
+    "stop": ("!stop", "Live/Dauerwache beenden (Rückfrage)", "stop Live/continuous watch (asks first)"),
+    "pause": ("!pause <3h|90m> · !pause aus", "Scans im Takt aussetzen (Rückfrage)", "pause the scans (asks first)"),
+    "reboot": ("!reboot", "Pi neu starten (Rückfrage), danach „wieder da“", "restart the Pi (asks first), then “back again”"),
+    "ja": ("!ja", "Rückfrage bestätigen (binnen 60 s)", "confirm a question (within 60 s)"),
 }
 
 
@@ -911,7 +929,62 @@ def _advert(target, p, c, now, en):
     return T(f"Flood-Advert {name} gesendet", f"Flood advert {name} sent"), True
 
 
-def owner_answer(cmd, args, msg, c, p, en=False, now=None, limit=150):
+def parse_dur(t):
+    """„3h“, „90m“, „90min“, „1,5h“, „45“ (Minuten) → Sekunden oder None."""
+    m = re.fullmatch(r"(\d+(?:[.,]\d+)?)\s*(h|std|m|min)?", str(t or "").strip().lower())
+    if not m:
+        return None
+    v = float(m.group(1).replace(",", "."))
+    return int(v * 3600) if m.group(2) in ("h", "std") else int(v * 60)
+
+
+LIVE_MODES = {"nfm": "nfm", "fm": "nfm", "wfm": "wfm", "am": "am", "usb": "usb", "lsb": "lsb"}
+
+
+def parse_live(args):
+    """„145,5 nfm bis 18:00“ · „7165 usb 2h“ · „fav 3“ · „fav Relais“ → {"freq_hz", "mode", "until": ("at", "18:00")|("for", s),
+    "fav"} oder {"error"}. Ganze Zahlen ab 1800 sind kHz (wie im Dashboard)."""
+    toks = str(args or "").split()
+    if not toks:
+        return {"error": "Frequenz fehlt"}
+    out = {"until": None, "mode": None}
+    if toks[0].lower() == "fav":
+        if len(toks) < 2:
+            return {"error": "Favorit fehlt (Nummer oder Name)"}
+        out["fav"] = " ".join(toks[1:])
+        return out
+    f = toks.pop(0).replace(",", ".")
+    try:
+        v = float(f)
+    except ValueError:
+        return {"error": f"„{f}“ ist keine Frequenz"}
+    hz = v * 1000 if (v >= 1800 and v == int(v)) else v * 1e6
+    if not 100_000 <= hz <= 1_766_000_000:
+        return {"error": "Frequenz außerhalb 0,1–1766 MHz"}
+    out["freq_hz"] = int(round(hz))
+    while toks:
+        t = toks.pop(0).lower()
+        if t in LIVE_MODES:
+            out["mode"] = LIVE_MODES[t]
+        elif t == "bis" and toks:
+            out["until"] = ("at", toks.pop(0))
+        elif re.fullmatch(r"\d{1,2}:\d{2}", t):
+            out["until"] = ("at", t)
+        elif parse_dur(t):
+            out["until"] = ("for", parse_dur(t))
+        else:
+            return {"error": f"„{t}“ verstehe ich nicht"}
+    if out["until"] and out["until"][0] == "at" and not re.fullmatch(r"\d{1,2}:\d{2}", out["until"][1]):
+        return {"error": "Ende als HH:MM oder 2h"}
+    return out
+
+
+def _mhz_t(hz, en):
+    t = f"{hz / 1e6:.4f}"
+    return t if en else t.replace(".", ",")
+
+
+def owner_answer(cmd, args, msg, c, p, en=False, now=None, limit=150, confirmed=False, key=""):
     """Antwort auf einen geheimen Befehl: {"short": fürs Mesh, "long": für Telegram (None = Telegram gibt es hier
     schon als Handlung, z. B. die Testnachricht), "tg_failed": Telegram ging nicht raus, "ok"}."""
     T = (lambda de, e: e) if en else (lambda de, e: de)
@@ -938,6 +1011,128 @@ def owner_answer(cmd, args, msg, c, p, en=False, now=None, limit=150):
     if cmd in ("smah", "smar"):
         text, ok = _advert("node" if cmd == "smah" else ("room", args), p, c, now, en)
         return {"short": text, "long": text, "ok": ok}
+    hm = p.get("hm") or _hm
+    ask = lambda text: {"short": text + T(" – !ja binnen 60 s", " – !ja within 60 s"), "long": None, "ok": True, "pending": True}
+    if cmd == "net":
+        r = p["net"]() or {}
+        wifi = {"wifi": T("WLAN", "Wi-Fi"), "fallback": T("Ausweich-WLAN", "fallback Wi-Fi"), "cable": T("Kabel", "cable"),
+                "none": T("kein Netz", "no network")}.get(r.get("link"), "?")
+        parts = [T("Internet ok", "internet ok") if r.get("internet") else T("KEIN Internet", "NO internet")]
+        if r.get("telegram") is not None:
+            parts.append("Telegram ok" if r["telegram"] else T("Telegram nicht erreichbar", "Telegram not reachable"))
+        parts.append(wifi + (f" {r['dbm']} dBm" if r.get("dbm") is not None and r.get("link") in ("wifi", "fallback") else ""))
+        if r.get("blips"):
+            parts.append(T(f"{r['blips']} Aussetzer heute", f"{r['blips']} dropouts today"))
+        text = " · ".join(parts)
+        return {"short": text, "long": text, "ok": True}
+    if cmd == "sys":
+        r = p["sys"]() or {}
+        num = (lambda v: f"{v:g}") if en else (lambda v: f"{v:g}".replace(".", ","))
+        parts = []
+        if r.get("temp_c") is not None:
+            parts.append(f"Pi {round(r['temp_c'])}°C")
+        if r.get("load"):
+            parts.append(T("Last ", "load ") + num(round(r["load"], 2)))
+        if r.get("free_gb") is not None:
+            parts.append(T("frei ", "free ") + num(round(r["free_gb"], 1)) + " GB")
+        if r.get("undervoltage") is not None:
+            parts.append(T("UNTERSPANNUNG", "UNDERVOLTAGE") if r["undervoltage"] else T("Spannung ok", "voltage ok"))
+        b = r.get("backup") or {}
+        if b.get("error"):
+            parts.append(T("Sicherung FEHLER", "backup ERROR"))
+        elif b.get("last"):
+            parts.append(T("Sicherung ", "backup ") + hm(b["last"]))
+        if r.get("uptime_h") is not None:
+            parts.append(T("läuft ", "up ") + (f"{round(r['uptime_h'] / 24)} d" if r["uptime_h"] >= 48 else f"{round(r['uptime_h'])} h"))
+        text = " · ".join(parts) or "?"
+        return {"short": text, "long": text, "ok": True}
+    if cmd == "log":
+        r = p["log"]() or {}
+        last = r.get("last")
+        text = (T(f"24 h: {r.get('error', 0)} Fehler, {r.get('warn', 0)} Warnungen", f"24 h: {r.get('error', 0)} errors, {r.get('warn', 0)} warnings")
+                + (f" · {T('zuletzt', 'last')} {hm(last['t'])} {last['level']} {last['event']}" if last else ""))
+        long = text + ("\n\n" + "\n".join(f"{hm(x['t'])} {x['level']} {x['component']} {x['event']}" for x in r.get("recent") or []) if r.get("recent") else "")
+        return {"short": text, "long": long, "ok": True}
+    if cmd == "hinw":
+        ns = p["notices"]() or []
+        if not ns:
+            text = T("Keine offenen Hinweise", "No open notices")
+            return {"short": text, "long": text, "ok": True}
+        text = T(f"{len(ns)} Hinweis{'e' if len(ns) > 1 else ''}: ", f"{len(ns)} notice{'s' if len(ns) > 1 else ''}: ") + " · ".join(x["title"] for x in ns)
+        long = "\n".join(f"• {x['title']}" + (f"\n  {x['detail']}" if x.get("detail") else "") for x in ns)
+        return {"short": text, "long": long, "ok": True}
+    if cmd == "logtg":
+        r = p["logtg"]() or {}
+        text = (T(f"Protokoll (24 h, {r.get('n', 0)} Einträge) an Telegram geschickt", f"Log (24 h, {r.get('n', 0)} entries) sent to Telegram")
+                if r.get("ok") else T("Protokoll: ", "Log: ") + (r.get("error") or T("ging nicht raus", "did not go out")))
+        return {"short": text, "long": None, "ok": bool(r.get("ok"))}
+    if cmd == "diag":
+        st = _load_owner_state()
+        last = float(st["lock"].get("diag") or 0)
+        if now - last < DIAG_GAP_S and float(c.get("test_until") or 0) <= now:
+            text = T(f"Diagnosepaket schon vor {int((now - last) // 60) or 1} min – wieder ab {hm(last + DIAG_GAP_S)}",
+                     f"Diagnostic package already {int((now - last) // 60) or 1} min ago – again from {hm(last + DIAG_GAP_S)}")
+            return {"short": text, "long": None, "ok": False}
+        r = p["diag"]() or {}
+        if r.get("ok"):
+            st["lock"]["diag"] = now
+            _save_owner_state()
+        mb = (f"{r.get('mb', 0):g}" if en else f"{r.get('mb', 0):g}".replace(".", ","))
+        text = (T(f"Diagnosepaket ({mb} MB) an Telegram geschickt", f"Diagnostic package ({mb} MB) sent to Telegram") if r.get("ok")
+                else T("Diagnosepaket: ", "Diagnostic package: ") + (r.get("error") or T("ging nicht raus", "did not go out")))
+        return {"short": text, "long": None, "ok": bool(r.get("ok"))}
+    if cmd == "scan":
+        r = p["scan"](confirmed) or {}
+        if r.get("live") and not confirmed:
+            return ask(T(f"!scan: {r['live']} pausiert für den Scan, danach geht es weiter", f"!scan: {r['live']} pauses for the scan, carries on afterwards"))
+        text = (T("Scan läuft schon", "Scan already running") if r.get("already") else
+                T("Scan angefordert", "Scan requested") + (T(" – Live pausiert und läuft danach weiter", " – Live pauses and carries on afterwards") if r.get("yield") else "")
+                if r.get("ok") else T("Scan: ", "Scan: ") + (r.get("error") or T("ging nicht", "failed")))
+        return {"short": text, "long": text, "ok": bool(r.get("ok"))}
+    if cmd in ("live", "wache"):
+        q = parse_live(args)
+        if q.get("error"):
+            text = f"!{cmd}: " + q["error"]
+            return {"short": text, "long": None, "ok": False}
+        r = p["live"](q) or {}
+        if not r.get("ok"):
+            text = f"!{cmd}: " + (r.get("error") or T("ging nicht", "failed"))
+            return {"short": text, "long": None, "ok": False}
+        text = (T("Dauerwache ", "Continuous watch ") + f"{_mhz_t(r['freq_hz'], en)} MHz {str(r.get('mode') or '').upper()}"
+                + (T(" bis ", " until ") + hm(r["until"]) if r.get("until") else "") + (f" · {r['name']}" if r.get("name") else "")
+                + (T(" – zum Hören im Dashboard „Mithören“", " – to listen: “Listen” in the dashboard")))
+        return {"short": text, "long": text, "ok": True}
+    if cmd == "stop":
+        r = p["live_state"]() or {}
+        if not r.get("active"):
+            text = T("Live läuft nicht", "Live is not running")
+            return {"short": text, "long": None, "ok": True}
+        if not confirmed:
+            return ask(T(f"!stop: {r['what']} beenden?", f"!stop: end {r['what']}?"))
+        p["stop"]()
+        text = T(f"{r['what']} beendet – Scans laufen wieder nach Plan", f"{r['what']} ended – scans run to plan again")
+        return {"short": text, "long": text, "ok": True}
+    if cmd == "pause":
+        a0 = args.lower().split(" ")[0] if args else ""
+        if a0 in ("aus", "off", "ende", "end", "0"):
+            p["pause"](0)
+            text = T("Scans laufen wieder nach Plan", "Scans run to plan again")
+            return {"short": text, "long": text, "ok": True}
+        sec = parse_dur(a0)
+        if not sec or not 60 <= sec <= 7 * 86400:
+            text = T("!pause: Dauer wie 3h oder 90m (höchstens 7 Tage) – oder !pause aus", "!pause: duration like 3h or 90m (at most 7 days) – or !pause aus")
+            return {"short": text, "long": None, "ok": False}
+        if not confirmed:
+            return ask(T(f"!pause: Scans bis {hm(now + sec)} aussetzen?", f"!pause: pause scans until {hm(now + sec)}?"))
+        until = p["pause"](sec)
+        text = T(f"Scans ausgesetzt bis {hm(until)} (Überflüge und Live laufen)", f"Scans paused until {hm(until)} (passes and Live go on)")
+        return {"short": text, "long": text, "ok": True}
+    if cmd == "reboot":
+        if not confirmed:
+            return ask(T("!reboot: Pi neu starten?", "!reboot: restart the Pi?"))
+        p["reboot"](key)
+        text = T("Pi startet neu – ich melde mich, wenn er wieder da ist", "Pi restarting – I report back when it is up again")
+        return {"short": text, "long": text, "ok": True}
     if cmd == "nolimit":
         off = args.lower() in ("aus", "off", "0", "ende", "end", "stop")
         until = p["set_test"](not off)
@@ -997,12 +1192,27 @@ def owner_handle(own, msg, c, settings, p, send, log=None, limit_dm=150, now=Non
         return None
     st["last_ts"][k12] = ts
     _save_owner_state()
+    confirmed = False
+    if cmd == "ja":                                       # Rückfrage bestätigen (1.8.226)
+        pend = _pending.pop(k12, None)
+        if not pend or now > pend["until"]:
+            send({"to": sender, "text": fit(T("Nichts zu bestätigen (Rückfragen gelten 60 s)", "Nothing to confirm (questions last 60 s)"), limit_dm)})
+            if log:
+                log("INFO", "mesh", "mesh_bot_owner", cmd="ja", sender=name, via="mesh", ok=False)
+            return None
+        cmd, args, confirmed = pend["cmd"], pend["args"], True
     try:
-        res = owner_answer(cmd, args, msg, c, p, en, now, limit_dm)
+        res = owner_answer(cmd, args, msg, c, p, en, now, limit_dm, confirmed=confirmed, key=k12)
     except Exception as e:
         if log:
             log("WARN", "mesh", "mesh_bot_failed", cmd=cmd, error=f"{type(e).__name__}: {e}")
         res = {"short": T(f"!{cmd}: Fehler", f"!{cmd}: error"), "long": None, "ok": False}
+    if res.get("pending"):                                # Rückfrage: merken, nur übers Mesh fragen
+        _pending[k12] = {"cmd": cmd, "args": args, "until": now + CONFIRM_S}
+        r = send({"to": sender, "text": fit(res["short"], limit_dm)}) or {}
+        if log:
+            log("INFO", "mesh", "mesh_bot_owner", cmd=cmd, sender=name, via="mesh", ok=True, ask=True)
+        return fit(res["short"], limit_dm) if r.get("ok") else None
     via = c["owner"]["via"].get(cmd) or ["mesh"]
     used, short = [], res.get("short") or ""
     tg_bad = bool(res.get("tg_failed")) and "tg" in via

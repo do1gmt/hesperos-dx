@@ -726,6 +726,35 @@ window.addEventListener('load', function () { setTimeout(function () { try { ses
     <div class="eibi-now data-now" id="liveData" hidden></div>
     <div class="eibi-now" id="liveEibi" hidden></div>
     <div class="hint" id="liveSsbHint" hidden>SSB: Sprache unter 10 MHz meist <b>LSB</b>, darüber <b>USB</b> – FT8 und andere Digitalbetriebsarten immer USB. Klingt es wie „Gequake“, ist meist das Seitenband falsch.</div>
+    <details class="fav-manage trx-box" id="trxBox"><summary>📻 SSTV senden (Funkgerät) <small class="muted" id="trxSum"></small></summary>
+      <div id="trxReady" class="hint warn-text" hidden></div>
+      <div class="trx-send">
+        <div class="trx-img"><img id="trxImg" alt="" hidden><span class="muted" id="trxNoImg">noch kein Bild</span></div>
+        <div class="trx-ctl">
+          <label class="field"><span>Bild (PNG/JPEG)</span><input type="file" id="trxFile" accept="image/png,image/jpeg"></label>
+          <label class="field"><span>SSTV-Betriebsart</span><select id="trxMode"></select></label>
+          <div class="trx-rig muted" id="trxRig" aria-live="polite"></div>
+          <div class="row"><button type="button" class="btn" id="trxCheck">CAT prüfen</button>
+            <button type="button" class="btn btn-primary" id="trxSend">▶ Senden</button>
+            <button type="button" class="btn btn-danger" id="trxStop" hidden>■ STOPP</button></div>
+          <div class="trx-prog" id="trxProg" hidden><i id="trxBar"></i></div>
+        </div>
+      </div>
+      <details class="trx-setup" id="trxSetup"><summary>Einrichten</summary>
+        <label class="check check-long"><input type="checkbox" id="trxOn"> <span>Funkgerät eingerichtet – Senden erlauben (nur mit Dashboard-Passwort, nur aus dem Heimnetz)</span></label>
+        <div class="mesh-set-row">
+          <label class="field"><span>Funkgerät</span><select id="trxModel"></select></label>
+          <label class="field"><span>CAT-Anschluss</span><select id="trxPort"></select></label>
+          <label class="field"><span>Geschwindigkeit</span><select id="trxBaud"></select></label>
+          <label class="field"><span>Soundkarte (Ton zum Funkgerät)</span><select id="trxAudio"></select></label>
+          <label class="field"><span>Leistung beim Senden (W)</span><input type="number" id="trxMaxW" min="5" max="100" step="5"></label>
+          <label class="field"><span>Betriebsart beim Senden</span><select id="trxTxMode"><option value="keep">wie am Funkgerät eingestellt</option><option value="ssb">LSB unter 10 MHz, sonst USB</option><option value="data">DATA (PKT-LSB/USB)</option></select></label>
+        </div>
+        <div class="check-list" id="trxBands"></div>
+        <p class="hint">Sendebänder: nur die Bänder deiner Zeugnisklasse ankreuzen (AFuV Anlage 1) – außerhalb wird nie gesendet. Gesendet wird auf der Frequenz, auf der das Funkgerät steht. Jede Sendung trägt dein Rufzeichen auch digital (FSK-ID). Die Sendung läuft in einem eigenen Prozess: STOPP, eine harte Höchstdauer (Bilddauer + 8 s) und ein Absturz des Webservers lassen die Sendetaste in jedem Fall los; beim Start des Webservers wird sie sicherheitshalber losgelassen. Als letzte Notbremse den Zeitbegrenzer (TOT) im Funkgerät einschalten. SSTV ist Dauerstrich für die ganze Bilddauer – lieber mit halber Leistung. Nur senden, wenn du an der Station bist: mit Klasse E ist Remote-Betrieb nicht erlaubt, ein unbesetzter Automatikbetrieb braucht ein eigenes Rufzeichen. Erst mit Dummy Load ausprobieren. Notfall auf dem Pi: python3 bin/trx.py off</p>
+      </details>
+      <div class="save-note" id="trxNote" aria-live="polite"></div>
+    </details>
     <details class="fav-manage" id="liveFavManage"><summary>Favoriten verwalten <small class="muted" id="liveFavCount"></small></summary>
       <div id="liveFavList"></div>
       <p class="hint">Name ändern: ins Feld tippen. Reihenfolge mit ↑. Gespeichert wird auf dem Pi – gilt für jeden Browser, ist in jeder Sicherung dabei.</p>

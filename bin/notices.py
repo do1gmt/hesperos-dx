@@ -174,6 +174,11 @@ def is_active(nid):
 import re as _re
 
 EN_EXACT = {
+    # 1.8.226
+    "Per MeshCore-Befehl !pause. Überflüge, Live und die Dauerwache laufen weiter.":
+        "By MeshCore command !pause. Passes, Live and the continuous watch go on.",
+    "Früher weiter: !pause aus – oder diese Datei löschen: data/scan_pause.json":
+        "Resume earlier: !pause aus – or delete this file: data/scan_pause.json",
     # 1.8.224
     "Meist steht ein eigener Sender zu nah. Die Verzerrung entsteht schon im Wandler – Software kann sie nicht mehr entfernen. Ein so starkes Signal kann den Eingang des Sticks beschädigen.":
         "Usually an own transmitter is too close. The distortion arises in the converter already – software cannot remove it any more. A signal this strong can damage the stick's input.",
@@ -412,6 +417,7 @@ EN_RX = [
     (r"^Kommt das öfter vor: Diagnose herunterladen \(System → Dienste\) und mitschicken\.$",
      "If this happens often: download the diagnostics (System → Services) and send them along."),
     (r"^Notfall-Seite wurde neu gestartet$", "Rescue page was restarted"),
+    (r"^Scans ausgesetzt bis (.+)$", lambda m: f"Scans paused until {m.group(1)}"),
     (r"^Eingang des Sticks massiv übersteuert \((\d+) % am Anschlag, ([\d.]+) MHz\)$",
      lambda m: f"Stick input heavily overloaded ({m.group(1)} % at the limit, {m.group(2)} MHz)"),
     (r"^Dauerwache ([\d.]+) MHz (\S+)( bis (.+))?$", lambda m: f"Continuous watch {m.group(1)} MHz {m.group(2)}" + (f" until {m.group(4)}" if m.group(4) else "")),

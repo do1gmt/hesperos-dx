@@ -1925,6 +1925,357 @@ def mesh_node_info(key, st=None):
     return d
 
 
+def scan_now():
+    """„Scan jetzt“ (Dashboard und Antwortbot, als Funktion seit 1.8.226): {"ok", "already_running"?, "fallback"?} oder
+    {"ok": False, "live": True, "error"} wenn Live läuft."""
+    if live_status().get("active"):
+        return {"ok": False, "live": True, "error": "Live-Empfang läuft – erst stoppen"}
+    st = load_status()
+    stale = False
+    if st.get("state") == "queued":
+        try:
+            stale = (datetime.now(timezone.utc) - datetime.fromisoformat(st.get("updated_at"))).total_seconds() > 120
+        except Exception:
+            stale = True
+    if st.get("scan_running") or (st.get("state") == "queued" and not stale):
+        return {"ok": True, "already_running": True}
+    save_status({"state": "queued", "phase": "queued", "progress": 0,
+                 "message": "Scan wurde angefordert", "run_id": None,
+                 "started_at": None, "updated_at": now_iso()})
+    hb = __import__("rundir").path("scheduler.heartbeat")
+    if hb.exists() and (time.time() - hb.stat().st_mtime) < 60:
+        TRIGGER.touch()
+        return {"ok": True}
+    # Scheduler tot -> Scan direkt starten, damit der Knopf immer funktioniert
+    APPLOG.log("WARN", "webapp", "scheduler_dead_fallback", note="run_cycle.sh direkt gestartet")
+    __import__("logcap").cap(BASE / "log" / "scan-cycle.log")             # ab 5 MB alte Fassung (1.8.204)
+    with open(BASE / "log" / "scan-cycle.log", "a", encoding="utf-8") as out:
+        subprocess.Popen([str(BASE / "bin" / "run_cycle.sh")],                 # nimmt seine Sperren selbst
+                         stdout=out, stderr=subprocess.STDOUT, start_new_session=True)
+    return {"ok": True, "fallback": True}
+
+
+SCAN_PAUSE = BASE / "data" / "scan_pause.json"
+BOT_REBOOT = BASE / "data" / "meshbot_reboot.json"
+
+
+def scan_pause(sec):
+    """Scans im Takt aussetzen (!pause, 1.8.226): sec > 0 bis jetzt + sec, 0 = wieder nach Plan. Der Zeitplaner liest
+    data/scan_pause.json; Überflüge und Live laufen weiter. Hinweis im Dashboard, solange es gilt."""
+    import notices as NT
+    import timefmt as TF
+    if sec <= 0:
+        SCAN_PAUSE.unlink(missing_ok=True)
+        NT.clear("scan_pause", "wieder nach Plan")
+        APPLOG.log("INFO", "webapp", "scan_pause", until=None, via="mesh")
+        return 0
+    until = time.time() + sec
+    write_json(SCAN_PAUSE, {"until": until, "by": "mesh"})
+    NT.raise_("scan_pause", "info", "scan", f"Scans ausgesetzt bis {TF.hm(until)}",
+              "Per MeshCore-Befehl !pause. Überflüge, Live und die Dauerwache laufen weiter.",
+              fix="Früher weiter: !pause aus – oder diese Datei löschen: data/scan_pause.json", notify=False)
+    APPLOG.log("INFO", "webapp", "scan_pause", until=time.strftime("%Y-%m-%d %H:%M", time.gmtime(until)) + " UTC", via="mesh")
+    return until
+
+
+def _bot_scan(confirmed):
+    """!scan: läuft Live/Dauerwache, erst fragen; bestätigt hält Live an (wie beim Zeitplan) und läuft nach dem Scan
+    auf derselben Frequenz weiter."""
+    ls = live_status()
+    if not ls.get("active"):
+        r = scan_now()
+        return {"ok": r.get("ok"), "already": r.get("already_running"), "error": r.get("error")}
+    what = (("Dauerwache " if ls.get("watch") else "Live ") + f"{(ls.get('freq_hz') or 0) / 1e6:.4f} MHz").replace(".", ",")
+    if not confirmed:
+        return {"live": what}
+    write_json(LIVE_YIELD, {"why": "scan", "t": time.time()})
+
+    def go():
+        for _ in range(60):                                  # bis die Dauerwache den Stick freigibt (watch_tick)
+            if not (_live and _live.running):
+                break
+            time.sleep(1)
+        r = scan_now()
+        y = read_json(LIVE_YIELD, {}) or {}
+        if y.get("why") == "scan":
+            write_json(LIVE_YIELD, dict(y, started=bool(r.get("ok")), started_t=time.time()))
+        APPLOG.log("INFO", "webapp", "scan_requested", via="mesh", ok=bool(r.get("ok")))
+    threading.Thread(target=go, daemon=True, name="botscan").start()
+    return {"ok": True, "yield": True}
+
+
+def _bot_live(q):
+    """!live / !wache: Live als Dauerwache starten (Gerät nach Frequenz, Betriebsart sonst aus dem Bandplan, Ende)."""
+    st = read_json(SETTINGS, {})
+    name = None
+    if q.get("fav"):
+        favs = st.get("live_favorites") or []
+        f = q["fav"].strip()
+        hit = favs[int(f) - 1] if f.isdigit() and 0 < int(f) <= len(favs) else next(
+            (x for x in favs if f.lower() in str(x.get("name") or "").lower()), None)
+        if not hit:
+            return {"ok": False, "error": f"Favorit „{f}“ nicht gefunden ({len(favs)} gespeichert)"}
+        freq, mode, name = int(hit["freq_hz"]), hit.get("mode"), hit.get("name")
+    else:
+        freq, mode = int(q["freq_hz"]), q.get("mode")
+    dev, seg = "rtlsdr", None
+    try:
+        import devices as DV
+        pm = bool(DV.detect_hardware()["pmsdr"]["present"])
+    except Exception:
+        pm = False
+    for b in bandplan():
+        if not b["start_hz"] <= freq <= b["stop_hz"]:
+            continue
+        if b.get("device") == "pmsdr" and pm and freq < 30_000_000:
+            dev = "pmsdr"                                     # Kurzwelle: PMSDR, wenn sie dran ist (wie im Dashboard)
+        for sg in b.get("segments") or []:
+            if any(lo <= freq <= hi for lo, hi in (sg.get("ranges") or [])):
+                seg = sg
+                break
+    if not mode:                                              # wie „Treffer live hören“ im Dashboard
+        sm, side = str((seg or {}).get("mode") or ""), (seg or {}).get("sideband")
+        mode = ("am" if sm == "am" else "wfm" if sm == "wfm" else side.lower() if side else
+                "nfm" if sm in ("fm", "relais", "dv", "aprs", "pocsag", "data", "sat") or freq >= 30_000_000 else
+                "lsb" if freq < 10_000_000 else "usb")
+    until = 0.0
+    if q.get("until"):
+        kind, v = q["until"]
+        if kind == "for":
+            until = time.time() + v
+        else:
+            hh, mm = (int(x) for x in v.split(":"))
+            lt = time.localtime() if __import__("timefmt").mode() != "utc" else time.gmtime()
+            import calendar
+            base = (time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday, hh, mm, 0, 0, 0, -1)) if __import__("timefmt").mode() != "utc"
+                    else calendar.timegm((lt.tm_year, lt.tm_mon, lt.tm_mday, hh, mm, 0, 0, 0, 0)))
+            until = base if base > time.time() + 60 else base + 86400
+    try:
+        with _scan_guard_bot():
+            live_start({"freq_hz": freq, "mode": mode, "device": dev})
+        watch_set(True, until)
+    except (ValueError, RuntimeError) as e:
+        return {"ok": False, "error": str(e)[:100]}
+    APPLOG.log("INFO", "webapp", "live_by_bot", freq_hz=freq, mode=mode, device=dev, until=until or None)
+    return {"ok": True, "freq_hz": freq, "mode": mode, "until": until or None, "name": name}
+
+
+class _scan_guard_bot:
+    """Läuft gerade ein Scan, startet Live nicht dazwischen (wie im Dashboard)."""
+    def __enter__(self):
+        if scan_running():
+            raise ValueError("Gerade läuft ein Scan – bitte warten (!stop beendet Live, nicht den Scan)")
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+def _bot_live_state():
+    ls = live_status()
+    if not ls.get("active"):
+        return {"active": False}
+    what = ("Dauerwache " if ls.get("watch") else "Live ") + f"{(ls.get('freq_hz') or 0) / 1e6:.4f} MHz".replace(".", ",")
+    return {"active": True, "what": what}
+
+
+def _bot_stop():
+    if _watch_cfg():
+        watch_set(False)
+    live_stop()
+    APPLOG.log("INFO", "webapp", "live_stopped_by_bot")
+
+
+def _bot_reboot(key12):
+    """!reboot: Absender merken (nach dem Start meldet sich der Pi bei ihm), dann neu starten."""
+    import services as SV
+    write_json(BOT_REBOOT, {"to": key12, "t": time.time()})
+    APPLOG.log("WARN", "webapp", "reboot_requested", via="mesh")
+
+    def later():
+        time.sleep(8)                                         # erst die Antwort übers Mesh rausgehen lassen
+        SV.reboot()
+    threading.Thread(target=later, daemon=True, name="botreboot").start()
+
+
+def bot_reboot_notice():
+    """Nach einem Neustart per !reboot: sobald der Companion verbunden ist, „wieder da“ an den Absender (einmal)."""
+    if not BOT_REBOOT.exists():
+        return
+
+    def run():
+        d = read_json(BOT_REBOOT, {}) or {}
+        BOT_REBOOT.unlink(missing_ok=True)
+        if not d.get("to") or time.time() - float(d.get("t") or 0) > 3600:
+            return
+        for _ in range(120):                                  # bis zu 10 min auf den Companion warten
+            if (MESH.status() or {}).get("state") == "connected":
+                break
+            time.sleep(5)
+        else:
+            return
+        time.sleep(5)
+        mins = max(1, round((time.time() - float(d["t"])) / 60))
+        r = MESH.command("send", timeout=20, to=d["to"], text=f"Hesperos wieder da (Neustart vor {mins} min)")
+        APPLOG.log("INFO" if (r or {}).get("ok") else "WARN", "mesh", "mesh_bot_back", ok=bool((r or {}).get("ok")))
+    threading.Thread(target=run, daemon=True, name="botback").start()
+
+
+def _bot_net():
+    import health as HL
+    import netheal as NH
+    out = {"internet": HL.internet_ok(2.0), "telegram": None, "link": "none", "dbm": None, "blips": None}
+    raw = read_json(SETTINGS, {}).get("notify") or {}
+    if raw.get("push") == "telegram":
+        import socket
+        try:
+            with socket.create_connection(("api.telegram.org", 443), timeout=3):
+                out["telegram"] = True
+        except OSError:
+            out["telegram"] = False
+    try:
+        ns = NH.status()
+        if ns.get("cable"):
+            out["link"] = "cable"
+        elif ns.get("connected"):
+            act = next((n for n in NH.networks() if n.get("active")), None)
+            out["link"] = "fallback" if act and act.get("fallback") else "wifi"
+            out["dbm"] = ns.get("dbm")
+        out["blips"] = (ns.get("blips") or {}).get("n")
+    except Exception:
+        pass
+    return out
+
+
+def _bot_sys():
+    import backup as BK
+    s = HK.system_status()
+    th = s.get("throttled") or {}
+    return {"temp_c": s.get("cpu_temp_c"), "load": (s.get("load") or [None])[0], "free_gb": (s.get("disk") or {}).get("free_gb"),
+            "undervoltage": th.get("undervoltage") if th else None, "uptime_h": s.get("uptime_h"),
+            "backup": {"last": (BK.auto_state() or {}).get("last"), "error": (BK.auto_state() or {}).get("error")}}
+
+
+def _bot_log():
+    from applog import read
+    since = datetime.fromtimestamp(time.time() - 86400, timezone.utc).isoformat(timespec="seconds")
+    recs = [x for x in read(limit=20000, level="WARN", since=since) if x.get("level") in ("WARN", "ERROR")]
+
+    def t(x):
+        try:
+            return datetime.fromisoformat(x["ts"]).timestamp()
+        except Exception:
+            return 0.0
+    recent = [{"t": t(x), "level": x["level"], "component": x.get("component"), "event": x.get("event")} for x in recs[:10]]
+    return {"warn": sum(1 for x in recs if x["level"] == "WARN"), "error": sum(1 for x in recs if x["level"] == "ERROR"),
+            "last": recent[0] if recent else None, "recent": recent}
+
+
+def _bot_notices():
+    import notices as NT
+    return [{"title": x.get("title"), "detail": x.get("detail")} for x in NT.listing().get("items") or [] if x.get("active")]
+
+
+def _bot_logtg():
+    raw = read_json(SETTINGS, {}).get("notify") or {}
+    if not NOTIFY.push_on(raw):
+        return {"ok": False, "error": "Telegram nicht eingerichtet"}
+    try:
+        txt = NOTIFY.log_text(["ERROR", "WARN"], 24)
+        NOTIFY.send_document(f"Protokoll {time.strftime('%d.%m.%Y %H:%M')}", f"hesperosdx-log-{time.strftime('%Y%m%d-%H%M')}.txt",
+                             txt, dict(raw, enabled=False))       # nur Telegram, keine Mail
+        return {"ok": True, "n": max(0, txt.count("\n") - 2)}
+    except Exception as e:
+        return {"ok": False, "error": ("nicht erreichbar (kein Internet?)" if NOTIFY._network_error(e) else type(e).__name__)}
+
+
+def _bot_diag():
+    raw = read_json(SETTINGS, {}).get("notify") or {}
+    if raw.get("push") != "telegram":
+        return {"ok": False, "error": "Telegram nicht eingerichtet"}
+    try:
+        import diag
+        pth, name = diag.prepared()
+        size = pth.stat().st_size
+        if size > 45 * 1024 * 1024:
+            return {"ok": False, "error": f"zu groß für Telegram ({round(size / 1048576)} MB)"}
+        NOTIFY.send_document("Diagnosepaket", name, pth.read_bytes(), dict(raw, enabled=False))
+        APPLOG.log("INFO", "webapp", "diagnose_sent", via="mesh", mb=round(size / 1048576, 1))
+        return {"ok": True, "mb": round(size / 1048576, 1)}
+    except Exception as e:
+        return {"ok": False, "error": ("nicht erreichbar (kein Internet?)" if NOTIFY._network_error(e) else f"{type(e).__name__}")[:60]}
+
+
+def _trx_local(ip):
+    """Aufruf aus dem Heimnetz? (privat, Loopback, Link-Local – nicht 100.64/10: so kommen Tailscale & Co. von außen)"""
+    import ipaddress
+    try:
+        a = ipaddress.ip_address(str(ip or "").split("%")[0])
+    except ValueError:
+        return False
+    if getattr(a, "ipv4_mapped", None):
+        a = a.ipv4_mapped
+    if a.version == 4 and a in ipaddress.ip_network("100.64.0.0/10"):
+        return False
+    return a.is_private or a.is_loopback or a.is_link_local
+
+
+def trx_info(st=None):
+    """Für das Dashboard: Einstellung, Auswahl (Geräte, Anschlüsse, Soundkarten, Bänder, Betriebsarten), Sendezustand."""
+    import trx as TRX
+    st = read_json(SETTINGS, {}) if st is None else st
+    busy = set()
+    try:
+        busy = {p for p in list(getattr(MESH, "_ACTIVE", {}) or {})}      # MeshCore-Node und Server am USB
+    except Exception:
+        pass
+    return {"config": TRX.cfg(st), "models": [{"id": k, "name": v} for k, v in TRX.MODELS.items()],
+            "bauds": list(TRX.BAUDS), "bands": [b for b, _, _ in TRX.BANDS], "ports": TRX.ports(busy),
+            "audio": TRX.audio_devices(), "sstv_modes": [{"id": k, "name": v[0], "secs": v[2]} for k, v in TRX.SSTV_MODES.items()],
+            "tx": TRX.tx_state(), "image": TRX.CQ_IMG.exists(), "call": st.get("my_call") or "", "password": AUTH.enabled()}
+
+
+def trx_send(data, ip):
+    """SSTV-Bild senden (von Hand): alle Prüfungen, Ton rechnen, Live pausieren, Sendeprozess starten."""
+    import trx as TRX
+    st = read_json(SETTINGS, {})
+    c = TRX.cfg(st)
+    if not TRX.CQ_IMG.exists():
+        raise ValueError("Erst ein Bild hochladen")
+    mode = str(data.get("mode") or c["sstv_mode"])
+    if mode not in TRX.SSTV_MODES:
+        raise ValueError("SSTV-Betriebsart: unbekannt")
+    if not c["enabled"]:
+        raise ValueError("Funkgerät ist nicht eingeschaltet (Einrichten)")
+    rs = TRX.status(c)                                       # Frequenz vom Funkgerät – gesendet wird, wo es steht
+    why = TRX.send_ok(c, st, AUTH.enabled(), _trx_local(ip), scan_running(), rs["freq_hz"])
+    if why:
+        APPLOG.log("WARN", "trx", "trx_tx_refused", why=why, freq_hz=rs["freq_hz"])
+        raise ValueError(why)
+    wav, secs = TRX.render(TRX.CQ_IMG, mode, st.get("my_call") or "")
+    real = TRX.wav_seconds(wav)
+    if _live and _live.running:                              # Stick während des Sendens pausieren, danach weiter
+        write_json(LIVE_YIELD, {"why": "tx", "until": time.time() + real + 15, "sat": "Senden (Funkgerät)"})
+    meta = {"freq_hz": rs["freq_hz"], "mode": mode, "name": TRX.SSTV_MODES[mode][0], "rig_mode": rs.get("mode")}
+    s = TRX.start_tx(c, wav, meta)
+    APPLOG.log("INFO", "trx", "trx_tx_start", freq_hz=rs["freq_hz"], mode=mode, secs=round(real, 1), max_w=c["max_w"], ip=ip)
+    return s
+
+
+def trx_start_safe():
+    """Beim Start: läuft keine Sendung, aber das Funkgerät ist eingerichtet – Sendetaste sicherheitshalber los."""
+    def run():
+        try:
+            import trx as TRX
+            c = TRX.cfg(read_json(SETTINGS, {}))
+            if c["enabled"] and not TRX.tx_state().get("active"):
+                if not TRX.ptt_off_sure(c, tries=2):
+                    APPLOG.log("WARN", "trx", "trx_ptt_check_failed", note="Funkgerät beim Start nicht erreichbar")
+        except Exception:
+            pass
+    threading.Thread(target=run, daemon=True, name="trx-safe").start()
+
+
 def clock_synced():
     """Uhr des Pi gestellt (NTP)? Wie timedatectl „NTPSynchronized“: der Kernel meldet über adjtimex(), ob ein
     Zeitdienst die Uhr führt – unabhängig davon, welcher (timesyncd, chrony, ntpd). Ohne Internet nach dem Start
@@ -1984,7 +2335,10 @@ def _bot_owner_providers(st, ms):
             "heard": lambda h: MESH.heard_recent(h), "hm": lambda t: __import__("timefmt").hm(t, st),
             "advert_node": lambda: MESH.command("advert", timeout=20, flood=True),
             "rooms": lambda: [x for x in (ms.get("servers") or []) if x.get("role_id") == "room_server" and x.get("key")],
-            "advert_server": lambda key: MESH.server_command(key, "advert", timeout=20)}
+            "advert_server": lambda key: MESH.server_command(key, "advert", timeout=20),
+            "net": _bot_net, "sys": _bot_sys, "log": _bot_log, "notices": _bot_notices, "logtg": _bot_logtg, "diag": _bot_diag,
+            "scan": _bot_scan, "live": _bot_live, "live_state": _bot_live_state, "stop": _bot_stop, "pause": scan_pause,
+            "reboot": _bot_reboot}
 
 
 def mesh_bot(data):
@@ -3312,6 +3666,8 @@ def _yield_done(y, now):
         return False
     if y.get("why") == "schedule":
         return bool(y.get("started")) or now - float(y.get("t", now)) > 300
+    if y.get("why") == "scan":                                # !scan aus dem Antwortbot (1.8.226): der Scan muss erst anlaufen
+        return (bool(y.get("started")) and now - float(y.get("started_t", now)) > 30) or now - float(y.get("t", now)) > 600
     return now > float(y.get("until", 0))
 
 
@@ -3329,7 +3685,8 @@ def watch_tick():
             return
         if LIVE_YIELD.exists():
             y = read_json(LIVE_YIELD, {}) or {}
-            why = y.get("sat") if y.get("why") != "schedule" else f"Zeitplan „{y.get('name') or ''}“"
+            why = (f"Zeitplan „{y.get('name') or ''}“" if y.get("why") == "schedule" else
+                   "Scan (MeshCore)" if y.get("why") == "scan" else y.get("sat"))
             done = _yield_done(y, now)
             if running and not done:
                 with _live_lock:
@@ -4681,6 +5038,20 @@ class Handler(BaseHTTPRequestHandler):
                 qth = [round(home[0], 5), round(home[1], 5)] if home else None
                 return self.send_json({"node": node, "qth": qth, "qth_src": home[2] if home else None,
                                        "routes": MESH.node_routes(qq.get("key", [""])[0], home, nn)})
+            if path == "/api/trx":                               # Funkgerät / SSTV senden (1.8.226)
+                return self.send_json(trx_info())
+            if path == "/api/trx/image.png":
+                import trx as TRX
+                if not TRX.CQ_IMG.exists():
+                    return self.send_json({"error": "kein Bild"}, 404)
+                body = TRX.CQ_IMG.read_bytes()
+                self.send_response(200)
+                self.send_header("Content-Type", "image/png")
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(body)
+                return
             if path == "/api/mesh/node.pdf":                     # Steckbrief als PDF (1.8.225) – auf dem Pi gebaut, ohne Zusatzpakete
                 import nodepdf as NPDF
                 q = parse_qs(urlparse(self.path).query)
@@ -5422,6 +5793,56 @@ class Handler(BaseHTTPRequestHandler):
                 if act != "note":
                     APPLOG.log("INFO", "webapp", "mesh_contact_added" if act == "add" else "mesh_contact_removed", name=n["name"])
                 return self.send_json({"ok": True, "contacts": lst})
+            if path == "/api/trx":                            # Funkgerät einrichten (1.8.226)
+                import trx as TRX
+                st = read_json(SETTINGS, {})
+                c = TRX.validate(data, st.get("trx"))
+                st["trx"] = c
+                write_json(SETTINGS, st)
+                APPLOG.log("INFO", "webapp", "trx_set", enabled=c["enabled"], model=c["model"], bands=" ".join(c["bands"]) or None,
+                           max_w=c["max_w"], tx_mode=c["tx_mode"])
+                return self.send_json(dict(trx_info(st), ok=True))
+            if path == "/api/trx/check":                      # CAT prüfen: Frequenz, Betriebsart, Leistung
+                import trx as TRX
+                try:
+                    return self.send_json({"ok": True, "rig": TRX.status(TRX.cfg(read_json(SETTINGS, {})))})
+                except RuntimeError as e:
+                    return self.send_json({"ok": False, "error": str(e)}, 400)
+            if path == "/api/trx/image":                      # Bild zum Senden (PNG/JPEG, höchstens 5 MB)
+                import base64
+                import io
+                import trx as TRX
+                from PIL import Image
+                raw = str(data.get("data") or "")
+                if "," in raw:
+                    raw = raw.split(",", 1)[1]
+                try:
+                    b = base64.b64decode(raw, validate=True)
+                except Exception:
+                    return self.send_json({"ok": False, "error": "Bild nicht lesbar"}, 400)
+                if len(b) > 5 * 1024 * 1024:
+                    return self.send_json({"ok": False, "error": "Bild zu groß (höchstens 5 MB)"}, 400)
+                try:
+                    im = Image.open(io.BytesIO(b))
+                    im.verify()
+                    im = Image.open(io.BytesIO(b)).convert("RGB")
+                except Exception:
+                    return self.send_json({"ok": False, "error": "Kein Bild (PNG oder JPEG)"}, 400)
+                im.thumbnail((640, 496))
+                TRX.TXDIR.mkdir(parents=True, exist_ok=True)
+                im.save(TRX.CQ_IMG, "PNG")
+                APPLOG.log("INFO", "webapp", "trx_image_set", w=im.width, h=im.height)
+                return self.send_json({"ok": True, "w": im.width, "h": im.height})
+            if path == "/api/trx/send":
+                try:
+                    return self.send_json({"ok": True, "tx": trx_send(data, self.client_ip())})
+                except (ValueError, RuntimeError) as e:
+                    return self.send_json({"ok": False, "error": str(e)}, 400)
+            if path == "/api/trx/stop":
+                import trx as TRX
+                stopped = TRX.stop_tx(TRX.cfg(read_json(SETTINGS, {})))
+                APPLOG.log("WARN", "trx", "trx_tx_stop", by="Dashboard", ip=self.client_ip(), running=stopped)
+                return self.send_json({"ok": True, "stopped": stopped})
             if path == "/api/mesh/bot":                       # Antwortbot einstellen (1.8.100) – feste Auswahl
                 import meshbot as MB
                 if "unblock" in data:                         # gesperrten Absender freischalten (1.8.152)
@@ -5805,31 +6226,8 @@ class Handler(BaseHTTPRequestHandler):
                 APPLOG.log("INFO", "webapp", "satellites_armed_now")
                 return self.send_json({"ok": True})
             if path == "/api/scan-now":
-                if live_status().get("active"):
-                    return self.send_json({"ok": False, "error": "Live-Empfang läuft – erst stoppen"}, 409)
-                st = load_status()
-                stale = False
-                if st.get("state") == "queued":
-                    try:
-                        stale = (datetime.now(timezone.utc) - datetime.fromisoformat(st.get("updated_at"))).total_seconds() > 120
-                    except Exception:
-                        stale = True
-                if st.get("scan_running") or (st.get("state") == "queued" and not stale):
-                    return self.send_json({"ok": True, "already_running": True})
-                save_status({"state": "queued", "phase": "queued", "progress": 0,
-                             "message": "Scan wurde angefordert", "run_id": None,
-                             "started_at": None, "updated_at": now_iso()})
-                hb = __import__("rundir").path("scheduler.heartbeat")
-                if hb.exists() and (time.time() - hb.stat().st_mtime) < 60:
-                    TRIGGER.touch()
-                    return self.send_json({"ok": True})
-                # Scheduler tot -> Scan direkt starten, damit der Knopf immer funktioniert
-                APPLOG.log("WARN", "webapp", "scheduler_dead_fallback", note="run_cycle.sh direkt gestartet")
-                __import__("logcap").cap(BASE / "log" / "scan-cycle.log")             # ab 5 MB alte Fassung (1.8.204)
-                with open(BASE / "log" / "scan-cycle.log", "a", encoding="utf-8") as out:
-                    subprocess.Popen([str(BASE / "bin" / "run_cycle.sh")],                 # nimmt seine Sperren selbst
-                                     stdout=out, stderr=subprocess.STDOUT, start_new_session=True)
-                return self.send_json({"ok": True, "fallback": True})
+                r = scan_now()
+                return self.send_json(r, 409 if r.get("live") else 200)
             if path == "/api/scan-stop":
                 # angeforderter Scan, der noch wartet (z. B. auf einen Überflug): nur die Anforderung verwerfen –
                 # nie den Überflug abbrechen (1.8.34)
@@ -6573,6 +6971,8 @@ def main():
         MESH.SHOW_PRIVATE[0] = AUTH.enabled                    # private Kanäle nur mit Dashboard-Passwort (1.8.124)
         MESH.ON_EVENT[0] = mesh_alert                         # Beobachtungsliste: Node, Stichwort, Direktnachricht
         MESH.start(mesh_port, APPLOG.log, mesh_notice)
+        bot_reboot_notice()                                   # nach !reboot: „wieder da“ an den Absender (1.8.226)
+        trx_start_safe()                                      # Funkgerät: Sendetaste los, falls sie hing (1.8.226)
     except Exception as e:
         APPLOG.log("WARN", "mesh", "mesh_start_failed", error=f"{type(e).__name__}: {e}")
     srv = _Server(("0.0.0.0", port), Handler)

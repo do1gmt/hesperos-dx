@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.8.226 – 2026-12-16
+
+- Answer bot, secret commands – the full set: `!net`, `!sys`, `!log`, `!hinw`, `!logtg`, `!diag` (at most every 10 min),
+  `!scan` (with Live/continuous watch running it asks first; Live then pauses like for a schedule and carries on
+  afterwards), `!live <MHz> [mode] [bis HH:MM|2h]` / `!live fav <no.|name>` / `!wache` (Live as continuous watch, mode
+  and receiver as in the dashboard, restricted ranges apply), `!stop`, `!pause <3h|90m>` / `!pause aus` (scans paused,
+  notice in the dashboard, the scheduler obeys it) and `!reboot` (afterwards "Hesperos wieder da" by direct message).
+  Everything that ends or restarts something asks first: `!ja` within 60 s. Answer via mesh/Telegram per command as
+  before; questions always via the mesh.
+- "Scan now" is one function for dashboard and bot.
+- **Send SSTV with your radio (first block):** *📻 Send SSTV (radio)* in the Live card – CAT via Hamlib (Yaesu FT-450/
+  FT-450D or a test without radio), USB sound card, power, mode when transmitting, transmit bands of your licence class;
+  upload an image, choose Martin 1 / Robot 36 / Scottie 1 / PD120, check CAT, transmit with FSK ID, ■ STOP. Only with a
+  dashboard password, from the home network, with callsign, inside a ticked band, without a scan. The transmission runs
+  in its own process with a hard maximum; STOP, the maximum and a crash of the web server release the PTT, it is
+  checked afterwards and released at start too. Live on the stick pauses while transmitting. New package
+  `libhamlib-utils` (installed by the update); pysstv (MIT) now bundled for transmitting.
+- Self-test 277, 278.
+
 ## 1.8.225 – 2026-12-16
 
 - MeshCore node profile as **PDF**: *⬇ PDF* in the heading of the card (search, contacts, node list) downloads

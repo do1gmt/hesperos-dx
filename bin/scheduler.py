@@ -979,6 +979,32 @@ except Exception as _e:
 _held_note = [None]
 
 
+_pause_note = [None]
+
+
+def scans_paused():
+    """Scans im Takt ausgesetzt (Antwortbot !pause, data/scan_pause.json, 1.8.226)? Abgelaufen: Datei und Hinweis weg."""
+    pf = BASE / "data" / "scan_pause.json"
+    p = False
+    if pf.exists():
+        try:
+            p = float(json.loads(pf.read_text(encoding="utf-8")).get("until") or 0) > time.time()
+        except Exception:
+            p = False
+        if not p:
+            pf.unlink(missing_ok=True)
+            try:
+                import notices as NT
+                NT.clear("scan_pause", "Pause abgelaufen")
+            except Exception:
+                pass
+    if p != _pause_note[0]:
+        if _pause_note[0] is not None or p:
+            applog("INFO", "scheduler", "scans_paused" if p else "scans_resumed")
+        _pause_note[0] = p
+    return p
+
+
 def held():
     """Angehalten bis zur Freigabe? Einmal protokollieren, wenn sich das ändert."""
     try:
@@ -1089,6 +1115,8 @@ while True:
         hold = held()
         if hold:
             due = False                                  # nach Stromausfall angehalten: kein Scan im Takt
+        if scans_paused():
+            due, hold = False, True                      # per !pause ausgesetzt (1.8.226): auch kein Scan zu Zeitplan-Beginn
         # Satellitenüberflug (Vorrang vor dem Scan). Wer bei Überschneidungen wann aufnimmt,
         # steht schon im Plan (satellites.make_plan).
         check_started_passes()

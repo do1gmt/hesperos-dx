@@ -1090,6 +1090,27 @@ already plugged in; while no companion answers, the card still shows the saved s
 waits for the node (since 1.8.197 – before, the card showed an empty form then, and one click saved it over the real
 settings; now only the field you change is saved). Messages the node hands over after (re)connecting (older than 2 minutes) are not answered (since 1.8.166). In a channel the answer starts with `@[sender] ` (since 1.8.162) – the mention the MeshCore apps use for “reply” – and the signal report then leaves out “pong Name”.
 
+**Send SSTV with your radio** (since 1.8.226, first block): *📻 Send SSTV (radio)* in the Live card connects a
+transceiver via CAT (Hamlib `rigctl`, package `libhamlib-utils`, installed by the update) and a USB sound card (the Pi
+has no audio input – Pi 4 only an output, Pi 5 no jack). Set up: radio (Yaesu FT-450 = Hamlib model 1027, FT-450D
+1046, or *test without radio* = Hamlib dummy), CAT port (serial devices only, the MeshCore node is left out), speed
+(FT-450 default 4800), sound card, power when transmitting (5–100 W, set via CAT before each transmission; SSTV is
+full duty for the whole picture, half power is wiser), mode when transmitting (as set on the radio, LSB below 10 MHz /
+else USB, or DATA) and the **transmit bands** – tick only the bands of your licence class (AFuV annex 1); outside them
+nothing is ever sent. Then upload an image (PNG/JPEG, up to 5 MB, scaled to the mode), choose the SSTV mode (Martin 1
+default, Robot 36, Scottie 1, PD120), *Check CAT* shows frequency, mode and power of the radio, and *▶ Transmit* sends on
+the frequency the radio is set to, after a confirmation. Every transmission carries your callsign digitally (FSK ID,
+as MMSSTV/QSSTV). Encoding uses the bundled pysstv (MIT) and is cached per image and mode.
+Safety: transmitting only if set up, with a dashboard password, from the home network (private addresses – not
+100.64/10, the way Tailscale & co. come in; remote operation is not allowed for class E), with your callsign entered,
+inside a ticked band, without a scan and without another transmission – otherwise the reason is shown and logged
+(`trx_tx_refused`). The transmission runs in a process of its own: ■ STOP, a hard maximum (picture length + 8 s) and a
+crash of the web server release the PTT in any case, it is checked afterwards (`trx_ptt_stuck` if not), and the web server
+releases it at start as well. Live on the stick pauses while transmitting and carries on afterwards. As a last resort
+switch on the time-out timer (TOT) in the radio. Emergency on the Pi: `python3 bin/trx.py off`. Try it with a dummy
+load first. Next blocks: receiving via the radio's sound card, the card editor, callsign recognition (FSK ID and text)
+and the attended automatic QSO.
+
 **Secret commands just for you** (since 1.8.222): below the answer bot, *Just for you – secret commands* adds commands
 that only your own node can use. They work by direct message only (in a channel the sender name is just text, anyone
 could type yours), even when the answer bot above is off, are never in the help and get no answer from anyone else.
@@ -1103,6 +1124,19 @@ Enter your node there (search by name or start of the key; companions only, up t
 | `!smar` `[name]` | flood advert of the room server on the Pi's USB (its console command `advert`); with several, part of the name picks one. |
 | `!nolimit` `[aus\|off]` | switches the answer bot's test mode (1 h without limits) on – or off again, same as the button. |
 | `!cmds` | the list of these commands. |
+| `!net` | internet, Telegram reachable, normal or fallback Wi-Fi with signal, dropouts today – never a network name (since 1.8.226). |
+| `!sys` | Pi temperature, load, free storage, undervoltage, last backup (or its error), uptime. |
+| `!log` | errors and warnings of the last 24 h and the last entry; via Telegram the last 10. |
+| `!hinw` | open notices; via Telegram with their text. |
+| `!logtg` | the log of the last 24 h (warnings and errors) as a file to Telegram (no mail). |
+| `!diag` | the diagnostic package to Telegram, at most every 10 minutes (up to 45 MB; it then lies on Telegram's servers). |
+| `!scan` | scan now; if Live or the continuous watch runs, it asks first – confirmed, Live pauses like for a schedule and carries on on the same frequency afterwards. |
+| `!live` `<MHz> [mode] [bis HH:MM\|2h]` · `!live fav <no.\|name>` | starts Live as continuous watch (whole numbers from 1800 are kHz); the mode else as for *listen to a hit* from the band plan, the receiver by frequency (PMSDR on shortwave if present), restricted ranges still apply; to listen use *Listen* in the dashboard. |
+| `!wache` | the same as `!live`. |
+| `!stop` | ends Live or the continuous watch (asks first). |
+| `!pause` `<3h\|90m>` · `!pause aus` | pauses the scans (asks first; at most 7 days; passes, Live and the watch go on) – a notice in the dashboard shows it, `data/scan_pause.json`; `!pause aus` resumes. |
+| `!reboot` | restarts the Pi (asks first, 8 s later, so the answer still goes out); once the companion is connected again it sends you "Hesperos wieder da". |
+| `!ja` | confirms a question within 60 seconds. Questions always come via the mesh, even if the command answers via Telegram. |
 
 Per command you tick where the answer goes – *Mesh*, *Telegram* or both, at least one. Via Telegram the 150-byte limit
 does not apply, and since 1.8.223 lists (`!mesh`, `!cmds`) come as a striped table – rows alternately light and dark –
@@ -1125,7 +1159,7 @@ Anyone else sending one of these commands gets no answer, as for an unknown comm
 (`mesh_bot_denied`), and three tries within 10 minutes block the sender with the answer bot's levels. Every command
 run is logged (`mesh_bot_owner`: command, sender, answer via). The settings (your nodes, the ways per command) are in
 the settings file and so in every backup; `data/meshbot_blocks.json` and `data/meshbot_owner.json` are in the backup
-too (since 1.8.222; your node's key is public). More commands (status, logs, scan, Live on a frequency) follow in 1.8.226.
+too (since 1.8.222; your node's key is public). 
 
 **To the website** (since 1.8.115): *Send to the website* in the MeshCore card sends what the MeshCore devices
 on the Pi send and receive to the WordPress plugin "DO1GMT LoRa Monitor" (version 0.10.0 or later) – directly, no

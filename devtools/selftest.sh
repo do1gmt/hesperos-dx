@@ -12623,7 +12623,7 @@ const change = el => el.dispatchEvent(new w.Event('change', { bubbles: true }));
   const tab = d.querySelector('[data-meshtab="set"]'); if (tab) tab.click();
   for (let i = 0; i < 40 && !d.querySelector('[data-mbv]'); i++) await sleep(100);
   const rows = d.querySelectorAll('.bot-via-row');
-  if (rows.length !== 6) throw new Error('Zeilen ' + rows.length);
+  if (rows.length !== 19) throw new Error('Zeilen ' + rows.length);           // 1.8.226: 19 Befehle
   if (!rows[0].textContent.includes('!mesh [rep|room|sens|chat]') || !rows[0].textContent.includes('Telegram')) throw new Error('Zeile 1: ' + rows[0].textContent);
   const box = (k, way) => d.querySelector(`[data-mbv="${k}"][data-way="${way}"]`);
   if (!box('mesh', 'mesh').checked || box('mesh', 'tg').checked) throw new Error('Vorgabe nur Mesh');
@@ -12979,6 +12979,370 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   if (!d.querySelector('.node-card-h > span .no-i18n') || d.querySelector('.node-card-h > span .no-i18n').textContent !== 'Test-Node') throw new Error('Name');
   const css = fs.readFileSync(src + '/web/style.css', 'utf8');
   if (!css.includes('.node-inline .node-card-h .node-pdf { margin-right: 2.4rem; }')) throw new Error('Platz für ✕');
+  console.log('ok'); process.exit(0);
+})().catch(e => { console.log('FEHLER ' + e.message); process.exit(1); });
+JS
+fi
+
+echo "== 277 Antwortbot: alle geheimen Befehle (Netz, System, Protokoll, Hinweise, Scan, Live, Stopp, Pause, Neustart) mit Rückfrage (1.8.226)"
+(cd bin && timeout 60 python3 - <<'PY') && ok "Antworten aller neuen Befehle, Rückfrage mit !ja binnen 60 s (einmal, verfällt), Rückfrage immer übers Mesh, Diagnosepaket höchstens alle 10 min, Angaben zu Frequenz/Dauer/Ende zerlegt" || bad "Bot-Befehle"
+import json, time
+import meshbot as MB
+MB.OWNER_STATE.unlink(missing_ok=True); MB.BLOCKS.unlink(missing_ok=True)
+MB._owner_state = None; MB._warned.clear(); MB._pending.clear()
+K = "ab12cd34ef56" + "0" * 52
+o = MB.validate({"owner_on": True, "owner_add": {"key": K, "name": "Tom"}}, {})
+st = {"mesh_bot": o}
+now = time.time()
+sent, calls, logs = [], [], []
+send = lambda kw: (sent.append(kw["text"]), {"ok": True})[1]
+log = lambda *a, **k: logs.append((a[2], k))
+live = {"active": True}
+P = {"prefix_keys": lambda p: {K}, "clock_ok": lambda: True, "hm": lambda t: time.strftime("%H:%M", time.gmtime(t)) + "z",
+     "push": lambda t, x, rich=None: (calls.append(("push", t)), {"ok": True})[1],
+     "net": lambda: {"internet": True, "telegram": False, "link": "fallback", "dbm": -61, "blips": 2},
+     "sys": lambda: {"temp_c": 51.4, "load": 0.42, "free_gb": 12.34, "undervoltage": False, "uptime_h": 50, "backup": {"last": 0, "error": "x"}},
+     "log": lambda: {"warn": 3, "error": 1, "last": {"t": now - 60, "level": "WARN", "component": "live", "event": "live_gap"},
+                     "recent": [{"t": now - 60, "level": "WARN", "component": "live", "event": "live_gap"}]},
+     "notices": lambda: [{"title": "Kein Internet", "detail": "seit 15 min"}, {"title": "Sicherung fehlgeschlagen", "detail": ""}],
+     "logtg": lambda: (calls.append(("logtg",)), {"ok": True, "n": 17})[1],
+     "diag": lambda: (calls.append(("diag",)), {"ok": True, "mb": 3.2})[1],
+     "scan": lambda confirmed: (calls.append(("scan", confirmed)), {"live": "Dauerwache 3,7300 MHz"} if not confirmed else {"ok": True, "yield": True})[1],
+     "live": lambda q: (calls.append(("live", q)), {"ok": True, "freq_hz": q.get("freq_hz") or 7_171_000, "mode": q.get("mode") or "usb",
+                                                    "until": now + 7200 if q.get("until") else None, "name": "SSTV 40m" if q.get("fav") else None})[1],
+     "live_state": lambda: {"active": live["active"], "what": "Dauerwache 3,7300 MHz"},
+     "stop": lambda: calls.append(("stop",)),
+     "pause": lambda sec: (calls.append(("pause", sec)), now + sec if sec else 0)[1],
+     "reboot": lambda key: calls.append(("reboot", key))}
+n = [0]
+def ask(text, p=P, s=st):
+    n[0] += 1
+    sent.clear()
+    MB.handle({"kind": "dm", "text": text, "sender": "Tom", "sender_key": K[:12], "sender_ts": int(now) + n[0]}, s, {}, p, send, log, limit_dm=150)
+    return sent[-1] if sent else None
+# Abfragen
+assert ask("!net") == "Internet ok · Telegram nicht erreichbar · Ausweich-WLAN -61 dBm · 2 Aussetzer heute", sent
+r = ask("!sys"); assert r.startswith("Pi 51°C · Last 0,42 · frei 12,3 GB · Spannung ok · Sicherung FEHLER · läuft 2 d"), r
+r = ask("!log"); assert r.startswith("24 h: 1 Fehler, 3 Warnungen · zuletzt ") and r.endswith("WARN live_gap"), r
+assert ask("!hinw") == "2 Hinweise: Kein Internet · Sicherung fehlgeschlagen"
+assert ask("!logtg") == "Protokoll (24 h, 17 Einträge) an Telegram geschickt" and calls[-1] == ("logtg",)
+assert ask("!diag") == "Diagnosepaket (3,2 MB) an Telegram geschickt"
+r = ask("!diag"); assert r.startswith("Diagnosepaket schon vor 1 min – wieder ab ") and calls.count(("diag",)) == 1, r
+# !scan bei laufender Dauerwache: Rückfrage, !ja führt aus
+r = ask("!scan"); assert r == "!scan: Dauerwache 3,7300 MHz pausiert für den Scan, danach geht es weiter – !ja binnen 60 s", r
+assert ask("!ja") == "Scan angefordert – Live pausiert und läuft danach weiter" and calls[-1] == ("scan", True)
+assert ask("!ja") == "Nichts zu bestätigen (Rückfragen gelten 60 s)"                 # nur einmal
+# !live / !wache
+r = ask("!live 145,5 nfm bis 18:00"); q = calls[-1][1]
+assert q == {"until": ("at", "18:00"), "mode": "nfm", "freq_hz": 145_500_000}, q
+assert r.startswith("Dauerwache 145,5000 MHz NFM bis ") and "Mithören" in r, r
+ask("!wache 7165 usb 2h"); assert calls[-1][1] == {"until": ("for", 7200), "mode": "usb", "freq_hz": 7_165_000}, calls[-1]
+r = ask("!live fav 3"); assert calls[-1][1] == {"until": None, "mode": None, "fav": "3"} and "SSTV 40m" in r, r
+assert ask("!live") == "!live: Frequenz fehlt" and ask("!live abc") == "!live: „abc“ ist keine Frequenz"
+assert ask("!live 145,5 quatsch") == "!live: „quatsch“ verstehe ich nicht" and ask("!live 5000000") == "!live: Frequenz außerhalb 0,1–1766 MHz"
+# !stop mit Rückfrage; Live aus: gleich die Antwort
+assert ask("!stop") == "!stop: Dauerwache 3,7300 MHz beenden? – !ja binnen 60 s" and ("stop",) not in calls
+assert ask("!ja") == "Dauerwache 3,7300 MHz beendet – Scans laufen wieder nach Plan" and calls[-1] == ("stop",)
+live["active"] = False
+assert ask("!stop") == "Live läuft nicht"
+# !pause
+r = ask("!pause 3h"); assert r.startswith("!pause: Scans bis ") and r.endswith("aussetzen? – !ja binnen 60 s"), r
+r = ask("!ja"); assert calls[-1] == ("pause", 10800) and r.startswith("Scans ausgesetzt bis "), r
+assert ask("!pause aus") == "Scans laufen wieder nach Plan" and calls[-1] == ("pause", 0)
+assert ask("!pause morgen").startswith("!pause: Dauer wie 3h") and ask("!pause 8d").startswith("!pause: Dauer wie 3h")
+# Rückfrage verfällt nach 60 s
+ask("!reboot"); MB._pending[K[:12]]["until"] = now - 1
+assert ask("!ja") == "Nichts zu bestätigen (Rückfragen gelten 60 s)" and not any(c[0] == "reboot" for c in calls)
+assert ask("!reboot") == "!reboot: Pi neu starten? – !ja binnen 60 s"
+assert ask("!ja") == "Pi startet neu – ich melde mich, wenn er wieder da ist" and calls[-1] == ("reboot", K[:12])
+# Rückfrage kommt immer übers Mesh, auch wenn für den Befehl nur Telegram angehakt ist
+st_tg = {"mesh_bot": MB.validate({"owner_via": {"stop": ["tg"]}}, o)}
+live["active"] = True
+assert ask("!stop", s=st_tg) == "!stop: Dauerwache 3,7300 MHz beenden? – !ja binnen 60 s"
+c0 = len(calls)
+assert ask("!ja", s=st_tg) is None and calls[c0:] == [("stop",), ("push", "Hesperos DX · !stop")], calls[c0:]
+# Hilfe für dich vollständig, öffentliche Hilfe weiter ohne
+cm = MB.cmds_text(o["owner"]); assert all(f"!{c}" in cm for c in MB.OWNER_COMMANDS), cm
+assert "!reboot" not in MB.help_text(MB.cfg({"mesh_bot": {"commands": list(MB.COMMANDS)}}), {"grid": "AA00aa"})
+# Zerlegen der Angaben
+assert MB.parse_dur("90m") == 5400 and MB.parse_dur("1,5h") == 5400 and MB.parse_dur("45") == 2700 and MB.parse_dur("x") is None
+assert MB.parse_live("14230 usb")["freq_hz"] == 14_230_000 and MB.parse_live("14.23")["freq_hz"] == 14_230_000
+assert MB.parse_live("145,5 bis 7")["error"] == "„7“ verstehe ich nicht" or MB.parse_live("145,5 bis 7").get("error")
+MB.OWNER_STATE.unlink(missing_ok=True)
+print("ok")
+PY
+(cd bin && timeout 120 python3 - <<'PY') && ok "Webserver: Scan-Pause mit Hinweis, Zeitplaner beachtet sie, abgelaufen weg; Live wie im Dashboard (Betriebsart, Gerät, Ende, Favorit, Scan läuft, gesperrt); Scan bei Dauerwache: Pause und weiter; Stopp; Protokoll, Hinweise, System, Netz ohne WLAN-Namen; Neustart und „wieder da“" || bad "Bot-Befehle (Webserver)"
+import json, time, threading
+import ast
+import webapp as W, notices as NT
+_src = open("scheduler.py", encoding="utf-8").read()            # Zeitplaner läuft beim Import los: nur die Funktion holen
+_tree = ast.parse(_src)
+_code = "\n".join(ast.get_source_segment(_src, n) for n in _tree.body
+                   if (isinstance(n, ast.FunctionDef) and n.name == "scans_paused") or
+                   (isinstance(n, ast.Assign) and getattr(n.targets[0], "id", "") == "_pause_note"))
+class _S: pass
+S = _S()
+_ns = {"BASE": W.BASE, "json": json, "time": time, "applog": lambda *a, **k: None}
+exec(_code, _ns)
+S.scans_paused, S.__file__ = _ns["scans_paused"], "scheduler.py"
+logs = []
+_real_log = W.APPLOG.log
+W.APPLOG.log = lambda *a, **k: logs.append((a[2], k))
+# Scan-Pause: Datei, Hinweis, Zeitplaner beachtet sie, abgelaufen weg
+u = W.scan_pause(3 * 3600)
+assert abs(u - time.time() - 10800) < 5 and json.loads(W.SCAN_PAUSE.read_text())["until"] == u
+assert NT.is_active("scan_pause") and S.scans_paused()
+W.write_json(W.SCAN_PAUSE, {"until": time.time() - 1})
+assert not S.scans_paused() and not W.SCAN_PAUSE.exists() and not NT.is_active("scan_pause")
+W.scan_pause(600); assert W.scan_pause(0) == 0 and not W.SCAN_PAUSE.exists() and not NT.is_active("scan_pause")
+src = open(S.__file__, encoding="utf-8").read()
+assert "if scans_paused():\n            due, hold = False, True" in src
+assert NT.english("Scans ausgesetzt bis 18:00 MEZ") == "Scans paused until 18:00 MEZ"
+# !live: Betriebsart wie „Treffer live hören“, Gerät nach Frequenz, Ende; Dauerwache an
+started, watch = [], []
+W.live_start = lambda d: started.append(d) or {"ok": True}
+W.watch_set = lambda on, until=0.0: watch.append((on, until))
+W.scan_running = lambda: False
+W.bandplan = lambda: [{"name": "80m", "device": "pmsdr", "start_hz": 3_500_000, "stop_hz": 3_800_000,
+                       "segments": [{"mode": "voice", "sideband": "LSB", "ranges": [[3_600_000, 3_800_000]]}]},
+                      {"name": "2m", "device": "rtlsdr", "start_hz": 144_000_000, "stop_hz": 146_000_000,
+                       "segments": [{"mode": "fm", "sideband": None, "ranges": [[144_500_000, 145_600_000]]}]}]
+import devices as DV
+DV.detect_hardware = lambda *a, **k: {"pmsdr": {"present": False}, "rtlsdr": {"present": True}}
+r = W._bot_live({"freq_hz": 3_730_000, "mode": None, "until": ("for", 7200)})
+assert r["ok"] and started[-1] == {"freq_hz": 3_730_000, "mode": "lsb", "device": "rtlsdr"} and watch[-1][0] is True and abs(watch[-1][1] - time.time() - 7200) < 5, (r, started, watch)
+DV.detect_hardware = lambda *a, **k: {"pmsdr": {"present": True}, "rtlsdr": {"present": True}}
+W._bot_live({"freq_hz": 3_730_000, "mode": "usb", "until": None}); assert started[-1] == {"freq_hz": 3_730_000, "mode": "usb", "device": "pmsdr"} and watch[-1] == (True, 0.0)
+W._bot_live({"freq_hz": 145_500_000, "mode": None, "until": ("at", "23:59")}); assert started[-1]["mode"] == "nfm" and started[-1]["device"] == "rtlsdr" and watch[-1][1] > time.time()
+st = W.read_json(W.SETTINGS, {}); st["live_favorites"] = [{"name": "SSTV 40m", "freq_hz": 7_171_000, "mode": "usb"}]; W.write_json(W.SETTINGS, st)
+assert W._bot_live({"fav": "1"})["name"] == "SSTV 40m" and started[-1]["freq_hz"] == 7_171_000
+assert W._bot_live({"fav": "sstv"})["ok"] and W._bot_live({"fav": "7"})["error"].startswith("Favorit „7“ nicht gefunden")
+W.scan_running = lambda: True
+assert W._bot_live({"freq_hz": 145_500_000})["error"].startswith("Gerade läuft ein Scan")
+W.scan_running = lambda: False
+def boom(d): raise ValueError("Frequenz gesperrt")
+W.live_start = boom
+assert W._bot_live({"freq_hz": 145_500_000}) == {"ok": False, "error": "Frequenz gesperrt"}
+# !scan: ohne Live gleich; mit Live erst fragen, bestätigt: Live hält an (Pause „Scan“), Scan danach, Wache läuft weiter
+W.live_status = lambda *a, **k: {"active": False}
+W.scan_now = lambda: {"ok": True}
+assert W._bot_scan(False) == {"ok": True, "already": None, "error": None}
+W.live_status = lambda *a, **k: {"active": True, "watch": {"on": True}, "freq_hz": 3_730_000}
+assert W._bot_scan(False) == {"live": "Dauerwache 3,7300 MHz"}
+W._live = None
+assert W._bot_scan(True) == {"ok": True, "yield": True}
+for _ in range(50):
+    if W.read_json(W.LIVE_YIELD, {}).get("started"):
+        break
+    time.sleep(0.1)
+y = W.read_json(W.LIVE_YIELD, {})
+assert y["why"] == "scan" and y["started"] and not W._yield_done(y, time.time()) and W._yield_done(y, time.time() + 31), y
+W.LIVE_YIELD.unlink(missing_ok=True)
+assert W._yield_done({"why": "scan", "t": time.time() - 601}, time.time())
+# !stop
+stopped = []
+W.live_stop = lambda *a, **k: stopped.append(1)
+W._watch_cfg = lambda: {"on": True}
+watch.clear(); W._bot_stop(); assert stopped == [1] and watch == [(False, 0.0)]
+assert W._bot_live_state() == {"active": True, "what": "Dauerwache 3,7300 MHz"}
+# !log, !hinw, !sys, !net
+_real_log("WARN", "live", "live_gap", seconds=1.2); _real_log("ERROR", "notice", "run_exception", error="x")
+r = W._bot_log(); assert r["warn"] >= 1 and r["error"] >= 1 and r["last"]["event"] in ("run_exception", "live_gap"), r
+NT.raise_("t1", "warn", "x", "Testhinweis", "Detail", notify=False)
+assert {"title": "Testhinweis", "detail": "Detail"} in W._bot_notices(); NT.clear("t1")
+s = W._bot_sys(); assert set(s) == {"temp_c", "load", "free_gb", "undervoltage", "uptime_h", "backup"}
+import health as HL, netheal as NH
+HL.internet_ok = lambda timeout=3: True
+NH.status = lambda: {"cable": False, "connected": True, "dbm": -60, "blips": {"n": 3}}
+NH.networks = lambda: [{"name": "hsp-x", "ssid": "geheim", "active": True, "fallback": True}]
+n = W._bot_net(); assert n == {"internet": True, "telegram": None, "link": "fallback", "dbm": -60, "blips": 3}, n
+assert "geheim" not in json.dumps(n)                                             # WLAN-Namen verlassen den Pi nicht
+# Telegram nicht eingerichtet (frühere Abschnitte können Push eingetragen haben)
+_st = W.read_json(W.SETTINGS, {}); _st["notify"] = {}; W.write_json(W.SETTINGS, _st)
+assert W._bot_logtg() == {"ok": False, "error": "Telegram nicht eingerichtet"} and W._bot_diag()["error"] == "Telegram nicht eingerichtet"
+# !reboot: Absender gemerkt, Neustart verzögert; danach „wieder da“
+import services as SV
+rb = []
+SV.reboot = lambda: rb.append(1)
+W._bot_reboot("ab12cd34ef56")
+assert json.loads(W.BOT_REBOOT.read_text())["to"] == "ab12cd34ef56" and rb == []
+sent = []
+W.MESH.status = lambda: {"state": "connected"}
+W.MESH.command = lambda cmd, timeout=15, **kw: (sent.append((cmd, kw)), {"ok": True})[1]
+real_sleep = time.sleep
+W.time.sleep = lambda s: real_sleep(0.01)
+W.bot_reboot_notice()
+for _ in range(100):
+    if sent:
+        break
+    real_sleep(0.05)
+W.time.sleep = real_sleep
+assert sent and sent[0][0] == "send" and sent[0][1]["to"] == "ab12cd34ef56" and sent[0][1]["text"].startswith("Hesperos wieder da"), sent
+assert not W.BOT_REBOOT.exists()
+src = open(W.__file__, encoding="utf-8").read()
+assert "bot_reboot_notice()" in src and 'r = scan_now()\n                return self.send_json(r, 409 if r.get("live") else 200)' in src
+print("ok")
+PY
+
+echo "== 278 SSTV senden mit dem Funkgerät: Einrichten, Prüfungen, Sendung im eigenen Prozess, STOPP (1.8.226)"
+(cd bin && timeout 180 python3 - <<'PY') && ok "feste Auswahl (Anschluss/Soundkarte nur erlaubte Muster), Bänder, Heimnetz ohne 100.64/10, jede Sperre mit Grund; Ton mit FSK-ID zwischengespeichert; Sendung im eigenen Prozess: fertig/STOPP lassen die Sendetaste los, zweite abgelehnt; Webserver: Bild hochladen, Senden nur mit Passwort und im Band, STOPP; Paket und Sicherung" || bad "SSTV senden"
+import base64, io, json, os, shutil, threading, time, urllib.request
+from pathlib import Path
+import trx as T, webapp as W
+from PIL import Image
+# Einstellung: feste Auswahl, Anschluss/Soundkarte nur aus den erlaubten Mustern
+c = T.validate({"enabled": True, "model": 1, "bands": ["80m", "20m"], "max_w": 40, "sstv_mode": "robot36"}, {})
+assert c["model"] == 1 and c["bands"] == ["80m", "20m"] and c["max_w"] == 40 and c["tx_mode"] == "keep"
+for bad in ({"port": "/etc/passwd"}, {"port": "/dev/ttyUSB0; rm -rf /"}, {"audio": "hw:0 -D x"}, {"max_w": 150}, {"bands": ["2m"]},
+            {"model": 999}, {"baud": 1200}, {"sstv_mode": "fax"}, {"tx_mode": "cw"}):
+    try:
+        T.validate(bad, c); raise SystemExit(f"angenommen: {bad}")
+    except (ValueError, TypeError):
+        pass
+assert T.validate({"port": "/dev/serial/by-id/usb-FTDI_FT232R_USB_UART_A1B2C3-if00-port0"}, c)["port"].endswith("port0")
+assert T.validate({"audio": "plughw:CARD=Device,DEV=0"}, c)["audio"] == "plughw:CARD=Device,DEV=0"
+assert T.band_of(3_730_000) == "80m" and T.band_of(14_230_000) == "20m" and T.band_of(145_500_000) is None
+# CAT mit dem Hamlib-Dummy (falls rigctl da ist)
+if shutil.which("rigctl"):
+    r = T.status(c); assert set(r) == {"freq_hz", "mode", "power_w", "ptt", "band"} and r["ptt"] is False, r
+# Prüfungen vor dem Senden – jede Sperre mit Grund
+ok = {"my_call": "DO1GMT"}
+assert T.send_ok(c, ok, True, True, False, 3_730_000) is None
+assert "nicht eingeschaltet" in T.send_ok(dict(c, enabled=False), ok, True, True, False, 3_730_000)
+assert "Passwort" in T.send_ok(c, ok, False, True, False, 3_730_000)
+assert "Heimnetz" in T.send_ok(c, ok, True, False, False, 3_730_000)
+assert "Rufzeichen" in T.send_ok(c, {"my_call": "xx"}, True, True, False, 3_730_000)
+assert "keinem Amateurfunkband" in T.send_ok(c, ok, True, True, False, 3_900_000)
+assert "40m ist nicht freigegeben" in T.send_ok(c, ok, True, True, False, 7_100_000)
+assert "Scan" in T.send_ok(c, ok, True, True, True, 3_730_000)
+# Heimnetz: privat ja, Tailscale (100.64/10) und öffentlich nein
+assert W._trx_local("192.168.1.20") and W._trx_local("127.0.0.1") and W._trx_local("fe80::1") and W._trx_local("::ffff:10.0.0.5")
+assert not W._trx_local("100.101.102.103") and not W._trx_local("9.9.9.9") and not W._trx_local("x")
+if not shutil.which("rigctl"):                   # ohne Hamlib (libhamlib-utils) nur die Prüfungen oben
+    raise SystemExit(0)
+# Ton: Robot 36 mit FSK-ID, zwischengespeichert, Bild auf die Größe der Betriebsart gebracht
+T.TXDIR.mkdir(parents=True, exist_ok=True)
+Image.new("RGB", (640, 480), (30, 90, 200)).save(T.CQ_IMG)
+wav, secs = T.render(T.CQ_IMG, "robot36", "DO1GMT")
+assert secs == 38 and 36 < T.wav_seconds(wav) < 40 and wav.name.startswith("tx_robot36_")
+t0 = wav.stat().st_mtime
+assert T.render(T.CQ_IMG, "robot36", "DO1GMT")[0] == wav and wav.stat().st_mtime == t0          # nicht neu gerechnet
+src = (Path(T.__file__).parent / "vendor" / "pysstv" / "sstv.py").read_text()
+assert "fskid_payload" in src and (Path(T.__file__).parent / "vendor" / "pysstv" / "LICENSE.txt").exists()
+# Sendung im eigenen Prozess (Dummy): läuft, endet, Sendetaste los; STOPP beendet sie sofort; zweite gleichzeitig abgelehnt
+st = T.start_tx(c, wav, {"freq_hz": 3_730_000, "mode": "robot36"})
+assert st["active"] and T.tx_state()["active"]
+try:
+    T.start_tx(c, wav, {}); raise SystemExit("zweite Sendung angenommen")
+except ValueError:
+    pass
+for _ in range(80):
+    if not T.tx_state()["active"]:
+        break
+    time.sleep(0.1)
+s = T.tx_state(); assert not s["active"] and s["done"] and s["ok"] and s["why"] == "fertig" and s["ptt_off"], s
+T.start_tx(c, wav, {"freq_hz": 3_730_000, "mode": "robot36"}); time.sleep(0.5)
+assert T.stop_tx(c)
+for _ in range(50):
+    if not T.tx_state()["active"]:
+        break
+    time.sleep(0.1)
+s = T.tx_state(); assert s["why"] == "STOPP" and s["ptt_off"] and not s["ok"], s
+# Webserver: Einstellung, Bild hochladen (Größe, Format), Senden mit allen Prüfungen, STOPP
+st = W.read_json(W.SETTINGS, {}); st.update(my_call="DO1GMT", trx=c); W.write_json(W.SETTINGS, st)
+srv = W._Server(("127.0.0.1", 0), W.Handler); threading.Thread(target=srv.serve_forever, daemon=True).start()
+op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+base = f"http://127.0.0.1:{srv.server_address[1]}"
+def post(path, body):
+    r = urllib.request.Request(base + path, data=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
+    try:
+        return json.load(op.open(r, timeout=60))
+    except urllib.error.HTTPError as e:
+        return json.load(e)
+info = json.load(op.open(base + "/api/trx", timeout=30))
+assert info["config"]["model"] == 1 and [m["id"] for m in info["models"]] == [1027, 1046, 1] and "80m" in info["bands"] and info["image"] is True
+assert [m["id"] for m in info["sstv_modes"]] == ["martin1", "robot36", "scottie1", "pd120"] and info["call"] == "DO1GMT"
+assert post("/api/trx", {"bands": ["2m"]})["error"] == "Unbekanntes Band"
+assert post("/api/trx", {"max_w": 30})["config"]["max_w"] == 30
+buf = io.BytesIO(); Image.new("RGB", (1200, 900), (200, 20, 20)).save(buf, "JPEG")
+assert post("/api/trx/image", {"data": "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode()})["w"] == 640
+assert Image.open(T.CQ_IMG).size == (640, 480)
+assert post("/api/trx/image", {"data": base64.b64encode(b"kein bild").decode()})["error"] == "Kein Bild (PNG oder JPEG)"
+png = op.open(base + "/api/trx/image.png", timeout=30).read(); assert png[:4] == b"\x89PNG"
+# ohne Passwort: abgelehnt, mit Grund, im Protokoll (frühere Abschnitte können eins gesetzt haben)
+W.AUTH.enabled = lambda: False
+r = post("/api/trx/send", {"mode": "robot36"})
+assert r["ok"] is False and "Passwort" in r["error"], r
+W.AUTH.enabled = lambda: True
+W.scan_running = lambda: False
+r = post("/api/trx/send", {"mode": "robot36"})                     # Dummy steht auf 145 MHz → kein KW-Band
+assert r["ok"] is False and "keinem Amateurfunkband" in r["error"], r
+T.status = lambda c: {"freq_hz": 3_730_000, "mode": "USB", "power_w": 30, "ptt": False, "band": "80m"}
+r = post("/api/trx/send", {"mode": "robot36"})
+assert r["ok"] and r["tx"]["active"] and r["tx"]["freq_hz"] == 3_730_000 and r["tx"]["name"] == "Robot 36", r
+assert post("/api/trx/send", {"mode": "robot36"})["error"] == "Es läuft schon eine Sendung"
+assert post("/api/trx/stop", {})["stopped"] is True
+for _ in range(50):
+    if not T.tx_state()["active"]:
+        break
+    time.sleep(0.1)
+assert T.tx_state()["ptt_off"]
+srv.shutdown()
+# Paket für rigctl wird beim Update installiert; Bild in der Sicherung
+assert "libhamlib-utils" in (Path(T.__file__).parent / "setup_system.sh").read_text()
+import backup as BK
+assert "sstv_tx/cq.png" in BK.DATA_SMALL
+print("ok")
+PY
+(cd bin && python3 -c "import json, webapp as W; json.dump({'settings': W.load_settings(), 'bandplan': {'bands': W.bandplan(), 'modes': W.MODE_LABELS}}, open('/tmp/hsp_set278.json', 'w'))")
+if command -v node >/dev/null && node -e "require('jsdom')" 2>/dev/null; then
+    timeout 90 node - "$SRC" /tmp/hsp_set278.json <<'JS' | grep -q '^ok$' && ok "jsdom: SSTV-Kasten – Auswahl, Hinweis was fehlt, Bänder speichern, CAT prüfen, Senden mit Rückfrage, Sendeanzeige, STOPP" || bad "Dashboard SSTV senden"
+const { JSDOM } = require('jsdom'); process.on('unhandledRejection', () => {});
+const fs = require('fs');
+const src = process.argv[2], all = JSON.parse(fs.readFileSync(process.argv[3], 'utf8'));
+const html = fs.readFileSync(src + '/web/index.html', 'utf8').replace(/<script[^>]*src=[^>]*><\/script>/g, '');
+const dom = new JSDOM(html, { runScripts: 'outside-only', url: 'http://localhost/', pretendToBeVisual: true });
+const w = dom.window, d = w.document, posts = [];
+let tx = { active: false };
+const info = () => ({ config: { enabled: true, model: 1027, port: '', baud: 4800, audio: '', max_w: 50, bands: ['80m'], tx_mode: 'keep', sstv_mode: 'martin1' },
+  models: [{ id: 1027, name: 'Yaesu FT-450' }, { id: 1046, name: 'Yaesu FT-450D' }, { id: 1, name: 'Test' }], bauds: [4800, 9600, 38400],
+  bands: ['160m', '80m', '40m'], ports: [{ id: '/dev/ttyUSB0', name: 'ttyUSB0' }], audio: [{ id: 'plughw:CARD=Device,DEV=0', name: 'USB Audio' }],
+  sstv_modes: [{ id: 'martin1', name: 'Martin 1', secs: 115 }, { id: 'robot36', name: 'Robot 36', secs: 38 }], tx, image: true, call: 'DO1GMT', password: false });
+const resp = o => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(o), text: () => Promise.resolve(JSON.stringify(o)), headers: { get: () => 'application/json' } });
+w.fetch = (u, o) => { const url = String(u);
+  if (o && o.method === 'POST') { const b = JSON.parse(o.body || '{}'); posts.push([url, b]);
+    if (url === '/api/trx/send') { tx = { active: true, start: Date.now() / 1000, secs: 115, freq_hz: 3730000, name: 'Martin 1' }; return resp({ ok: true, tx }); }
+    if (url === '/api/trx/stop') { tx = { active: false, done: true }; return resp({ ok: true, stopped: true }); }
+    if (url === '/api/trx/check') return resp({ ok: true, rig: { freq_hz: 3730000, mode: 'USB', power_w: 50, band: '80m' } });
+    if (url === '/api/trx') return resp(Object.assign(info(), { ok: true })); return resp({ ok: true }); }
+  if (url.startsWith('/api/trx')) return resp(info());
+  if (url.startsWith('/api/settings')) return resp(all.settings);
+  if (url.startsWith('/api/bandplan')) return resp(all.bandplan);
+  if (url.startsWith('/api/status')) return resp({ state: 'idle', hardware: { rtlsdr: { present: true }, pmsdr: { present: false } } });
+  return resp({}); };
+w.confirm = () => true; w.scrollTo = () => {}; w.Element.prototype.scrollIntoView = () => {};
+w.matchMedia = q => ({ matches: false, addEventListener() {}, addListener() {} });
+w.localStorage.setItem('lang', 'de');
+w.eval(fs.readFileSync(src + '/web/i18n.js', 'utf8'));
+w.eval(fs.readFileSync(src + '/web/app.js', 'utf8'));
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const $ = id => d.getElementById(id);
+(async () => {
+  await sleep(600);
+  $('trxBox').open = true; $('trxBox').dispatchEvent(new w.Event('toggle')); await sleep(400);
+  if ($('trxModel').value !== '1027' || $('trxMode').options.length !== 2 || !$('trxMode').options[0].textContent.includes('Martin 1 (115 s)')) throw new Error('Auswahl');
+  if ($('trxReady').hidden || !$('trxReady').textContent.includes('Dashboard-Passwort setzen')) throw new Error('Hinweis Passwort ' + $('trxReady').textContent);
+  const b80 = d.querySelector('[data-trxb="80m"]'), b40 = d.querySelector('[data-trxb="40m"]');
+  if (!b80.checked || b40.checked) throw new Error('Bänder');
+  b40.checked = true; b40.dispatchEvent(new w.Event('change', { bubbles: true })); await sleep(200);
+  if (JSON.stringify(posts.at(-1)) !== JSON.stringify(['/api/trx', { bands: ['80m', '40m'] }])) throw new Error('Bänder speichern ' + JSON.stringify(posts.at(-1)));
+  $('trxCheck').click(); await sleep(200);
+  if ($('trxRig').textContent !== '3,7300 MHz · USB · 50 W · 80m') throw new Error('CAT ' + $('trxRig').textContent);
+  $('trxSend').click(); await sleep(400);
+  if (JSON.stringify(posts.find(p => p[0] === '/api/trx/send')) !== JSON.stringify(['/api/trx/send', { mode: 'martin1' }])) throw new Error('Senden');
+  if ($('trxStop').hidden || !$('trxSend').hidden || !$('trxSum').textContent.includes('SENDET Martin 1 auf 3,7300 MHz') || !$('trxBox').classList.contains('sending')) throw new Error('Sendeanzeige ' + $('trxSum').textContent);
+  $('trxStop').click(); await sleep(300);
+  if (!posts.some(p => p[0] === '/api/trx/stop') || !$('trxStop').hidden) throw new Error('STOPP');
   console.log('ok'); process.exit(0);
 })().catch(e => { console.log('FEHLER ' + e.message); process.exit(1); });
 JS

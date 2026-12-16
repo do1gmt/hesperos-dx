@@ -48,6 +48,15 @@ a { color: var(--accent); }
 .fav-star.on { color: var(--amber); border-color: var(--amber); }
 .fav-manage { margin: .6rem 0; }
 .fav-manage summary small { margin-left: .35rem; }
+/* SSTV senden (1.8.226) */
+.trx-send { display: flex; flex-wrap: wrap; gap: .8rem; align-items: flex-start; margin: .5rem 0; }
+.trx-img { flex: 0 0 auto; width: 160px; min-height: 120px; display: flex; align-items: center; justify-content: center; border: 1px dashed var(--line); border-radius: 8px; overflow: hidden; }
+.trx-img img { width: 160px; height: auto; display: block; }
+.trx-ctl { flex: 1 1 14rem; min-width: 0; display: grid; gap: .4rem; }
+.trx-prog { height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; }
+.trx-prog i { display: block; height: 100%; width: 0; background: var(--red); transition: width .5s linear; }
+.trx-box.sending > summary { color: var(--red); font-weight: 700; }
+.btn-danger { background: var(--red); color: #fff; border-color: var(--red); }
 .fav-item { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .6rem; padding: .35rem 0; border-bottom: 1px solid var(--line); }
 .fav-item input { flex: 1 1 10rem; min-width: 0; }
 .fav-item small { white-space: nowrap; }
