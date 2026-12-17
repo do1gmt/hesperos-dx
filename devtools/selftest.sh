@@ -14488,5 +14488,325 @@ console.log('ok');
 JS
 fi
 
+echo "== 283 Begleiteter SSTV-Automatikbetrieb: CQ, Antwort bestätigen, Antwortkarte, 73, Logbuch als ADIF, Watchdog (1.8.231)"
+(cd bin && timeout 300 python3 - "$SRC" <<'PY') && ok "Automatik: feste Auswahl, Start nur aus dem Heimnetz mit Soundkarte und CQ-Bild, LBT (SSTV oder Pegel belegt), CQ stummt nur den eigenen Decoder, Antwort → Bestätigen mit FSK-Vorschlag und Push, Antwortkarte in der Betriebsart der Gegenstation, Wiederholungen, Karte → 73 → QSO in ADIF/JSON mit Push; Ignorieren/Zeitablauf/Bruchstück; Frequenz verstellt und Watchdog stoppen; STOPP, !stop, Live umstimmen, Pool und Senden von Hand gesperrt; Routen, ADIF-Download, Sicherung" || bad "SSTV-Automatikbetrieb"
+import json, os, sys, threading, time, urllib.request, urllib.error
+from pathlib import Path
+import numpy as np
+import trx as T, webapp as W, liveimages as LI, sstvauto as SA
+from PIL import Image
+sys.path.insert(0, str(Path(T.__file__).parent / "vendor"))
+import pysstv.color as PC
+# Einstellung: feste Auswahl
+assert SA.cfg({}) == {"cq_gap": 30, "watchdog": 10, "confirm_s": 90, "repeats": 2}
+assert SA.validate({"cq_gap": 45, "repeats": 0}, {})["cq_gap"] == 45
+for bad in ({"cq_gap": 20}, {"watchdog": 60}, {"confirm_s": "x"}, {"repeats": 5}):
+    try:
+        SA.validate(bad, {}); raise SystemExit(f"angenommen: {bad}")
+    except ValueError:
+        pass
+assert SA.mode_id("Robot 36") == "robot36" and SA.mode_id("PD120") == "pd120" and SA.mode_id("PD 120") == "pd120" and SA.mode_id("Scottie DX") is None
+assert SA.level_db(np.full(1000, 0.1)) == -20.0
+# Funkgerät (Hamlib-Dummy), Rufzeichen, Passwort; gespielte Live-Sitzung über das Funkgerät
+c = T.validate({"enabled": True, "model": 1, "bands": ["20m"], "audio": "plughw:CARD=Device,DEV=0", "sstv_mode": "robot36", "loc": "AB12cd"}, {})
+st = W.read_json(W.SETTINGS, {}); st.update(trx=c, my_call="DO1GMT"); st["sstv_auto"] = SA.validate({"repeats": 2}, {}); W.write_json(W.SETTINGS, st)
+W._auto_cache["st"] = None
+W.AUTH.enabled = lambda: True
+freq = [14_230_000]
+T.status = lambda c: {"freq_hz": freq[0], "mode": "USB", "power_w": 30, "ptt": False, "band": T.band_of(freq[0])}
+scan = [False]
+W.scan_running = lambda: scan[0]
+T.TXDIR.mkdir(parents=True, exist_ok=True)
+Image.new("RGB", (320, 240), (40, 40, 200)).save(T.CQ_IMG)
+rng = np.random.default_rng(4)
+k = type("R36", (PC.Robot36,), {"HEIGHT": 70})
+s = k(Image.fromarray((rng.random((70, 320, 3)) * 255).astype(np.uint8)), 24000, 16)
+SSTV = (np.array(list(s.gen_samples()), dtype=np.float32) / 32768.0)[int(0.3 * 24000):][: 10 * 24000] * 0.4
+class FakeDec:
+    def __init__(self): self.kind, self._sstv_img = "sstv", None
+    def set_kind(self, k): self.kind = k; self._sstv_img = None
+class FakeLive:
+    def __init__(self):
+        self.running, self.device, self.freq_hz, self.active_hz, self.mode = True, "trx", 14_230_000, 14_230_000, "usb"
+        self.dec, self.keep_alive, self.watch_until, self.sstv, self.loud = FakeDec(), False, 0, False, 0.03
+    def audio_since(self, t0, f, tol_hz=500):
+        return SSTV.copy() if self.sstv else (rng.normal(0, self.loud, 10 * 24000)).astype(np.float32)
+    def stop(self): self.running = False
+    def tune(self, *a, **k): pass
+live = FakeLive(); W._live = live
+pushes, logs = [], []
+W._auto_push_bg = lambda *a: pushes.append(a)
+orig_log = W.APPLOG.log
+W.APPLOG.log = lambda lv, comp, ev, **kw: (logs.append((ev, kw)), orig_log(lv, comp, ev, **kw))
+LI.REPORTS.mkdir(parents=True, exist_ok=True)
+def wait_tx(maxs=60):
+    t0 = time.time()
+    while time.time() - t0 < maxs:
+        if not T.tx_state().get("active") and time.time() - W.AUTO.get("tx_start", 0) > 2.2:
+            return
+        time.sleep(0.2)
+    raise SystemExit("Sendung endet nicht")
+def image(name, comp, mode="Robot 36", fsk=None, age=0):
+    Image.new("RGB", (64, 48), (200, 30, 30)).save(LI.REPORTS / name)
+    LI.write_meta(LI.REPORTS / name, kind="sstv", freq_hz=14_230_000, image_mode=mode, complete=comp, start=time.time() - 30,
+                  **({"fsk_call": fsk} if fsk else {}))
+    if age:
+        os.utime(LI.REPORTS / name, (time.time() - age, time.time() - age))
+# Start nur mit allem, was zum Senden nötig ist – aus dem Heimnetz
+try:
+    W.auto_start("9.9.9.9"); raise SystemExit("von außen gestartet")
+except ValueError as e:
+    assert "Heimnetz" in str(e)
+T.CQ_IMG.rename(T.CQ_IMG.with_suffix(".bak"))
+try:
+    W.auto_start("127.0.0.1"); raise SystemExit("ohne CQ-Bild")
+except ValueError as e:
+    assert "CQ-Bild" in str(e)
+T.CQ_IMG.with_suffix(".bak").rename(T.CQ_IMG)
+info = W.auto_start("127.0.0.1")
+assert info["active"] and info["state"] == "lbt" and info["freq_hz"] == 14_230_000 and info["band"] == "20m" and info["watchdog_left_s"] > 590
+assert live.keep_alive and W._watch_cfg() and any(e == "auto_on" for e, kw in logs)
+# von Hand senden geht nicht, solange die Automatik läuft
+try:
+    W.trx_send({"image": "cq"}, "127.0.0.1"); raise SystemExit("von Hand gesendet")
+except ValueError as e:
+    assert "Automatikbetrieb" in str(e)
+# Scan läuft: die Sendung wartet
+scan[0] = True; W.AUTO["deadline"] = 0; W.auto_tick()
+assert W.AUTO["state"] == "lbt" and "Scan" in W.AUTO["note"] and not T.tx_state().get("active")
+scan[0] = False
+# hineinhören: SSTV auf der Frequenz → wartet
+live.sstv = True; W.AUTO["deadline"] = 0; W.auto_tick()
+assert W.AUTO["state"] == "lbt" and W.AUTO["note"] == "Frequenz belegt – wartet" and any(e == "auto_busy" for e, kw in logs)
+live.sstv = False
+# deutlich lauter als sonst (Sprache) → wartet ebenfalls
+W.AUTO["levels"] = [-31.0, -30.5]; live.loud = 0.3; W.AUTO["deadline"] = 0; W.auto_tick()
+assert W.AUTO["note"] == "Frequenz belegt – wartet"
+live.loud = 0.03
+# frei → CQ (Dekoder während der eigenen Sendung stumm, danach sofort wieder an)
+W.AUTO["deadline"] = 0; W.auto_tick()
+assert W.AUTO["state"] == "cq" and live.dec.kind == "off"
+assert any(e == "trx_tx_start" and kw.get("auto") is True and kw["image"] == "cq" for e, kw in logs)
+wait_tx(); W.auto_tick()
+assert W.AUTO["state"] == "listen" and live.dec.kind == "sstv" and W.AUTO["cqs"] == 1
+# keine Antwort in der CQ-Pause → wieder hineinhören und CQ
+W.AUTO["deadline"] = 0; W.auto_tick(); assert W.AUTO["state"] == "lbt"
+W.auto_tick(); assert W.AUTO["state"] == "cq"
+wait_tx(); W.auto_tick(); assert W.AUTO["state"] == "listen" and W.AUTO["cqs"] == 2
+# Antwort kommt: Bild beginnt → empfängt; fertig → bestätigen (Push mit Bild, FSK-ID vorgeschlagen)
+image("live_sstv_20261217_120001.png", 0.4)
+live.dec._sstv_img = (1, "live_sstv_20261217_120001.png", 1, time.time()); W.auto_tick()
+assert W.AUTO["state"] == "rx"
+image("live_sstv_20261217_120001.png", 0.99, fsk="DL0ABC"); W.auto_tick()
+i = W.auto_info()
+assert i["state"] == "confirm" and i["their"] == "live_sstv_20261217_120001.png" and i["fsk"] == "DL0ABC" and i["their_mode"] == "Robot 36" and i["tx_mode"] == "robot36" and 85 <= i["left_s"] <= 90
+assert len(pushes) == 1 and "bitte bestätigen" in pushes[0][0] and "FSK-ID DL0ABC" in pushes[0][2] and str(pushes[0][3]).endswith("live_sstv_20261217_120001.png")
+# bestätigen: falsches Rufzeichen abgelehnt; richtig → Antwortkarte in der Betriebsart der Gegenstation
+try:
+    W.auto_confirm({"call": "DL0", "rsv": "595"}); raise SystemExit("falsches Rufzeichen")
+except ValueError:
+    pass
+W.AUTO["touch"] = time.time() - 300
+i = W.auto_confirm({"call": "dl0abc", "rsv": "577"})
+assert i["state"] == "reply_tx" and i["call"] == "DL0ABC" and i["watchdog_left_s"] > 590                  # Klick setzt den Watchdog zurück
+assert any(e == "trx_tx_start" and kw.get("auto") and kw["image"] == "card" and kw["mode"] == "robot36" for e, kw in logs)
+assert any(e == "trx_card" and kw["kind"] == "reply" and kw["call"] == "DL0ABC" and kw["rsv"] == "577" for e, kw in logs)
+wait_tx(); W.auto_tick(); assert W.AUTO["state"] == "wait_card"
+# keine Karte: Antwort einmal wiederholen
+W.AUTO["deadline"] = 0; W.auto_tick()
+assert W.AUTO["state"] == "reply_tx" and W.AUTO["repeat"] == 1 and any(e == "auto_repeat" for e, kw in logs)
+wait_tx(); W.auto_tick(); assert W.AUTO["state"] == "wait_card"
+# ihre Karte kommt → 73 → QSO im Logbuch, Push „fertig“
+image("live_sstv_20261217_120002.png", 0.5)
+live.dec._sstv_img = (2, "live_sstv_20261217_120002.png", 2, time.time()); W.auto_tick(); assert W.AUTO["state"] == "rx_card"
+image("live_sstv_20261217_120002.png", 0.99); W.auto_tick()
+assert W.AUTO["state"] == "tx73" and any(e == "trx_card" and kw["kind"] == "73" for e, kw in logs)
+wait_tx(); W.auto_tick()
+assert W.AUTO["state"] == "lbt" and W.AUTO["qsos"] == 1 and any(e == "auto_qso" and kw["call"] == "DL0ABC" for e, kw in logs)
+assert len(pushes) == 2 and "QSO fertig" in pushes[1][0] and "DL0ABC · 20m · 14.230 MHz · Robot 36 · RSV 577" == pushes[1][2]
+adi = SA.ADI.read_text()
+assert adi.startswith("Hesperos SSTV log\n<ADIF_VER:5>3.1.4 <PROGRAMID:8>Hesperos ") and "<EOH>" in adi
+for f in ("<CALL:6>DL0ABC", "<BAND:3>20m", "<FREQ:9>14.230000", "<MODE:4>SSTV", "<RST_SENT:3>577", "<STATION_CALLSIGN:6>DO1GMT",
+          "<MY_GRIDSQUARE:6>AB12cd", "<COMMENT:38>Hesperos auto, Robot 36, FSK-ID DL0ABC", "<EOR>"):
+    assert f in adi, f
+assert SA.qso_list(5)[0]["call"] == "DL0ABC" and SA.qso_list(5)[0]["rsv"] == "577"
+# Antwort ignoriert / nicht bestätigt → weiter mit CQ
+for how in ("ignore", "timeout"):
+    W.AUTO.update(state="listen", deadline=time.time() + 30)
+    nm = f"live_sstv_20261217_12001{0 if how == 'ignore' else 1}.png"; image(nm, 0.99)
+    live.dec._sstv_img = (3, nm, 3, time.time()); W.auto_tick(); W.auto_tick()
+    assert W.AUTO["state"] == "confirm", W.AUTO["state"]
+    if how == "ignore":
+        W.auto_confirm({"ignore": True})
+    else:
+        W.AUTO["deadline"] = 0; W.auto_tick()
+    assert W.AUTO["state"] == "lbt"
+    live.dec._sstv_img = None
+assert any(e == "auto_ignored" for e, kw in logs) and any(e == "auto_confirm_timeout" for e, kw in logs)
+# Bruchstück (unter einem Drittel der Zeilen) zählt nicht als Antwort
+W.AUTO.update(state="listen", deadline=time.time() + 30)
+image("live_sstv_20261217_120020.png", 0.1); live.dec._sstv_img = (4, "live_sstv_20261217_120020.png", 4, time.time()); W.auto_tick()
+live.dec._sstv_img = None; W.auto_tick()
+assert W.AUTO["state"] == "listen"
+try:
+    W.auto_confirm({"call": "DL0ABC"}); raise SystemExit("ohne Antwort bestätigt")
+except ValueError:
+    pass
+# Frequenz am Funkgerät verstellt → Automatik aus (vor der nächsten Sendung)
+W.AUTO.update(state="lbt", deadline=0); freq[0] = 14_235_000; W.auto_tick()
+assert not W.AUTO["state"] and W.AUTO["ended"]["why"] == "Frequenz am Funkgerät verstellt"
+assert not live.dec.kind == "off"
+freq[0] = 14_230_000
+# Watchdog: ohne Klick keine neue Sendung
+W.auto_start("127.0.0.1"); W.AUTO.update(deadline=0, touch=time.time() - 11 * 60); W.auto_tick()
+assert not W.AUTO["state"] and "Watchdog" in W.AUTO["ended"]["why"] and not T.tx_state().get("active")
+# „Bin da“ setzt zurück
+W.auto_start("127.0.0.1"); W.AUTO["touch"] = time.time() - 500
+assert W.auto_here()["watchdog_left_s"] > 590
+# STOPP im Dashboard beendet Sendung und Automatik
+srv = W._Server(("127.0.0.1", 0), W.Handler); threading.Thread(target=srv.serve_forever, daemon=True).start()
+op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+base = f"http://127.0.0.1:{srv.server_address[1]}"
+def post(path, body):
+    r = urllib.request.Request(base + path, data=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
+    try:
+        return json.load(op.open(r, timeout=60))
+    except urllib.error.HTTPError as e:
+        return json.load(e)
+W.AUTO["deadline"] = 0; W.auto_tick(); assert W.AUTO["state"] == "cq" and T.tx_state().get("active")
+r = post("/api/trx/stop", {}); assert r["stopped"] is True and not W.AUTO["state"] and W.AUTO["ended"]["why"] == "STOPP"
+for _ in range(40):
+    if not T.tx_state().get("active"):
+        break
+    time.sleep(0.1)
+assert not T.tx_state().get("active")
+# Routen: Abfrage, Einstellung, Start/Stopp/Bin da/Bestätigen, Logbuch als Datei
+i = json.load(op.open(base + "/api/trx/auto", timeout=10)); assert i["active"] is False and i["qsos"][0]["call"] == "DL0ABC" and i["adif"] is True
+assert post("/api/trx/auto", {"cq_gap": 60})["config"]["cq_gap"] == 60
+assert "CQ-Pause" in post("/api/trx/auto", {"cq_gap": 7})["error"]
+assert "keine Antwort" in post("/api/trx/auto/confirm", {"call": "DL0ABC"})["error"]
+r = post("/api/trx/auto/start", {}); assert r["ok"] and r["state"] == "lbt"
+assert post("/api/trx/auto/here", {})["ok"]
+r = post("/api/trx/auto/stop", {}); assert r["active"] is False and W.AUTO["ended"]["why"] == "von Hand"
+resp = op.open(base + "/api/trx/qso.adi", timeout=10)
+assert resp.headers["Content-Disposition"] == 'attachment; filename="hesperos_sstv.adi"' and b"<CALL:6>DL0ABC" in resp.read()
+# !stop und von Hand umgestimmt beenden die Automatik; Pool startet nicht daneben
+W.auto_start("127.0.0.1"); W._bot_stop(); assert not W.AUTO["state"] and "!stop" in W.AUTO["ended"]["why"]
+W._live = live; live.running = True
+W.auto_start("127.0.0.1"); W.auto_manual(14_230_000); assert W.AUTO["state"]
+W.auto_manual(7_074_000); assert not W.AUTO["state"] and W.AUTO["ended"]["why"] == "von Hand umgestimmt"
+W.auto_start("127.0.0.1")
+try:
+    W.pool_start(); raise SystemExit("Pool neben der Automatik")
+except ValueError as e:
+    assert "Automatikbetrieb" in str(e) or "keine Frequenz" in str(e)
+W.auto_stop("von Hand")
+# Nach dem Senden von Hand über das Funkgerät: Dekoder stumm, danach sofort wieder an (statt 15 s Live-Pause)
+W._live_dec_kind[0] = "sstv"; live.dec.kind = "sstv"
+W.trx_send({"image": "cq"}, "127.0.0.1")
+assert live.dec.kind == "off" and not W.LIVE_YIELD.exists()
+t0 = time.time()
+while time.time() - t0 < 30 and live.dec.kind == "off":
+    W.trx_tick(time.time()); time.sleep(0.3)
+assert live.dec.kind == "sstv"
+srv.shutdown()
+import backup as BK
+assert "sstv_qso.adi" in BK.DATA_SMALL and "sstv_qso.json" in BK.DATA_SMALL
+print("ok")
+PY
+(cd bin && python3 -c "import json, webapp as W; json.dump({'settings': W.load_settings(), 'bandplan': {'bands': W.bandplan(), 'modes': W.MODE_LABELS}}, open('/tmp/hsp_set283.json', 'w'))")
+if command -v node >/dev/null && node -e "require('jsdom')" 2>/dev/null; then
+    timeout 150 node - "$SRC" /tmp/hsp_set283.json <<'JS' | grep -q '^ok$' && ok "jsdom: Automatik-Kasten aus mit letztem Ende, Auswahl speichert, Logbuch mit ADIF-Link, Start, Zustände mit Restzeit, Bestätigen-Feld mit Bild/FSK-Vorschlag/Fokus, Fehler markiert das eigene Feld, Bestätigen/Ignorieren/Bin da, Wiederholung, belegt, Stopp" || bad "Dashboard Automatikbetrieb"
+const { JSDOM } = require('jsdom'); process.on('unhandledRejection', () => {});
+const fs = require('fs');
+const src = process.argv[2], all = JSON.parse(fs.readFileSync(process.argv[3], 'utf8'));
+const html = fs.readFileSync(src + '/web/index.html', 'utf8').replace(/<script[^>]*src=[^>]*><\/script>/g, '');
+const dom = new JSDOM(html, { runScripts: 'outside-only', url: 'http://localhost/', pretendToBeVisual: true });
+const w = dom.window, d = w.document, posts = [];
+const now = Date.now() / 1000;
+const cfg = { cq_gap: 30, watchdog: 10, confirm_s: 90, repeats: 2 };
+const qsos = [{ call: 'DL0ABC', t_on: 1797500000, t_off: 1797500300, band: '20m', freq_hz: 14230000, rsv: '577', mode: 'Robot 36', fsk: 'DL0ABC' }];
+let auto = { active: false, config: cfg, qsos, adif: true, cq_mode: 'robot36', last: { why: 'Watchdog – ohne Klick keine Sendung mehr', t: now - 60 } };
+let confirmFail = false;
+const resp = o => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(o), text: () => Promise.resolve(JSON.stringify(o)), headers: { get: () => 'application/json' } });
+const fail = e => Promise.resolve({ ok: false, status: 400, json: () => Promise.resolve({ ok: false, error: e }), text: () => Promise.resolve(''), headers: { get: () => 'application/json' } });
+const trx = { config: { enabled: true, model: 1027, port: '', baud: 4800, audio: 'plughw:CARD=Device,DEV=0', max_w: 50, bands: ['20m'], tx_mode: 'keep', sstv_mode: 'robot36', rx: true, tx_db: -30, rx_pct: null },
+  models: [{ id: 1027, name: 'Yaesu FT-450' }], bauds: [4800], bands: ['20m'], ports: [], audio: [], sstv_modes: [{ id: 'robot36', name: 'Robot 36', secs: 38 }], tx: { active: false }, image: true, card: false, call: 'DO1GMT', password: true, mixer: {}, card_bg: {} };
+w.fetch = (u, o) => { const url = String(u);
+  if (o && o.method === 'POST') { const b = JSON.parse(o.body || '{}'); posts.push([url, b]);
+    if (url === '/api/trx/auto/start') { auto = Object.assign({}, auto, { active: true, state: 'lbt', freq_hz: 14230000, band: '20m', watchdog_left_s: 600, cqs: 0, qsos_session: 0, left_s: 10 }); return resp(Object.assign({ ok: true }, auto)); }
+    if (url === '/api/trx/auto/confirm' && confirmFail) return fail('Rufzeichen der Gegenstation: so nicht gültig');
+    if (url === '/api/trx/auto/stop') { auto = Object.assign({}, auto, { active: false, state: null, last: { why: 'von Hand' } }); return resp(Object.assign({ ok: true }, auto)); }
+    return resp(Object.assign({ ok: true }, auto)); }
+  if (url.startsWith('/api/trx/auto')) return resp(auto);
+  if (url.startsWith('/api/trx')) return resp(trx);
+  if (url.startsWith('/api/settings')) return resp(all.settings);
+  if (url.startsWith('/api/bandplan')) return resp(all.bandplan);
+  if (url.startsWith('/api/status')) return resp({ state: 'idle', hardware: {} });
+  return resp({}); };
+w.confirm = () => true; w.scrollTo = () => {}; w.Element.prototype.scrollIntoView = () => {};
+w.matchMedia = q => ({ matches: false, addEventListener() {}, addListener() {} });
+w.localStorage.setItem('lang', 'de');
+w.eval(fs.readFileSync(src + '/web/i18n.js', 'utf8'));
+w.eval(fs.readFileSync(src + '/web/app.js', 'utf8'));
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const $ = id => d.getElementById(id);
+(async () => {
+  await sleep(600);
+  $('trxBox').open = true; $('trxBox').dispatchEvent(new w.Event('toggle')); $('trxAutoBox').open = true; $('trxAutoBox').dispatchEvent(new w.Event('toggle')); await sleep(300);
+  if ($('trxAutoState').textContent !== 'aus · zuletzt beendet: Watchdog – ohne Klick keine Sendung mehr') throw new Error('aus ' + $('trxAutoState').textContent);
+  if ($('trxAutoGap').value !== '30' || $('trxAutoWdSel').value !== '10' || $('trxAutoConf').value !== '90' || $('trxAutoRep').value !== '2') throw new Error('Auswahl');
+  const row = d.querySelector('#trxAutoQsos tbody tr');
+  if (!row || !row.textContent.includes('DL0ABC') || !row.textContent.includes('20m') || !row.textContent.includes('577') || !d.querySelector('#trxAutoQsos a[href="/api/trx/qso.adi"]')) throw new Error('Logbuch');
+  if (!$('trxAutoStop').hidden || $('trxAutoStart').hidden || !$('trxAutoHere').hidden || !$('trxAutoConfirm').hidden) throw new Error('Knöpfe aus');
+  $('trxAutoGap').value = '60'; $('trxAutoGap').dispatchEvent(new w.Event('change')); await sleep(150);
+  if (JSON.stringify(posts.at(-1)) !== JSON.stringify(['/api/trx/auto', { cq_gap: 60 }])) throw new Error('Einstellung');
+  $('trxAutoStart').click(); await sleep(200);
+  if (posts.at(-1)[0] !== '/api/trx/auto/start' || $('trxAutoState').textContent !== '14,230 MHz · hört vor dem CQ hinein (10 s)' || $('trxAutoStart').hidden === false || $('trxAutoStop').hidden || $('trxAutoHere').hidden) throw new Error('läuft ' + $('trxAutoState').textContent);
+  if ($('trxAutoSum').textContent !== '· läuft' || !$('trxAutoWd').textContent.startsWith('Watchdog: noch 10:00')) throw new Error('Kopf ' + $('trxAutoWd').textContent);
+  auto = Object.assign({}, auto, { state: 'cq', tx: { active: true, start: Date.now() / 1000 - 8, secs: 38 } }); await sleep(1200);
+  if (!/^14,230 MHz · sendet CQ \(Robot 36\) – noch 0:(29|30|31)$/.test($('trxAutoState').textContent)) throw new Error('CQ ' + $('trxAutoState').textContent);
+  // Antwort: Bestätigen-Feld mit Bild, Rufzeichen aus der FSK-ID, Fokus
+  auto = Object.assign({}, auto, { state: 'confirm', left_s: 84, their: 'live_sstv_20261217_120001.png', their_mode: 'Robot 36', fsk: 'DL0ABC', rsv: '595', tx: null, watchdog_left_s: 45 }); await sleep(1300);
+  if ($('trxAutoConfirm').hidden || $('trxAutoCall').value !== 'DL0ABC' || $('trxAutoRsv').value !== '595' || !$('trxAutoImg').src.endsWith('/files/live_sstv_20261217_120001.png')) throw new Error('Bestätigen');
+  if (d.activeElement !== $('trxAutoCall') || $('trxAutoSum').textContent !== '· läuft – bestätigen!' || !$('trxAutoBox').classList.contains('auto-ask')) throw new Error('Fokus/Kopf');
+  if (!$('trxAutoFsk').textContent.startsWith('Rufzeichen aus der FSK-ID: DL0ABC') || !$('trxAutoWd').classList.contains('warn-text')) throw new Error('FSK/Watchdog');
+  if ($('trxAutoState').textContent !== '14,230 MHz · Antwort! Rufzeichen bestätigen – noch 84 s') throw new Error('Zustand ' + $('trxAutoState').textContent);
+  // falsches Rufzeichen: markiert das Feld der Automatik, nicht das der Antwortkarte
+  confirmFail = true; $('trxAutoCall').value = 'DL0'; $('trxAutoOk').click(); await sleep(250);
+  if (!$('trxAutoCall').closest('.field').classList.contains('save-err') || $('trxCCall').closest('.field').classList.contains('save-err')) throw new Error('Feldmarkierung');
+  confirmFail = false; $('trxAutoCall').value = 'DL0ABC'; $('trxAutoRsv').value = '577'; $('trxAutoOk').click(); await sleep(250);
+  if (JSON.stringify(posts.at(-1)) !== JSON.stringify(['/api/trx/auto/confirm', { call: 'DL0ABC', rsv: '577' }])) throw new Error('bestätigen ' + JSON.stringify(posts.at(-1)));
+  $('trxAutoIgnore').click(); await sleep(150);
+  if (JSON.stringify(posts.at(-1)) !== JSON.stringify(['/api/trx/auto/confirm', { ignore: true }])) throw new Error('ignorieren');
+  $('trxAutoHere').click(); await sleep(150);
+  if (posts.at(-1)[0] !== '/api/trx/auto/here') throw new Error('Bin da');
+  auto = Object.assign({}, auto, { state: 'wait_card', call: 'DL0ABC', left_s: 125, repeat: 1, tx_mode: 'robot36', watchdog_left_s: 500 }); await sleep(1200);
+  if ($('trxAutoState').textContent !== '14,230 MHz · wartet auf die Karte von DL0ABC – noch 2:05 (Wiederholung 1 von 2)' || !$('trxAutoConfirm').hidden) throw new Error('Karte ' + $('trxAutoState').textContent);
+  auto = Object.assign({}, auto, { state: 'lbt', note: 'Frequenz belegt – wartet', repeat: 0 }); await sleep(1200);
+  if ($('trxAutoState').textContent !== '14,230 MHz · hört vor dem CQ hinein (10 s) · Frequenz belegt – wartet') throw new Error('belegt ' + $('trxAutoState').textContent);
+  $('trxAutoStop').click(); await sleep(200);
+  if (posts.at(-1)[0] !== '/api/trx/auto/stop' || !$('trxAutoStop').hidden || $('trxAutoState').textContent !== 'aus · zuletzt beendet: von Hand') throw new Error('Stopp ' + $('trxAutoState').textContent);
+  console.log('ok'); process.exit(0);
+})().catch(e => { console.log('FEHLER ' + e.message); process.exit(1); });
+JS
+    timeout 60 node - "$SRC" <<'JS' | grep -q '^ok$' && ok "Englisch: Automatik-Kasten, Zustände, Fehler, Ereignisse" || bad "englische Texte 1.8.231"
+const fs = require('fs'), { JSDOM } = require('jsdom');
+const d = new JSDOM('<body></body>', { runScripts: 'outside-only', url: 'http://x/' });
+d.window.localStorage.setItem('lang', 'en'); d.window.fetch = () => Promise.reject(new Error('aus'));
+d.window.eval(fs.readFileSync(process.argv[2] + '/web/i18n.js', 'utf8'));
+const t = d.window.I18N.t, bad = [];
+const html = fs.readFileSync(process.argv[2] + '/web/index.html', 'utf8');
+const hint = html.match(/<p class="hint">(Begleiteter Automatikbetrieb wie bei WSJT-X[\s\S]*?)<\/p>/)[1];
+const want = { [hint]: null, '🤖 Automatikbetrieb (begleitet)': '🤖 Automatic mode (attended)', '▶ Automatik starten': null, '✓ Bestätigen und antworten': 'Confirm and reply'.replace(/^/, '✓ '),
+  'Wiederholungen der Antwort': null, 'SSTV-Automatik: QSO ins Logbuch': 'SSTV automatic mode: QSO logged', 'Frequenz belegt – wartet': null, 'Watchdog – ohne Klick keine Sendung mehr': null,
+  'Frequenz am Funkgerät verstellt': null, 'Sendung beendet: STOPP': null, 'Der Automatikbetrieb läuft – erst stoppen': null, 'Gerade ist keine Antwort zu bestätigen': null };
+for (const [k, v] of Object.entries(want)) { const r = t(k); if (r === k || (v && r !== v) || /[äöüß]/.test(r)) bad.push(k.slice(0, 60) + ' → ' + r.slice(0, 80)); }
+if (bad.length) { console.log(bad.join('\n')); process.exit(1); }
+console.log('ok');
+JS
+fi
+rm -f /tmp/hsp_set283.json
+
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

@@ -72,6 +72,11 @@ a { color: var(--accent); }
 .trx-card > summary, .trx-setup > summary { cursor: pointer; }
 .trx-their { display: flex; align-items: center; gap: .5rem; margin: .3rem 0; }
 .trx-bg { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .6rem; margin: .3rem 0; }
+.trx-auto.auto-on > summary { color: var(--accent); font-weight: 700; }
+.trx-auto.auto-ask > summary, .trx-auto.auto-ask .pool-status { color: var(--amber); }
+.trx-auto-confirm { border: 2px solid var(--amber); border-radius: 8px; padding: .5rem; margin: .4rem 0; }
+#trxAutoCall { text-transform: uppercase; }
+.auto-qsos { margin: .3rem 0; } .auto-qsos small { display: block; }
 .trx-bg img { width: 64px; height: auto; border-radius: 4px; display: block; }
 .trx-their img { width: 64px; height: auto; border-radius: 4px; display: block; }
 #trxCCall { text-transform: uppercase; }

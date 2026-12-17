@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.8.231 – 2026-12-17
+
+- **Attended SSTV automatic mode** (like WSJT-X): *🤖 Automatic mode (attended)* in *Send SSTV (radio)* – listen before
+  talk, CQ with your CQ image, wait for a reply, you confirm callsign (suggested from the FSK ID) and RSV, reply card in
+  the other station's mode with repeats, their card → 73 → QSO in the logbook (ADIF, download in the box). CQ gap 30 s,
+  confirm within 90 s, 2 repeats, watchdog 10 min (*👋 I'm here*). Stops with its button, ■ STOP, tuning Live, changing
+  the frequency on the radio, `!stop`/`!live` or a restart. Home network and dashboard password only; Telegram push for
+  replies and finished QSOs. While it runs, sending by hand and the frequency pool are locked.
+- An error message now looks for the field it names in the nearest section first.
+- Self-test 283.
+
 ## 1.8.230 – 2026-12-17
 
 - **Transmit and receive level for the radio:** sliders under *Set up* – transmit level in dB (applied to the audio,

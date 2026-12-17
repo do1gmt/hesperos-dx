@@ -179,6 +179,10 @@ EN_EXACT = {
     "Live hört die Frequenzen des Pools reihum ab und bleibt, wo SSTV läuft. Scans ruhen solange; Satellitenüberflüge unterbrechen kurz, danach geht es weiter.":
         "Live listens to the pool frequencies in turn and stays where SSTV is on. Scans pause meanwhile; satellite passes interrupt briefly, then it carries on.",
     "Beenden: Live → Frequenzpool → Stopp (oder Live → Stopp).": "To end: Live → Frequency pool → Stop (or Live → Stop).",
+    # 1.8.231
+    "Begleiteter Automatikbetrieb: Hesperos ruft CQ und antwortet nach deiner Bestätigung. Du musst an der Station sein; ohne Klick hört der Watchdog auf zu senden.":
+        "Attended automatic mode: Hesperos calls CQ and replies after your confirmation. You must be at the station; without a click the watchdog stops transmitting.",
+    "Stoppen: Live → SSTV senden → Automatikbetrieb → Stopp (oder ■ STOPP).": "To stop: Live → Send SSTV → Automatic mode → Stop (or ■ STOP).",
     # 1.8.229
     "Live hört die Frequenzen des Pools über das Funkgerät reihum ab und bleibt, wo SSTV läuft. Scans laufen weiter; die Hintergrund-Suche mit PMSDR und Stick hält dafür kurz an.":
         "Live listens to the pool frequencies in turn through the radio and stays where SSTV is on. Scans go on; the background search with PMSDR and stick pauses for them briefly.",
@@ -429,6 +433,7 @@ EN_RX = [
     (r"^Notfall-Seite wurde neu gestartet$", "Rescue page was restarted"),
     (r"^Scans ausgesetzt bis (.+)$", lambda m: f"Scans paused until {m.group(1)}"),
     (r"^Frequenzpool: lauscht auf ([\d.]+) MHz$", lambda m: f"Frequency pool: listening on {m.group(1)} MHz"),
+    (r"^SSTV-Automatik läuft auf ([\d.]+) MHz$", lambda m: f"SSTV automatic mode running on {m.group(1)} MHz"),
     (r"^Eingang des Sticks massiv übersteuert \((\d+) % am Anschlag, ([\d.]+) MHz\)$",
      lambda m: f"Stick input heavily overloaded ({m.group(1)} % at the limit, {m.group(2)} MHz)"),
     (r"^Dauerwache ([\d.]+) MHz (\S+)( bis (.+))?$", lambda m: f"Continuous watch {m.group(1)} MHz {m.group(2)}" + (f" until {m.group(4)}" if m.group(4) else "")),

@@ -2030,6 +2030,7 @@ def _bot_live(q):
     """!live / !wache: Live als Dauerwache starten (Gerät nach Frequenz, Betriebsart sonst aus dem Bandplan, Ende)."""
     if _pool.get("state"):                                    # Frequenzpool endet (1.8.228)
         pool_stop(stop_live=False, why="Antwortbot")
+    auto_stop("Antwortbot (!live)")                           # Automatikbetrieb endet (1.8.231)
     st = read_json(SETTINGS, {})
     name = None
     if q.get("fav"):
@@ -2104,6 +2105,7 @@ def _bot_live_state():
 
 
 def _bot_stop():
+    auto_stop("Antwortbot (!stop)")                           # auch Automatikbetrieb und Sendung (1.8.231)
     if _watch_cfg():
         watch_set(False)
     live_stop()
@@ -2275,9 +2277,12 @@ def _trx_rx_peak():
     return round(20 * math.log10(max(max(pk), 1) / 32768.0), 1)
 
 
-def trx_send(data, ip):
-    """SSTV-Bild senden (von Hand): alle Prüfungen, Ton rechnen, Live pausieren, Sendeprozess starten."""
+def trx_send(data, ip, auto=False):
+    """SSTV-Bild senden (von Hand oder aus der Automatik): alle Prüfungen, Ton rechnen, Live pausieren bzw. bei Live über
+    das Funkgerät nur den Dekoder stumm schalten, Sendeprozess starten."""
     import trx as TRX
+    if AUTO.get("state") and not auto:
+        raise ValueError("Der Automatikbetrieb läuft – erst stoppen")
     st = read_json(SETTINGS, {})
     c = TRX.cfg(st)
     img = TRX.CARD_IMG if data.get("image") == "card" else TRX.CQ_IMG       # CQ-Bild oder gebaute Karte (1.8.227)
@@ -2295,13 +2300,15 @@ def trx_send(data, ip):
         raise ValueError(why)
     wav, secs = TRX.render(img, mode, st.get("my_call") or "", level_db=c["tx_db"])
     real = TRX.wav_seconds(wav)
-    if _live and _live.running:                              # Stick während des Sendens pausieren, danach weiter
+    if _live and _live.running and _live.device == "trx":    # Live über dasselbe Funkgerät: nur nicht mitdekodieren (1.8.231)
+        _trx_mute(_live)
+    elif _live and _live.running:                            # Stick während des Sendens pausieren, danach weiter
         write_json(LIVE_YIELD, {"why": "tx", "until": time.time() + real + 15, "sat": "Senden (Funkgerät)"})
     meta = {"freq_hz": rs["freq_hz"], "mode": mode, "name": TRX.SSTV_MODES[mode][0], "rig_mode": rs.get("mode"),
             "image": "card" if img == TRX.CARD_IMG else "cq"}
     s = TRX.start_tx(c, wav, meta)
     APPLOG.log("INFO", "trx", "trx_tx_start", freq_hz=rs["freq_hz"], mode=mode, secs=round(real, 1), max_w=c["max_w"], ip=ip,
-               image=meta["image"])
+               image=meta["image"], auto=auto or None)
     return s
 
 
@@ -3726,6 +3733,8 @@ def pool_start():
     cands = SP.candidates(c, now, st)
     if not cands:
         raise ValueError("Gerade ist keine Frequenz des Pools dran (Haken, Zeitfenster)")
+    if AUTO.get("state"):
+        raise ValueError("Der Automatikbetrieb läuft – erst stoppen")
     e = SP.pick(cands, {}, now)
     if _pool.get("state"):
         pool_stop(stop_live=False, why="neu gestartet")
@@ -4187,6 +4196,437 @@ def pool_loop():
         except Exception as e:
             APPLOG.log("WARN", "live", "pool_failed", error=f"{type(e).__name__}: {e}"[:200])
             time.sleep(30)
+        try:                                                 # 1.8.231: Dekoder nach der Sendung, Automatikbetrieb
+            now = time.time()
+            trx_tick(now)
+            auto_tick(now)
+        except Exception as e:
+            APPLOG.log("WARN", "trx", "auto_failed", error=f"{type(e).__name__}: {e}"[:200])
+            try:
+                auto_stop(f"Fehler: {type(e).__name__}", kill_tx=False)
+            except Exception:
+                pass
+
+
+# ---------------------------------------------------------------- SSTV-Automatikbetrieb (1.8.231)
+# Begleitet wie bei WSJT-X: hineinhören, CQ, auf Antwort warten, Rufzeichen bestätigt der Funker im Dashboard, Antwort-
+# karte in der Betriebsart der Gegenstation, deren Karte abwarten (Wiederholungen), 73, Logbuch (ADIF). Der Zustand
+# liegt nur im Speicher – nach einem Neustart des Webservers ist die Automatik aus (Live läuft als Wache weiter).
+# Ohne Klick des Funkers keine neue Sendung nach der Watchdog-Zeit. Jede Sendung läuft durch dieselben Prüfungen und
+# denselben Sendeprozess wie von Hand; die eigene Sendung wird nicht dekodiert (Dekoder stumm, danach sofort wieder an).
+AUTO = {"state": None}
+AUTO_TX_STATES = ("cq", "reply_tx", "tx73")
+_TRX_MUTE = {"on": False, "t": 0.0}
+_auto_cache = {"t": 0.0, "st": None}
+
+
+def _auto_st(now=None):
+    now = now or time.time()
+    if _auto_cache["st"] is None or now - _auto_cache["t"] > 10:
+        _auto_cache.update(t=now, st=read_json(SETTINGS, {}))
+    return _auto_cache["st"]
+
+
+def _auto_live():
+    live = _live
+    return live if (live and live.running and live.device == "trx") else None
+
+
+def _trx_mute(live):
+    """Eigene Sendung über das Funkgerät nicht dekodieren: Dekoder aus, nach der Sendung sofort wieder an (trx_tick)."""
+    try:
+        live.dec.set_kind("off")
+        _TRX_MUTE.update(on=True, t=time.time())
+    except Exception:
+        pass
+
+
+def trx_tick(now):
+    """Jede Sekunde: nach einer Sendung den Dekoder von Live über das Funkgerät wieder einschalten."""
+    if not _TRX_MUTE["on"] or now - _TRX_MUTE["t"] < 2:
+        return
+    import trx as TRX
+    if TRX.tx_state().get("active"):
+        return
+    _TRX_MUTE["on"] = False
+    live = _auto_live()
+    if live:
+        live.dec.set_kind(_live_dec_kind[0] or "sstv")
+
+
+def _auto_push(subj_de, subj_en, text, path=None):
+    import notify as NF
+    c = NF.cfg()
+    if not NF.push_on(c):
+        return
+    subj = subj_en if NF._is_en() else subj_de
+    try:
+        NF.send_push(subj, text, c, image=str(path) if path else None)
+    except Exception as e:
+        if NF._network_error(e):
+            NF._queue("push", subj, text, str(path) if path else None, "default")
+        APPLOG.log("WARN", "trx", "auto_push_failed", error=f"{type(e).__name__}: {e}"[:200])
+
+
+def _auto_push_bg(*a):
+    threading.Thread(target=_auto_push, args=a, daemon=True, name="auto-push").start()
+
+
+def auto_info():
+    import sstvauto as SA
+    import trx as TRX
+    now = time.time()
+    st = read_json(SETTINGS, {})
+    c = SA.cfg(st)
+    a = AUTO
+    out = {"active": bool(a.get("state")), "config": c, "qsos": SA.qso_list(20), "adif": SA.ADI.exists(),
+           "cq_mode": TRX.cfg(st)["sstv_mode"], "last": a.get("ended")}
+    if a.get("state"):
+        out.update(state=a["state"], since=a.get("since"), freq_hz=a.get("freq_hz"), band=a.get("band"),
+                   left_s=max(0, round(a["deadline"] - now)) if a.get("deadline") else None,
+                   call=a.get("call"), fsk=a.get("fsk"), rsv=a.get("rsv"), their=a.get("their"), their_mode=a.get("their_mode"),
+                   tx_mode=a.get("tx_mode"), repeat=a.get("repeat", 0), cqs=a.get("cqs", 0), qsos_session=a.get("qsos", 0),
+                   watchdog_left_s=max(0, round(a["touch"] + c["watchdog"] * 60 - now)), note=a.get("note"),
+                   tx=TRX.tx_state() if a["state"] in AUTO_TX_STATES else None)
+    return out
+
+
+def auto_set(data):
+    import sstvauto as SA
+    st = read_json(SETTINGS, {})
+    c = SA.validate(data, st.get("sstv_auto"))
+    st["sstv_auto"] = c
+    write_json(SETTINGS, st)
+    _auto_cache["st"] = None
+    APPLOG.log("INFO", "trx", "auto_set", **c)
+    return c
+
+
+def _auto_notice():
+    import notices as NT
+    NT.raise_("trx_auto", "info", "scan", f"SSTV-Automatik läuft auf {AUTO['freq_hz'] / 1e6:.3f} MHz",
+              "Begleiteter Automatikbetrieb: Hesperos ruft CQ und antwortet nach deiner Bestätigung. Du musst an der "
+              "Station sein; ohne Klick hört der Watchdog auf zu senden.",
+              fix="Stoppen: Live → SSTV senden → Automatikbetrieb → Stopp (oder ■ STOPP).", notify=False)
+
+
+def auto_start(ip):
+    import sstvauto as SA
+    import trx as TRX
+    if AUTO.get("state"):
+        return auto_info()
+    st = read_json(SETTINGS, {})
+    c = TRX.cfg(st)
+    if not c["enabled"]:
+        raise ValueError("Senden noch nicht erlaubt – unter Einrichten „Funkgerät eingerichtet – Senden erlauben“ anhaken")
+    if not c.get("audio"):
+        raise ValueError("Für den Automatikbetrieb braucht es die Soundkarte des Funkgeräts (Einrichten)")
+    if not TRX.CQ_IMG.exists():
+        raise ValueError("Erst ein CQ-Bild hochladen")
+    if TRX.tx_state().get("active"):
+        raise ValueError("Es läuft schon eine Sendung")
+    rs = TRX.status(c)
+    why = TRX.send_ok(c, st, AUTH.enabled(), _trx_local(ip), False, rs["freq_hz"])
+    if why:
+        raise ValueError(why)
+    f = int(rs["freq_hz"])
+    if _pool.get("state"):
+        pool_stop(stop_live=False, why="Automatikbetrieb")
+    live = _auto_live()
+    if not live or abs(int(live.active_hz or live.freq_hz) - f) > 500:
+        live_start({"freq_hz": f, "mode": "lsb" if f < 10_000_000 else "usb", "squelch_db": 0, "device": "trx"})
+    with _live_lock:
+        _live_dec_kind[0] = "sstv"
+        if _live and _live.running:
+            _live.dec.set_kind("sstv")
+    watch_set(True)                                          # Live läuft ohne Browser weiter
+    now = time.time()
+    AUTO.clear()
+    AUTO.update(state="lbt", since=now, deadline=now + SA.LBT_S, freq_hz=f, band=TRX.band_of(f), ip=ip, touch=now,
+                cqs=0, qsos=0, levels=[], seen=[], note=None, nolive=None)
+    _auto_cache["st"] = None
+    _auto_notice()
+    APPLOG.log("INFO", "trx", "auto_on", freq_hz=f, mode=c["sstv_mode"], ip=ip)
+    return auto_info()
+
+
+def auto_stop(why, kill_tx=True):
+    if not AUTO.get("state"):
+        return {"active": False}
+    import notices as NT
+    import trx as TRX
+    if kill_tx and TRX.tx_state().get("active"):
+        TRX.stop_tx(TRX.cfg(read_json(SETTINGS, {})))
+    cqs, qsos = AUTO.get("cqs", 0), AUTO.get("qsos", 0)
+    AUTO.clear()
+    AUTO.update(state=None, ended={"why": why, "t": time.time()})
+    live = _auto_live()
+    if live and live.dec.kind == "off":
+        live.dec.set_kind(_live_dec_kind[0] or "sstv")
+    _TRX_MUTE["on"] = False
+    NT.clear("trx_auto")
+    APPLOG.log("INFO" if why in ("von Hand", "STOPP") else "WARN", "trx", "auto_off", why=why, cqs=cqs, qsos=qsos)
+    return {"active": False}
+
+
+def auto_manual(freq_hz=None):
+    """Von Hand umgestimmt (Dashboard, Favorit, Antwortbot): die Automatik hört auf."""
+    if AUTO.get("state") and (freq_hz is None or abs(int(float(freq_hz)) - int(AUTO.get("freq_hz") or 0)) > 500):
+        auto_stop("von Hand umgestimmt")
+
+
+def auto_here():
+    if AUTO.get("state"):
+        AUTO["touch"] = time.time()
+    return auto_info()
+
+
+def auto_confirm(data):
+    import trx as TRX
+    if AUTO.get("state") != "confirm":
+        raise ValueError("Gerade ist keine Antwort zu bestätigen")
+    now = time.time()
+    AUTO["touch"] = now
+    if data.get("ignore"):
+        APPLOG.log("INFO", "trx", "auto_ignored", fsk=AUTO.get("fsk"), image=AUTO.get("their"))
+        AUTO.update(state="lbt", since=now, deadline=now, call=None, note=None)
+        return auto_info()
+    call = str(data.get("call") or "").strip().upper()
+    if not TRX.CALL_RE.match(call):
+        raise ValueError("Rufzeichen der Gegenstation: so nicht gültig")
+    rsv = str(data.get("rsv") or "595").strip()
+    if not TRX.RSV_RE.match(rsv):
+        raise ValueError("RSV: drei Ziffern, z. B. 595")
+    AUTO.update(call=call, rsv=rsv, repeat=0)
+    APPLOG.log("INFO", "trx", "auto_confirmed", call=call, rsv=rsv, fsk=AUTO.get("fsk"))
+    if _auto_card_send("reply") is None:
+        AUTO.update(state="reply_wait", since=now, deadline=now + 15)
+    return auto_info()
+
+
+def _auto_card_send(kind):
+    """Karte bauen und senden (Antwort bzw. 73) – Zustand danach reply_tx bzw. tx73. Rückgabe wie _auto_tx."""
+    a = AUTO
+    try:
+        trx_card({"kind": kind, "call": a["call"], "rsv": a.get("rsv") or "595", "confirmed": True,
+                  "their": a.get("their_card") if kind == "73" and a.get("their_card") else a.get("their")})
+    except (ValueError, OSError) as e:
+        auto_stop(f"Karte: {e}")
+        return False
+    return _auto_tx("card", a.get("tx_mode"), "reply_tx" if kind == "reply" else "tx73")
+
+
+def _auto_tx(image, mode, state):
+    """Eine Sendung der Automatik: Watchdog, Frequenz unverändert, kein Scan – dann wie von Hand. True gesendet,
+    None später erneut (Scan läuft), False Automatik beendet."""
+    import sstvauto as SA
+    import trx as TRX
+    now = time.time()
+    st = _auto_st(now)
+    c_a = SA.cfg(st)
+    if now - AUTO["touch"] > c_a["watchdog"] * 60:
+        auto_stop("Watchdog – ohne Klick keine Sendung mehr", kill_tx=False)
+        return False
+    try:
+        rs = TRX.status(TRX.cfg(st))
+    except RuntimeError as e:
+        auto_stop(f"CAT: {e}")
+        return False
+    if abs(int(rs["freq_hz"]) - int(AUTO["freq_hz"])) > 500:
+        auto_stop("Frequenz am Funkgerät verstellt")
+        return False
+    if scan_running():
+        AUTO["note"] = "Scan läuft – die Sendung wartet"
+        return None
+    try:
+        trx_send({"image": image, "mode": mode or TRX.cfg(st)["sstv_mode"]}, AUTO["ip"], auto=True)
+    except (ValueError, RuntimeError, OSError) as e:
+        auto_stop(str(e))
+        return False
+    AUTO.update(state=state, since=now, tx_start=now, deadline=None, note=None)
+    return True
+
+
+def _auto_log_qso(now):
+    import sstvauto as SA
+    import trx as TRX
+    a = AUTO
+    st = _auto_st(now)
+    mode_name = SA.TX_MODES.get(a.get("tx_mode") or "", a.get("tx_mode") or "")
+    q = {"call": a["call"], "t_on": a.get("t_on") or a.get("since") or now, "t_off": now, "band": a.get("band"),
+         "freq_hz": a["freq_hz"], "rsv": a.get("rsv"), "mode": mode_name, "fsk": a.get("fsk"),
+         "mycall": (st.get("my_call") or "").upper(), "my_loc": TRX.cfg(st).get("loc") or "",
+         "comment": f"Hesperos auto, {mode_name}" + (f", FSK-ID {a['fsk']}" if a.get("fsk") else "")}
+    try:
+        ver = (BASE / "VERSION").read_text().strip()
+    except OSError:
+        ver = ""
+    SA.append_qso(q, ver)
+    a["qsos"] = a.get("qsos", 0) + 1
+    APPLOG.log("INFO", "trx", "auto_qso", call=q["call"], band=q["band"], freq_hz=q["freq_hz"], rsv=q["rsv"], mode=mode_name)
+    import liveimages as LI
+    img = LI.REPORTS / a["their_card"] if a.get("their_card") else None
+    _auto_push_bg("SSTV-QSO fertig", "SSTV QSO complete",
+                  f"{q['call']} · {q['band'] or ''} · {q['freq_hz'] / 1e6:.3f} MHz · {mode_name} · RSV {q['rsv']}", img)
+
+
+def _auto_image(live, now):
+    """Bild des Dekoders verfolgen: (Name, fertig?) oder (None, False). Fertig: fast alle Zeilen, ein neues Bild
+    beginnt, der Dekoder verwirft es oder 35 s kam nichts mehr dazu."""
+    import liveimages as LI
+    a = AUTO
+    cur = getattr(live.dec, "_sstv_img", None)
+    name = cur[1] if cur else None
+    old = a.get("img")
+    if old and old != name:
+        return old, True
+    if not name or name in (a.get("seen") or []):
+        return None, False
+    try:
+        mt = (LI.REPORTS / name).stat().st_mtime
+    except OSError:
+        return None, False
+    if name != old:
+        a.update(img=name, img_mt=mt, img_t=now)
+        return name, False
+    if mt > a.get("img_mt", 0):
+        a["img_mt"] = mt
+    md = LI._meta(LI.REPORTS / name)
+    if float(md.get("complete") or 0) >= 0.98 or now - mt > 35:
+        return name, True
+    return name, False
+
+
+def _auto_sstv_active(live, now):
+    import sstvdetect as SDT
+    a = AUTO
+    if now - a.get("det_t", 0) < 5:
+        return a.get("det_on", False)
+    a["det_t"] = now
+    x = live.audio_since(now - 7, a["freq_hz"])
+    r = SDT.analyze(x, 24000) if len(x) >= 3 * 24000 else None
+    a["det_on"] = bool(r and r["sstv"])
+    return a["det_on"]
+
+
+def auto_tick(now=None):
+    import sstvauto as SA
+    import trx as TRX
+    now = now or time.time()
+    a = AUTO
+    if not a.get("state"):
+        return
+    st = _auto_st(now)
+    c_a = SA.cfg(st)
+    live = _auto_live()
+    s = a["state"]
+    if s in AUTO_TX_STATES:
+        tx = TRX.tx_state()
+        if tx.get("active") or now - a.get("tx_start", now) < 2:
+            return
+        if not tx.get("ok"):
+            auto_stop(f"Sendung beendet: {tx.get('why') or 'Fehler'}", kill_tx=False)
+            return
+        if live and live.dec.kind == "off":
+            live.dec.set_kind("sstv")                        # sofort wieder hören – die Antwort kommt gleich
+        _TRX_MUTE["on"] = False
+        a.update(img=None, img_mt=0.0, det_t=0)
+        if s == "cq":
+            a["cqs"] = a.get("cqs", 0) + 1
+            a.update(state="listen", since=now, deadline=now + c_a["cq_gap"], until_max=now + 240)
+        elif s == "reply_tx":
+            a.update(state="wait_card", since=now, deadline=now + SA.CARD_WAIT_S, until_max=now + SA.CARD_WAIT_S + 240)
+        else:
+            _auto_log_qso(now)
+            a.update(state="lbt", since=now, deadline=now + SA.LBT_S, call=None, their=None, their_card=None, fsk=None)
+        return
+    if not live:
+        a["note"] = "Live über das Funkgerät läuft nicht – wartet"
+        a["nolive"] = a.get("nolive") or now
+        if now - a["nolive"] > 90:
+            auto_stop("Live über das Funkgerät läuft nicht", kill_tx=False)
+        return
+    a["nolive"] = None
+    if s == "lbt":
+        if now < a["deadline"]:
+            return
+        import sstvdetect as SDT
+        x = live.audio_since(now - SA.LBT_S, a["freq_hz"])
+        if len(x) < 5 * 24000:
+            a["deadline"] = now + 2
+            return
+        r = SDT.analyze(x, 24000)
+        lv = SA.level_db(x)
+        lev = a.setdefault("levels", [])
+        base = min(lev) if lev else None
+        if lv is not None:
+            lev.append(lv)
+            del lev[:-30]
+        if (r and r["sstv"]) or (base is not None and lv is not None and lv > base + SA.BUSY_MARGIN_DB):
+            if a.get("note") != "Frequenz belegt – wartet":
+                APPLOG.log("INFO", "trx", "auto_busy", sstv=bool(r and r["sstv"]), level_db=lv, base_db=base)
+            a.update(note="Frequenz belegt – wartet", deadline=now + 15)
+            return
+        a["note"] = None
+        if _auto_tx("cq", TRX.cfg(st)["sstv_mode"], "cq") is None:
+            a["deadline"] = now + 15
+        return
+    if s == "reply_wait":                                    # Antwortkarte wartete auf das Ende eines Scans
+        if now >= a["deadline"] and _auto_card_send("reply") is None:
+            a["deadline"] = now + 15
+        return
+    if s in ("listen", "wait_card", "rx", "rx_card"):
+        name, done = _auto_image(live, now)
+        if s in ("listen", "wait_card"):
+            if name:                                         # ein Bild beginnt
+                a.update(state="rx" if s == "listen" else "rx_card", since=now)
+                return
+            if _auto_sstv_active(live, now):                 # SSTV ohne erkannten Bildanfang: noch warten
+                a["deadline"] = min(max(a["deadline"], now + 20), a.get("until_max", now + 20))
+            if now < a["deadline"]:
+                return
+            if s == "listen":
+                a.update(state="lbt", since=now, deadline=now)
+                return
+            if a.get("repeat", 0) < c_a["repeats"]:          # keine Karte: Antwort wiederholen
+                a["repeat"] = a.get("repeat", 0) + 1
+                APPLOG.log("INFO", "trx", "auto_repeat", call=a.get("call"), repeat=a["repeat"])
+                if _auto_tx("card", a.get("tx_mode"), "reply_tx") is None:
+                    a["deadline"] = now + 15
+                return
+            APPLOG.log("INFO", "trx", "auto_qso_failed", call=a.get("call"), repeats=a.get("repeat", 0))
+            a.update(state="lbt", since=now, deadline=now, call=None, their=None, fsk=None)
+            return
+        if not done:
+            return
+        import liveimages as LI
+        a.setdefault("seen", []).append(name)
+        del a["seen"][:-50]
+        a["img"] = None
+        md = LI._meta(LI.REPORTS / name)
+        if float(md.get("complete") or 0) < 0.3:             # Bruchstück: weiter warten
+            a.update(state="listen" if s == "rx" else "wait_card", deadline=max(a.get("deadline") or now, now + 20))
+            return
+        if s == "rx":
+            mode = SA.mode_id(md.get("image_mode")) or TRX.cfg(st)["sstv_mode"]
+            a.update(state="confirm", since=now, deadline=now + c_a["confirm_s"], their=name, their_mode=md.get("image_mode"),
+                     fsk=md.get("fsk_call"), call=None, rsv="595", tx_mode=mode, t_on=float(md.get("start") or a.get("img_t") or now))
+            APPLOG.log("INFO", "trx", "auto_reply", image=name, mode=md.get("image_mode"), fsk=md.get("fsk_call"))
+            _auto_push_bg("SSTV-Antwort – bitte bestätigen", "SSTV reply – please confirm",
+                          (f"FSK-ID {md['fsk_call']} · " if md.get("fsk_call") else "")
+                          + f"{md.get('image_mode') or 'SSTV'} · {a['freq_hz'] / 1e6:.3f} MHz – im Dashboard bestätigen", LI.REPORTS / name)
+            return
+        a["their_card"] = name                               # ihre Karte ist da: 73
+        _auto_card_send("73")
+        return
+    if s == "confirm":
+        if not a.get("fsk") and a.get("their"):              # FSK-ID kommt erst kurz nach dem Bild
+            import liveimages as LI
+            a["fsk"] = LI._meta(LI.REPORTS / a["their"]).get("fsk_call")
+        if now > a["deadline"]:
+            APPLOG.log("INFO", "trx", "auto_confirm_timeout", image=a.get("their"))
+            a.update(state="lbt", since=now, deadline=now, their=None, fsk=None)
+        return
 
 
 STALL_FILE = BASE / "log" / "webapp_stall.txt"
@@ -6157,6 +6597,21 @@ class Handler(BaseHTTPRequestHandler):
                                        "log": SU.log_tail() if rs else "", "checking": SU._check_lock.locked()})
             if path == "/api/live/pool":                         # Frequenzpool (1.8.228)
                 return self.send_json(pool_info())
+            if path == "/api/trx/auto":                          # Automatikbetrieb (1.8.231)
+                return self.send_json(auto_info())
+            if path == "/api/trx/qso.adi":                       # Logbuch der Automatik als ADIF
+                import sstvauto as SA
+                if not SA.ADI.exists():
+                    return self.send_json({"error": "Noch kein QSO"}, 404)
+                body = SA.ADI.read_bytes()
+                self.send_response(200)
+                self.send_header("Content-Type", "text/plain; charset=us-ascii")
+                self.send_header("Content-Disposition", 'attachment; filename="hesperos_sstv.adi"')
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(body)
+                return
             if path == "/api/live/images":
                 import liveimages as LIM
                 items = LIM.listing()
@@ -6571,6 +7026,21 @@ class Handler(BaseHTTPRequestHandler):
                 im.save(target, "PNG")
                 APPLOG.log("INFO", "webapp", "trx_image_set", w=im.width, h=im.height, kind=which)
                 return self.send_json({"ok": True, "w": im.width, "h": im.height, "which": which})
+            if path in ("/api/trx/auto", "/api/trx/auto/start", "/api/trx/auto/stop", "/api/trx/auto/here", "/api/trx/auto/confirm"):
+                try:                                          # Automatikbetrieb (1.8.231)
+                    if path == "/api/trx/auto":
+                        auto_set(data)
+                        return self.send_json(dict(auto_info(), ok=True))
+                    if path == "/api/trx/auto/start":
+                        return self.send_json(dict(auto_start(self.client_ip()), ok=True))
+                    if path == "/api/trx/auto/stop":
+                        auto_stop("von Hand")
+                        return self.send_json(dict(auto_info(), ok=True))
+                    if path == "/api/trx/auto/here":
+                        return self.send_json(dict(auto_here(), ok=True))
+                    return self.send_json(dict(auto_confirm(data), ok=True))
+                except (ValueError, RuntimeError, OSError) as e:
+                    return self.send_json({"ok": False, "error": str(e)}, 400)
             if path == "/api/trx/card":                       # Antwort-/73-Karte bauen (1.8.227)
                 try:
                     return self.send_json(trx_card(data))
@@ -6584,6 +7054,7 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/trx/stop":
                 import trx as TRX
                 stopped = TRX.stop_tx(TRX.cfg(read_json(SETTINGS, {})))
+                auto_stop("STOPP", kill_tx=False)             # STOPP beendet auch den Automatikbetrieb (1.8.231)
                 APPLOG.log("WARN", "trx", "trx_tx_stop", by="Dashboard", ip=self.client_ip(), running=stopped)
                 return self.send_json({"ok": True, "stopped": stopped})
             if path == "/api/mesh/bot":                       # Antwortbot einstellen (1.8.100) – feste Auswahl
@@ -7050,6 +7521,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json({"ok": True})
             if path == "/api/live/start":
                 pool_manual(data.get("freq_hz"), data.get("mode"))    # von Hand: Frequenzpool endet (1.8.228)
+                auto_manual(data.get("freq_hz"))                      # … und der Automatikbetrieb (1.8.231)
                 return self.send_json({"ok": True, "live": watch_keep(live_start(data), data)})
             if path == "/api/live/pool":                       # Frequenzpool einstellen (1.8.228)
                 pool_set(data)
@@ -7115,6 +7587,8 @@ class Handler(BaseHTTPRequestHandler):
                     live_freq_check(data["freq_hz"])            # Tippfehler (z. B. kHz ins MHz-Feld) abweisen (1.8.197)
                 if data.get("freq_hz") or data.get("mode"):
                     pool_manual(data.get("freq_hz") or _pool.get("f"), data.get("mode"))   # Frequenzpool endet (1.8.228)
+                    if data.get("freq_hz"):
+                        auto_manual(data.get("freq_hz"))              # … und der Automatikbetrieb (1.8.231)
                 # andere Frequenz außerhalb des Geräts (z. B. von Kurzwelle auf 70 cm): Live mit dem passenden Gerät
                 # neu starten – vorher bekam die PMSDR 437 MHz geschickt („FreqProgSi570: error in calculation“)
                 if data.get("freq_hz") and _live and _live.running:

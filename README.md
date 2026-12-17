@@ -1183,6 +1183,29 @@ or a label in quotes) and open its section, instead of the field changed last; t
 (*Radio set up – allow transmitting*), and the password hints point to Settings → Access & view. Martin 2 and Scottie 2 send only 160 pixels per line; their pictures are now saved at 320×256 so they keep their
 shape, and the overview shows decoded pictures without stretching them.
 
+**Attended automatic mode** (since 1.8.231): *🤖 Automatic mode (attended)* in the *Send SSTV (radio)* section works
+like WSJT-X – the station runs the sequence, you stay at the station and confirm every contact. *▶ Start automatic mode*
+(home network and dashboard password only, radio set up with transmitting allowed, sound card set, CQ image uploaded)
+starts Live through the radio if needed and stops the frequency pool. On the frequency the radio is set to it listens
+10 s first (*listen before talk*: no CQ while SSTV is detected or the level is 10 dB above the quiet level), then
+transmits your CQ image in the chosen SSTV mode (own decoder muted only while transmitting) and waits the **CQ gap**
+(15–90 s, default 30 s) for a reply. A picture that arrives is shown with the callsign from its FSK ID as a suggestion;
+you compare it with the picture, correct it if needed, set the RSV and press *✓ Confirm and reply* within **confirm
+within** (60–180 s, default 90 s) – otherwise, or with *Ignore*, it goes back to CQ. Then the reply card goes out in the
+other station's mode and the station waits about 2½ minutes for their card; without one it repeats the reply
+(**repeats** 0–3, default 2). When their card arrives it transmits 73 and enters the QSO in the logbook
+`data/sstv_qso.adi` (ADIF 3.1.4: call, date/time on and off, band, frequency, mode SSTV, RSV sent, own callsign and
+locator, comment with the SSTV mode; download *⬇ Logbook (ADIF)*, last 10 QSOs in the box, part of the backup) – the
+callsign is never confirmed over Telegram. Telegram gets a push with the picture for every reply and every finished QSO.
+The **watchdog** (5–30 min, default 10 min) stops the automatic mode if you do not click anything – *👋 I'm here*,
+confirming or changing a setting resets it. It also stops with *■ Stop automatic mode*, ■ STOP, tuning Live by hand,
+changing the frequency on the radio (more than 500 Hz from where it started), `!stop` / `!live` from the answer bot or
+when Live through the radio ends; after a restart of the Pi it is off. While it runs, sending by hand and the frequency
+pool are locked. A scan or pass that needs the sticks delays the next transmission. Unattended automatic operation needs
+its own callsign in Germany; this mode is meant for attended operation only. Log: `auto_on`, `auto_off`, `auto_set`,
+`auto_busy`, `auto_reply`, `auto_confirmed`, `auto_ignored`, `auto_confirm_timeout`, `auto_repeat`, `auto_qso_failed`,
+`auto_qso`, `auto_push_failed`, `auto_failed`.
+
 **Secret commands just for you** (since 1.8.222): below the answer bot, *Just for you – secret commands* adds commands
 that only your own node can use. They work by direct message only (in a channel the sender name is just text, anyone
 could type yours), even when the answer bot above is off, are never in the help and get no answer from anyone else.

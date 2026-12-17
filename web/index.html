@@ -780,6 +780,36 @@ window.addEventListener('load', function () { setTimeout(function () { try { ses
         </div>
         <p class="hint">Hintergrund ist das eigene Bild der gewählten Karte (Antwort oder 73), sonst dein Bild aus „Bild (PNG/JPEG)“; unten stehen Rufzeichen, RSV, Name/QTH/Locator (unter Einrichten), Datum/Zeit UTC und die Frequenz, oben rechts klein das Bild der Gegenstation. Unter „Bilder aus Live“ füllt „↩ Antworten“ alles aus: Rufzeichen aus der FSK-ID, Bild und Betriebsart der Gegenstation. Das Rufzeichen bestätigst immer du.</p>
       </details>
+      <details class="trx-card trx-auto" id="trxAutoBox"><summary>🤖 Automatikbetrieb (begleitet) <small class="muted" id="trxAutoSum"></small></summary>
+        <div class="pool-status" id="trxAutoState" aria-live="polite"></div>
+        <div class="muted" id="trxAutoWd"></div>
+        <div class="row">
+          <button type="button" class="btn btn-primary" id="trxAutoStart">▶ Automatik starten</button>
+          <button type="button" class="btn" id="trxAutoHere" hidden>👋 Bin da</button>
+          <button type="button" class="btn btn-danger" id="trxAutoStop" hidden>■ Automatik stoppen</button>
+        </div>
+        <div class="trx-send trx-auto-confirm" id="trxAutoConfirm" hidden>
+          <div class="trx-img"><img id="trxAutoImg" alt=""></div>
+          <div class="trx-ctl">
+            <div class="muted" id="trxAutoFsk"></div>
+            <div class="mesh-set-row">
+              <label class="field"><span>Rufzeichen der Gegenstation</span><input type="text" id="trxAutoCall" maxlength="14" autocomplete="off" spellcheck="false" autocapitalize="characters"></label>
+              <label class="field"><span>RSV</span><input type="text" id="trxAutoRsv" maxlength="3" inputmode="numeric" value="595"></label>
+            </div>
+            <div class="row"><button type="button" class="btn btn-primary" id="trxAutoOk">✓ Bestätigen und antworten</button>
+              <button type="button" class="btn" id="trxAutoIgnore">Ignorieren</button></div>
+          </div>
+        </div>
+        <div class="mesh-set-row">
+          <label class="field"><span>CQ-Pause</span><select id="trxAutoGap"></select></label>
+          <label class="field"><span>Watchdog</span><select id="trxAutoWdSel"></select></label>
+          <label class="field"><span>Bestätigen binnen</span><select id="trxAutoConf"></select></label>
+          <label class="field"><span>Wiederholungen der Antwort</span><select id="trxAutoRep"></select></label>
+        </div>
+        <div id="trxAutoQsos"></div>
+        <p class="hint">Begleiteter Automatikbetrieb wie bei WSJT-X: Hesperos hört 10 s hinein, ruft mit deinem CQ-Bild in der gewählten SSTV-Betriebsart CQ auf der Frequenz, auf der das Funkgerät steht, und wartet die CQ-Pause auf eine Antwort. Kommt ein Bild, bestätigst du hier Rufzeichen und RSV (vorgeschlagen aus der FSK-ID) – dann geht die Antwortkarte in der Betriebsart der Gegenstation raus. Kommt deren Karte, sendet er 73 und trägt das QSO ins Logbuch (ADIF); sonst wiederholt er die Antwort. Du musst an der Station sein: ohne Klick hört der Watchdog auf zu senden. Stopp: dieser Knopf, ■ STOPP, Live umstimmen, die Frequenz am Funkgerät verstellen oder !stop. Nach einem Neustart des Pi ist die Automatik aus.</p>
+        <div class="save-note" id="trxAutoNote" aria-live="polite"></div>
+      </details>
       <details class="trx-setup" id="trxSetup"><summary>Einrichten</summary>
         <label class="check check-long"><input type="checkbox" id="trxOn"> <span>Funkgerät eingerichtet – Senden erlauben (nur mit Dashboard-Passwort, nur aus dem Heimnetz)</span></label>
         <div class="mesh-set-row">
