@@ -728,6 +728,7 @@ window.addEventListener('load', function () { setTimeout(function () { try { ses
     <div class="hint" id="liveSsbHint" hidden>SSB: Sprache unter 10 MHz meist <b>LSB</b>, darüber <b>USB</b> – FT8 und andere Digitalbetriebsarten immer USB. Klingt es wie „Gequake“, ist meist das Seitenband falsch.</div>
     <details class="fav-manage pool-box" id="poolBox"><summary>🎯 SSTV-Frequenzpool <small class="muted" id="poolSum"></small></summary>
       <div class="pool-status" id="poolStatus" aria-live="polite"></div>
+      <div class="muted pool-bg" id="poolBg" aria-live="polite"></div>
       <div class="row"><button type="button" class="btn btn-primary" id="poolStart">▶ Pool starten</button>
         <button type="button" class="btn" id="poolStop" hidden>■ Pool beenden</button></div>
       <div class="pool-list" id="poolList"></div>
@@ -738,8 +739,9 @@ window.addEventListener('load', function () { setTimeout(function () { try { ses
       </div>
       <label class="check check-long"><input type="checkbox" id="poolEvents"> <span>Frequenzen laufender SSTV-Termine mit absuchen (zuerst)</span></label>
       <label class="check check-long"><input type="checkbox" id="poolPush"> <span>Jedes Bild als Push mit Bild schicken (ab einem Drittel der Zeilen)</span></label>
+      <label class="check check-long"><input type="checkbox" id="poolBgOn"> <span>Hintergrund-Suche: PMSDR und Stick, die Live gerade nicht braucht, suchen mit (Stick auch 2 m/70 cm; Scans und Überflüge gehen vor)</span></label>
       <div class="muted" id="poolEv"></div>
-      <p class="hint">Live hört die Frequenzen reihum ab und erkennt SSTV am Zeilentakt – auch mitten im Bild, Sprache, CW, FT8 und RTTY zählen nicht. Wo SSTV läuft, bleibt Live, bis die Lauerzeit lang kein Bild mehr kam. Das Bild, in das Live hineinkommt, fehlt meist (der Dekoder braucht den Bildanfang), ab dem nächsten kommt alles. Zeitfenster in UTC, leer = immer; Frequenzen mit Bildern zu dieser Stunde kommen öfter dran, die eines laufenden SSTV-Termins dreimal so oft. Empfangen wird mit dem Gerät, das Live für die Frequenz nimmt (unter 56 MHz das Funkgerät, wenn eingerichtet). Der Pool läuft als Dauerwache: Überflüge unterbrechen kurz, nach einem Neustart geht es weiter. Von Hand umstimmen beendet den Pool, Live bleibt.</p>
+      <p class="hint">Live hört die Frequenzen reihum ab und erkennt SSTV am Zeilentakt – auch mitten im Bild, Sprache, CW, FT8 und RTTY zählen nicht. Wo SSTV läuft, bleibt Live, bis die Lauerzeit lang kein Bild mehr kam. Das Bild, in das Live hineinkommt, fehlt meist (der Dekoder braucht den Bildanfang), ab dem nächsten kommt alles. Zeitfenster in UTC, leer = immer; Frequenzen mit Bildern zu dieser Stunde kommen öfter dran, die eines laufenden SSTV-Termins dreimal so oft. Empfangen wird mit dem Gerät, das Live für die Frequenz nimmt (unter 56 MHz das Funkgerät, wenn eingerichtet). Der Pool läuft als Dauerwache: Überflüge unterbrechen kurz, nach einem Neustart geht es weiter. Von Hand umstimmen beendet den Pool, Live bleibt. Hintergrund-Suche: findet PMSDR oder Stick SSTV auf einer Frequenz, die Live hören kann, und Live sucht gerade (oder lauert seit 90 s ohne SSTV), übernimmt Live – sonst lauert das Gerät selbst und dekodiert. Läuft Live über das Funkgerät, laufen Scans und Überflüge nebenher; die Hintergrund-Suche hält dafür an. Nie mit dem Funkgerät auf einer Antenne senden, an der ein Stick hängt.</p>
       <div class="save-note" id="poolNote" aria-live="polite"></div>
     </details>
     <details class="fav-manage trx-box" id="trxBox"><summary>📻 SSTV senden (Funkgerät) <small class="muted" id="trxSum"></small></summary>

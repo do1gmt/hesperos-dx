@@ -179,6 +179,11 @@ EN_EXACT = {
     "Live hört die Frequenzen des Pools reihum ab und bleibt, wo SSTV läuft. Scans ruhen solange; Satellitenüberflüge unterbrechen kurz, danach geht es weiter.":
         "Live listens to the pool frequencies in turn and stays where SSTV is on. Scans pause meanwhile; satellite passes interrupt briefly, then it carries on.",
     "Beenden: Live → Frequenzpool → Stopp (oder Live → Stopp).": "To end: Live → Frequency pool → Stop (or Live → Stop).",
+    # 1.8.229
+    "Live hört die Frequenzen des Pools über das Funkgerät reihum ab und bleibt, wo SSTV läuft. Scans laufen weiter; die Hintergrund-Suche mit PMSDR und Stick hält dafür kurz an.":
+        "Live listens to the pool frequencies in turn through the radio and stays where SSTV is on. Scans go on; the background search with PMSDR and stick pauses for them briefly.",
+    "Live läuft über das Funkgerät ohne Browser weiter (nur die Dekoder). Scans und Satellitenüberflüge laufen nebenher weiter. Umstimmen nimmt die Dauerwache mit.":
+        "Live keeps running through the radio without a browser (decoders only). Scans and satellite passes go on alongside. Retuning takes the watch along.",
     # 1.8.226
     "Per MeshCore-Befehl !pause. Überflüge, Live und die Dauerwache laufen weiter.":
         "By MeshCore command !pause. Passes, Live and the continuous watch go on.",

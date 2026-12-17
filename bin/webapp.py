@@ -1928,8 +1928,9 @@ def mesh_node_info(key, st=None):
 def scan_now():
     """„Scan jetzt“ (Dashboard und Antwortbot, als Funktion seit 1.8.226): {"ok", "already_running"?, "fallback"?} oder
     {"ok": False, "live": True, "error"} wenn Live läuft."""
-    if live_status().get("active"):
+    if live_status().get("active") and not (_live and _live.device == "trx"):   # Funkgerät: kein Stick belegt (1.8.229)
         return {"ok": False, "live": True, "error": "Live-Empfang läuft – erst stoppen"}
+    bg_yield("Scan")                                         # Hintergrund-Suche des Pools gibt PMSDR und Stick her
     st = load_status()
     stale = False
     if st.get("state") == "queued":
@@ -1982,7 +1983,7 @@ def _bot_scan(confirmed):
     """!scan: läuft Live/Dauerwache, erst fragen; bestätigt hält Live an (wie beim Zeitplan) und läuft nach dem Scan
     auf derselben Frequenz weiter."""
     ls = live_status()
-    if not ls.get("active"):
+    if not ls.get("active") or (_live and _live.device == "trx"):     # Funkgerät: Live läuft einfach weiter (1.8.229)
         r = scan_now()
         return {"ok": r.get("ok"), "already": r.get("already_running"), "error": r.get("error")}
     what = (("Dauerwache " if ls.get("watch") else "Live ") + f"{(ls.get('freq_hz') or 0) / 1e6:.4f} MHz").replace(".", ",")
@@ -3421,9 +3422,11 @@ def _watch_notice(w):
     until = float(w.get("until") or 0)
     end = f" bis {__import__('timefmt').hm(until)}" if until else ""
     NT.raise_("live_watch", "info", "scan", f"Dauerwache {w['freq_hz'] / 1e6:.4f} MHz {w['mode'].upper()}{end}",
-              "Live läuft ohne Browser weiter (nur die Dekoder). Scans ruhen solange; Satellitenüberflüge "
-              "unterbrechen die Dauerwache kurz, danach geht es auf derselben Frequenz weiter. Umstimmen nimmt die "
-              "Dauerwache mit.",
+              ("Live läuft über das Funkgerät ohne Browser weiter (nur die Dekoder). Scans und Satellitenüberflüge "
+               "laufen nebenher weiter. Umstimmen nimmt die Dauerwache mit." if w.get("device") == "trx" else
+               "Live läuft ohne Browser weiter (nur die Dekoder). Scans ruhen solange; Satellitenüberflüge "
+               "unterbrechen die Dauerwache kurz, danach geht es auf derselben Frequenz weiter. Umstimmen nimmt die "
+               "Dauerwache mit."),
               fix="Beenden: Live → Stopp oder den Haken „Dauerwache“ entfernen.", notify=False)
 
 
@@ -3536,15 +3539,28 @@ def _watch_start(w, log_fail=True):
     return True
 
 
-# ---------------------------------------------------------------- Frequenzpool SSTV (1.8.228)
+# ---------------------------------------------------------------- Frequenzpool SSTV (1.8.228, Hintergrund 1.8.229)
 # Eine besondere Dauerwache (watch["pool"]): reihum jede Frequenz des Pools kurz hören (sstvdetect), wo SSTV läuft
 # bleiben, bis „Lauerzeit“ Minuten kein Bild mehr kam, dann weitersuchen. Pausen (Überflug, Zeitplan) und der Neustart
 # des Webservers laufen über die Dauerwache; der Pool macht danach weiter. Von Hand umgestimmt (Dashboard, Favorit,
 # !live) endet der Pool, Live bleibt als normale Dauerwache. Jedes fertige Bild (ab einem Drittel der Zeilen) wird
 # gezählt (gelernte Stunden) und, wenn eingestellt, als Push mit Bild verschickt.
+#
+# Hintergrund-Suche (1.8.229): PMSDR und Stick, die Live gerade nicht benutzt, suchen den Rest des Pools mit ab – je
+# Gerät eine eigene Sitzung ohne Browser, nur mit der Erkennung (die PMSDR Kurzwelle, der Stick ab 24 MHz, also auch
+# 2 m/70 cm). Findet eine davon SSTV auf einer Frequenz, die Live hören kann, und Live sucht gerade (oder lauert seit
+# 90 s ohne SSTV), übernimmt Live sie (das Funkgerät ist der bessere Empfänger); sonst lauert die Hintergrund-Sitzung
+# selbst und dekodiert. Scans und Überflüge gehen vor: der Zeitplaner bittet über data/bg_yield.json um die Geräte,
+# die Hintergrund-Suche hält an und macht 90 s nach dem Scan bzw. Überflug weiter.
 POOL_SETTLE_S = 2.0
 POOL_MIN_LINES = 0.3
+POOL_TAKEOVER_IDLE_S = 90
+BG_DEVICES = ("pmsdr", "rtlsdr")
+BG_YIELD = BASE / "data" / "bg_yield.json"
+BG_RESUME_S = 90
 _pool = {"state": None}
+_bg = {}                                                         # Gerät → Platz der Hintergrund-Suche
+_bg_state = {"paused": None, "check_t": 0.0, "retry": {}, "hw": None, "hw_t": 0.0}
 _pool_cache = {"t": 0.0, "c": None, "st": None, "evs": None, "evs_t": 0.0}
 
 
@@ -3563,6 +3579,36 @@ def _pool_cfg(now):
     return _pool_cache["c"]
 
 
+def _slot_new(f, mode, now, event=None):
+    return {"state": "search", "f": int(f), "mode": mode, "event": event, "t_tuned": now, "last_act": 0.0,
+            "img": None, "img_mt": 0.0, "sent": [], "images_here": 0, "note": None}
+
+
+def _dev_can(dev, f):
+    """Kann dieses Gerät die Frequenz hören? Funkgerät (Haken „Live über das Funkgerät“, bis 56 MHz), PMSDR (Kurzwelle),
+    Stick (ab 24 MHz – Kurzwelle darunter macht in der Hintergrund-Suche die PMSDR)."""
+    if dev == "trx":
+        import trx as TRX
+        t = TRX.cfg(_pool_cache["st"] if _pool_cache["st"] is not None else read_json(SETTINGS, {}))
+        return bool(t["enabled"] and t.get("rx") and t.get("audio") and 30_000 <= f < TRX.RX_MAX_HZ)
+    if dev == "pmsdr":
+        return f < 30_000_000
+    if dev == "rtlsdr":
+        return f >= 24_000_000
+    return False
+
+
+def _pool_busy(skip=None):
+    """Frequenzen, auf denen gerade ein anderer Platz steht (Live oder Hintergrund)."""
+    out = set()
+    if _pool.get("state") and _pool is not skip and _pool.get("f"):
+        out.add(int(_pool["f"]))
+    for s in _bg.values():
+        if s is not skip and s.get("f"):
+            out.add(int(s["f"]))
+    return out
+
+
 def pool_info():
     import sstvpool as SP
     import notify as NF
@@ -3570,20 +3616,28 @@ def pool_info():
     st = read_json(SETTINGS, {})
     c = SP.cfg(st)
     _pool_cache["c"] = None
-    cands = SP.candidates(c, now, st, _pool_cfg(now) and _pool_cache["evs"])
+    _pool_cfg(now)
+    cands = SP.candidates(c, now, st, _pool_cache["evs"])
     stats, h = SP.stats_load(), time.gmtime(now).tm_hour
     P = _pool
     out = {"config": c, "active": bool(P.get("state")), "cands": cands, "push_on": NF.push_on(NF.cfg()),
            "hour_hits": {str(e["f"]): (stats.get(str(e["f"])) or [0] * 24)[h] for e in c["entries"]},
-           "events": SP.event_entries(now, st, _pool_cache["evs"])}
+           "events": SP.event_entries(now, st, _pool_cache["evs"]), "bg": [], "bg_paused": None}
     if P.get("state"):
         out.update(state=P["state"], f=P.get("f"), mode=P.get("mode"), event=P.get("event"), since=P.get("since"),
-                   images=P.get("images", 0), paused=P.get("paused"), note=P.get("note"))
+                   images=P.get("images", 0), paused=P.get("paused"), note=P.get("note"),
+                   device=_live.device if (_live and _live.running) else None, by=P.get("by"))
         if P["state"] == "park":
             out.update(park_since=P.get("park_since"), park_left_s=max(0, round(P["last_act"] + c["park_min"] * 60 - now)),
                        images_here=P.get("images_here", 0))
         else:
             out["dwell_left_s"] = max(0, round(P.get("t_tuned", now) + POOL_SETTLE_S + c["dwell_s"] - now))
+        for dev, s in sorted(_bg.items()):
+            b = {"device": dev, "state": s["state"], "f": s["f"], "mode": s["mode"], "images_here": s.get("images_here", 0)}
+            if s["state"] == "park":
+                b["park_left_s"] = max(0, round(s["last_act"] + c["park_min"] * 60 - now))
+            out["bg"].append(b)
+        out["bg_paused"] = _bg_state.get("paused")
     return out
 
 
@@ -3595,7 +3649,7 @@ def pool_set(data):
     write_json(SETTINGS, st)
     _pool_cache["c"] = None
     APPLOG.log("INFO", "live", "pool_set", n=len(c["entries"]), n_on=sum(1 for e in c["entries"] if e["on"]),
-               park_min=c["park_min"], dwell_s=c["dwell_s"], events=c["events"], push=c["push"])
+               park_min=c["park_min"], dwell_s=c["dwell_s"], events=c["events"], push=c["push"], bg=c["bg"])
     return c
 
 
@@ -3606,9 +3660,12 @@ def _pool_notice():
         t = f"Frequenzpool: lauscht auf {P['f'] / 1e6:.3f} MHz"
     else:
         t = "Frequenzpool: sucht SSTV"
+    trx = bool(_live and _live.device == "trx")
     NT.raise_("live_watch", "info", "scan", t,
-              "Live hört die Frequenzen des Pools reihum ab und bleibt, wo SSTV läuft. Scans ruhen solange; "
-              "Satellitenüberflüge unterbrechen kurz, danach geht es weiter.",
+              ("Live hört die Frequenzen des Pools über das Funkgerät reihum ab und bleibt, wo SSTV läuft. Scans laufen "
+               "weiter; die Hintergrund-Suche mit PMSDR und Stick hält dafür kurz an." if trx else
+               "Live hört die Frequenzen des Pools reihum ab und bleibt, wo SSTV läuft. Scans ruhen solange; "
+               "Satellitenüberflüge unterbrechen kurz, danach geht es weiter."),
               fix="Beenden: Live → Frequenzpool → Stopp (oder Live → Stopp).", notify=False)
 
 
@@ -3635,8 +3692,8 @@ def pool_start():
     _live_state["dirty"] = True
     _live_state_write()
     _pool.clear()
-    _pool.update(state="search", f=e["f"], mode=e["mode"], event=e.get("event"), t_tuned=now, since=now, images=0,
-                 visited={e["f"]: now}, last_act=0.0, img=None, img_mt=0.0, sent=[], images_here=0)
+    _pool.update(_slot_new(e["f"], e["mode"], now, e.get("event")), since=now, images=0, visited={e["f"]: now})
+    _bg_state.update(retry={}, paused=None)
     _pool_notice()
     APPLOG.log("INFO", "live", "pool_on", n=len(cands), freq_hz=e["f"], park_min=c["park_min"])
     return pool_info()
@@ -3646,6 +3703,7 @@ def pool_stop(stop_live=True, why="von Hand"):
     """Pool beenden. stop_live: Live ganz aus (Knopf); sonst bleibt Live als normale Dauerwache."""
     was = bool(_pool.get("state"))
     images = _pool.get("images", 0)
+    _bg_stop_all(why)
     _pool.clear()
     _pool["state"] = None
     w = _watch_cfg()
@@ -3675,20 +3733,24 @@ def pool_manual(freq_hz=None, mode=None):
     pool_stop(stop_live=False, why="von Hand umgestimmt")
 
 
-def _pool_tune(e, live, now):
-    """Auf den nächsten Pool-Eintrag: gleiches Gerät umstimmen, sonst Live mit dem passenden Gerät neu starten."""
+def _pool_tune(e, live, now, keep_device=False):
+    """Live auf den nächsten Pool-Eintrag: gleiches Gerät umstimmen, sonst (ohne Hintergrund-Suche) Live mit dem
+    passenden Gerät neu starten."""
     global _live
     try:
         check_not_restricted(e["f"])
     except ValueError:
         _pool["visited"][e["f"]] = now + 3600                    # gesperrter Bereich: eine Stunde auslassen
         return False
-    try:
-        want = live_device_for(e["f"])
-    except ValueError as ex:                                     # kein Empfänger für diese Frequenz angesteckt
-        _pool["visited"][e["f"]] = now + 600
-        _pool["note"] = str(ex)
-        return False
+    if keep_device:
+        want = live.device
+    else:
+        try:
+            want = live_device_for(e["f"])
+        except ValueError as ex:                                 # kein Empfänger für diese Frequenz angesteckt
+            _pool["visited"][e["f"]] = now + 600
+            _pool["note"] = str(ex)
+            return False
     if want != live.device:
         try:
             live_start({"freq_hz": e["f"], "mode": e["mode"], "squelch_db": 0, "device": want})
@@ -3710,20 +3772,33 @@ def _pool_tune(e, live, now):
     return True
 
 
+def _pool_cands(c, now, dev=None, skip=None):
+    """Was ein Platz als Nächstes hören darf: dran, nicht von einem anderen Platz belegt, für sein Gerät hörbar."""
+    import sstvpool as SP
+    busy = _pool_busy(skip)
+    return [e for e in SP.candidates(c, now, _pool_cache["st"], _pool_cache["evs"])
+            if e["f"] not in busy and (dev is None or _dev_can(dev, e["f"]))]
+
+
 def _pool_next(c, now, live):
     import sstvpool as SP
     P = _pool
-    cands = SP.candidates(c, now, _pool_cache["st"], _pool_cache["evs"])
+    # Mit Hintergrund-Suche bleibt Live auf seinem Gerät (auch während sie für einen Scan pausiert – sonst nähme Live
+    # dem Scan den Stick weg); ohne sie wechselt Live das Gerät je nach Frequenz wie in 1.8.228
+    hw = _bg_hw(now)
+    bg_on = bool(_bg) or bool(c.get("bg") and any(d != live.device and (hw.get(d) or {}).get("present") for d in BG_DEVICES))
+    cands = _pool_cands(c, now, live.device if bg_on else None, skip=P)
     if not cands:
-        P.update(note="Gerade ist keine Frequenz des Pools dran (Zeitfenster)", t_tuned=now)
+        P.update(note="Gerade ist keine Frequenz des Pools dran (Zeitfenster)" if not bg_on else
+                 "Alle passenden Frequenzen sind gerade belegt", t_tuned=now)
         return
     P["note"] = None
     e = SP.pick(cands, P["visited"], now, skip=P.get("f"))
     P["visited"][e["f"]] = now
     if (e["f"], e["mode"]) != (P.get("f"), P.get("mode")):
-        if not _pool_tune(e, live, now):
+        if not _pool_tune(e, live, now, keep_device=bg_on):
             return
-    P.update(f=e["f"], mode=e["mode"], event=e.get("event"), t_tuned=now, state="search")
+    P.update(f=e["f"], mode=e["mode"], event=e.get("event"), t_tuned=now, state="search", by=None)
 
 
 def _pool_push(path, text):
@@ -3740,24 +3815,24 @@ def _pool_push(path, text):
         APPLOG.log("WARN", "live", "pool_push_failed", error=f"{type(e).__name__}: {e}"[:200])
 
 
-def _pool_img_done(name, c, now):
+def _pool_img_done(name, c, now, slot=None):
     import liveimages as LI
     import sstvpool as SP
-    P = _pool
-    P["sent"] = (P.get("sent") or [])[-49:] + [name]
+    S = slot if slot is not None else _pool
+    S["sent"] = (S.get("sent") or [])[-49:] + [name]
     md = LI._meta(LI.REPORTS / name)
     comp = float(md.get("complete") or 0)
     if comp < POOL_MIN_LINES:
         return
-    P["images"] = P.get("images", 0) + 1
-    P["images_here"] = P.get("images_here", 0) + 1
-    f = int(md.get("freq_hz") or P.get("f") or 0)
+    _pool["images"] = _pool.get("images", 0) + 1
+    S["images_here"] = S.get("images_here", 0) + 1
+    f = int(md.get("freq_hz") or S.get("f") or 0)
     try:
         SP.stats_add(f, now)
     except OSError:
         pass
     APPLOG.log("INFO", "live", "pool_image", image=name, freq_hz=f, mode=md.get("image_mode"), complete=round(comp, 2),
-               call=md.get("fsk_call"))
+               call=md.get("fsk_call"), device=S.get("device"))
     if c.get("push"):
         en = False
         try:
@@ -3771,53 +3846,266 @@ def _pool_img_done(name, c, now):
         threading.Thread(target=_pool_push, args=(LI.REPORTS / name, txt), daemon=True, name="pool-push").start()
 
 
-def _pool_images(live, c, now):
+def _pool_images(live, c, now, slot=None):
     """Bilder des Dekoders verfolgen: ein Bild ist fertig, wenn ein neues beginnt, der Dekoder es verwirft oder 40 s
     nichts mehr dazukam."""
     import liveimages as LI
-    P = _pool
+    S = slot if slot is not None else _pool
     cur = getattr(live.dec, "_sstv_img", None)
     name = cur[1] if cur else None
-    sent = P.get("sent") or []
-    old = P.get("img")
+    sent = S.get("sent") or []
+    old = S.get("img")
     if old and old != name and old not in sent:
-        _pool_img_done(old, c, now)
+        _pool_img_done(old, c, now, S)
     if not name:
-        P["img"] = None
+        S["img"] = None
         return
     try:
         mt = (LI.REPORTS / name).stat().st_mtime
     except OSError:
         return
     if name != old:
-        P.update(img=name, img_mt=mt, last_act=now)
-    elif mt > P.get("img_mt", 0):
-        P.update(img_mt=mt, last_act=now)
+        S.update(img=name, img_mt=mt, last_act=now)
+    elif mt > S.get("img_mt", 0):
+        S.update(img_mt=mt, last_act=now)
     elif now - mt > 40 and name not in sent:
-        _pool_img_done(name, c, now)
+        _pool_img_done(name, c, now, S)
+
+
+def _slot_check(S, live, c, now):
+    """Suchen: nach der Hörzeit die Erkennung (Ergebnis oder {"sstv": False}); vorher None. Lauern: alle 6 s schauen,
+    ob noch SSTV läuft (merkt sich die letzte Aktivität), Rückgabe None."""
+    import sstvdetect as SDT
+    if S["state"] == "search":
+        if now - S["t_tuned"] < POOL_SETTLE_S + c["dwell_s"]:
+            return None
+        a = live.audio_since(S["t_tuned"] + POOL_SETTLE_S, S["f"])
+        r = SDT.analyze(a, 24000) if len(a) >= 3 * 24000 else None
+        return r or {"sstv": False}
+    if now - S.get("t_check", 0) >= 6:
+        S["t_check"] = now
+        a = live.audio_since(now - 7, S["f"])
+        r = SDT.analyze(a, 24000) if len(a) >= 3 * 24000 else None
+        if r and r["sstv"]:
+            S["last_act"] = now
+    return None
+
+
+def _pool_park_main(now, r, by=None):
+    P = _pool
+    P.update(state="park", park_since=now, last_act=now, images_here=0, t_check=now, by=by)
+    w = _watch_cfg()
+    if w is not None:
+        w["freq_hz"], w["mode"] = P["f"], P["mode"]
+        _live_state["dirty"] = True
+        _live_state_write()                                      # beim Lauern merken: nach Neustart hierher
+    _pool_notice()
+    APPLOG.log("INFO", "live", "pool_park", freq_hz=P["f"], line_ms=r.get("line_ms"), score=r.get("score"),
+               event_title=P.get("event"), by=by, device=_live.device if _live else None)
+
+
+def _main_free(now):
+    P = _pool
+    if P.get("paused") or not P.get("state"):
+        return False
+    return P["state"] == "search" or now - P.get("last_act", 0) >= POOL_TAKEOVER_IDLE_S
+
+
+# ---------------- Hintergrund-Suche
+def _bg_session(dev, f, mode):
+    """Eigene Sitzung für die Hintergrund-Suche: ohne Browser, ohne Dekoder (erst beim Lauern SSTV), eigene Sperre."""
+    ls = LIVE.LiveSession(scanner_config(), dev, f, mode, 0.0, None)
+    ls.keep_alive = True
+    ls.lock_path = BASE / "data" / f"bg_{dev}.lock"
+    ls.dec.no_data = True
+    ls.dec.set_kind("off")
+    ls.start()
+    return ls
+
+
+def _bg_stop(dev, why):
+    s = _bg.pop(dev, None)
+    if not s:
+        return
+    try:
+        s["live"].stop()
+    except Exception:
+        pass
+    APPLOG.log("INFO", "live", "pool_bg_off", device=dev, why=why, images=s.get("images_here", 0))
+
+
+def _bg_stop_all(why):
+    for dev in list(_bg):
+        _bg_stop(dev, why)
+
+
+def _bg_free(device, why):
+    """Live braucht ein Gerät, das die Hintergrund-Suche gerade hat: sofort hergeben (sie sucht mit dem Rest weiter)."""
+    if device in _bg:
+        _bg_stop(device, why)
+
+
+def _bg_hw(now):
+    if _bg_state["hw"] is None or now - _bg_state["hw_t"] > 60:
+        try:
+            _bg_state["hw"] = DEV.detect_hardware()
+        except Exception:
+            _bg_state["hw"] = {}
+        _bg_state["hw_t"] = now
+    return _bg_state["hw"]
+
+
+def _bg_wanted(c, now, main):
+    """Geräte, die gerade mitsuchen sollen: angesteckt, nicht von Live benutzt, mit mindestens einer hörbaren Frequenz."""
+    if not c.get("bg") or not main:
+        return []
+    hw = _bg_hw(now)
+    out = []
+    for dev in BG_DEVICES:
+        if dev == main.device or not (hw.get(dev) or {}).get("present"):
+            continue
+        if dev not in _bg and _bg_state["retry"].get(dev, 0) > now:
+            continue
+        if dev in _bg or _pool_cands(c, now, dev):
+            out.append(dev)
+    return out
+
+
+def _bg_start(dev, c, now):
+    import sstvpool as SP
+    cands = _pool_cands(c, now, dev)
+    if not cands:
+        return
+    if scan_running():                                           # Scan/Überflug hat die Geräte: später
+        _bg_state["retry"][dev] = now + 60
+        return
+    e = SP.pick(cands, _pool["visited"], now)
+    _pool["visited"][e["f"]] = now
+    try:
+        ls = _bg_session(dev, e["f"], e["mode"])
+    except Exception as ex:
+        _bg_state["retry"][dev] = now + 120
+        APPLOG.log("WARN", "live", "pool_bg_failed", device=dev, error=f"{type(ex).__name__}: {ex}"[:160])
+        return
+    _bg[dev] = dict(_slot_new(e["f"], e["mode"], now, e.get("event")), live=ls, device=dev)
+    APPLOG.log("INFO", "live", "pool_bg_on", device=dev, freq_hz=e["f"])
+
+
+def _bg_next(dev, S, c, now):
+    import sstvpool as SP
+    cands = _pool_cands(c, now, dev, skip=S)
+    if not cands:
+        S.update(t_tuned=now, state="search", note="Alle passenden Frequenzen sind gerade belegt")
+        return
+    e = SP.pick(cands, _pool["visited"], now, skip=S["f"])
+    _pool["visited"][e["f"]] = now
+    try:
+        check_not_restricted(e["f"])
+    except ValueError:
+        _pool["visited"][e["f"]] = now + 3600
+        return
+    if (e["f"], e["mode"]) != (S["f"], S["mode"]):
+        S["live"].tune(e["f"], e["mode"])
+    S.update(f=e["f"], mode=e["mode"], event=e.get("event"), t_tuned=now, state="search", note=None)
+
+
+def _bg_slot_tick(dev, S, c, now, main):
+    ls = S["live"]
+    if not ls.running:                                           # Gerät belegt oder abgezogen: in 1 min neu versuchen
+        _bg.pop(dev, None)
+        _bg_state["retry"][dev] = now + 60
+        APPLOG.log("WARN", "live", "pool_bg_failed", device=dev, error=str(getattr(ls, "status_text", ""))[:160])
+        return
+    _pool_images(ls, c, now, S)
+    r = _slot_check(S, ls, c, now)
+    if S["state"] == "search":
+        if r is None:
+            return
+        if r.get("sstv"):
+            f = S["f"]
+            if main and _dev_can(main.device, f) and _main_free(now):
+                # Live (meist das Funkgerät) übernimmt den Fund, die Hintergrund-Sitzung sucht weiter
+                if _pool_tune({"f": f, "mode": S["mode"]}, main, now, keep_device=True):
+                    _pool["visited"][f] = now
+                    _pool.update(f=f, mode=S["mode"], event=S.get("event"), t_tuned=now)
+                    S["f"] = 0                                    # Frequenz freigeben, bevor die nächste gewählt wird
+                    _pool_park_main(now, r, by=dev)
+                    _bg_next(dev, S, c, now)
+                    return
+            S.update(state="park", park_since=now, last_act=now, images_here=0, t_check=now)
+            ls.dec.set_kind("sstv")
+            APPLOG.log("INFO", "live", "pool_park", freq_hz=f, line_ms=r.get("line_ms"), score=r.get("score"),
+                       event_title=S.get("event"), device=dev)
+            return
+        _bg_next(dev, S, c, now)
+        return
+    if now - S["last_act"] > c["park_min"] * 60:
+        APPLOG.log("INFO", "live", "pool_resume", freq_hz=S["f"], images=S.get("images_here", 0), device=dev,
+                   minutes=round((now - S.get("park_since", now)) / 60))
+        ls.dec.set_kind("off")
+        _bg_next(dev, S, c, now)
+
+
+def _bg_tick(c, now, main):
+    st = _bg_state
+    if BG_YIELD.exists():                                        # Zeitplaner braucht die Geräte (Scan, Überflug)
+        if _bg:
+            y = read_json(BG_YIELD, {}) or {}
+            st["paused"] = y.get("why") or "Scan"
+            _bg_stop_all(st["paused"])
+        if now - st["check_t"] >= 10:                            # wieder frei? (flock-Aufrufe: nur alle 10 s)
+            st["check_t"] = now
+            y = read_json(BG_YIELD, {}) or {}
+            st["paused"] = y.get("why") or "Scan"
+            if now - float(y.get("t", now)) > BG_RESUME_S and not scan_running() and not cycle_running():
+                BG_YIELD.unlink(missing_ok=True)
+                st["paused"] = None
+        return
+    st["paused"] = None
+    wanted = _bg_wanted(c, now, main)
+    for dev in list(_bg):
+        if dev not in wanted:
+            _bg_stop(dev, "nicht mehr gebraucht")
+    for dev in wanted:
+        if dev not in _bg:
+            _bg_start(dev, c, now)
+    for dev, S in list(_bg.items()):
+        _bg_slot_tick(dev, S, c, now, main)
+
+
+def bg_yield(why):
+    """Gerät für einen Scan von Hand freimachen (Dashboard, Antwortbot): Hintergrund-Suche sofort anhalten."""
+    if not _bg and not _pool.get("state"):
+        return
+    write_json(BG_YIELD, {"why": why, "t": time.time()})
+    _bg_state["paused"] = why
+    _bg_stop_all(why)
 
 
 def pool_tick(now=None):
-    import sstvdetect as SDT
     now = now or time.time()
     w = _watch_cfg()
     P = _pool
     if not (w and w.get("pool")):
         if P.get("state"):
             images = P.get("images", 0)
+            _bg_stop_all("Live beendet")
             P.clear()
             P["state"] = None
             APPLOG.log("INFO", "live", "pool_off", why="Live beendet", images=images)
+        elif _bg:
+            _bg_stop_all("Live beendet")
         return
     c = _pool_cfg(now)
     if not P.get("state"):                                       # nach Neustart des Webservers: weitermachen
-        P.update(state="search", f=int(w["freq_hz"]), mode=w["mode"], event=None, t_tuned=now, since=now, images=0,
-                 visited={int(w["freq_hz"]): now}, last_act=0.0, img=None, img_mt=0.0, sent=[], images_here=0)
+        P.update(_slot_new(int(w["freq_hz"]), w["mode"], now), since=now, images=0, visited={int(w["freq_hz"]): now})
     with _live_lock:
         live = _live if (_live and _live.running) else None
     if not live or _watch.get("paused_until", 0) > now:
         P["paused"] = _watch.get("why") or "Live startet"
         P["t_tuned"] = now
+        if _bg:
+            _bg_stop_all(P["paused"])
         return
     if P.get("paused"):
         P["paused"] = None
@@ -3828,34 +4116,20 @@ def pool_tick(now=None):
     if abs(cur - int(P.get("f") or 0)) > 500:                    # Live steht woanders (z. B. nach Neustart)
         P.update(f=cur, mode=live.mode, t_tuned=now)
     _pool_images(live, c, now)
+    r = _slot_check(P, live, c, now)
     if P["state"] == "search":
-        if now - P["t_tuned"] < POOL_SETTLE_S + c["dwell_s"]:
-            return
-        a = live.audio_since(P["t_tuned"] + POOL_SETTLE_S, P["f"])
-        r = SDT.analyze(a, 24000) if len(a) >= 3 * 24000 else None
-        if r and r["sstv"]:
-            P.update(state="park", park_since=now, last_act=now, images_here=0, t_check=now)
-            w["freq_hz"], w["mode"] = P["f"], P["mode"]
-            _live_state["dirty"] = True
-            _live_state_write()                                  # beim Lauern merken: nach Neustart hierher
-            _pool_notice()
-            APPLOG.log("INFO", "live", "pool_park", freq_hz=P["f"], line_ms=r["line_ms"], score=r["score"],
-                       event_title=P.get("event"))
-            return
-        _pool_next(c, now, live)
-        return
-    if now - P.get("t_check", 0) >= 6:                           # Lauern: läuft noch SSTV?
-        P["t_check"] = now
-        a = live.audio_since(now - 7, P["f"])
-        r = SDT.analyze(a, 24000) if len(a) >= 3 * 24000 else None
-        if r and r["sstv"]:
-            P["last_act"] = now
-    if now - P["last_act"] > c["park_min"] * 60:
+        if r is not None:
+            if r.get("sstv"):
+                _pool_park_main(now, r)
+            else:
+                _pool_next(c, now, live)
+    elif now - P["last_act"] > c["park_min"] * 60:
         APPLOG.log("INFO", "live", "pool_resume", freq_hz=P["f"], images=P.get("images_here", 0),
-                   minutes=round((now - P.get("park_since", now)) / 60))
+                   minutes=round((now - P.get("park_since", now)) / 60), device=live.device)
         P["state"] = "search"
         _pool_notice()
         _pool_next(c, now, live)
+    _bg_tick(c, now, live)
 
 
 def pool_loop():
@@ -4823,19 +5097,21 @@ def live_start(data, log_fail=True, if_idle=False):
             # 1.8.216: die Wache sah Live gerade aus, weil du es in dem Moment selbst neu gestartet hast (dabei ist
             # es etwa 1 s aus) – vorher startete sie danach auf ihrer Frequenz neu und überschrieb deine Wahl
             return None
-        if scan_running() and data.get("stop_scan"):
-            stop_scan_or_pass()
-            for _ in range(40):                      # bis der Stick frei ist (Scan beendet sich, Überflug gibt frei)
-                if not scan_running():
-                    break
-                time.sleep(0.5)
-        if scan_running():
-            raise ValueError("Gerade läuft ein Scan – bitte warten oder abbrechen lassen")
-        if _live:                                    # auch eine von selbst beendete Sitzung ganz wegräumen (1.8.212)
-            _live.stop()
         settings = load_settings()
         freq = int(float(data.get("freq_hz", 145500000)))
         device = data.get("device") or live_device_for(freq, settings)
+        if device != "trx":                          # 1.8.229: das Funkgerät braucht weder Stick noch PMSDR
+            if scan_running() and data.get("stop_scan"):
+                stop_scan_or_pass()
+                for _ in range(40):                  # bis der Stick frei ist (Scan beendet sich, Überflug gibt frei)
+                    if not scan_running():
+                        break
+                    time.sleep(0.5)
+            if scan_running():
+                raise ValueError("Gerade läuft ein Scan – bitte warten oder abbrechen lassen")
+            _bg_free(device, "Live")                 # Hintergrund-Suche des Pools gibt das Gerät her
+        if _live:                                    # auch eine von selbst beendete Sitzung ganz wegräumen (1.8.212)
+            _live.stop()
         mode = str(data.get("mode", "nfm"))
         if mode not in ("nfm", "wfm", "am", "usb", "lsb"):
             mode = "nfm"

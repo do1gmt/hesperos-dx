@@ -46,7 +46,8 @@ def cfg(settings):
             "park_min": p.get("park_min") if p.get("park_min") in PARK_CHOICES else 5,
             "dwell_s": p.get("dwell_s") if p.get("dwell_s") in DWELL_CHOICES else 8,
             "events": p.get("events", True) is not False,
-            "push": p.get("push", True) is not False}
+            "push": p.get("push", True) is not False,
+            "bg": p.get("bg", True) is not False}              # Hintergrund-Suche mit PMSDR/Stick (1.8.229)
 
 
 def _freq(v):
@@ -99,7 +100,7 @@ def validate(data, old):
         if data["dwell_s"] not in DWELL_CHOICES:
             raise ValueError("Hörzeit je Frequenz: " + ", ".join(map(str, DWELL_CHOICES)) + " s")
         c["dwell_s"] = data["dwell_s"]
-    for k in ("events", "push"):
+    for k in ("events", "push", "bg"):
         if k in data:
             c[k] = bool(data[k])
     return c

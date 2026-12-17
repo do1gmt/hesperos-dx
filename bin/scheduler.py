@@ -65,6 +65,37 @@ def live_active_now():
     return lk.exists() and (time.time() - lk.stat().st_mtime) < 120
 
 
+BG_YIELD = BASE / "data" / "bg_yield.json"
+
+
+def bg_active():
+    """Sucht der Frequenzpool gerade im Hintergrund mit PMSDR oder Stick (Webserver, 1.8.229)?"""
+    for lk in (BASE / "data").glob("bg_*.lock"):
+        try:
+            if time.time() - lk.stat().st_mtime < 60:
+                return True
+        except OSError:
+            pass
+    return False
+
+
+def bg_release(why):
+    """Die Hintergrund-Suche um PMSDR und Stick bitten. True = frei (oder sie gibt nach 60 s nicht her – dann trotzdem);
+    False = Bitte steht, in 10 s erneut fragen."""
+    if not bg_active():
+        return True
+    try:
+        y = json.loads(BG_YIELD.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        y = None
+    age = time.time() - float((y or {}).get("t", 0))
+    if not y or age > 300:                               # keine oder eine alte, liegengebliebene Bitte: neu bitten
+        BG_YIELD.write_text(json.dumps({"why": why, "t": time.time()}), encoding="utf-8")
+        applog("INFO", "scheduler", "bg_yield", why=why)
+        return False
+    return age > 60
+
+
 def last_scan_time():
     """(Start, Ende) des letzten abgeschlossenen Laufs."""
     try:
@@ -315,6 +346,10 @@ def manual_tick():
     if live_active_now():
         applog("WARN", "scheduler", "trigger_ignored", reason="live")
         _status_back("Scan nicht gestartet – Live-Empfang läuft (Live hat Vorrang vor einem Scan). Live beenden, dann erneut starten.")
+        return
+    if not bg_release("Scan"):                           # Hintergrund-Suche gibt die Geräte her (1.8.229)
+        _manual.update(since=time.time() - 1, why=waited)
+        _status_waiting("Wartet: die Hintergrund-Suche des Frequenzpools gibt PMSDR und Stick frei.")
         return
     applog("INFO", "scheduler", "scan_start", reason="trigger" if not waited else "trigger_after_pass")
     _sc = schedule_now()
@@ -866,6 +901,8 @@ def start_sat_pass(p):
         return False                                         # in 10 s erneut – dann ist der Stick frei
     if sat_pass_active():
         return False
+    if not bg_release("Überflug " + str(p.get("name") or "")):   # Hintergrund-Suche gibt den Stick her (1.8.229)
+        return False
     try:
         import housekeeping as HK
         if HK.disk_full():
@@ -1197,8 +1234,10 @@ while True:
 
         live_lock = BASE / "data" / "live.lock"
         live = live_lock.exists() and (time.time() - live_lock.stat().st_mtime) < 120
+        trx_lock = BASE / "data" / "live_trx.lock"                # Live über das Funkgerät: Scans laufen weiter (1.8.229)
+        live_trx = trx_lock.exists() and (time.time() - trx_lock.stat().st_mtime) < 120
         # Systemupdates (bin/sysupdate.py): wöchentlich prüfen, auf Wunsch einspielen, wenn frei; nachts neu starten
-        su_running = sysupdate_tick(live)
+        su_running = sysupdate_tick(live or live_trx)
         sstv_alert_tick()
         if su_running:
             due = False                                  # während des Updates keine neuen Scans (Überflüge laufen)
@@ -1214,13 +1253,13 @@ while True:
             if not full:
                 if live:
                     schedule_live_yield()                    # Live hält an – nächste Runde ist der Stick frei
-                else:
+                elif bg_release("Zeitplan"):                 # Hintergrund-Suche gibt die Geräte her (1.8.229)
                     (BASE / "data" / "scan_postponed.json").unlink(missing_ok=True)
                     applog("INFO", "scheduler", "scan_start", reason="schedule", schedule=_sched["name"])
                     if run_scan(sched.get("id")):
                         schedule_scan_started()
                     due = False
-        if due and not scan_running() and not cycle_running() and not live:
+        if due and not scan_running() and not cycle_running() and not live and bg_release("Scan"):
             (BASE / "data" / "scan_postponed.json").unlink(missing_ok=True)
             applog("INFO", "scheduler", "scan_start", reason="interval", interval_min=interval)
             run_scan(sched.get("id") if sched else None)

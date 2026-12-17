@@ -528,7 +528,8 @@ class LiveDecoders:
                         self.record(False)
                 except Exception:
                     self.record(False)
-            if self.mode in ("usb", "lsb"):                        # Datensignale erkennen (1.8.209)
+            if self.mode in ("usb", "lsb") and not getattr(self, "no_data", False):   # Datensignale erkennen (1.8.209);
+                                                                                        # nicht in der Hintergrund-Suche (1.8.229)
                 self._data_feed(t, pcm)
             elif self._ds["n"] or self.data:
                 self._data_reset()

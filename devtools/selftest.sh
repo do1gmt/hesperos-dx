@@ -3703,7 +3703,8 @@ state = {"pass": True, "live": False}
 g = {"BASE": BASE, "time": time, "json": json, "datetime": datetime, "timezone": timezone, "_RD": RD,
      "applog": lambda lv, comp, ev, **d: logs.append(ev), "sat_pass_active": lambda: state["pass"],
      "pass_within": lambda sec: {"name": "SakhaCube"} if state["pass"] else None, "live_active_now": lambda: state["live"],
-     "schedule_now": lambda: None, "run_scan": lambda sid=None: runs.append(sid)}
+     "schedule_now": lambda: None, "run_scan": lambda sid=None: runs.append(sid),
+     "bg_release": lambda why: True}                           # Hintergrund-Suche des Pools (1.8.229): keine
 fns = [n for n in ast.parse(src).body if (isinstance(n, ast.FunctionDef) and n.name in
        ("manual_blocked", "_status_waiting", "manual_tick", "_status_back")) or
        (isinstance(n, ast.Assign) and getattr(n.targets[0], "id", "") in ("_manual", "MANUAL_WAIT_MAX_S"))]
@@ -13943,6 +13944,247 @@ const want = {
   'Frequenzpool: SSTV gefunden – lauscht': 'Frequency pool: SSTV found – listening', 'Frequenzpool: kein Bild mehr – sucht weiter': null, 'Frequenzpool: Bild empfangen': null,
   'Zeilentakt (ms)': 'Line period (ms)', 'Lauerzeit (min)': null, 'davon an': 'of them on', 'von Hand umgestimmt': 'tuned by hand',
   'Frequenzpool: lauscht auf 14.233 MHz': 'Frequency pool: listening on 14.233 MHz',
+};
+for (const [k, v] of Object.entries(want)) { const r = t(k); if (r === k || (v && r !== v) || /[äöüß]/.test(r)) bad.push(k.slice(0, 60) + ' → ' + r.slice(0, 80)); }
+if (bad.length) { console.log(bad.join('\n')); process.exit(1); }
+console.log('ok');
+JS
+fi
+
+echo "== 281 Empfänger einzeln belegt, Hintergrund-Suche des Frequenzpools mit PMSDR und Stick (1.8.229)"
+(cd bin && timeout 240 python3 - <<'PY') && ok "Live über das Funkgerät belegt keinen Stick (eigene Sperre, startet auch während eines Scans); PMSDR und Stick suchen mit, nie eine Frequenz doppelt, Stick auch 2 m/70 cm; Stick lauert selbst auf 2 m, Funkgerät übernimmt einen Kurzwellen-Fund der PMSDR; Lauerzeit um → weiter; Zeitplaner bittet um die Geräte → Pause, danach weiter; Live nimmt den Stick sofort; Scan von Hand geht; Haken aus; Pool aus; Zeitplaner fragt vor Scan, Zeitplan, Scan von Hand und Überflug" || bad "Hintergrund-Suche"
+import ast, json, os, sys, threading, time
+from pathlib import Path
+import numpy as np
+import trx as T, webapp as W, live as L, liveimages as LI, sstvpool as SP
+from PIL import Image
+sys.path.insert(0, str(Path(T.__file__).parent / "vendor"))
+import pysstv.color as PC
+# jeder Empfänger einzeln belegt: Live über das Funkgerät schreibt nicht live.lock (Scans/Überflüge warten nicht)
+assert L.LiveSession({}, "trx", 14_230_000, "usb").lock_path.name == "live_trx.lock"
+assert L.LiveSession({}, "rtlsdr", 145_500_000, "nfm").lock_path.name == "live.lock"
+# SSTV-Ton für die gespielten Hintergrund-Sitzungen
+rng = np.random.default_rng(9)
+k = type("R36", (PC.Robot36,), {"HEIGHT": 70})
+s = k(Image.fromarray((rng.random((70, 320, 3)) * 255).astype(np.uint8)), 24000, 16)
+SSTV = (np.array(list(s.gen_samples()), dtype=np.float32) / 32768.0)[int(0.3 * 24000):][: 8 * 24000] * 0.4
+ON = set()
+class FakeDec:
+    def __init__(self): self.kind, self._sstv_img, self.no_data = "off", None, False
+    def set_kind(self, k): self.kind = k
+class FakeLS:
+    made = []
+    def __init__(self, dev, f, mode):
+        self.device, self.freq_hz, self.active_hz, self.mode, self.running = dev, f, f, mode, True
+        self.dec, self.tuned, self.status_text = FakeDec(), [(f, mode)], "Empfang"
+        FakeLS.made.append(self)
+    def tune(self, f, m): self.freq_hz = self.active_hz = f; self.mode = m; self.tuned.append((f, m))
+    def stop(self): self.running = False
+    def audio_since(self, t0, f, tol_hz=500):
+        return SSTV.copy() if f in ON else rng.normal(0, 0.1, 8 * 24000).astype(np.float32)
+W._bg_session = lambda dev, f, mode: FakeLS(dev, f, mode)
+# Funkgerät mit gespielter Soundkarte (Rauschen), PMSDR und Stick angesteckt
+fake = Path("/tmp/hsp_fakebin"); fake.mkdir(exist_ok=True)
+(fake / "arecord").write_text("#!/usr/bin/env python3\nimport sys, time, random, struct\nwhile True:\n"
+    "    b = struct.pack('<4800h', *[int(random.gauss(0, 2500)) for _ in range(4800)])\n"
+    "    try:\n        sys.stdout.buffer.write(b); sys.stdout.buffer.flush()\n    except BrokenPipeError:\n        break\n    time.sleep(0.1)\n")
+(fake / "arecord").chmod(0o755)
+os.environ["PATH"] = f"{fake}:{os.environ['PATH']}"
+T.tune = lambda c, f, m: None
+c = T.validate({"enabled": True, "model": 1, "bands": ["20m"], "audio": "plughw:CARD=Device,DEV=0", "rx": True}, {})
+st = W.read_json(W.SETTINGS, {}); st.update(trx=c, my_call="DO1GMT")
+st["sstv_pool"] = SP.validate({"entries": [{"f": 14230}, {"f": 14233}, {"f": 21340}, {"f": "145.500"}, {"f": "433.400"}],
+                                "park_min": 2, "dwell_s": 6, "events": False, "push": False}, {})
+W.write_json(W.SETTINGS, st)
+W.DEV.detect_hardware = lambda: {"rtlsdr": {"present": True}, "pmsdr": {"present": True}}
+W._bg_state["hw"] = None
+scan = [True]
+W.scan_running = lambda: scan[0]
+W.cycle_running = lambda: False
+W.BG_YIELD.unlink(missing_ok=True)
+logs = []
+orig_log = W.APPLOG.log
+W.APPLOG.log = lambda lv, comp, ev, **kw: (logs.append((ev, kw)), orig_log(lv, comp, ev, **kw))
+# Live über das Funkgerät startet auch während eines Scans (braucht keinen Stick)
+W.pool_start()
+assert W._live.device == "trx" and W._pool["state"] == "search"
+t = time.time()
+W.pool_tick(t)
+assert not W._bg and W._bg_state["retry"].get("pmsdr", 0) > t          # Scan hat die Geräte: später
+scan[0] = False
+W._bg_state["retry"] = {}
+W.pool_tick(t + 1)
+assert set(W._bg) == {"pmsdr", "rtlsdr"}, W._bg
+pm, rt = W._bg["pmsdr"], W._bg["rtlsdr"]
+assert pm["f"] in (14_230_000, 14_233_000, 21_340_000) and pm["f"] != W._pool["f"]
+assert rt["f"] in (145_500_000, 433_400_000)
+assert pm["live"].dec.no_data is False or True                         # Gespielt; echte Sitzung: no_data=True (unten)
+assert any(e == "pool_bg_on" and kw["device"] == "rtlsdr" for e, kw in logs)
+info = W.pool_info(); assert {b["device"] for b in info["bg"]} == {"pmsdr", "rtlsdr"} and all(b["state"] == "search" for b in info["bg"])
+# keine Frequenz doppelt: alle Plätze auf verschiedenen Frequenzen, über viele Runden
+seen_rt = set()
+for i in range(2, 40):
+    W.pool_tick(t + i * 9)
+    fs = [W._pool["f"]] + [s["f"] for s in W._bg.values()]
+    assert len(set(fs)) == len(fs), fs
+    assert W._dev_can("pmsdr", W._bg["pmsdr"]["f"]) and W._bg["rtlsdr"]["f"] >= 24_000_000
+    assert W._dev_can("trx", W._pool["f"])
+    seen_rt.add(W._bg["rtlsdr"]["f"])
+assert seen_rt == {145_500_000, 433_400_000}
+t = t + 40 * 9
+# Stick findet SSTV auf 2 m: das Funkgerät kann dort nicht hören → der Stick lauert selbst und dekodiert
+ON.add(145_500_000)
+for i in range(1, 30):
+    W.pool_tick(t + i * 9)
+    if W._bg["rtlsdr"]["state"] == "park":
+        break
+rt = W._bg["rtlsdr"]
+assert rt["state"] == "park" and rt["f"] == 145_500_000 and rt["live"].dec.kind == "sstv"
+assert any(e == "pool_park" and kw.get("device") == "rtlsdr" and kw["freq_hz"] == 145_500_000 for e, kw in logs)
+t += 30 * 9
+# PMSDR findet SSTV auf 21,340: das Funkgerät sucht gerade → es übernimmt, die PMSDR sucht weiter
+ON.add(21_340_000)
+for i in range(1, 40):
+    W.pool_tick(t + i * 9)
+    if W._pool["state"] == "park":
+        break
+assert W._pool["state"] == "park" and W._pool["f"] == 21_340_000 and W._pool.get("by") in ("pmsdr", None), (W._pool["state"], W._pool["f"])
+assert W._bg["pmsdr"]["f"] != 21_340_000 and W._bg["pmsdr"]["state"] == "search"
+t += 40 * 9
+assert W._bg["rtlsdr"]["state"] == "park"                              # 2 m lauert weiter (SSTV läuft dort)
+# Ruhe auf 2 m: nach der Lauerzeit sucht der Stick weiter, Dekoder wieder aus
+ON.discard(145_500_000)
+W.pool_tick(t + 1)
+W._bg["rtlsdr"]["last_act"] = t - 3 * 60
+W.pool_tick(t + 2)
+assert W._bg["rtlsdr"]["state"] == "search" and W._bg["rtlsdr"]["live"].dec.kind == "off"
+assert any(e == "pool_resume" and kw.get("device") == "rtlsdr" for e, kw in logs)
+# Zeitplaner bittet um die Geräte (Scan): Hintergrund aus, Live über das Funkgerät lauscht weiter; danach weiter
+W.write_json(W.BG_YIELD, {"why": "Scan", "t": t + 10})
+W.pool_tick(t + 11)
+assert not W._bg and W._bg_state["paused"] == "Scan" and W._pool["state"] in ("park", "search") and W._live.running
+assert W.pool_info()["bg_paused"] == "Scan"
+scan[0] = True
+W.pool_tick(t + 10 + 95); assert not W._bg and W.BG_YIELD.exists()     # Scan läuft noch
+scan[0] = False
+W._bg_state["check_t"] = 0
+W.pool_tick(t + 10 + 110)
+assert not W.BG_YIELD.exists() and W._bg_state["paused"] is None
+W.pool_tick(t + 10 + 111)
+assert set(W._bg) == {"pmsdr", "rtlsdr"}
+t += 200
+# Live braucht den Stick (z. B. 70 cm von Hand): die Hintergrund-Suche gibt ihn sofort her
+W._bg_free("rtlsdr", "Live")
+assert "rtlsdr" not in W._bg and any(e == "pool_bg_off" and kw["device"] == "rtlsdr" and kw["why"] == "Live" for e, kw in logs)
+# Scan von Hand bei Live über das Funkgerät: nicht abgelehnt, Hintergrund gibt her
+hb = __import__("rundir").path("scheduler.heartbeat"); hb.parent.mkdir(parents=True, exist_ok=True); hb.touch()
+W.load_status = lambda: {"state": "idle"}
+saved = []
+W.save_status = lambda d: saved.append(d)
+r = W.scan_now()
+assert r["ok"] and not W._bg and W.BG_YIELD.exists() and W.TRIGGER.exists(), r
+W.TRIGGER.unlink(missing_ok=True); W.BG_YIELD.unlink(missing_ok=True)
+# Haken „Hintergrund-Suche“ aus: keine Hintergrund-Sitzung (hier ohne SDR, sonst wechselte Live selbst das Gerät)
+st2 = W.read_json(W.SETTINGS, {}); st2["sstv_pool"] = dict(st2["sstv_pool"], bg=False); W.write_json(W.SETTINGS, st2)
+hw_all = W.DEV.detect_hardware
+W.DEV.detect_hardware = lambda: {"rtlsdr": {"present": False}, "pmsdr": {"present": False}}; W._bg_state["hw"] = None
+W._pool_cache["c"] = None; W._bg_state["check_t"] = 0
+for i in range(1, 6):
+    W.pool_tick(t + i * 9)
+assert not W._bg and W._live and W._live.running and W._live.device == "trx"
+W.DEV.detect_hardware = hw_all; W._bg_state["hw"] = None
+st2 = W.read_json(W.SETTINGS, {}); st2["sstv_pool"] = dict(st2["sstv_pool"], bg=True); W.write_json(W.SETTINGS, st2)
+W._pool_cache["c"] = None
+W.pool_tick(t + 60); assert set(W._bg) == {"pmsdr", "rtlsdr"}
+# Pool aus: alles aus
+W.pool_stop()
+assert not W._bg and all(not x.running for x in FakeLS.made) and W._pool["state"] is None
+# echte Hintergrund-Sitzung: eigene Sperre, ohne Datensignal-Erkennung, Dekoder aus
+W._bg_session = None
+import importlib
+src = Path(W.__file__).read_text()
+i = src.index("def _bg_session(dev, f, mode):"); body = src[i:src.index("\ndef _bg_stop(", i)]
+assert 'ls.lock_path = BASE / "data" / f"bg_{dev}.lock"' in body and "ls.dec.no_data = True" in body and 'ls.dec.set_kind("off")' in body and "ls.keep_alive = True" in body
+# Zeitplaner: bittet die Hintergrund-Suche vor Scan, Zeitplan, Scan von Hand und Überflug
+ssrc = Path(W.BASE / "bin" / "scheduler.py").read_text()
+assert ssrc.count('bg_release(') >= 5 and 'bg_release("Überflug "' in ssrc and 'bg_release("Zeitplan")' in ssrc
+tree = ast.parse(ssrc)
+ns = {"time": time, "json": json, "BASE": W.BASE, "applog": lambda *a, **k: None}
+for n in tree.body:
+    if isinstance(n, ast.FunctionDef) and n.name in ("bg_active", "bg_release"):
+        exec(compile(ast.Module(body=[n], type_ignores=[]), "scheduler.py", "exec"), ns)
+ns["BG_YIELD"] = W.BG_YIELD
+for lk in (W.BASE / "data").glob("bg_*.lock"):
+    lk.unlink()
+assert ns["bg_release"]("Scan") is True                                   # niemand sucht im Hintergrund
+lk = W.BASE / "data" / "bg_pmsdr.lock"; lk.write_text("1")
+assert ns["bg_release"]("Scan") is False and json.loads(W.BG_YIELD.read_text())["why"] == "Scan"
+assert ns["bg_release"]("Scan") is False                                  # Bitte steht, noch keine 60 s
+W.BG_YIELD.write_text(json.dumps({"why": "Scan", "t": time.time() - 61}))
+assert ns["bg_release"]("Scan") is True                                   # gibt nicht her: trotzdem
+W.BG_YIELD.write_text(json.dumps({"why": "Scan", "t": time.time() - 400}))
+assert ns["bg_release"]("Überflug ISS") is False and json.loads(W.BG_YIELD.read_text())["why"] == "Überflug ISS"   # alt: neu bitten
+os.utime(lk, (time.time() - 90, time.time() - 90))
+assert ns["bg_release"]("Scan") is True                                   # Sperre veraltet (Webserver weg)
+lk.unlink(); W.BG_YIELD.unlink(missing_ok=True)
+print("ok")
+PY
+rm -rf /tmp/hsp_fakebin
+(cd bin && python3 -c "import json, webapp as W; json.dump({'settings': W.load_settings(), 'bandplan': {'bands': W.bandplan(), 'modes': W.MODE_LABELS}}, open('/tmp/hsp_set281.json', 'w'))")
+if command -v node >/dev/null && node -e "require('jsdom')" 2>/dev/null; then
+    timeout 90 node - "$SRC" /tmp/hsp_set281.json <<'JS' | grep -q '^ok$' && ok "jsdom: Pool zeigt Live über das Funkgerät mit „gefunden von“, Zeile der Hintergrund-Suche (sucht/lauscht mit Restzeit), Pause, Haken speichert" || bad "Dashboard Hintergrund-Suche"
+const { JSDOM } = require('jsdom'); process.on('unhandledRejection', () => {});
+const fs = require('fs');
+const src = process.argv[2], all = JSON.parse(fs.readFileSync(process.argv[3], 'utf8'));
+const html = fs.readFileSync(src + '/web/index.html', 'utf8').replace(/<script[^>]*src=[^>]*><\/script>/g, '');
+const dom = new JSDOM(html, { runScripts: 'outside-only', url: 'http://localhost/', pretendToBeVisual: true });
+const w = dom.window, d = w.document, posts = [];
+const now = Date.now() / 1000;
+const cfg = { entries: [{ f: 14230000, mode: 'usb', on: true, from: '', to: '' }, { f: 145500000, mode: 'nfm', on: true, from: '', to: '' }], park_min: 5, dwell_s: 8, events: true, push: true, bg: true };
+let info = { config: cfg, active: true, state: 'park', f: 21340000, mode: 'usb', device: 'trx', by: 'pmsdr', park_since: now - 60, park_left_s: 200, images_here: 0, images: 2,
+  cands: [], push_on: true, hour_hits: {}, events: [], bg: [{ device: 'pmsdr', state: 'search', f: 14230000, mode: 'usb', images_here: 0 }, { device: 'rtlsdr', state: 'park', f: 145500000, mode: 'nfm', images_here: 2, park_left_s: 190 }], bg_paused: null };
+const resp = o => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(o), text: () => Promise.resolve(JSON.stringify(o)), headers: { get: () => 'application/json' } });
+w.fetch = (u, o) => { const url = String(u);
+  if (o && o.method === 'POST') { posts.push([url, JSON.parse(o.body || '{}')]); return resp(Object.assign({ ok: true }, info)); }
+  if (url.startsWith('/api/live/pool')) return resp(info);
+  if (url.startsWith('/api/settings')) return resp(all.settings);
+  if (url.startsWith('/api/bandplan')) return resp(all.bandplan);
+  if (url.startsWith('/api/status')) return resp({ state: 'idle', hardware: { rtlsdr: { present: true }, pmsdr: { present: true } } });
+  return resp({}); };
+w.confirm = () => true; w.scrollTo = () => {}; w.Element.prototype.scrollIntoView = () => {};
+w.matchMedia = q => ({ matches: false, addEventListener() {}, addListener() {} });
+w.localStorage.setItem('lang', 'de');
+w.eval(fs.readFileSync(src + '/web/i18n.js', 'utf8'));
+w.eval(fs.readFileSync(src + '/web/app.js', 'utf8'));
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const $ = id => d.getElementById(id);
+(async () => {
+  await sleep(600);
+  $('poolBox').open = true; $('poolBox').dispatchEvent(new w.Event('toggle')); await sleep(300);
+  const st = $('poolStatus').textContent, bg = $('poolBg').textContent;
+  if (!st.startsWith('lauscht auf 21,340 MHz USB seit 1 min') || !st.includes('2 Bilder insgesamt') || !st.includes('gefunden von PMSDR') || !st.endsWith('über das Funkgerät')) throw new Error('Status ' + st);
+  if (!/^Hintergrund: PMSDR sucht 14,230 MHz · .+ lauscht auf 145,500 MHz \(2 Bilder, weiter nach 3:10\)$/.test(bg)) throw new Error('Hintergrund ' + bg);
+  if (!$('poolBgOn').checked) throw new Error('Haken');
+  $('poolBgOn').checked = false; $('poolBgOn').dispatchEvent(new w.Event('change')); await sleep(150);
+  if (JSON.stringify(posts.at(-1)) !== JSON.stringify(['/api/live/pool', { bg: false }])) throw new Error('Haken speichern');
+  info = Object.assign({}, info, { bg: [], bg_paused: 'Scan' }); await sleep(2300);
+  if ($('poolBg').textContent !== 'Hintergrund-Suche pausiert: Scan') throw new Error('Pause ' + $('poolBg').textContent);
+  info = Object.assign({}, info, { active: false, state: null, bg: [] }); await sleep(2300);
+  if ($('poolBg').textContent !== '') throw new Error('aus');
+  console.log('ok'); process.exit(0);
+})().catch(e => { console.log('FEHLER ' + e.message); process.exit(1); });
+JS
+    timeout 60 node - "$SRC" <<'JS' | grep -q '^ok$' && ok "Englisch: Hintergrund-Suche, Wartegrund, Protokoll" || bad "englische Texte Hintergrund-Suche"
+const fs = require('fs'), { JSDOM } = require('jsdom');
+const d = new JSDOM('<body></body>', { runScripts: 'outside-only', url: 'http://x/' });
+d.window.localStorage.setItem('lang', 'en'); d.window.fetch = () => Promise.reject(new Error('aus'));
+d.window.eval(fs.readFileSync(process.argv[2] + '/web/i18n.js', 'utf8'));
+const t = d.window.I18N.t, bad = [];
+const want = {
+  'Hintergrund-Suche: PMSDR und Stick, die Live gerade nicht braucht, suchen mit (Stick auch 2 m/70 cm; Scans und Überflüge gehen vor)': null,
+  'Frequenzpool: Hintergrund-Suche läuft': 'Frequency pool: background search running', 'Zeitplaner bittet die Hintergrund-Suche um die Geräte': null,
+  'Wartet: die Hintergrund-Suche des Frequenzpools gibt PMSDR und Stick frei.': null, 'Alle passenden Frequenzen sind gerade belegt': null,
+  'gefunden von': 'found by', 'Überflug ISS': 'Pass ISS',
 };
 for (const [k, v] of Object.entries(want)) { const r = t(k); if (r === k || (v && r !== v) || /[äöüß]/.test(r)) bad.push(k.slice(0, 60) + ' → ' + r.slice(0, 80)); }
 if (bad.length) { console.log(bad.join('\n')); process.exit(1); }

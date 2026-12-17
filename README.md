@@ -1147,7 +1147,24 @@ frequency – below 56 MHz the radio if *Listen to Live through the radio* is ti
 otherwise PMSDR or stick. The pool runs as a continuous watch: satellite passes and schedules pause it, after a restart
 of the web server it carries on. Tuning by hand (dashboard, favourite, `!live`) ends the pool and Live stays as a normal
 continuous watch; *■ End pool*, Live → Stop or `!stop` end everything. Log: `pool_on`, `pool_park`, `pool_image`,
-`pool_resume`, `pool_off`. Next block: searching in the background with a second receiver while the radio listens.
+`pool_resume`, `pool_off`.
+
+**Receivers occupied one by one, background search** (since 1.8.229): Live through the radio no longer holds a stick or
+the PMSDR (it has its own lock, `data/live_trx.lock`): scheduled scans, *Scan now* and satellite passes run alongside,
+Live through the radio also starts while a scan is running, and a continuous watch through the radio is not
+interrupted by passes. With the pool running, the PMSDR and the stick that Live is not using **search the rest of the
+pool in the background** (tick *Background search*, on by default): the PMSDR on shortwave, the stick from 24 MHz – so
+also 2 m/70 cm entries. Each device runs its own session without a browser and only the SSTV recognition; no frequency
+is listened to by two devices at once. If a background device finds SSTV on a frequency Live can hear and Live is
+searching (or has been waiting 90 s without SSTV), Live takes it over (the radio is the better receiver; the status shows
+*found by PMSDR*) and the device searches on; otherwise the device waits there itself, decodes and pushes the pictures
+(for example the stick on 2 m while the radio listens on 20 m). With the background search on, Live stays on its own
+device and leaves the others to it. Scans and passes come first: before a scan, a scheduled window, a requested scan or
+a pass the scheduler asks for the devices (`data/bg_yield.json`, log `bg_yield`); the background search stops at once
+and carries on 90 s after the scan or pass. *Scan now* releases them right away, and Live started on a device takes it
+from the background search immediately. The pool card shows a line per device (searching/listening with the time left)
+or *Background search paused: Scan*. Log: `pool_bg_on`, `pool_bg_off`, `pool_bg_failed`. Never transmit with a radio on
+an antenna a stick is connected to – 10 W into an RTL-SDR destroys its input.
 
 **Secret commands just for you** (since 1.8.222): below the answer bot, *Just for you – secret commands* adds commands
 that only your own node can use. They work by direct message only (in a channel the sender name is just text, anyone

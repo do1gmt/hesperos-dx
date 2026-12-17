@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.8.229 – 2026-12-17
+
+- **Receivers occupied one by one:** Live through the radio no longer holds the stick or the PMSDR – scans, *Scan now*
+  and satellite passes run alongside, also during a continuous watch through the radio.
+- **Background search for the frequency pool:** the PMSDR (shortwave) and the stick (from 24 MHz, also 2 m/70 cm) search
+  the rest of the pool while Live listens. A shortwave find goes to the radio if it is free, otherwise the device waits
+  there itself and decodes (pictures pushed as before). No frequency twice. Scans and passes come first: the scheduler
+  asks for the devices, the background search pauses and carries on afterwards. Tick *Background search* (on by default).
+- Self-test 281.
+
 ## 1.8.228 – 2026-12-17
 
 - **SSTV frequency pool:** *🎯 SSTV frequency pool* in the Live card – a list of frequencies with mode and an optional

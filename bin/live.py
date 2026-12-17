@@ -96,6 +96,9 @@ class LiveSession:
         self.keep_alive = False                # Dauerwache: ohne Browser weiterlaufen (nur Dekoder)
         self.watch_until = 0.0                 # Dauerwache endet um (Unixzeit, 0 = ohne Ende)
         self.recent = collections.deque(maxlen=160)   # letzte ~16 s Ton (Zeit, Block, Frequenz) – Frequenzpool (1.8.228)
+        # 1.8.229: jeder Empfänger einzeln belegt – live.lock heißt „Live hat einen Stick bzw. die PMSDR“ (Scans und
+        # Überflüge warten darauf); Live über das Funkgerät belegt keinen davon, die Hintergrund-Suche hat eigene
+        self.lock_path = LIVE_LOCK.with_name("live_trx.lock") if device == "trx" else LIVE_LOCK
         import live_decode
         self.dec = live_decode.LiveDecoders()          # FT8/FT4, APRS/Packet, POCSAG, Mitschnitt
 
@@ -117,7 +120,7 @@ class LiveSession:
         self._beat = getattr(self, "_beat", 0) + 1
         if self._beat % 200 == 0:          # Heartbeat fuer scheduler/scan-now
             try:
-                os.utime(LIVE_LOCK)
+                os.utime(self.lock_path)
             except Exception:
                 pass
         self.recent.append((time.time(), pcm_bytes, int(getattr(self, "active_hz", None) or self.freq_hz)))
@@ -169,7 +172,7 @@ class LiveSession:
     # ---------------- Steuerung
     def start(self):
         self.running = True
-        LIVE_LOCK.write_text(str(os.getpid()))
+        self.lock_path.write_text(str(os.getpid()))
         self.thread = threading.Thread(target=self._run, daemon=True)
         self.thread.start()
         threading.Thread(target=self._gap_watch, daemon=True, name="live-gapwatch").start()
@@ -205,7 +208,7 @@ class LiveSession:
             pass
         if _OVERLOAD["active"]:
             overload_clear("Live beendet")
-        LIVE_LOCK.unlink(missing_ok=True)
+        self.lock_path.unlink(missing_ok=True)
 
     def _pm_in_window(self, f):
         """Liegt f im laufenden PMSDR-Fenster (abseits Rand und Gleichanteil)? Dann ohne Neustart abstimmen."""
@@ -302,7 +305,7 @@ class LiveSession:
                 else:
                     idle_since = None
                 self.restart_wanted.clear()
-                LIVE_LOCK.write_text(str(os.getpid()))
+                self.lock_path.write_text(str(os.getpid()))
                 t0 = time.time()
                 if self.device == "trx":
                     self._trx_listen()
@@ -330,7 +333,7 @@ class LiveSession:
         finally:
             self._kill()
             self.running = False
-            LIVE_LOCK.unlink(missing_ok=True)
+            self.lock_path.unlink(missing_ok=True)
             # 1.8.212: Dekoder mit beenden – endete Live von selbst (kein Zuhörer mehr, rtl_sdr weg, Stick gezogen),
             # lief ihr Faden samt Puffern bisher weiter; bei jedem weiteren Live-Start kam einer dazu (Speicherleck)
             try:
