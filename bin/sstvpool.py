@@ -42,7 +42,8 @@ def mode_for(f):
 def cfg(settings):
     p = (settings or {}).get("sstv_pool") or {}
     ents = p.get("entries")
-    return {"entries": [dict(e) for e in (ents if isinstance(ents, list) else DEFAULT_ENTRIES)],
+    ents = ents if isinstance(ents, list) else DEFAULT_ENTRIES
+    return {"entries": sorted((dict(e) for e in ents if isinstance(e, dict) and e.get("f")), key=lambda e: int(e["f"])),   # nach Frequenz (1.8.230)
             "park_min": p.get("park_min") if p.get("park_min") in PARK_CHOICES else 5,
             "dwell_s": p.get("dwell_s") if p.get("dwell_s") in DWELL_CHOICES else 8,
             "events": p.get("events", True) is not False,
@@ -91,7 +92,7 @@ def validate(data, old):
             if a and a == b:
                 raise ValueError("Zeitfenster: Beginn und Ende gleich")
             out.append({"f": f, "mode": m, "on": e.get("on", True) is not False, "from": a, "to": b})
-        c["entries"] = out
+        c["entries"] = sorted(out, key=lambda e: e["f"])
     if "park_min" in data:
         if data["park_min"] not in PARK_CHOICES:
             raise ValueError("Lauerzeit: " + ", ".join(map(str, PARK_CHOICES)) + " min")

@@ -61,7 +61,22 @@ def cfg(settings):
             "sstv_mode": t.get("sstv_mode") if t.get("sstv_mode") in SSTV_MODES else "martin1",
             "rx": bool(t.get("rx")),                         # Live unter 56 MHz über das Funkgerät hören (1.8.227)
             "name": str(t.get("name") or "")[:24], "qth": str(t.get("qth") or "")[:32],
-            "loc": str(t.get("loc") or "")[:6]}                # für die Karten: Name, QTH, Locator (selbst eingetragen)
+            "loc": str(t.get("loc") or "")[:6],                # für die Karten: Name, QTH, Locator (selbst eingetragen)
+            # 1.8.230: Pegel – Sendeton in dB unter Vollaussteuerung (im Programm gerechnet), Empfang über den
+            # Aufnahme-Regler der Soundkarte (amixer; None = nicht anfassen)
+            "tx_db": _int_in(t.get("tx_db"), TX_DB_MIN, 0, TX_DB_DEFAULT),
+            "rx_pct": _int_in(t.get("rx_pct"), 0, 100, None)}
+
+
+TX_DB_MIN, TX_DB_DEFAULT = -50, -30
+
+
+def _int_in(v, lo, hi, default):
+    try:
+        v = int(v)
+    except (TypeError, ValueError):
+        return default
+    return v if lo <= v <= hi else default
 
 
 PORT_RE = re.compile(r"^/dev/(serial/by-id/[\w.:+@-]+|tty(USB|ACM)\d{1,2})$")
@@ -85,6 +100,25 @@ def validate(data, old):
         if v and not LOC_RE.match(v):
             raise ValueError("Locator: 4 oder 6 Stellen wie AB12 oder AB12cd")
         c["loc"] = v
+    if "tx_db" in data:
+        try:
+            v = int(data["tx_db"])
+        except (TypeError, ValueError):
+            v = 99
+        if not TX_DB_MIN <= v <= 0:
+            raise ValueError(f"Sendepegel: {TX_DB_MIN} bis 0 dB")
+        c["tx_db"] = v
+    if "rx_pct" in data:
+        if data["rx_pct"] is None:
+            c["rx_pct"] = None
+        else:
+            try:
+                v = int(data["rx_pct"])
+            except (TypeError, ValueError):
+                v = -1
+            if not 0 <= v <= 100:
+                raise ValueError("Empfangspegel: 0–100 %")
+            c["rx_pct"] = v
     if "model" in data:
         if int(data["model"]) not in MODELS:
             raise ValueError("Unbekanntes Funkgerät")
@@ -155,6 +189,61 @@ def audio_devices():
     for m in re.finditer(r"^card \d+: (\w+) \[(.*?)\], device (\d+): .*?\[(.*?)\]", r.stdout, re.M):
         out.append({"id": f"plughw:CARD={m.group(1)},DEV={m.group(3)}", "name": f"{m.group(2)} – {m.group(4)}"[:60]})
     return out
+
+
+def card_of(audio):
+    m = re.search(r"CARD=([^,]+)", audio or "")
+    return m.group(1) if m else None
+
+
+def mixer(audio):
+    """Regler der Soundkarte (amixer scontents): der Aufnahme-Regler (Name, %) und die automatische Verstärkung, falls
+    vorhanden (bei USB-Soundkarten mit CM108 heißt sie „Auto Gain Control“). {} ohne Soundkarte oder amixer."""
+    card = card_of(audio)
+    if not card:
+        return {}
+    try:
+        r = subprocess.run(["amixer", "-c", card, "scontents"], capture_output=True, text=True, timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    if r.returncode:
+        return {}
+    out = {"capture": None, "capture_pct": None, "agc": None, "agc_on": None}
+    for blk in re.split(r"(?m)^Simple mixer control ", r.stdout)[1:]:
+        m = re.match(r"'([^']+)',\d+", blk)
+        if not m:
+            continue
+        name = m.group(1)
+        caps = re.search(r"Capabilities: (.*)", blk)
+        caps = caps.group(1).split() if caps else []
+        if "cvolume" in caps and out["capture"] is None:
+            out["capture"] = name
+            pc = re.search(r"Capture \d+ \[(\d+)%\]", blk)
+            out["capture_pct"] = int(pc.group(1)) if pc else None
+        if "auto gain" in name.lower():
+            out["agc"] = name
+            v = re.search(r"\[(on|off)\]", blk)
+            out["agc_on"] = (v.group(1) == "on") if v else None
+    return out
+
+
+def apply_rx_level(c):
+    """Empfangspegel setzen (Aufnahme-Regler der Soundkarte, gleichmäßig verteilt mit -M) und die automatische
+    Verstärkung ausschalten – sie zieht den Pegel während eines Bildes nach. Nur wenn ein Pegel eingestellt ist."""
+    if c.get("rx_pct") is None or not c.get("audio"):
+        return None
+    card = card_of(c["audio"])
+    mx = mixer(c["audio"])
+    if not mx.get("capture"):
+        return mx
+    try:
+        subprocess.run(["amixer", "-q", "-c", card, "-M", "sset", mx["capture"], f"{int(c['rx_pct'])}%", "cap"],
+                       capture_output=True, timeout=5)
+        if mx.get("agc"):
+            subprocess.run(["amixer", "-q", "-c", card, "sset", mx["agc"], "off"], capture_output=True, timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return mixer(c["audio"])
 
 
 def band_of(hz):
@@ -240,15 +329,17 @@ def ptt_off_sure(c, tries=3):
 
 
 # ---------------- SSTV-Ton erzeugen
-def render(img_path, mode, call, out_dir=TXDIR):
+def render(img_path, mode, call, out_dir=TXDIR, level_db=0):
     """Bild → WAV (48 kHz, 16 bit) in der gewählten Betriebsart, mit FSK-ID (Rufzeichen digital am Ende, wie MMSSTV/
-    QSSTV). Zwischengespeichert: dasselbe Bild in derselben Betriebsart wird nicht neu gerechnet."""
+    QSSTV), im Sendepegel level_db (dB unter Vollaussteuerung, 1.8.230). Zwischengespeichert: dasselbe Bild in
+    derselben Betriebsart und demselben Pegel wird nicht neu gerechnet."""
     from PIL import Image
     sys.path.insert(0, str(Path(__file__).resolve().parent / "vendor"))
     import pysstv.color as PC
     name, cls, secs = SSTV_MODES[mode]
     raw = Path(img_path).read_bytes()
-    key = hashlib.sha256(raw + f"|{mode}|{call}|fsk2".encode()).hexdigest()[:16]
+    level_db = max(TX_DB_MIN, min(0, int(level_db)))
+    key = hashlib.sha256(raw + f"|{mode}|{call}|fsk2|{level_db}".encode()).hexdigest()[:16]
     out_dir.mkdir(parents=True, exist_ok=True)
     wav = out_dir / f"tx_{mode}_{key}.wav"
     if wav.exists():
@@ -263,8 +354,24 @@ def render(img_path, mode, call, out_dir=TXDIR):
         s.add_fskid_text(str(call)[:12].upper())            # Rahmen 0x20 0x2A … 0x01 wie MMSSTV (1.8.227: vorher roh – unlesbar)
     tmp = wav.with_suffix(".tmp.wav")
     s.write_wav(str(tmp))
+    if level_db < 0:
+        _scale_wav(tmp, level_db)
     os.replace(tmp, wav)
     return wav, secs
+
+
+def _scale_wav(path, db):
+    """Ton leiser rechnen: der FT-450 will an DATA IN nur etwa 60 mV Spitze-Spitze, eine USB-Soundkarte gibt bei
+    Vollaussteuerung ein Vielfaches – zu laut macht das Signal breit (ALC)."""
+    import wave
+    import numpy as np
+    with wave.open(str(path)) as w:
+        params = w.getparams()
+        data = w.readframes(w.getnframes())
+    x = np.frombuffer(data, dtype="<i2").astype(np.float32) * (10 ** (db / 20.0))
+    with wave.open(str(path), "wb") as w:
+        w.setparams(params)
+        w.writeframes(np.clip(np.round(x), -32768, 32767).astype("<i2").tobytes())
 
 
 def _fit(im, w, h):
@@ -279,6 +386,7 @@ def _fit(im, w, h):
 
 CARD_IMG = TXDIR / "card.png"
 CARD_KINDS = ("reply", "73")
+CARD_BG = {"reply": TXDIR / "bg_reply.png", "73": TXDIR / "bg_73.png"}   # eigene Hintergründe (1.8.230), sonst das CQ-Bild
 
 
 def _font(size, bold=True):
@@ -306,11 +414,13 @@ def card_lines(kind, d):
 
 
 def render_card(kind, d, their=None, base=None, out=None):
-    """Antwort- oder 73-Karte: dein CQ-Bild als Hintergrund (sonst dunkel), unten ein Band mit den Zeilen, oben rechts
-    klein das Bild der Gegenstation. 640×496 – wird beim Senden auf die Betriebsart gebracht."""
+    """Antwort- oder 73-Karte: eigener Hintergrund der Karte, sonst dein CQ-Bild (sonst dunkel), unten ein Band mit den
+    Zeilen, oben rechts klein das Bild der Gegenstation. 640×496 – wird beim Senden auf die Betriebsart gebracht."""
     from PIL import Image, ImageDraw
     W, H = 640, 496
-    base = Path(base or CQ_IMG)
+    if base is None:                                         # eigener Hintergrund der Karte, sonst das CQ-Bild (1.8.230)
+        base = CARD_BG[kind] if kind in CARD_BG and CARD_BG[kind].exists() else CQ_IMG
+    base = Path(base)
     im = Image.open(base).convert("RGB") if base.exists() else Image.new("RGB", (W, H), (18, 30, 48))
     im = _fit(im, W, H)
     dr = ImageDraw.Draw(im, "RGBA")
@@ -466,9 +576,9 @@ def _tx_main(wav, c, meta):
 def send_ok(c, settings, auth_enabled, client_local, scanning, freq_hz):
     """Darf jetzt gesendet werden? Rückgabe None oder der Grund."""
     if not c["enabled"]:
-        return "Funkgerät ist nicht eingeschaltet (Einrichten)"
+        return "Senden noch nicht erlaubt – unter Einrichten „Funkgerät eingerichtet – Senden erlauben“ anhaken"
     if not auth_enabled:
-        return "Erst ein Passwort fürs Dashboard setzen (System → Zugang) – ohne Passwort wird nie gesendet"
+        return "Erst ein Passwort fürs Dashboard setzen (Einstellungen → Zugang & Ansicht) – ohne Passwort wird nie gesendet"
     if not client_local:
         return "Senden nur aus dem Heimnetz (kein Remote-Betrieb)"
     call = str((settings or {}).get("my_call") or "").strip()

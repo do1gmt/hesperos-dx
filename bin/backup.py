@@ -47,6 +47,7 @@ DATA_SMALL = ("sticks.json", "sat_stats.json", "sat_results.json", "fm_gain.json
               "notify_state.json", "tle.json", "ui_prefs.json", "live_keep.json",
               "meshbot_blocks.json", "meshbot_owner.json",        # Antwortbot: Sperren, geheime Befehle (1.8.222)
               "sstv_tx/cq.png",                                   # Bild zum Senden (1.8.226)
+              "sstv_tx/bg_reply.png", "sstv_tx/bg_73.png",         # Hintergründe der Karten (1.8.230)
               "sstv_pool_stats.json")                             # Frequenzpool: gelernte Stunden (1.8.228)
 DATABASES = ("scanner.db", "sysmon.db")
 # Bausteine einer Sicherung (1.8.85: Häkchen statt drei Stufen). Einstellungen sind immer dabei.

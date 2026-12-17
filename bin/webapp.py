@@ -1835,6 +1835,27 @@ REGION_SCAN = {"running": False, "done": 0, "total": 0, "current": "", "answered
 _REGION_LOCK = threading.Lock()
 
 
+_SCOPE_CACHE = {"t": 0.0, "cur": None}
+
+
+def mesh_scope_info():
+    """Region des Companions, gefundene Regionen, Stand der Suche. 1.8.230: während der Suche (und 60 s nach einer
+    Abfrage) die zuletzt gelesene Region nehmen – sonst wartete die Abfrage hinter der Frage an einen Repeater (bis
+    45 s), und das Dashboard zeigte so lange nichts."""
+    cache = _SCOPE_CACHE
+    if MESH.status().get("state") != "connected":
+        cur = {"ok": False}
+    elif cache["cur"] is not None and cache["cur"].get("ok") and (REGION_SCAN["running"] or time.time() - cache["t"] < 60):
+        cur = cache["cur"]
+    else:
+        cur = MESH.command("scope_get", timeout=10)
+        if cur.get("ok"):
+            cache.update(t=time.time(), cur=cur)
+    return {"ok": True, "current": cur.get("name") if cur.get("ok") else None,
+            "supported": bool(cur.get("ok")), "error": cur.get("error"),
+            "scan": dict(REGION_SCAN), **MESH.region_summary()}
+
+
 def region_scan_start():
     with _REGION_LOCK:
         if REGION_SCAN["running"]:
@@ -2236,7 +2257,22 @@ def trx_info(st=None):
             "bauds": list(TRX.BAUDS), "bands": [b for b, _, _ in TRX.BANDS], "ports": TRX.ports(busy),
             "audio": TRX.audio_devices(), "sstv_modes": [{"id": k, "name": v[0], "secs": v[2]} for k, v in TRX.SSTV_MODES.items()],
             "tx": TRX.tx_state(), "image": TRX.CQ_IMG.exists(), "card": TRX.CARD_IMG.exists(),
-            "call": st.get("my_call") or "", "password": AUTH.enabled(), "rx_max_hz": TRX.RX_MAX_HZ}
+            "card_bg": {k: v.exists() for k, v in TRX.CARD_BG.items()},
+            "call": st.get("my_call") or "", "password": AUTH.enabled(), "rx_max_hz": TRX.RX_MAX_HZ,
+            "mixer": TRX.mixer(TRX.cfg(st)["audio"]), "rx_peak_db": _trx_rx_peak(), "tx_db_min": TRX.TX_DB_MIN}
+
+
+def _trx_rx_peak():
+    """Spitzenpegel am Eingang der Soundkarte in den letzten 4 s (dBFS), solange Live über das Funkgerät läuft."""
+    live = _live
+    if not (live and live.running and live.device == "trx"):
+        return None
+    now = time.time()
+    pk = [p for t, p in list(getattr(live, "trx_peaks", []) or []) if now - t < 4]
+    if not pk:
+        return None
+    import math
+    return round(20 * math.log10(max(max(pk), 1) / 32768.0), 1)
 
 
 def trx_send(data, ip):
@@ -2251,13 +2287,13 @@ def trx_send(data, ip):
     if mode not in TRX.SSTV_MODES:
         raise ValueError("SSTV-Betriebsart: unbekannt")
     if not c["enabled"]:
-        raise ValueError("Funkgerät ist nicht eingeschaltet (Einrichten)")
+        raise ValueError("Senden noch nicht erlaubt – unter Einrichten „Funkgerät eingerichtet – Senden erlauben“ anhaken")
     rs = TRX.status(c)                                       # Frequenz vom Funkgerät – gesendet wird, wo es steht
     why = TRX.send_ok(c, st, AUTH.enabled(), _trx_local(ip), scan_running(), rs["freq_hz"])
     if why:
         APPLOG.log("WARN", "trx", "trx_tx_refused", why=why, freq_hz=rs["freq_hz"])
         raise ValueError(why)
-    wav, secs = TRX.render(img, mode, st.get("my_call") or "")
+    wav, secs = TRX.render(img, mode, st.get("my_call") or "", level_db=c["tx_db"])
     real = TRX.wav_seconds(wav)
     if _live and _live.running:                              # Stick während des Sendens pausieren, danach weiter
         write_json(LIVE_YIELD, {"why": "tx", "until": time.time() + real + 15, "sat": "Senden (Funkgerät)"})
@@ -3622,7 +3658,8 @@ def pool_info():
     P = _pool
     out = {"config": c, "active": bool(P.get("state")), "cands": cands, "push_on": NF.push_on(NF.cfg()),
            "hour_hits": {str(e["f"]): (stats.get(str(e["f"])) or [0] * 24)[h] for e in c["entries"]},
-           "events": SP.event_entries(now, st, _pool_cache["evs"]), "bg": [], "bg_paused": None}
+           "events": SP.event_entries(now, st, _pool_cache["evs"]), "bg": [], "bg_paused": None,
+           "tx_ok": _pool_tx_ok(st, [e["f"] for e in c["entries"]])}
     if P.get("state"):
         out.update(state=P["state"], f=P.get("f"), mode=P.get("mode"), event=P.get("event"), since=P.get("since"),
                    images=P.get("images", 0), paused=P.get("paused"), note=P.get("note"),
@@ -3639,6 +3676,16 @@ def pool_info():
             out["bg"].append(b)
         out["bg_paused"] = _bg_state.get("paused")
     return out
+
+
+def _pool_tx_ok(st, freqs):
+    """Je Frequenz: dürfte das Funkgerät dort senden (in einem angekreuzten Sendeband)? Der Pool selbst sendet nie –
+    die Anzeige zeigt nur, wo „nur hören“ gilt. None ohne eingerichtetes Funkgerät (1.8.230)."""
+    import trx as TRX
+    t = TRX.cfg(st)
+    if not t["enabled"]:
+        return None
+    return {str(f): TRX.band_of(f) in t["bands"] for f in freqs}
 
 
 def pool_set(data):
@@ -5625,10 +5672,7 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/mesh/regions":                   # gefundene Regionen (nur Datenbank, für den Room-Server)
                 return self.send_json({"ok": True, **MESH.region_summary()})
             if path == "/api/mesh/scope":                     # Region (Scope): aktuell, gefunden, Suche (1.8.186)
-                cur = MESH.command("scope_get", timeout=10) if MESH.status().get("state") == "connected" else {"ok": False}
-                return self.send_json({"ok": True, "current": cur.get("name") if cur.get("ok") else None,
-                                       "supported": bool(cur.get("ok")), "error": cur.get("error"),
-                                       "scan": dict(REGION_SCAN), **MESH.region_summary()})
+                return self.send_json(mesh_scope_info())
             if path == "/api/sat/live":                       # Dekodieren während des Überflugs (1.8.185), RAM
                 import pass_live as PL
                 st = PL.read() or {}
@@ -5715,9 +5759,11 @@ class Handler(BaseHTTPRequestHandler):
                                        "routes": MESH.node_routes(qq.get("key", [""])[0], home, nn)})
             if path == "/api/trx":                               # Funkgerät / SSTV senden (1.8.226)
                 return self.send_json(trx_info())
-            if path in ("/api/trx/image.png", "/api/trx/card.png"):           # CQ-Bild bzw. gebaute Karte (1.8.227)
+            if path in ("/api/trx/image.png", "/api/trx/card.png", "/api/trx/bg.png"):   # CQ-Bild, gebaute Karte, Hintergrund
                 import trx as TRX
                 f = TRX.CARD_IMG if path.endswith("card.png") else TRX.CQ_IMG
+                if path.endswith("bg.png"):                       # Hintergrund der Antwort- bzw. 73-Karte (1.8.230)
+                    f = TRX.CARD_BG.get(str(qs.get("kind", "")), TRX.CARD_BG["reply"])
                 if not f.exists():
                     return self.send_json({"error": "kein Bild"}, 404)
                 body = f.read_bytes()
@@ -6410,6 +6456,8 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/mesh/scope":                     # Region (Scope) des Companions setzen (1.8.186)
                 nm = str(data.get("name") or "")[:40]
                 r = MESH.command("scope_set", timeout=15, name=nm)
+                if r.get("ok"):                               # zwischengespeicherte Region nachziehen (1.8.230)
+                    _SCOPE_CACHE.update(t=time.time(), cur={"ok": True, "name": r.get("name", nm)})
                 APPLOG.log("INFO" if r.get("ok") else "WARN", "webapp", "mesh_scope_set", region=r.get("name", nm) or "–", error=r.get("error"))
                 return self.send_json(r, 200 if r.get("ok") else 400)
             if path == "/api/mesh/regions/scan":              # Repeater nach ihren Regionen fragen (1.8.186)
@@ -6478,8 +6526,10 @@ class Handler(BaseHTTPRequestHandler):
                 c = TRX.validate(data, st.get("trx"))
                 st["trx"] = c
                 write_json(SETTINGS, st)
+                if "rx_pct" in data or "audio" in data:        # Empfangspegel gleich an der Soundkarte setzen (1.8.230)
+                    TRX.apply_rx_level(c)
                 APPLOG.log("INFO", "webapp", "trx_set", enabled=c["enabled"], model=c["model"], bands=" ".join(c["bands"]) or None,
-                           max_w=c["max_w"], tx_mode=c["tx_mode"])
+                           max_w=c["max_w"], tx_mode=c["tx_mode"], tx_db=c["tx_db"], rx_pct=c["rx_pct"])
                 return self.send_json(dict(trx_info(st), ok=True))
             if path == "/api/trx/check":                      # CAT prüfen: Frequenz, Betriebsart, Leistung
                 import trx as TRX
@@ -6492,6 +6542,15 @@ class Handler(BaseHTTPRequestHandler):
                 import io
                 import trx as TRX
                 from PIL import Image
+                which = str(data.get("which") or "cq")                # CQ-Bild oder Hintergrund einer Karte (1.8.230)
+                if which not in ("cq", "reply", "73"):
+                    return self.send_json({"ok": False, "error": "Unbekanntes Bild"}, 400)
+                target = TRX.CQ_IMG if which == "cq" else TRX.CARD_BG[which]
+                if data.get("remove"):                               # Hintergrund der Karte weg: wieder das CQ-Bild
+                    if which != "cq":
+                        target.unlink(missing_ok=True)
+                        APPLOG.log("INFO", "webapp", "trx_image_set", kind=which, removed=True)
+                    return self.send_json({"ok": True, "which": which, "removed": True})
                 raw = str(data.get("data") or "")
                 if "," in raw:
                     raw = raw.split(",", 1)[1]
@@ -6509,9 +6568,9 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send_json({"ok": False, "error": "Kein Bild (PNG oder JPEG)"}, 400)
                 im.thumbnail((640, 496))
                 TRX.TXDIR.mkdir(parents=True, exist_ok=True)
-                im.save(TRX.CQ_IMG, "PNG")
-                APPLOG.log("INFO", "webapp", "trx_image_set", w=im.width, h=im.height)
-                return self.send_json({"ok": True, "w": im.width, "h": im.height})
+                im.save(target, "PNG")
+                APPLOG.log("INFO", "webapp", "trx_image_set", w=im.width, h=im.height, kind=which)
+                return self.send_json({"ok": True, "w": im.width, "h": im.height, "which": which})
             if path == "/api/trx/card":                       # Antwort-/73-Karte bauen (1.8.227)
                 try:
                     return self.send_json(trx_card(data))
@@ -6597,7 +6656,7 @@ class Handler(BaseHTTPRequestHandler):
                     data = {"mode": data.get("mode")}
                 elif cmd == "radio_profile":                     # Funk: nur mit Dashboard-Passwort (kritisch)
                     if not AUTH.enabled():
-                        return self.send_json({"ok": False, "error": "Funkprofil nur mit Passwort fürs Dashboard (System → Zugang)"}, 403)
+                        return self.send_json({"ok": False, "error": "Funkprofil nur mit Passwort fürs Dashboard (Einstellungen → Zugang & Ansicht)"}, 403)
                     res = MESH.command("radio_profile", profile=str(data.get("profile", "")))
                     data = {"profile": data.get("profile")}
                 elif cmd == "reboot":
@@ -6607,7 +6666,7 @@ class Handler(BaseHTTPRequestHandler):
                     if mode not in ("public", "new", "join"):
                         return self.send_json({"ok": False, "error": "unbekannte Art"}, 400)
                     if mode != "public" and not AUTH.enabled():  # private Kanäle nur mit geschütztem Dashboard (1.8.124)
-                        return self.send_json({"ok": False, "error": "Private Kanäle nur mit Passwort fürs Dashboard (System → Zugang)"}, 403)
+                        return self.send_json({"ok": False, "error": "Private Kanäle nur mit Passwort fürs Dashboard (Einstellungen → Zugang & Ansicht)"}, 403)
                     res = MESH.command("channel_add", name=str(data.get("name", ""))[:64], mode=mode,
                                        secret=str(data.get("secret") or "")[:300])
                     if mode != "public":                         # Name und Schlüssel nie ins Protokoll
@@ -6778,7 +6837,7 @@ class Handler(BaseHTTPRequestHandler):
                     data = {"mode": data.get("mode")}
                 elif cmd == "radio_profile":                     # Funk: nur mit Dashboard-Passwort (kritisch)
                     if not AUTH.enabled():
-                        return self.send_json({"ok": False, "error": "Funkprofil nur mit Passwort fürs Dashboard (System → Zugang)"}, 403)
+                        return self.send_json({"ok": False, "error": "Funkprofil nur mit Passwort fürs Dashboard (Einstellungen → Zugang & Ansicht)"}, 403)
                     kw = {"profile": str(data.get("profile", ""))}
                 elif cmd == "scope":                             # Standard-Region (1.8.186)
                     kw = {"name": str(data.get("name") or "")[:40]}

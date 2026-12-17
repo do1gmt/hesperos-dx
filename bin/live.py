@@ -887,6 +887,12 @@ class LiveSession:
             self.status_text = "Suchlauf geht über das Funkgerät nicht – Empfang auf der Frequenz"
         self._trx_want, done = (self.freq_hz, self.mode), None
         self._trx_err = None
+        self.trx_peaks = collections.deque(maxlen=50)                    # Spitzenpegel je Block (Pegelanzeige, 1.8.230)
+        try:
+            import trx as TRX
+            TRX.apply_rx_level(c)                       # Empfangspegel der Soundkarte, automatische Verstärkung aus
+        except Exception:
+            pass
         rate = 48000
         cmd = ["arecord", "-D", c["audio"], "-f", "S16_LE", "-r", str(rate), "-c", "1", "-t", "raw"]
         try:
@@ -910,6 +916,8 @@ class LiveSession:
                     break
                 continue
             x = np.frombuffer(raw[: len(raw) // 4 * 4], dtype="<i2").astype(np.float64)
+            if len(x):
+                self.trx_peaks.append((time.time(), int(np.abs(x).max())))
             pcm = ((x[0::2] + x[1::2]) / 2).astype("<i2").tobytes()         # 48 → 24 kHz (Mittel aus zwei)
             try:
                 lsb = self.mode == "lsb"

@@ -309,9 +309,30 @@
     if (!err && !busy) setTimeout(() => { if (el.textContent === msg) el.textContent = ''; }, 4000);
     if (err || /^✓/.test(msg)) {
       toast(msg, 2800, !!err);
-      const f = lastChg && Date.now() - lastChg.t < 6000 && lastChg.el.closest && lastChg.el.closest('.field, .check, td, .stick-card, label');
-      if (f) { f.classList.remove('flash-ok', 'save-err'); void f.offsetWidth; f.classList.add(err ? 'save-err' : 'flash-ok'); if (!err) setTimeout(() => f.classList.remove('flash-ok'), 1500); }
+      // 1.8.230: markiert wird das Feld, um das es in der Meldung geht („Bezeichnung: …“ oder „…„Bezeichnung““), sonst
+      // das zuletzt geänderte – aber nicht, wenn danach ein Knopf gedrückt wurde (dann gehört die Meldung zum Knopf)
+      const byLabel = err ? errField(el, msg) : null;
+      const viaBtn = lastBtn && lastChg && lastBtn.t > lastChg.t;
+      const f = byLabel || (!(err && viaBtn) && lastChg && Date.now() - lastChg.t < 6000 && lastChg.el.closest && lastChg.el.closest('.field, .check, td, .stick-card, label'));
+      if (f) {
+        f.classList.remove('flash-ok', 'save-err'); void f.offsetWidth; f.classList.add(err ? 'save-err' : 'flash-ok'); if (!err) setTimeout(() => f.classList.remove('flash-ok'), 1500);
+        if (byLabel) {
+          for (let x = f.parentElement; x; x = x.parentElement) if (x.tagName === 'DETAILS' && !x.open) x.open = true;
+          if (f.scrollIntoView) f.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+          setTimeout(() => f.classList.remove('save-err'), 6000);
+        }
+      }
     }
+  }
+  function errField(el, msg) {
+    const scope = (el && el.closest && el.closest('details.fav-manage, .panel')) || document;
+    const m = String(msg || '').replace(/^(Fehler|Error):\s*/, '');
+    const norm = t => String(t || '').replace(/\s+/g, ' ').trim().toLowerCase();
+    const spans = [...scope.querySelectorAll('.field > span, label.check > span')];
+    const pre = (m.match(/^([^:]{2,60}):/) || [])[1];
+    let hit = pre && spans.find(x => norm(x.textContent) === norm(pre));
+    if (!hit) for (const q of [...m.matchAll(/[„“"]([^„“"”]{3,80})[“"”]/g)].map(x => x[1])) { hit = spans.find(x => norm(x.textContent).startsWith(norm(q))); if (hit) break; }
+    return hit ? hit.closest('.field, .check, label') : null;
   }
   // Automatisch speichern: eine Änderung (Auswahl, Haken, Feld verlassen) speichert den ganzen Bereich nach kurzer Pause
   function autoSave(root, fn, skip) {
@@ -2059,7 +2080,7 @@
     channel_watch_failed: 'Kanalbeobachtung fehlgeschlagen', voice_watch_failed: 'Sprachbeobachtung fehlgeschlagen',
     live_start: 'Live-Empfang gestartet', login: 'Anmeldung', login_failed: 'Anmeldung fehlgeschlagen', login_blocked: 'Anmeldung gesperrt', password_set: 'Passwort gesetzt', auth_disabled: 'Zugangsschutz ausgeschaltet', run_summary: 'Scan-Zusammenfassung', phase_start: 'Auswertung', decode_done: 'Dekodierung fertig', live_stop: 'Live-Empfang beendet', notify_sent: 'Mail verschickt', notify_failed: 'Mail fehlgeschlagen',
   };
-  const KEY_TEXT = { dist: 'Entfernung', line_ms: 'Zeilentakt (ms)', by: 'gefunden von', n_on: 'davon an', score: 'Sicherheit', event_title: 'Termin', images: 'Bilder', minutes: 'Minuten', park_min: 'Lauerzeit (min)', dwell_s: 'Hörzeit (s)', complete: 'vollständig', why: 'Grund', events: 'Termine', push: 'Push', call: 'Rufzeichen', rsv: 'RSV', image: 'Bild', secs: 'Dauer (s)', max_w: 'Leistung (W)', ptt_off: 'Sendetaste los', tx_mode: 'Betriebsart beim Senden', model: 'Funkgerät', running: 'lief', kb: 'Größe (KB)', ask: 'Rückfrage', mb: 'Größe (MB)', clip_pct: 'am Anschlag (%)', direct: 'Direktabtastung', cmd: 'Befehl', sender: 'Absender', via: 'Antwort über', skew_min: 'Abweichung (min)', names: 'Nodes', way: 'Weg', n: 'Anzahl', host: 'Name im Browser', path: 'Pfad', from_mhz: 'von (MHz)', to_mhz: 'auf (MHz)', sysload: 'Systemlast (1 min, Prozesse)', attempts: 'Versuche', retry_s: 'nächster Versuch in s', files: 'Dateien', took_s: 'Dauer s', calls: 'Stationen', farthest_km: 'weiteste (km)', width_hz: 'Breite (Hz)', raster_hz: 'Trägerabstand (Hz)', snr_db: 'Abstand zum Rauschen (dB)', mode: 'Betriebsart', kind: 'Art', port: 'Anschluss', rss_mb: 'im RAM (MB)', swap_mb: 'ausgelagert (MB)', from_mb: 'vorher zusammen (MB)', schedule: 'Zeitplan', name: 'Name', bands: 'Bänder', until: 'bis', run_id: 'Lauf', peaks: 'Treffer', rejected: 'verworfen', duration_s: 'Dauer s', band: 'Band', sat: 'Satellit', error: 'Fehler',
+  const KEY_TEXT = { dist: 'Entfernung', line_ms: 'Zeilentakt (ms)', tx_db: 'Sendepegel (dB)', rx_pct: 'Empfangspegel (%)', by: 'gefunden von', n_on: 'davon an', score: 'Sicherheit', event_title: 'Termin', images: 'Bilder', minutes: 'Minuten', park_min: 'Lauerzeit (min)', dwell_s: 'Hörzeit (s)', complete: 'vollständig', why: 'Grund', events: 'Termine', push: 'Push', call: 'Rufzeichen', rsv: 'RSV', image: 'Bild', secs: 'Dauer (s)', max_w: 'Leistung (W)', ptt_off: 'Sendetaste los', tx_mode: 'Betriebsart beim Senden', model: 'Funkgerät', running: 'lief', kb: 'Größe (KB)', ask: 'Rückfrage', mb: 'Größe (MB)', clip_pct: 'am Anschlag (%)', direct: 'Direktabtastung', cmd: 'Befehl', sender: 'Absender', via: 'Antwort über', skew_min: 'Abweichung (min)', names: 'Nodes', way: 'Weg', n: 'Anzahl', host: 'Name im Browser', path: 'Pfad', from_mhz: 'von (MHz)', to_mhz: 'auf (MHz)', sysload: 'Systemlast (1 min, Prozesse)', attempts: 'Versuche', retry_s: 'nächster Versuch in s', files: 'Dateien', took_s: 'Dauer s', calls: 'Stationen', farthest_km: 'weiteste (km)', width_hz: 'Breite (Hz)', raster_hz: 'Trägerabstand (Hz)', snr_db: 'Abstand zum Rauschen (dB)', mode: 'Betriebsart', kind: 'Art', port: 'Anschluss', rss_mb: 'im RAM (MB)', swap_mb: 'ausgelagert (MB)', from_mb: 'vorher zusammen (MB)', schedule: 'Zeitplan', name: 'Name', bands: 'Bänder', until: 'bis', run_id: 'Lauf', peaks: 'Treffer', rejected: 'verworfen', duration_s: 'Dauer s', band: 'Band', sat: 'Satellit', error: 'Fehler',
     reason: 'Grund', hits: 'Treffer', channels: 'Kanäle', max_el: 'max. Höhe°', freq_hz: 'Frequenz', rf_hz: 'Frequenz', device: 'Gerät',
     problem: 'Problem', interval_min: 'Intervall min', rule: 'Regel', detail: 'Was', coverage: 'abgehört (MHz)', windows: 'Fenstermitten (MHz)', segments: 'Segmente', channels_n: 'Kanäle', digital: 'Digital (MHz)', freq_mhz: 'Frequenzen (MHz)', seconds_band: 'Dauer s', seconds: 'Sekunden', stack: 'Stelle', target: 'für', old: 'vorher', new: 'jetzt', where: 'Stand', silent_min: 'still seit min', tune_hz: 'Mitte', until: 'bis', per_channel: 'je Kanal', plan: 'Plan' };
   function fmtVal(k, v) {
@@ -4889,9 +4910,16 @@
     catch (err) { toast(I18N.t(err.message)); }
     meshScopeLoad();
   });
+  // 1.8.230: sofort sichtbar, dass die Suche läuft – Text mit „ …“ bekommt das VFO-Rad, der Knopf ist gesperrt; die
+  // Antwort des Pi enthält schon den Stand, die erste Abfrage folgt nach 1,5 s
+  const meshScopeRunning = sc => { $('meshScopeHint').textContent = sc && sc.total ? (EN ? `asking repeater ${sc.done + 1} of ${sc.total}: ${sc.current || '…'} …` : `frage Repeater ${sc.done + 1} von ${sc.total}: ${sc.current || '…'} …`)
+    : (EN ? 'Search starting – the nearest repeaters are asked one after the other …' : 'Suche startet – die nächsten Repeater werden nacheinander gefragt …'); };
   $('meshScopeScan').addEventListener('click', async () => {
-    try { await post('/api/mesh/regions/scan', {}); } catch (err) { $('meshScopeHint').textContent = I18N.t(err.message); return; }
-    meshScopeLoad();
+    $('meshScopeScan').disabled = true; meshScopeRunning(null);
+    let r;
+    try { r = await post('/api/mesh/regions/scan', {}); } catch (err) { $('meshScopeHint').textContent = I18N.t(err.message); $('meshScopeScan').disabled = false; return; }
+    meshScopeRunning(r.scan);
+    clearTimeout(meshScopeTimer); meshScopeTimer = setTimeout(meshScopeLoad, 1500);
   });
   // Einstellungen von Repeater/Room-Server (1.8.129): feste Auswahl, sofort gespeichert; was die Firmware nicht kennt, fehlt
   const SV_SET = [
@@ -5073,9 +5101,23 @@
       $('trxRx').checked = !!c.rx; $('trxName').value = c.name || ''; $('trxQth').value = c.qth || ''; $('trxLoc').value = c.loc || '';
       $('trxBands').innerHTML = d.bands.map(b => `<label class="check"><input type="checkbox" data-trxb="${b}"${c.bands.includes(b) ? ' checked' : ''}> <span>${b}</span></label>`).join('');
     }
+    // Pegel (1.8.230): Sendepegel in dB (im Programm gerechnet), Empfangspegel über den Aufnahme-Regler der Soundkarte
+    const mx = d.mixer || {};
+    if (document.activeElement !== $('trxTxDb')) { $('trxTxDb').min = d.tx_db_min != null ? d.tx_db_min : -50; $('trxTxDb').value = c.tx_db; }
+    $('trxTxDbV').textContent = `${String($('trxTxDb').value).replace('-', '−')} dB`;
+    $('trxRxBox').hidden = !mx.capture;
+    if (mx.capture && document.activeElement !== $('trxRxPct')) $('trxRxPct').value = c.rx_pct != null ? c.rx_pct : (mx.capture_pct != null ? mx.capture_pct : 50);
+    $('trxRxPctV').textContent = mx.capture ? `${$('trxRxPct').value} %` : '';
+    const pk = d.rx_peak_db;
+    $('trxPeak').textContent = pk != null
+      ? (EN ? `Input now: ${String(pk).replace('-', '−')} dBFS` : `Eingang jetzt: ${String(pk).replace('-', '−').replace('.', DS)} dBFS`) + (pk > -3 ? (EN ? ' – too loud, turn the receive level down' : ' – zu laut, Empfangspegel senken') : pk < -40 ? (EN ? ' – very quiet' : ' – sehr leise') : '')
+      : c.enabled && c.audio ? (mx.capture ? (EN ? 'The input level shows here while Live listens through the radio.' : 'Der Eingangspegel steht hier, solange Live über das Funkgerät hört.')
+        : (EN ? 'This sound card has no receive control that Hesperos can set – the receive level stays as it is.' : 'Diese Soundkarte hat keinen Aufnahme-Regler, den Hesperos setzen kann – der Empfangspegel bleibt, wie er ist.')) : '';
+    $('trxPeak').classList.toggle('warn-text', pk != null && pk > -3);
     if (document.activeElement !== $('trxMode')) trxOpt('trxMode', d.sstv_modes.map(m => ({ id: m.id, name: `${m.name} (${m.secs} s)` })), c.sstv_mode);
     if (document.activeElement !== $('trxCMode')) trxOpt('trxCMode', d.sstv_modes.map(m => ({ id: m.id, name: `${m.name} (${m.secs} s)` })), $('trxCMode').value || c.sstv_mode);
     if (d.card && !$('trxCImg').src) { $('trxCImg').src = '/api/trx/card.png?v=' + Date.now(); $('trxCImg').hidden = false; $('trxCNoImg').hidden = true; }
+    if (typeof trxBgShow === 'function') trxBgShow();
     const miss = [!d.password && (EN ? 'set a dashboard password' : 'Dashboard-Passwort setzen'), !d.call && (EN ? 'enter your callsign (Settings → Station)' : 'Rufzeichen eintragen (Einstellungen → Station)'),
       !c.enabled && (EN ? 'set up the radio below' : 'Funkgerät unten einrichten'), !c.bands.length && (EN ? 'tick your transmit bands' : 'Sendebänder ankreuzen')].filter(Boolean);
     $('trxReady').hidden = !miss.length; $('trxReady').textContent = miss.length ? (EN ? 'Before sending: ' : 'Vor dem Senden: ') + miss.join(' · ') : '';
@@ -5092,10 +5134,13 @@
       note($('trxNote'), tx.ok ? (EN ? '✓ sent' : '✓ gesendet') : (EN ? 'Ended: ' : 'Beendet: ') + I18N.t(tx.why || ''), !tx.ok);
     }
     clearTimeout(trxTimer);
-    if (on || $('trxBox').open) trxTimer = setTimeout(trxLoad, on ? 1000 : 15000);
+    if (on || $('trxBox').open) trxTimer = setTimeout(trxLoad, on ? 1000 : (pk != null && $('trxSetup').open ? 2000 : 15000));
   }
   async function trxLoad() { try { trxRender(await api('/api/trx')); } catch (e) { } }
   $('trxBox').addEventListener('toggle', () => { if ($('trxBox').open) trxLoad(); });
+  $('trxTxDb').addEventListener('input', () => { $('trxTxDbV').textContent = `${String($('trxTxDb').value).replace('-', '−')} dB`; });
+  $('trxRxPct').addEventListener('input', () => { $('trxRxPctV').textContent = `${$('trxRxPct').value} %`; });
+  $('trxSetup').addEventListener('toggle', () => { if ($('trxSetup').open) trxLoad(); });
   $('trxSetup').addEventListener('change', async e => {
     const t = e.target; let body;
     if (t.id === 'trxOn') body = { enabled: t.checked };
@@ -5109,6 +5154,8 @@
     else if (t.id === 'trxName') body = { name: t.value };
     else if (t.id === 'trxQth') body = { qth: t.value };
     else if (t.id === 'trxLoc') body = { loc: t.value };
+    else if (t.id === 'trxTxDb') body = { tx_db: Number(t.value) };
+    else if (t.id === 'trxRxPct') body = { rx_pct: Number(t.value) };
     else if (t.dataset.trxb) body = { bands: [...document.querySelectorAll('[data-trxb]')].filter(x => x.checked).map(x => x.dataset.trxb) };
     else return;
     try { trxRender(await post('/api/trx', body)); note($('trxNote'), EN ? '✓ saved' : '✓ gespeichert'); }
@@ -5160,6 +5207,34 @@
     trxBuilt = ''; trxCardSync();
     $('trxCardBox').scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
+  // eigener Hintergrund je Karte (1.8.230) – sonst das CQ-Bild
+  let trxBgV = Date.now();
+  function trxBgShow() {
+    const k = $('trxCKind').value, has = !!(trxInfo && trxInfo.card_bg && trxInfo.card_bg[k]);
+    const nm = k === '73' ? (EN ? '73 card' : '73-Karte') : (EN ? 'reply card' : 'Antwortkarte');
+    $('trxBgTxt').textContent = has ? (EN ? `Background of the ${nm}: own picture` : `Hintergrund der ${nm}: eigenes Bild`) : (EN ? `Background of the ${nm}: your CQ image` : `Hintergrund der ${nm}: dein CQ-Bild`);
+    $('trxBgDel').hidden = !has; $('trxBgImg').hidden = !has;
+    if (has) $('trxBgImg').src = `/api/trx/bg.png?kind=${k}&v=${trxBgV}`;
+  }
+  $('trxCKind').addEventListener('change', trxBgShow);
+  $('trxBgFile').addEventListener('change', () => {
+    const f = $('trxBgFile').files[0], k = $('trxCKind').value; if (!f) return;
+    if (f.size > 5 * 1024 * 1024) { note($('trxNote'), EN ? 'Image too large (at most 5 MB)' : 'Bild zu groß (höchstens 5 MB)', true); return; }
+    const rd = new FileReader();
+    rd.onload = async () => {
+      try { await post('/api/trx/image', { which: k, data: rd.result }); trxBgV = Date.now(); if (trxInfo) trxInfo.card_bg = Object.assign({}, trxInfo.card_bg, { [k]: true });
+        trxBgShow(); trxBuilt = ''; trxCardSync(); note($('trxNote'), EN ? '✓ background saved – build the card again' : '✓ Hintergrund gespeichert – Karte neu bauen'); }
+      catch (err) { note($('trxNote'), 'Fehler: ' + I18N.t(err.message), true); }
+      $('trxBgFile').value = '';
+    };
+    rd.readAsDataURL(f);
+  });
+  $('trxBgDel').addEventListener('click', async () => {
+    const k = $('trxCKind').value;
+    try { await post('/api/trx/image', { which: k, remove: true }); if (trxInfo) trxInfo.card_bg = Object.assign({}, trxInfo.card_bg, { [k]: false });
+      trxBgShow(); trxBuilt = ''; trxCardSync(); note($('trxNote'), EN ? '✓ back to the CQ image – build the card again' : '✓ wieder das CQ-Bild – Karte neu bauen'); }
+    catch (err) { note($('trxNote'), 'Fehler: ' + I18N.t(err.message), true); }
+  });
   ['trxCKind', 'trxCCall', 'trxCRsv', 'trxCOk'].forEach(id => $(id).addEventListener('input', trxCardSync));
   $('trxCOk').addEventListener('change', trxCardSync);
   $('trxCTheirX').addEventListener('click', () => { trxTheir = ''; $('trxCTheirBox').hidden = true; trxCardSync(); });
@@ -5185,20 +5260,21 @@
   const poolMode = m => ({ usb: 'USB', lsb: 'LSB', nfm: 'FM', am: 'AM' })[m] || m;
   const poolMin = s => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
   const poolPics = n => EN ? `${n} ${n === 1 ? 'picture' : 'pictures'}` : `${n} ${n === 1 ? 'Bild' : 'Bilder'}`;
-  function poolRows(c, hits) {
+  function poolRows(c, hits, txOk) {
     $('poolList').innerHTML = c.entries.map((e, i) => `<div class="pool-row" data-pi="${i}">
       <label class="check" title="${EN ? 'search this frequency' : 'diese Frequenz absuchen'}"><input type="checkbox" data-pk="on"${e.on ? ' checked' : ''}></label>
       <input type="text" data-pk="f" class="pool-f no-i18n" value="${poolMhz(e.f)}" inputmode="decimal" aria-label="${EN ? 'frequency (MHz)' : 'Frequenz (MHz)'}"> <span class="muted">MHz</span>
       <select data-pk="mode" aria-label="${EN ? 'mode' : 'Betriebsart'}">${['usb', 'lsb', 'nfm', 'am'].map(m => `<option value="${m}"${m === e.mode ? ' selected' : ''}>${poolMode(m)}</option>`).join('')}</select>
       <span class="pool-win"><input type="time" data-pk="from" value="${esc(e.from || '')}" aria-label="${EN ? 'from (UTC)' : 'von (UTC)'}">–<input type="time" data-pk="to" value="${esc(e.to || '')}" aria-label="${EN ? 'to (UTC)' : 'bis (UTC)'}"> <span class="muted">UTC</span></span>
       ${hits[String(e.f)] ? `<span class="badge pool-hits" title="${EN ? 'pictures received at this hour (UTC)' : 'Bilder zu dieser Stunde (UTC) bisher'}">${hits[String(e.f)]}</span>` : ''}
+      ${txOk && txOk[String(e.f)] === false ? `<span class="badge pool-rx" title="${EN ? 'outside your transmit bands – only listened to here, never transmitted' : 'außerhalb deiner Sendebänder – hier wird nur gehört, nie gesendet'}">${EN ? 'listen only' : 'nur hören'}</span>` : ''}
       <button type="button" class="btn btn-small" data-pk-del title="${EN ? 'remove' : 'entfernen'}">✕</button></div>`).join('')
       || `<div class="muted">${EN ? 'No frequencies yet – add one.' : 'Noch keine Frequenz – eine hinzufügen.'}</div>`;
   }
   function poolRender(d) {
     poolInfo = d; const c = d.config;
-    const rk = JSON.stringify([c.entries, d.hour_hits || {}]);           // nur neu zeichnen, wenn sich etwas geändert hat
-    if (rk !== poolRowsKey && !(document.activeElement && document.activeElement.closest && document.activeElement.closest('#poolList'))) { poolRowsKey = rk; poolRows(c, d.hour_hits || {}); }
+    const rk = JSON.stringify([c.entries, d.hour_hits || {}, d.tx_ok || null]);   // nur neu zeichnen, wenn sich etwas geändert hat
+    if (rk !== poolRowsKey && !(document.activeElement && document.activeElement.closest && document.activeElement.closest('#poolList'))) { poolRowsKey = rk; poolRows(c, d.hour_hits || {}, d.tx_ok); }
     if (document.activeElement !== $('poolPark')) { $('poolPark').innerHTML = [2, 3, 5, 10, 15, 30].map(m => `<option value="${m}">${m} min</option>`).join(''); $('poolPark').value = c.park_min; }
     if (document.activeElement !== $('poolDwell')) { $('poolDwell').innerHTML = [6, 8, 10, 15].map(m => `<option value="${m}">${m} s</option>`).join(''); $('poolDwell').value = c.dwell_s; }
     $('poolEvents').checked = !!c.events; $('poolPush').checked = !!c.push; $('poolBgOn').checked = c.bg !== false;

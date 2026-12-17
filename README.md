@@ -1166,6 +1166,23 @@ from the background search immediately. The pool card shows a line per device (s
 or *Background search paused: Scan*. Log: `pool_bg_on`, `pool_bg_off`, `pool_bg_failed`. Never transmit with a radio on
 an antenna a stick is connected to – 10 W into an RTL-SDR destroys its input.
 
+**Levels for the radio** (since 1.8.230): under *Set up* the **transmit level** (−50 to 0 dB below full scale, default
+−30 dB) is applied to the SSTV audio itself – the FT-450 wants only about 60 mVpp at DATA IN, a USB sound card at full
+scale gives many times that. Set it while test-transmitting into a dummy load so that the ALC meter hardly moves. The
+**receive level** sets the capture control of the sound card (`amixer -M`, found by its capability, e.g. *Mic* on a
+CM108 card) and switches the card's automatic gain off; it is applied when changed, when Live through the radio starts
+and stays in the setting. While Live listens through the radio the card shows the input peak of the last 4 s in dBFS
+(“too loud” above −3 dBFS). Without a capture control the receive slider is hidden. **Frequency pool:** the list is
+sorted by frequency; with the radio set up, frequencies outside your ticked transmit bands are marked *listen only* –
+the pool itself never transmits, and every transmission is checked against the transmit bands on the frequency the radio
+reports. **MeshCore region search:** the button shows at once that the search is running (VFO wheel, button locked);
+while it runs the dashboard uses the last region read from the node instead of waiting behind a repeater query. **Card backgrounds:** the reply card and the 73 card can each have their own background picture (*Choose own
+background* in the card section, for the card chosen above; PNG/JPEG up to 5 MB, fitted to 640×496, part of the
+backup); without one the CQ image is used as before. **Error messages** now mark the field they are about (“Label: …”
+or a label in quotes) and open its section, instead of the field changed last; the transmit lock names the tick to set
+(*Radio set up – allow transmitting*), and the password hints point to Settings → Access & view. Martin 2 and Scottie 2 send only 160 pixels per line; their pictures are now saved at 320×256 so they keep their
+shape, and the overview shows decoded pictures without stretching them.
+
 **Secret commands just for you** (since 1.8.222): below the answer bot, *Just for you – secret commands* adds commands
 that only your own node can use. They work by direct message only (in a channel the sender name is just text, anyone
 could type yours), even when the answer bot above is off, are never in the help and get no answer from anyone else.

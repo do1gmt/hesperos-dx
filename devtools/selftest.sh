@@ -13209,7 +13209,7 @@ if shutil.which("rigctl"):
 # Prüfungen vor dem Senden – jede Sperre mit Grund
 ok = {"my_call": "DO1GMT"}
 assert T.send_ok(c, ok, True, True, False, 3_730_000) is None
-assert "nicht eingeschaltet" in T.send_ok(dict(c, enabled=False), ok, True, True, False, 3_730_000)
+assert "Senden erlauben" in T.send_ok(dict(c, enabled=False), ok, True, True, False, 3_730_000)       # nennt den Haken (1.8.230)
 assert "Passwort" in T.send_ok(c, ok, False, True, False, 3_730_000)
 assert "Heimnetz" in T.send_ok(c, ok, True, False, False, 3_730_000)
 assert "Rufzeichen" in T.send_ok(c, {"my_call": "xx"}, True, True, False, 3_730_000)
@@ -13596,7 +13596,7 @@ d.window.localStorage.setItem('lang', 'en'); d.window.fetch = () => Promise.reje
 d.window.eval(fs.readFileSync(process.argv[2] + '/web/i18n.js', 'utf8'));
 const t = d.window.I18N.t, bad = [];
 const html = fs.readFileSync(process.argv[2] + '/web/index.html', 'utf8');
-const hint = html.match(/<p class="hint">(Sendebänder: nur die Bänder[\s\S]*?)<\/p>/)[1], card = html.match(/<p class="hint">(Dein Bild aus „Bild[\s\S]*?)<\/p>/)[1];
+const hint = html.match(/<p class="hint">(Sendebänder: nur die Bänder[\s\S]*?)<\/p>/)[1], card = html.match(/<p class="hint">(Hintergrund ist das eigene Bild der gewählten Karte[\s\S]*?)<\/p>/)[1];
 const want = {
   [hint]: null, [card]: null, 'Antwortkarte / 73-Karte': 'Reply card / 73 card', 'Rufzeichen stimmt (selbst geprüft)': 'Callsign is right (checked myself)',
   'Live unter 56 MHz über das Funkgerät hören (Soundkarte des Funkgeräts als Eingang, Abstimmen per CAT)': null,
@@ -13683,8 +13683,8 @@ import sstvpool as SP, sstvdetect as SDT
 # Einstellung: Frequenzen in MHz/kHz/Hz, Betriebsart, Zeitfenster (beide oder keins), Auswahl fest
 c = SP.validate({"entries": [{"f": "14,230"}, {"f": 14233}, {"f": 3730000, "from": "16:00", "to": "08:00"},
                              {"f": "145.500", "on": False}, {"f": "14.230"}], "park_min": 2, "dwell_s": 6}, {})
-assert [e["f"] for e in c["entries"]] == [14_230_000, 14_233_000, 3_730_000, 145_500_000]          # doppelt raus
-assert [e["mode"] for e in c["entries"]] == ["usb", "usb", "lsb", "nfm"] and c["entries"][3]["on"] is False
+assert [e["f"] for e in c["entries"]] == [3_730_000, 14_230_000, 14_233_000, 145_500_000]          # doppelt raus, nach Frequenz (1.8.230)
+assert [e["mode"] for e in c["entries"]] == ["lsb", "usb", "usb", "nfm"] and c["entries"][3]["on"] is False
 assert c["park_min"] == 2 and c["dwell_s"] == 6 and c["events"] and c["push"]
 for bad in ({"entries": [{"f": "abc"}]}, {"entries": [{"f": 500}]}, {"entries": [{"f": 14230, "from": "16:00"}]},
             {"entries": [{"f": 14230, "from": "25:00", "to": "01:00"}]}, {"entries": [{"f": 14230, "mode": "cw"}]},
@@ -13693,14 +13693,14 @@ for bad in ({"entries": [{"f": "abc"}]}, {"entries": [{"f": 500}]}, {"entries": 
         SP.validate(bad, c); raise SystemExit(f"angenommen: {bad}")
     except (ValueError, TypeError):
         pass
-d = SP.cfg({}); assert d["park_min"] == 5 and d["dwell_s"] == 8 and len(d["entries"]) == 6 and d["entries"][0]["f"] == 14_230_000
+d = SP.cfg({}); assert d["park_min"] == 5 and d["dwell_s"] == 8 and len(d["entries"]) == 6 and d["entries"][0]["f"] == 3_730_000
 # Zeitfenster über Mitternacht (UTC)
 import calendar
 T = lambda hm: calendar.timegm((2026, 12, 17, int(hm[:2]), int(hm[3:]), 0))
-e80 = c["entries"][2]
+e80 = c["entries"][0]
 assert SP.in_window(e80, T("23:00")) and SP.in_window(e80, T("07:59")) and not SP.in_window(e80, T("08:00")) and not SP.in_window(e80, T("12:00"))
 assert SP.in_window({"from": "08:00", "to": "16:00"}, T("12:00")) and not SP.in_window({"from": "08:00", "to": "16:00"}, T("16:00"))
-assert SP.in_window(c["entries"][0], T("12:00"))
+assert SP.in_window(c["entries"][1], T("12:00"))
 # Termine: nur laufende Bodenstationen mit Frequenzen, vorne; Satelliten über die Überflüge
 evs = [{"state": "running", "kind": "ground", "title": "Marathon", "freqs": ["14.230", "7.171"]},
        {"state": "upcoming", "kind": "ground", "title": "später", "freqs": ["21.340"]},
@@ -13708,7 +13708,7 @@ evs = [{"state": "running", "kind": "ground", "title": "Marathon", "freqs": ["14
 cands = SP.candidates(c, T("12:00"), {}, evs)
 assert [x["f"] for x in cands] == [14_230_000, 7_171_000, 14_233_000], cands
 assert cands[0]["event"] == "Marathon" and cands[1]["mode"] == "lsb" and cands[2]["event"] is None
-assert [x["f"] for x in SP.candidates(dict(c, events=False), T("23:00"), {}, evs)] == [14_230_000, 14_233_000, 3_730_000]
+assert [x["f"] for x in SP.candidates(dict(c, events=False), T("23:00"), {}, evs)] == [3_730_000, 14_230_000, 14_233_000]
 # Reihenfolge: am längsten nicht dran, Termin dreifach, gelernte Stunde zählt; die aktuelle wird übersprungen
 now = T("12:00")
 vis = {14_230_000: now - 30, 7_171_000: now - 30, 14_233_000: now - 60}
@@ -14186,6 +14186,302 @@ const want = {
   'Wartet: die Hintergrund-Suche des Frequenzpools gibt PMSDR und Stick frei.': null, 'Alle passenden Frequenzen sind gerade belegt': null,
   'gefunden von': 'found by', 'Überflug ISS': 'Pass ISS',
 };
+for (const [k, v] of Object.entries(want)) { const r = t(k); if (r === k || (v && r !== v) || /[äöüß]/.test(r)) bad.push(k.slice(0, 60) + ' → ' + r.slice(0, 80)); }
+if (bad.length) { console.log(bad.join('\n')); process.exit(1); }
+console.log('ok');
+JS
+fi
+
+echo "== 282 Pegelregler fürs Funkgerät, eigene Kartenhintergründe, Fehlermeldung markiert das richtige Feld, Pool nach Frequenz mit „nur hören“, Regionen-Suche sofort sichtbar (1.8.230)"
+(cd bin && timeout 240 python3 - "$SRC" <<'PY') && ok "Sendepegel ins WAV gerechnet (−20 dB = ein Zehntel), Empfangspegel über den Aufnahme-Regler (amixer) samt AGC aus, Eingangsspitze in dBFS; Sendesperre nennt den Haken; eigener Hintergrund für Antwort-/73-Karte (hochladen, zeigen, weg → CQ-Bild, in der Sicherung); Martin 2/Scottie 2 nicht mehr schmal, Übersicht streckt nicht; Pool nach Frequenz sortiert, „nur hören“ außerhalb der Sendebänder; Regionen-Abfrage wartet nicht hinter der Suche" || bad "Pegel / Kartenhintergrund / Pool-Sortierung / Regionen-Abfrage"
+import json, os, sys, threading, time, wave
+from pathlib import Path
+import numpy as np
+import trx as T, webapp as W, live as L, sstvpool as SP
+from PIL import Image
+# Pegel in der Einstellung: Sendepegel −50…0 dB (Vorgabe −30), Empfangspegel 0–100 % oder nicht angefasst
+c0 = T.cfg({}); assert c0["tx_db"] == -30 and c0["rx_pct"] is None
+c = T.validate({"enabled": True, "model": 1, "bands": ["20m", "40m"], "audio": "plughw:CARD=Device,DEV=0", "rx": True, "tx_db": -24, "rx_pct": 40}, {})
+assert c["tx_db"] == -24 and c["rx_pct"] == 40
+for bad in ({"tx_db": 3}, {"tx_db": -51}, {"tx_db": "x"}, {"rx_pct": 101}, {"rx_pct": -1}):
+    try:
+        T.validate(bad, c); raise SystemExit(f"angenommen: {bad}")
+    except ValueError:
+        pass
+assert T.validate({"rx_pct": None}, c)["rx_pct"] is None
+# Sendepegel wird ins WAV gerechnet; anderer Pegel = neu gerechnet
+T.TXDIR.mkdir(parents=True, exist_ok=True)
+Image.new("RGB", (320, 256), (200, 200, 200)).save(T.CQ_IMG)
+def peak(p):
+    with wave.open(str(p)) as w:
+        return np.abs(np.frombuffer(w.readframes(w.getnframes()), "<i2").astype(np.int32)).max()
+w0, _ = T.render(T.CQ_IMG, "robot36", "DO1GMT", level_db=0)
+p0 = peak(w0)
+w20, _ = T.render(T.CQ_IMG, "robot36", "DO1GMT", level_db=-20)
+assert w20 != w0 and abs(peak(w20) / p0 - 0.1) < 0.01, (peak(w20), p0)
+assert T.render(T.CQ_IMG, "robot36", "DO1GMT", level_db=-20)[0] == w20                      # zwischengespeichert
+src = Path(W.__file__).read_text()
+assert 'TRX.render(img, mode, st.get("my_call") or "", level_db=c["tx_db"])' in src
+# Soundkarte: Aufnahme-Regler und automatische Verstärkung erkennen (amixer), Pegel setzen, AGC aus
+fake = Path("/tmp/hsp_fakebin282"); fake.mkdir(exist_ok=True)
+calls = Path("/tmp/hsp_amixer_calls"); calls.write_text("")
+(fake / "amixer").write_text("""#!/bin/sh
+echo "$@" >> /tmp/hsp_amixer_calls
+case "$*" in
+  *scontents*) cat <<'EOF'
+Simple mixer control 'Speaker',0
+  Capabilities: pvolume pswitch pswitch-joined
+  Playback channels: Front Left - Front Right
+  Limits: Playback 0 - 151
+  Front Left: Playback 44 [29%] [-20.13dB] [on]
+Simple mixer control 'Mic',0
+  Capabilities: pvolume pvolume-joined cvolume cvolume-joined pswitch pswitch-joined cswitch cswitch-joined
+  Playback channels: Mono
+  Capture channels: Mono
+  Limits: Playback 0 - 127 Capture 0 - 16
+  Mono: Playback 0 [0%] [-23.00dB] [off] Capture 7 [44%] [10.00dB] [on]
+Simple mixer control 'Auto Gain Control',0
+  Capabilities: pswitch pswitch-joined
+  Playback channels: Mono
+  Mono: Playback [on]
+EOF
+  ;;
+esac
+""")
+(fake / "amixer").chmod(0o755)
+os.environ["PATH"] = f"{fake}:{os.environ['PATH']}"
+mx = T.mixer(c["audio"])
+assert mx == {"capture": "Mic", "capture_pct": 44, "agc": "Auto Gain Control", "agc_on": True}, mx
+assert T.mixer("") == {} and T.mixer("plughw:CARD=,DEV=0") == {}
+calls.write_text("")
+T.apply_rx_level(c)
+lines = calls.read_text().splitlines()
+assert "-q -c Device -M sset Mic 40% cap" in lines and "-q -c Device sset Auto Gain Control off" in lines, lines
+calls.write_text(""); T.apply_rx_level(dict(c, rx_pct=None)); assert calls.read_text() == ""       # nicht angefasst
+# Webserver: Empfangspegel gleich an der Soundkarte, Abfrage mit Reglern und Eingangspegel
+st = W.read_json(W.SETTINGS, {}); st.update(trx=c, my_call="DO1GMT"); W.write_json(W.SETTINGS, st)
+srv = W._Server(("127.0.0.1", 0), W.Handler); threading.Thread(target=srv.serve_forever, daemon=True).start()
+op = __import__("urllib.request").request.build_opener(__import__("urllib.request").request.ProxyHandler({}))
+base = f"http://127.0.0.1:{srv.server_address[1]}"
+def post(path, body):
+    import urllib.request, urllib.error
+    r = urllib.request.Request(base + path, data=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
+    try:
+        return json.load(op.open(r, timeout=30))
+    except urllib.error.HTTPError as e:
+        return json.load(e)
+calls.write_text("")
+r = post("/api/trx", {"rx_pct": 55})
+assert r["ok"] and r["config"]["rx_pct"] == 55 and r["mixer"]["capture"] == "Mic" and "-q -c Device -M sset Mic 55% cap" in calls.read_text()
+assert "Sendepegel" in post("/api/trx", {"tx_db": 5})["error"]
+r = post("/api/trx", {"tx_db": -20}); assert r["config"]["tx_db"] == -20 and r["rx_peak_db"] is None and r["tx_db_min"] == -50
+class FakeLive:
+    running, device = True, "trx"
+    trx_peaks = [(time.time() - 10, 32000), (time.time() - 1, 8000), (time.time(), 4000)]
+W._live = FakeLive()
+assert W._trx_rx_peak() == -12.2                                                               # 8000 → −12,2 dBFS
+W._live = None
+# Live über das Funkgerät merkt sich die Spitzen und setzt den Empfangspegel beim Start
+ff = Path("/tmp/hsp_fakebin"); ff.mkdir(exist_ok=True)
+(ff / "arecord").write_text("#!/usr/bin/env python3\nimport sys, time, math, struct\nn = 0\nwhile True:\n"
+    "    b = b''.join(struct.pack('<h', int(8000 * math.sin(2 * math.pi * 1200 * (n + i) / 48000))) for i in range(4800))\n"
+    "    n += 4800\n    try:\n        sys.stdout.buffer.write(b); sys.stdout.buffer.flush()\n    except BrokenPipeError:\n        break\n    time.sleep(0.1)\n")
+(ff / "arecord").chmod(0o755)
+os.environ["PATH"] = f"{ff}:{os.environ['PATH']}"
+T.tune = lambda c, f, m: None
+calls.write_text("")
+ls = L.LiveSession({}, "trx", 14_230_000, "usb"); ls.trx_cfg = dict(c, rx_pct=35); ls.keep_alive = True
+ls.start(); time.sleep(1.2)
+W._live = ls
+pk = W._trx_rx_peak()
+assert pk is not None and -12.6 < pk < -11.8, pk
+assert "-q -c Device -M sset Mic 35% cap" in calls.read_text()
+ls.stop(); W._live = None
+# Pool: nach Frequenz sortiert (auch eine alte, unsortierte Liste), „nur hören“ außerhalb der Sendebänder
+cs = SP.cfg({"sstv_pool": {"entries": [{"f": 21340000, "mode": "usb"}, {"f": 3730000, "mode": "lsb"}, {"f": 14230000, "mode": "usb"}]}})
+assert [e["f"] for e in cs["entries"]] == [3730000, 14230000, 21340000]
+v = SP.validate({"entries": [{"f": "28,680"}, {"f": "7,171"}, {"f": "14,227"}]}, {})
+assert [e["f"] for e in v["entries"]] == [7171000, 14227000, 28680000]
+assert [e["f"] for e in SP.cfg({})["entries"]] == sorted(e["f"] for e in SP.DEFAULT_ENTRIES)
+tx = W._pool_tx_ok({"trx": c}, [7171000, 14227000, 21340000, 3730000])
+assert tx == {"7171000": True, "14227000": True, "21340000": False, "3730000": False}, tx
+assert W._pool_tx_ok({"trx": dict(c, enabled=False)}, [14227000]) is None
+st = W.read_json(W.SETTINGS, {}); st["sstv_pool"] = v; W.write_json(W.SETTINGS, st)
+info = W.pool_info(); assert info["tx_ok"]["7171000"] is True and info["tx_ok"]["28680000"] is False
+# Regionen-Suche: die Abfrage wartet nicht hinter der Frage an einen Repeater
+asked = []
+W.MESH.status = lambda: {"state": "connected"}
+W.MESH.region_summary = lambda: {"regions": [], "asked": []}
+def cmd(name, timeout=10, **kw):
+    asked.append(name); time.sleep(0.3); return {"ok": True, "name": "de-by"}
+W.MESH.command = cmd
+W._SCOPE_CACHE.update(t=0.0, cur=None)
+r = W.mesh_scope_info(); assert r["current"] == "de-by" and r["supported"] and asked == ["scope_get"]
+r = W.mesh_scope_info(); assert asked == ["scope_get"]                                         # 60 s zwischengespeichert
+W._SCOPE_CACHE["t"] = time.time() - 120
+W.REGION_SCAN["running"] = True
+t0 = time.time(); r = W.mesh_scope_info()
+assert asked == ["scope_get"] and time.time() - t0 < 0.2 and r["current"] == "de-by"           # während der Suche: sofort
+W.REGION_SCAN["running"] = False
+W.mesh_scope_info(); assert asked == ["scope_get", "scope_get"]                                 # danach wieder fragen
+W.MESH.status = lambda: {"state": "disconnected"}
+assert W.mesh_scope_info()["supported"] is False
+srv.shutdown()
+# Sendesperre: Meldung nennt den Haken, Passwort-Hinweis mit dem richtigen Weg
+assert T.send_ok(dict(c, enabled=False), {}, True, True, False, 14_230_000) == "Senden noch nicht erlaubt – unter Einrichten „Funkgerät eingerichtet – Senden erlauben“ anhaken"
+assert "(Einstellungen → Zugang & Ansicht)" in T.send_ok(c, {"my_call": "DO1GMT"}, False, True, False, 14_230_000)
+# eigener Hintergrund je Karte, sonst das CQ-Bild
+Image.new("RGB", (640, 480), (0, 0, 255)).save(T.CQ_IMG)
+for f in T.CARD_BG.values():
+    f.unlink(missing_ok=True)
+d0 = {"call": "DL0ABC", "mycall": "DO1GMT", "rsv": "595", "utc": "17.12.2026 12:00"}
+im = Image.open(T.render_card("reply", d0)).convert("RGB"); assert im.getpixel((100, 100))[2] > 200     # CQ (blau)
+Image.new("RGB", (640, 480), (0, 200, 0)).save(T.CARD_BG["reply"])
+im = Image.open(T.render_card("reply", d0)).convert("RGB"); assert im.getpixel((100, 100))[1] > 150 and im.getpixel((100, 100))[2] < 60
+im = Image.open(T.render_card("73", d0)).convert("RGB"); assert im.getpixel((100, 100))[2] > 200        # 73 ohne eigenes: CQ
+T.CARD_BG["reply"].unlink()
+srv = W._Server(("127.0.0.1", 0), W.Handler); threading.Thread(target=srv.serve_forever, daemon=True).start()
+base = f"http://127.0.0.1:{srv.server_address[1]}"
+import base64, io
+buf = io.BytesIO(); Image.new("RGB", (800, 600), (200, 0, 0)).save(buf, "PNG")
+data = "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
+r = post("/api/trx/image", {"which": "73", "data": data}); assert r["ok"] and r["which"] == "73" and T.CARD_BG["73"].exists()
+assert Image.open(T.CARD_BG["73"]).size == (640, 480)
+assert op.open(base + "/api/trx/bg.png?kind=73", timeout=10).read()[:4] == b"\x89PNG"
+assert json.load(op.open(base + "/api/trx", timeout=30))["card_bg"] == {"reply": False, "73": True}
+assert "Unbekanntes Bild" in post("/api/trx/image", {"which": "../x", "data": data})["error"]
+r = post("/api/trx/image", {"which": "73", "remove": True}); assert r["removed"] and not T.CARD_BG["73"].exists()
+r = post("/api/trx/image", {"which": "cq", "remove": True}); assert T.CQ_IMG.exists()              # das CQ-Bild nie per „weg“
+r = post("/api/trx/image", {"data": data}); assert r["which"] == "cq"                                # ohne Angabe wie bisher
+srv.shutdown()
+import backup as BK
+assert "sstv_tx/bg_reply.png" in BK.DATA_SMALL and "sstv_tx/bg_73.png" in BK.DATA_SMALL
+# Martin 2 / Scottie 2 (160 Bildpunkte je Zeile): als 320×256 gespeichert, andere Größen unverändert
+import sstv_decode as SD
+for shape, want in (((256, 160, 3), (320, 256)), ((256, 320, 3), (320, 256)), ((240, 320, 3), (320, 240)), ((496, 640, 3), (640, 496))):
+    SD.save_png(np.zeros(shape, np.uint8), "/tmp/hsp_sd.png"); assert Image.open("/tmp/hsp_sd.png").size == want, (shape, want)
+os.unlink("/tmp/hsp_sd.png")
+css = ((Path(sys.argv[1]) if len(sys.argv) > 1 else Path(W.BASE)) / "web" / "style.css").read_text()
+assert ".ov-dec-list .live-sstv { width: auto; max-width: 100%; max-height: 10rem; }" in css
+print("ok")
+PY
+rm -rf /tmp/hsp_fakebin /tmp/hsp_fakebin282 /tmp/hsp_amixer_calls
+(cd bin && python3 -c "import json, webapp as W; json.dump({'settings': W.load_settings(), 'bandplan': {'bands': W.bandplan(), 'modes': W.MODE_LABELS}}, open('/tmp/hsp_set282.json', 'w'))")
+if command -v node >/dev/null && node -e "require('jsdom')" 2>/dev/null; then
+    timeout 150 node - "$SRC" /tmp/hsp_set282.json <<'JS' | grep -q '^ok$' && ok "jsdom: Pegelregler mit Anzeige und Speichern, Eingang „zu laut“, ohne Aufnahme-Regler; Pool sortiert mit „nur hören“; Regionen-Suche sofort mit VFO-Rad; Fehlermeldung markiert das genannte Feld (nicht das zuletzt geänderte), öffnet Einrichten; Hintergrund je Karte hochladen und entfernen" || bad "Dashboard Pegel / Pool / Regionen-Suche / Feldmarkierung / Hintergrund"
+const { JSDOM } = require('jsdom'); process.on('unhandledRejection', () => {});
+const fs = require('fs');
+const src = process.argv[2], all = JSON.parse(fs.readFileSync(process.argv[3], 'utf8'));
+const html = fs.readFileSync(src + '/web/index.html', 'utf8').replace(/<script[^>]*src=[^>]*><\/script>/g, '');
+const dom = new JSDOM(html, { runScripts: 'outside-only', url: 'http://localhost/', pretendToBeVisual: true });
+const w = dom.window, d = w.document, posts = [];
+let mixer = { capture: 'Mic', capture_pct: 44, agc: 'Auto Gain Control', agc_on: true }, peak = -12.3;
+const trx = () => ({ config: { enabled: true, model: 1027, port: '', baud: 4800, audio: 'plughw:CARD=Device,DEV=0', max_w: 50, bands: ['20m'], tx_mode: 'keep', sstv_mode: 'martin1', rx: true, name: '', qth: '', loc: '', tx_db: -30, rx_pct: null },
+  models: [{ id: 1027, name: 'Yaesu FT-450' }], bauds: [4800], bands: ['20m', '15m'], ports: [], audio: [{ id: 'plughw:CARD=Device,DEV=0', name: 'USB Audio' }],
+  sstv_modes: [{ id: 'martin1', name: 'Martin 1', secs: 115 }], tx: { active: false }, image: true, card: false, call: 'DO1GMT', password: true, mixer, rx_peak_db: peak, tx_db_min: -50 });
+const pool = { config: { entries: [{ f: 3730000, mode: 'lsb', on: true, from: '17:00', to: '08:00' }, { f: 14230000, mode: 'usb', on: true, from: '', to: '' }, { f: 21340000, mode: 'usb', on: true, from: '', to: '' }], park_min: 5, dwell_s: 8, events: true, push: true, bg: true },
+  active: false, cands: [{ f: 14230000 }], push_on: true, hour_hits: {}, events: [], bg: [], tx_ok: { '3730000': false, '14230000': true, '21340000': false } };
+let scanResolve = null;
+const fail = e => Promise.resolve({ ok: false, status: 400, json: () => Promise.resolve({ ok: false, error: e }), text: () => Promise.resolve(''), headers: { get: () => 'application/json' } });
+const resp = o => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(o), text: () => Promise.resolve(JSON.stringify(o)), headers: { get: () => 'application/json' } });
+w.fetch = (u, o) => { const url = String(u);
+  if (o && o.method === 'POST') { posts.push([url, JSON.parse(o.body || '{}')]);
+    if (url === '/api/mesh/regions/scan') return new Promise(r => { scanResolve = () => r({ ok: true, status: 200, json: () => Promise.resolve({ ok: true, scan: { running: true, done: 0, total: 3, current: 'AN-IuK-Rep01' } }), headers: { get: () => 'application/json' } }); });
+    if (url === '/api/trx/card') return fail('Rufzeichen der Gegenstation: so nicht gültig');
+    if (url === '/api/trx/send') return fail('Senden noch nicht erlaubt – unter Einrichten „Funkgerät eingerichtet – Senden erlauben“ anhaken');
+    if (url === '/api/trx' && JSON.parse(o.body).loc) return fail('Locator: 4 oder 6 Stellen wie AB12 oder AB12cd');
+    if (url === '/api/trx/image') return resp({ ok: true, which: JSON.parse(o.body).which });
+    if (url === '/api/trx') return resp(Object.assign({ ok: true }, trx()));
+    return resp({ ok: true }); }
+  if (url.startsWith('/api/trx')) return resp(trx());
+  if (url.startsWith('/api/live/pool')) return resp(pool);
+  if (url.startsWith('/api/mesh/scope')) return resp({ ok: true, current: 'de-by', supported: true, scan: { running: true, done: 1, total: 3, current: 'FO-RKR' }, regions: {}, asked: [] });
+  if (url.startsWith('/api/settings')) return resp(all.settings);
+  if (url.startsWith('/api/bandplan')) return resp(all.bandplan);
+  if (url.startsWith('/api/status')) return resp({ state: 'idle', hardware: { rtlsdr: { present: true }, pmsdr: { present: true } } });
+  return resp({}); };
+w.confirm = () => true; w.scrollTo = () => {}; w.Element.prototype.scrollIntoView = () => {};
+w.matchMedia = q => ({ matches: false, addEventListener() {}, addListener() {} });
+w.localStorage.setItem('lang', 'de');
+w.eval(fs.readFileSync(src + '/web/i18n.js', 'utf8'));
+w.eval(fs.readFileSync(src + '/web/app.js', 'utf8'));
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const $ = id => d.getElementById(id);
+(async () => {
+  await sleep(600);
+  // Pegelregler
+  $('trxBox').open = true; $('trxBox').dispatchEvent(new w.Event('toggle')); $('trxSetup').open = true; await sleep(300);
+  if ($('trxTxDb').value !== '-30' || $('trxTxDbV').textContent !== '−30 dB') throw new Error('Sendepegel ' + $('trxTxDb').value + ' ' + $('trxTxDbV').textContent);
+  if ($('trxRxBox').hidden || $('trxRxPct').value !== '44' || $('trxRxPctV').textContent !== '44 %') throw new Error('Empfangspegel');
+  if ($('trxPeak').textContent !== 'Eingang jetzt: −12,3 dBFS' || $('trxPeak').classList.contains('warn-text')) throw new Error('Eingang ' + $('trxPeak').textContent);
+  $('trxTxDb').value = '-24'; $('trxTxDb').dispatchEvent(new w.Event('input', { bubbles: true }));
+  if ($('trxTxDbV').textContent !== '−24 dB') throw new Error('Anzeige beim Schieben');
+  $('trxTxDb').dispatchEvent(new w.Event('change', { bubbles: true })); await sleep(150);
+  if (JSON.stringify(posts.at(-1)) !== JSON.stringify(['/api/trx', { tx_db: -24 }])) throw new Error('Sendepegel speichern ' + JSON.stringify(posts.at(-1)));
+  $('trxRxPct').value = '30'; $('trxRxPct').dispatchEvent(new w.Event('change', { bubbles: true })); await sleep(150);
+  if (JSON.stringify(posts.at(-1)) !== JSON.stringify(['/api/trx', { rx_pct: 30 }])) throw new Error('Empfangspegel speichern');
+  peak = -1.5; d.activeElement && d.activeElement.blur && d.activeElement.blur(); await sleep(2300);
+  if (!$('trxPeak').textContent.includes('zu laut, Empfangspegel senken') || !$('trxPeak').classList.contains('warn-text')) throw new Error('zu laut ' + $('trxPeak').textContent);
+  mixer = {}; peak = null; await sleep(16000);
+  if (!$('trxRxBox').hidden || !$('trxPeak').textContent.includes('keinen Aufnahme-Regler')) throw new Error('ohne Regler ' + $('trxPeak').textContent);
+  // Pool: sortiert, „nur hören“ nur außerhalb der Sendebänder
+  $('poolBox').open = true; $('poolBox').dispatchEvent(new w.Event('toggle')); await sleep(300);
+  const rows = [...d.querySelectorAll('#poolList .pool-row')];
+  if (rows.map(r => r.querySelector('[data-pk="f"]').value).join(' ') !== '3,730 14,230 21,340') throw new Error('Reihenfolge');
+  if (rows.map(r => r.querySelector('.pool-rx') ? 'rx' : '-').join(' ') !== 'rx - rx' || rows[0].querySelector('.pool-rx').textContent !== 'nur hören') throw new Error('nur hören');
+  // Regionen-Suche: sofort sichtbar (Text mit „ …“ → VFO-Rad), Knopf gesperrt, dann der Stand
+  $('meshScopeScan').disabled = false;
+  $('meshScopeScan').click(); await sleep(50);
+  if (!$('meshScopeScan').disabled || $('meshScopeHint').textContent !== 'Suche startet – die nächsten Repeater werden nacheinander gefragt …') throw new Error('sofort ' + $('meshScopeHint').textContent);
+  await sleep(100);
+  if (!$('meshScopeHint').classList.contains('wait')) throw new Error('VFO-Rad');
+  scanResolve(); await sleep(100);
+  if ($('meshScopeHint').textContent !== 'frage Repeater 1 von 3: AN-IuK-Rep01 …') throw new Error('Stand ' + $('meshScopeHint').textContent);
+  await sleep(1700);
+  if ($('meshScopeHint').textContent !== 'frage Repeater 2 von 3: FO-RKR …' || !$('meshScopeScan').disabled) throw new Error('Abfrage ' + $('meshScopeHint').textContent);
+  // Fehlermeldung markiert das Feld, um das es geht – nicht das zuletzt geänderte
+  const fieldOf = id => $(id).closest('.field, .check, label');
+  d.querySelectorAll('.save-err').forEach(x => x.classList.remove('save-err'));
+  $('trxCardBox').open = true;
+  $('trxCMode').dispatchEvent(new w.Event('change', { bubbles: true })); await sleep(50);
+  $('trxCBuild').click(); await sleep(250);
+  if (!fieldOf('trxCCall').classList.contains('save-err') || fieldOf('trxCMode').classList.contains('save-err')) throw new Error('Rufzeichen-Feld markiert?');
+  d.querySelectorAll('.save-err').forEach(x => x.classList.remove('save-err'));
+  $('trxSetup').open = false;
+  $('trxCMode').dispatchEvent(new w.Event('change', { bubbles: true })); await sleep(50);
+  $('trxSend').click(); await sleep(250);
+  if (!fieldOf('trxOn').classList.contains('save-err') || !$('trxSetup').open || fieldOf('trxCMode').classList.contains('save-err')) throw new Error('Haken markiert und Einrichten offen?');
+  // Speichern eines Felds ohne Knopf: das geänderte Feld wird markiert (wie bisher)
+  d.querySelectorAll('.save-err').forEach(x => x.classList.remove('save-err'));
+  $('trxLoc').value = 'xx'; $('trxLoc').dispatchEvent(new w.Event('change', { bubbles: true })); await sleep(250);
+  if (!fieldOf('trxLoc').classList.contains('save-err')) throw new Error('geändertes Feld');
+  // eigener Hintergrund je Karte
+  $('trxCKind').value = '73'; $('trxCKind').dispatchEvent(new w.Event('change', { bubbles: true })); await sleep(50);
+  if ($('trxBgTxt').textContent !== 'Hintergrund der 73-Karte: dein CQ-Bild' || !$('trxBgDel').hidden) throw new Error('Hintergrund ' + $('trxBgTxt').textContent);
+  const file = new w.File([new Uint8Array([137, 80, 78, 71])], 'bg.png', { type: 'image/png' });
+  Object.defineProperty($('trxBgFile'), 'files', { value: [file], configurable: true });
+  $('trxBgFile').dispatchEvent(new w.Event('change')); await sleep(300);
+  const up = posts.filter(p => p[0] === '/api/trx/image').at(-1);
+  if (!up || up[1].which !== '73' || !String(up[1].data).startsWith('data:image/png;base64,')) throw new Error('hochladen ' + JSON.stringify(up && up[1].which));
+  if ($('trxBgTxt').textContent !== 'Hintergrund der 73-Karte: eigenes Bild' || $('trxBgDel').hidden || $('trxBgImg').hidden) throw new Error('eigenes Bild ' + $('trxBgTxt').textContent);
+  $('trxCKind').value = 'reply'; $('trxCKind').dispatchEvent(new w.Event('change', { bubbles: true })); await sleep(50);
+  if ($('trxBgTxt').textContent !== 'Hintergrund der Antwortkarte: dein CQ-Bild') throw new Error('Antwortkarte ' + $('trxBgTxt').textContent);
+  $('trxCKind').value = '73'; $('trxCKind').dispatchEvent(new w.Event('change', { bubbles: true }));
+  $('trxBgDel').click(); await sleep(250);
+  if (JSON.stringify(posts.filter(p => p[0] === '/api/trx/image').at(-1)[1]) !== JSON.stringify({ which: '73', remove: true }) || !$('trxBgDel').hidden) throw new Error('entfernen');
+  console.log('ok'); process.exit(0);
+})().catch(e => { console.log('FEHLER ' + e.message); process.exit(1); });
+JS
+    timeout 60 node - "$SRC" <<'JS' | grep -q '^ok$' && ok "Englisch: Pegelregler, Kartenhinweis, Sendesperre, Hintergrund" || bad "englische Texte 1.8.230"
+const fs = require('fs'), { JSDOM } = require('jsdom');
+const d = new JSDOM('<body></body>', { runScripts: 'outside-only', url: 'http://x/' });
+d.window.localStorage.setItem('lang', 'en'); d.window.fetch = () => Promise.reject(new Error('aus'));
+d.window.eval(fs.readFileSync(process.argv[2] + '/web/i18n.js', 'utf8'));
+const t = d.window.I18N.t, bad = [];
+const html = fs.readFileSync(process.argv[2] + '/web/index.html', 'utf8');
+const hint = html.match(/<p class="hint">(Sendepegel: beim Probesenden[\s\S]*?)<\/p>/)[1];
+const card = html.match(/<p class="hint">(Hintergrund ist das eigene Bild der gewählten Karte[\s\S]*?)<\/p>/)[1];
+const want = { [card]: null, 'Senden noch nicht erlaubt – unter Einrichten „Funkgerät eingerichtet – Senden erlauben“ anhaken': null, 'Eigenen Hintergrund wählen': 'Choose own background', '✕ wieder das CQ-Bild': null, [hint]: null, 'Sendepegel': 'Transmit level', 'Empfangspegel (Soundkarte)': 'Receive level (sound card)', 'Sendepegel: -50 bis 0 dB': null, 'Empfangspegel: 0–100 %': null, 'Sendepegel (dB)': null };
 for (const [k, v] of Object.entries(want)) { const r = t(k); if (r === k || (v && r !== v) || /[äöüß]/.test(r)) bad.push(k.slice(0, 60) + ' → ' + r.slice(0, 80)); }
 if (bad.length) { console.log(bad.join('\n')); process.exit(1); }
 console.log('ok');

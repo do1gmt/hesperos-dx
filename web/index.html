@@ -770,12 +770,15 @@ window.addEventListener('load', function () { setTimeout(function () { try { ses
             </div>
             <div class="muted" id="trxCFsk" aria-live="polite"></div>
             <label class="check check-long"><input type="checkbox" id="trxCOk"> <span>Rufzeichen stimmt (selbst geprüft)</span></label>
+            <div class="trx-bg"><img id="trxBgImg" alt="" hidden><span class="muted" id="trxBgTxt"></span>
+              <label class="btn btn-small">Eigenen Hintergrund wählen<input type="file" id="trxBgFile" accept="image/png,image/jpeg" hidden></label>
+              <button type="button" class="btn btn-small" id="trxBgDel" hidden>✕ wieder das CQ-Bild</button></div>
             <div class="trx-their" id="trxCTheirBox" hidden><img id="trxCTheir" alt=""><span class="muted" id="trxCTheirName"></span> <button type="button" class="btn btn-small" id="trxCTheirX" title="ohne Bild der Gegenstation">✕</button></div>
             <div class="row"><button type="button" class="btn" id="trxCBuild">Karte bauen</button>
               <button type="button" class="btn btn-primary" id="trxCSend" disabled>▶ Karte senden</button></div>
           </div>
         </div>
-        <p class="hint">Dein Bild aus „Bild (PNG/JPEG)“ ist der Hintergrund, unten stehen Rufzeichen, RSV, Name/QTH/Locator (unter Einrichten), Datum/Zeit UTC und die Frequenz, oben rechts klein das Bild der Gegenstation. Unter „Bilder aus Live“ füllt „↩ Antworten“ alles aus: Rufzeichen aus der FSK-ID, Bild und Betriebsart der Gegenstation. Das Rufzeichen bestätigst immer du.</p>
+        <p class="hint">Hintergrund ist das eigene Bild der gewählten Karte (Antwort oder 73), sonst dein Bild aus „Bild (PNG/JPEG)“; unten stehen Rufzeichen, RSV, Name/QTH/Locator (unter Einrichten), Datum/Zeit UTC und die Frequenz, oben rechts klein das Bild der Gegenstation. Unter „Bilder aus Live“ füllt „↩ Antworten“ alles aus: Rufzeichen aus der FSK-ID, Bild und Betriebsart der Gegenstation. Das Rufzeichen bestätigst immer du.</p>
       </details>
       <details class="trx-setup" id="trxSetup"><summary>Einrichten</summary>
         <label class="check check-long"><input type="checkbox" id="trxOn"> <span>Funkgerät eingerichtet – Senden erlauben (nur mit Dashboard-Passwort, nur aus dem Heimnetz)</span></label>
@@ -788,6 +791,12 @@ window.addEventListener('load', function () { setTimeout(function () { try { ses
           <label class="field"><span>Betriebsart beim Senden</span><select id="trxTxMode"><option value="keep">wie am Funkgerät eingestellt</option><option value="ssb">LSB unter 10 MHz, sonst USB</option><option value="data">DATA (PKT-LSB/USB)</option></select></label>
         </div>
         <div class="check-list" id="trxBands"></div>
+        <div class="trx-level">
+          <label class="field"><span>Sendepegel <b id="trxTxDbV" class="no-i18n"></b></span><input type="range" id="trxTxDb" min="-50" max="0" step="1" aria-label="Sendepegel (dB)"></label>
+          <label class="field" id="trxRxBox" hidden><span>Empfangspegel (Soundkarte) <b id="trxRxPctV" class="no-i18n"></b></span><input type="range" id="trxRxPct" min="0" max="100" step="1" aria-label="Empfangspegel (%)"></label>
+        </div>
+        <div class="muted" id="trxPeak" aria-live="polite"></div>
+        <p class="hint">Sendepegel: beim Probesenden in die Dummy Load so einstellen, dass sich die ALC-Anzeige am Funkgerät kaum bewegt – zu laut macht das Signal breit. Empfangspegel: so, dass der Eingang bei lauten Signalen unter −6 dBFS bleibt (die Anzeige läuft, solange Live über das Funkgerät hört); die automatische Verstärkung der Soundkarte schaltet Hesperos dabei aus.</p>
         <label class="check check-long"><input type="checkbox" id="trxRx"> <span>Live unter 56 MHz über das Funkgerät hören (Soundkarte des Funkgeräts als Eingang, Abstimmen per CAT)</span></label>
         <div class="mesh-set-row">
           <label class="field"><span>Name (für die Karten)</span><input type="text" id="trxName" maxlength="24" autocomplete="off"></label>

@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.8.230 – 2026-12-17
+
+- **Transmit and receive level for the radio:** sliders under *Set up* – transmit level in dB (applied to the audio,
+  default −30 dB), receive level via the sound card's capture control (automatic gain switched off), input peak in dBFS
+  while Live listens through the radio. No `alsamixer` needed.
+- Frequency pool sorted by frequency; frequencies outside the transmit bands marked *listen only*.
+- MeshCore region search shows at once that it is running; the region query no longer waits behind a repeater query.
+- Own background picture for the reply card and the 73 card (otherwise the CQ image).
+- **Fix:** an error message marked the field changed last (e.g. *Transmit in*) instead of the field it was about – now
+  the field named in the message is marked and its section opened. The transmit lock now names the tick to set;
+  password hints point to Settings → Access & view.
+- **Fix:** Martin 2 and Scottie 2 pictures (160 pixels per line) were saved narrow and tall – now stored as 320×256;
+  the overview no longer stretches decoded pictures.
+- Self-test 282.
+
 ## 1.8.229 – 2026-12-17
 
 - **Receivers occupied one by one:** Live through the radio no longer holds the stick or the PMSDR – scans, *Scan now*

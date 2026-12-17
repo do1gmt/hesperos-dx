@@ -539,8 +539,13 @@ def decode_all(audio, rate, min_lines=0.3, auto_offset=False, headless=False):
 
 
 def save_png(img, path):
+    """Als PNG speichern. Martin 2 und Scottie 2 senden nur 160 Bildpunkte je Zeile bei 256 Zeilen – auf 320 Breite
+    gebracht, damit das Bild nicht schmal und hoch dasteht (1.8.230)."""
     from PIL import Image
-    Image.fromarray(img).save(str(path))
+    im = Image.fromarray(img)
+    if im.width <= 160 and im.height >= 200:
+        im = im.resize((im.width * 2, im.height), Image.BICUBIC)
+    im.save(str(path))
 
 
 def preview_main(wav, png):
