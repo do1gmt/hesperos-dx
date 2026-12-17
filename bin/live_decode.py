@@ -537,6 +537,11 @@ class LiveDecoders:
                 want = None
             if want != self.active:
                 self._switch(want)
+            elif self.active == "sstv" and abs(b_hz - getattr(self, "_sstv_f", b_hz)) > 3000:
+                # 1.8.228: weit umgestimmt (Frequenzpool, Favorit) – ein angefangenes Bild nicht mit dem Ton der neuen
+                # Frequenz weiterschreiben; Feinabstimmen um wenige Hertz während eines Bildes bleibt erlaubt
+                self._blk, self._blk_n, self._sstv, self._sstv_img, self._fsk_tail = [], 0, None, None, None
+            self._sstv_f = b_hz
             if not self.active:
                 continue
             x = np.frombuffer(pcm, dtype="<i2").astype(np.float32) / 32768.0

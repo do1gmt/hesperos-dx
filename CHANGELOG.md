@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.8.228 – 2026-12-17
+
+- **SSTV frequency pool:** *🎯 SSTV frequency pool* in the Live card – a list of frequencies with mode and an optional
+  UTC time window, prefilled with common SSTV frequencies. *▶ Start pool* listens to them in turn, recognises SSTV by
+  its line rhythm (also in the middle of a picture; voice, CW, FT8, RTTY do not count), stays where SSTV is on until no
+  picture has come for the waiting time (default 5 min) and then searches on. Frequencies of running SSTV events come
+  first; frequencies with pictures at this hour come up more often (learned). Every picture as a push with the image.
+  Runs as a continuous watch (passes pause it, carries on after a restart); tuning by hand ends it.
+- Live decoder: a picture is no longer continued with the audio of a frequency several kHz away after retuning.
+- **Fix (1.8.227):** *Listen to Live through the radio* never took effect when Live was started from the dashboard –
+  the setting was read from the wrong place.
+- Self-test 280.
+
 ## 1.8.227 – 2026-12-16
 
 - **Live through the radio:** tick *Listen to Live below 56 MHz through the radio* under *📻 Send SSTV (radio) → Set up*

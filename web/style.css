@@ -56,6 +56,14 @@ a { color: var(--accent); }
 .trx-prog { height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; }
 .trx-prog i { display: block; height: 100%; width: 0; background: var(--red); transition: width .5s linear; }
 .trx-box.sending > summary { color: var(--red); font-weight: 700; }
+.pool-row { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .5rem; padding: .3rem 0; border-bottom: 1px solid var(--line); }
+.pool-row .pool-f { width: 6.5rem; }
+.pool-row select { width: auto; flex: 0 0 auto; }
+.pool-row input[type="time"] { width: 5.6rem; min-width: 0; padding-left: .3rem; padding-right: .2rem; }
+.pool-win { display: inline-flex; align-items: center; gap: .2rem; flex-wrap: nowrap; }
+.pool-hits { background: var(--accent); color: var(--accent-ink); }
+.pool-status { margin: .3rem 0; font-weight: 600; }
+.pool-box.pool-on > summary { color: var(--accent); font-weight: 700; }
 .trx-card { margin: .4rem 0; }
 .trx-card > summary, .trx-setup > summary { cursor: pointer; }
 .trx-their { display: flex; align-items: center; gap: .5rem; margin: .3rem 0; }

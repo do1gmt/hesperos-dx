@@ -13450,7 +13450,7 @@ ls.stop(); assert not ls.running and proc.poll() is not None
 ls2 = L.LiveSession({}, "trx", 14_230_000, "usb"); ls2.trx_cfg = dict(c, audio="")
 ls2.running = True; ls2._trx_listen(); assert "nicht eingerichtet" in ls2.status_text
 # Dauerwache: fehlt das Funkgerät (ausgeschaltet), gar nicht erst versuchen
-W.load_settings = lambda: {"trx": dict(c, enabled=False)}
+_st = W.read_json(W.SETTINGS, {}); _st["trx"] = dict(c, enabled=False); W.write_json(W.SETTINGS, _st)
 assert W._watch_stick_missing({"device": "trx", "freq_hz": 14_230_000}) is True
 # Karte bauen: Zeilen, Bild der Gegenstation oben rechts, Größe 640×496
 d0 = {"call": "DL0ABC", "mycall": "DO1GMT", "rsv": "595", "name": "Tom", "qth": "Testort", "locator": "AB12cd", "utc": "16.12.2026 12:00", "freq_mhz": "14.230"}
@@ -13467,7 +13467,7 @@ print("ok-py")
 # Webserver: Karte bauen nur mit bestätigtem Rufzeichen, Vorschau, Senden der Karte, „↩ Antworten“ nur mit Funkgerät
 import shutil
 st = W.read_json(W.SETTINGS, {}); st.update(my_call="DO1GMT", trx=c); W.write_json(W.SETTINGS, st)
-W.load_settings = lambda: W.read_json(W.SETTINGS, {})
+assert "trx" not in W.load_settings() and W.live_device_for(14_230_000, W.load_settings()) == "trx"   # 1.8.228
 T.status = lambda c: {"freq_hz": 14_230_000, "mode": "USB", "power_w": 30, "ptt": False, "band": "20m"}
 srv = W._Server(("127.0.0.1", 0), W.Handler); threading.Thread(target=srv.serve_forever, daemon=True).start()
 op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -13605,6 +13605,344 @@ const want = {
   'Robot 36 – 100 % der Zeilen · FSK-ID DL0ABC': 'Robot 36 – 100 % of the lines · FSK-ID DL0ABC',
   'Funkgerät: Antwort-/73-Karte gebaut': 'Radio: reply/73 card built', 'SSTV: Rufzeichen aus der FSK-ID gelesen': 'SSTV: callsign read from the FSK-ID',
   'Über das Funkgerät nur 30 kHz bis 56 MHz': null, 'Locator: 4 oder 6 Stellen wie AB12 oder AB12cd': null, 'Erst eine Karte bauen': 'Build a card first',
+};
+for (const [k, v] of Object.entries(want)) { const r = t(k); if (r === k || (v && r !== v) || /[äöüß]/.test(r)) bad.push(k.slice(0, 60) + ' → ' + r.slice(0, 80)); }
+if (bad.length) { console.log(bad.join('\n')); process.exit(1); }
+console.log('ok');
+JS
+fi
+
+echo "== 280 SSTV-Frequenzpool: absuchen, SSTV am Zeilentakt erkennen, lauern, jedes Bild melden, weitersuchen (1.8.228)"
+(cd bin && timeout 120 python3 - <<'PY') && ok "SSTV-Erkennung mitten im Bild (Martin, Scottie, Robot, PD, Scottie DX; ±90 Hz verstimmt, verrauscht), keine Fehlalarme bei Rauschen, Träger, RTTY, CW, FT8, Sprache" || bad "SSTV-Erkennung"
+# Erkennung: SSTV mitten im Bild (verschiedene Modi, verstimmt, verrauscht), keine Fehlalarme
+import sys
+from pathlib import Path
+import numpy as np
+import sstvdetect as SDT, trx as _T
+sys.path.insert(0, str(Path(_T.__file__).parent / "vendor"))
+import pysstv.color as PC
+from PIL import Image
+from scipy.signal import hilbert, lfilter
+R = 24000
+rng = np.random.default_rng(3)
+def short(cls, lines):
+    return type("S" + cls.__name__, (cls,), {"HEIGHT": lines})
+hits = 0
+for cls, lines in ((PC.MartinM1, 26), (PC.ScottieS1, 26), (PC.Robot36, 70), (PC.PD120, 22), (PC.ScottieDX, 12)):
+    k = short(cls, lines)
+    s = k(Image.fromarray((rng.random((lines, cls.WIDTH, 3)) * 255).astype(np.uint8)), R, 16)
+    x = np.array(list(s.gen_samples()), dtype=np.float32) / 32768.0
+    x = x[int(0.3 * R):][: 8 * R]                                 # mitten hinein, ohne Bildanfang
+    t = np.arange(len(x)) / R
+    for df in (0, 90, -90):
+        a = np.real(hilbert(x) * np.exp(2j * np.pi * df * t)).astype(np.float32) * 0.3 + rng.normal(0, 0.2, len(x)).astype(np.float32)
+        r = SDT.analyze(a, R)
+        assert r["sstv"], (cls.__name__, df, r)
+        hits += 1
+assert hits == 15
+t = np.arange(8 * R) / R
+bits = rng.integers(0, 2, 400); bb = np.repeat(bits, int(R / 45.45) + 1)[: 8 * R]
+neg = {"Rauschen": rng.normal(0, 0.3, 8 * R), "Träger 1200 Hz": np.sin(2 * np.pi * 1200 * t) * 0.5,
+       "RTTY": np.sin(np.cumsum(np.where(bb, 2125.0, 2295.0)) / R * 2 * np.pi) * 0.5,
+       "RTTY tief": np.sin(np.cumsum(np.where(bb, 1170.0, 1340.0)) / R * 2 * np.pi) * 0.5}
+dots = np.zeros(8 * R); pos = 0; u = int(0.06 * R)
+for ch in "-.-. --.-  -.-. --.-  -.. .  " * 3:
+    if pos >= len(dots) - 4 * u:
+        break
+    if ch == ".": dots[pos:pos + u] = 1; pos += 2 * u
+    elif ch == "-": dots[pos:pos + 3 * u] = 1; pos += 4 * u
+    else: pos += 2 * u
+neg["CW 1200 Hz"] = dots * np.sin(2 * np.pi * 1200 * t) * 0.5 + rng.normal(0, 0.05, 8 * R)
+ft = np.zeros(8 * R)
+for base in (1180, 1250, 1300, 1500, 1800, 2100):
+    fr = np.repeat(base + rng.integers(0, 8, 50) * 6.25, int(0.16 * R))[: 8 * R]
+    ft += np.sin(np.cumsum(np.pad(fr, (0, 8 * R - len(fr)), constant_values=base)) / R * 2 * np.pi) * 0.15
+neg["FT8"] = ft + rng.normal(0, 0.05, 8 * R)
+v = np.zeros(8 * R); pos = 0
+while pos < 8 * R:
+    L = int(rng.uniform(0.12, 0.3) * R); f0 = rng.uniform(110, 180)
+    seg = (np.sin(2 * np.pi * f0 * np.arange(L) / R) > 0.95).astype(float)
+    for F, bw in ((rng.uniform(300, 800), 80), (rng.uniform(900, 2200), 120), (rng.uniform(2300, 3000), 150)):
+        r_ = np.exp(-np.pi * bw / R); th = 2 * np.pi * F / R
+        seg = lfilter([1 - r_], [1, -2 * r_ * np.cos(th), r_ * r_], seg)
+    v[pos:pos + L] = seg[: len(v[pos:pos + L])]; pos += L + int(rng.uniform(0.03, 0.25) * R)
+neg["Sprache"] = v / (np.abs(v).max() + 1e-9) * 0.5 + rng.normal(0, 0.02, 8 * R)
+for k, a in neg.items():
+    r = SDT.analyze(a.astype(np.float32), R); assert not r["sstv"], (k, r)
+fa = sum(SDT.analyze((rng.normal(0, rng.uniform(0.05, 0.5), 8 * R) + neg["Sprache"] * rng.uniform(0, 1)).astype(np.float32), R)["sstv"] for _ in range(30))
+assert fa == 0, fa
+assert SDT.analyze(np.zeros(1000, np.float32), R) is None
+print("ok-det")
+PY
+(cd bin && timeout 60 python3 - <<'PY') && ok "Pool-Einstellung (MHz/kHz, Betriebsart, Zeitfenster UTC über Mitternacht), Termin-Frequenzen zuerst, Reihenfolge mit gelernten Stunden, Lernen nur beim Bild" || bad "Frequenzpool Einstellung/Reihenfolge"
+import json, os, sys, threading, time
+from pathlib import Path
+import numpy as np
+import sstvpool as SP, sstvdetect as SDT
+# Einstellung: Frequenzen in MHz/kHz/Hz, Betriebsart, Zeitfenster (beide oder keins), Auswahl fest
+c = SP.validate({"entries": [{"f": "14,230"}, {"f": 14233}, {"f": 3730000, "from": "16:00", "to": "08:00"},
+                             {"f": "145.500", "on": False}, {"f": "14.230"}], "park_min": 2, "dwell_s": 6}, {})
+assert [e["f"] for e in c["entries"]] == [14_230_000, 14_233_000, 3_730_000, 145_500_000]          # doppelt raus
+assert [e["mode"] for e in c["entries"]] == ["usb", "usb", "lsb", "nfm"] and c["entries"][3]["on"] is False
+assert c["park_min"] == 2 and c["dwell_s"] == 6 and c["events"] and c["push"]
+for bad in ({"entries": [{"f": "abc"}]}, {"entries": [{"f": 500}]}, {"entries": [{"f": 14230, "from": "16:00"}]},
+            {"entries": [{"f": 14230, "from": "25:00", "to": "01:00"}]}, {"entries": [{"f": 14230, "mode": "cw"}]},
+            {"park_min": 7}, {"dwell_s": 1}, {"entries": [{"f": 1e6 + i * 1e4} for i in range(41)]}, {"entries": "x"}):
+    try:
+        SP.validate(bad, c); raise SystemExit(f"angenommen: {bad}")
+    except (ValueError, TypeError):
+        pass
+d = SP.cfg({}); assert d["park_min"] == 5 and d["dwell_s"] == 8 and len(d["entries"]) == 6 and d["entries"][0]["f"] == 14_230_000
+# Zeitfenster über Mitternacht (UTC)
+import calendar
+T = lambda hm: calendar.timegm((2026, 12, 17, int(hm[:2]), int(hm[3:]), 0))
+e80 = c["entries"][2]
+assert SP.in_window(e80, T("23:00")) and SP.in_window(e80, T("07:59")) and not SP.in_window(e80, T("08:00")) and not SP.in_window(e80, T("12:00"))
+assert SP.in_window({"from": "08:00", "to": "16:00"}, T("12:00")) and not SP.in_window({"from": "08:00", "to": "16:00"}, T("16:00"))
+assert SP.in_window(c["entries"][0], T("12:00"))
+# Termine: nur laufende Bodenstationen mit Frequenzen, vorne; Satelliten über die Überflüge
+evs = [{"state": "running", "kind": "ground", "title": "Marathon", "freqs": ["14.230", "7.171"]},
+       {"state": "upcoming", "kind": "ground", "title": "später", "freqs": ["21.340"]},
+       {"state": "running", "kind": "sat", "sat": "ISS", "freqs": ["145.800"]}]
+cands = SP.candidates(c, T("12:00"), {}, evs)
+assert [x["f"] for x in cands] == [14_230_000, 7_171_000, 14_233_000], cands
+assert cands[0]["event"] == "Marathon" and cands[1]["mode"] == "lsb" and cands[2]["event"] is None
+assert [x["f"] for x in SP.candidates(dict(c, events=False), T("23:00"), {}, evs)] == [14_230_000, 14_233_000, 3_730_000]
+# Reihenfolge: am längsten nicht dran, Termin dreifach, gelernte Stunde zählt; die aktuelle wird übersprungen
+now = T("12:00")
+vis = {14_230_000: now - 30, 7_171_000: now - 30, 14_233_000: now - 60}
+assert SP.pick(cands, vis, now, stats={})["f"] == 14_230_000                    # Termin: 30 s × 3 > 60 s
+assert SP.pick(cands, vis, now, stats={}, skip=14_230_000)["f"] == 7_171_000
+plain = SP.candidates(dict(c, events=False), now, {}, [])
+vis = {14_230_000: now - 60, 14_233_000: now - 40}
+assert SP.pick(plain, vis, now, stats={})["f"] == 14_230_000
+st = {"14233000": [0] * 12 + [3] + [0] * 11}
+assert SP.pick(plain, vis, now, stats=st)["f"] == 14_233_000                    # um 12 UTC dort schon Bilder
+assert SP.pick([], {}, now) is None
+# gelernt: je Frequenz und Stunde, nur beim Bild geschrieben
+SP.STATS.unlink(missing_ok=True)
+assert SP.stats_add(14_233_000, T("12:30"))[12] == 1 and SP.stats_add(14_233_000, T("12:40"))[12] == 2
+assert SP.stats_load()["14233000"][12] == 2
+SP.STATS.unlink(missing_ok=True)
+print("ok-unit")
+# Hinweise auf Englisch, gelernte Stunden in der Sicherung
+import notices as NT, backup as BK
+assert NT.english("Frequenzpool: lauscht auf 14.233 MHz") == "Frequency pool: listening on 14.233 MHz"
+assert NT.english("Frequenzpool: sucht SSTV") == "Frequency pool: searching for SSTV"
+assert "sstv_pool_stats.json" in BK.DATA_SMALL
+print("ok-extra")
+PY
+(cd bin && timeout 240 python3 - <<'PY') && ok "Pool über das Funkgerät mit gespielter Soundkarte: sucht reihum, findet SSTV, lauert, gespeichert; Bild fertig → gezählt, gelernt, Push mit Bild (einmal, Bruchstück nicht); Lauerzeit um → weiter; Pause; von Hand umgestimmt → Pool aus, Wache bleibt; Stopp; Live von außen beendet" || bad "Frequenzpool Ablauf"
+import json, os, sys, threading, time
+from pathlib import Path
+import numpy as np
+import trx as T, webapp as W, live as L, liveimages as LI, sstvpool as SP
+from PIL import Image
+sys.path.insert(0, str(Path(T.__file__).parent / "vendor"))
+import pysstv.color as PC
+# gespielte Soundkarte des Funkgeräts: SSTV (Robot 36) nur auf 14,233 MHz, sonst Rauschen
+raw = Path("/tmp/hsp_pool_sstv.raw")
+rng = np.random.default_rng(5)
+s = PC.Robot36(Image.fromarray((rng.random((240, 320, 3)) * 255).astype(np.uint8)), 48000, 16)
+x = (np.array(list(s.gen_samples()), dtype=np.float32) * 0.4).astype("<i2")
+raw.write_bytes(x.tobytes())
+fake = Path("/tmp/hsp_fakebin"); fake.mkdir(exist_ok=True)
+(fake / "arecord").write_text("""#!/usr/bin/env python3
+import sys, time, random, struct
+sstv = open('/tmp/hsp_pool_sstv.raw', 'rb').read(); pos = 0
+while True:
+    try:
+        f = int(open('/tmp/hsp_rigf').read() or 0)
+    except Exception:
+        f = 0
+    if f == 14233000:
+        b = sstv[pos:pos + 9600]
+        pos = (pos + 9600) % (len(sstv) - 9600)
+    else:
+        b = struct.pack('<4800h', *[int(random.gauss(0, 2500)) for _ in range(4800)])
+    try:
+        sys.stdout.buffer.write(b); sys.stdout.buffer.flush()
+    except BrokenPipeError:
+        break
+    time.sleep(0.1)
+""")
+(fake / "arecord").chmod(0o755)
+os.environ["PATH"] = f"{fake}:{os.environ['PATH']}"
+Path("/tmp/hsp_rigf").write_text("0")
+T.tune = lambda c, f, m: Path("/tmp/hsp_rigf").write_text(str(int(f)))
+c = T.validate({"enabled": True, "model": 1, "bands": ["20m"], "audio": "plughw:CARD=Device,DEV=0", "rx": True}, {})
+st = W.read_json(W.SETTINGS, {}); st.update(trx=c, my_call="DO1GMT")
+st["sstv_pool"] = SP.validate({"entries": [{"f": 14230}, {"f": 14233}, {"f": 21340}], "park_min": 2, "dwell_s": 6, "events": False}, {})
+W.write_json(W.SETTINGS, st)
+W.DEV.detect_hardware = lambda: {"rtlsdr": {"present": False}, "pmsdr": {"present": False}}
+W.scan_running = lambda: False
+pushed = []
+W._pool_push = lambda path, text: pushed.append((str(path), text))
+logs = []
+orig_log = W.APPLOG.log
+W.APPLOG.log = lambda lv, comp, ev, **k: (logs.append((ev, k)), orig_log(lv, comp, ev, **k))
+SP.STATS.unlink(missing_ok=True)
+# ohne passende Frequenz: klarer Grund
+pool_ok = st["sstv_pool"]
+st2 = W.read_json(W.SETTINGS, {}); st2["sstv_pool"] = dict(pool_ok, entries=[dict(e, on=False) for e in pool_ok["entries"]]); W.write_json(W.SETTINGS, st2)
+try:
+    W.pool_start(); raise SystemExit("ohne Frequenz gestartet")
+except ValueError as e:
+    assert "keine Frequenz" in str(e)
+st2 = W.read_json(W.SETTINGS, {}); st2["sstv_pool"] = pool_ok; W.write_json(W.SETTINGS, st2)
+info = W.pool_start()
+assert info["active"] and info["state"] == "search" and W._live.device == "trx" and W._live.dec.kind == "sstv"
+w = W._watch_cfg(); assert w and w["pool"] and w["kind"] == "sstv"
+assert ("pool_on", ) == tuple(e for e, k in logs[-1:]) or any(e == "pool_on" for e, k in logs)
+# suchen bis zur SSTV-Frequenz, dort lauern
+t0 = time.time()
+while time.time() - t0 < 60 and W._pool.get("state") != "park":
+    W.pool_tick(); time.sleep(0.5)
+P = W._pool
+assert P["state"] == "park" and P["f"] == 14_233_000, (P.get("state"), P.get("f"))
+assert any(e == "pool_park" and k["freq_hz"] == 14_233_000 and 140 <= k["line_ms"] <= 160 for e, k in logs), [l for l in logs if l[0].startswith("pool")]
+seen = [f for f in P["visited"]]
+assert 14_233_000 in seen and len(seen) >= 2
+assert W.read_json(W.LIVE_STATE, {})["watch"]["freq_hz"] == 14_233_000                 # beim Lauern gespeichert
+info = W.pool_info(); assert info["state"] == "park" and info["f"] == 14_233_000 and info["park_left_s"] > 100
+# Lauern: SSTV läuft weiter → bleibt
+P["last_act"] = time.time() - 30; P["t_check"] = 0
+for _ in range(16):
+    W.pool_tick(); time.sleep(0.5)
+assert P["state"] == "park" and time.time() - P["last_act"] < 10
+# Bild fertig: gezählt, gelernt, Push mit Bild (einmal); unter einem Drittel der Zeilen nicht
+W._live.dec.set_kind("off"); time.sleep(0.6)
+LI.REPORTS.mkdir(parents=True, exist_ok=True)
+nm = "live_sstv_20261217_120000.png"; Image.new("RGB", (32, 32)).save(LI.REPORTS / nm)
+LI.write_meta(LI.REPORTS / nm, kind="sstv", freq_hz=14_233_000, image_mode="Robot 36", complete=0.95, fsk_call="DL0ABC")
+W._live.dec._sstv_img = (1, nm, 1, time.time())
+W.pool_tick()
+os.utime(LI.REPORTS / nm, (time.time() - 60, time.time() - 60))
+W.pool_tick(); W.pool_tick()
+time.sleep(0.2)
+assert len(pushed) == 1 and pushed[0][0].endswith(nm) and "Robot 36 · 14.233 MHz · 95 %" in pushed[0][1] and "FSK-ID DL0ABC" in pushed[0][1], pushed
+assert P["images"] == 1 and SP.stats_load()["14233000"][time.gmtime().tm_hour] == 1
+nm2 = "live_sstv_20261217_120500.png"; Image.new("RGB", (32, 32)).save(LI.REPORTS / nm2)
+LI.write_meta(LI.REPORTS / nm2, kind="sstv", freq_hz=14_233_000, image_mode="Robot 36", complete=0.1)
+W._live.dec._sstv_img = (2, nm2, 2, time.time()); W.pool_tick()
+W._live.dec._sstv_img = None; W.pool_tick()
+assert len(pushed) == 1 and P["images"] == 1                                            # Bruchstück: nicht gezählt
+# Lauerzeit um ohne Bild → weitersuchen (andere Frequenz)
+P["last_act"] = time.time() - 3 * 60; P["t_check"] = time.time()
+W.pool_tick()
+assert P["state"] == "search" and P["f"] != 14_233_000 and any(e == "pool_resume" for e, k in logs)
+time.sleep(0.6); assert int(Path("/tmp/hsp_rigf").read_text()) == P["f"]                       # per CAT umgestimmt
+# Pause (Überflug): wartet, danach neu einschwingen
+W._watch["paused_until"] = time.time() + 30; W._watch["why"] = "Überflug ISS"
+W.pool_tick(); assert P["paused"] == "Überflug ISS" and W.pool_info()["paused"] == "Überflug ISS"
+W._watch["paused_until"] = 0; W.pool_tick(); assert P["paused"] is None
+# von Hand umgestimmt: gleiche Frequenz (Lautstärke usw.) zählt nicht, andere beendet den Pool – Live bleibt als Wache
+W.pool_manual(P["f"], None); assert W._pool["state"] == "search"
+W.pool_manual(7_074_000, "usb")
+assert W._pool["state"] is None and W._live and W._live.running and W._watch_cfg() and "pool" not in W._watch_cfg()
+assert any(e == "pool_off" and k["why"] == "von Hand umgestimmt" for e, k in logs)
+# Knopf Stopp: Live ganz aus
+W.pool_start(); assert W._pool["state"] == "search"
+W.pool_stop(); assert W._pool["state"] is None and not (W._live and W._live.running) and not W._watch_cfg()
+# Live von außen beendet (z. B. !stop): Pool merkt es
+W.pool_start(); W.live_stop(); W.pool_tick()
+assert W._pool["state"] is None and logs[-1][0] in ("pool_off", "stop", "watch_off")
+assert any(e == "pool_off" and k["why"] == "Live beendet" for e, k in logs)
+SP.STATS.unlink(missing_ok=True)
+Path("/tmp/hsp_rigf").unlink(missing_ok=True); raw.unlink(missing_ok=True)
+print("ok")
+PY
+rm -rf /tmp/hsp_fakebin
+(cd bin && python3 -c "import json, webapp as W; json.dump({'settings': W.load_settings(), 'bandplan': {'bands': W.bandplan(), 'modes': W.MODE_LABELS}}, open('/tmp/hsp_set280.json', 'w'))")
+if command -v node >/dev/null && node -e "require('jsdom')" 2>/dev/null; then
+    timeout 90 node - "$SRC" /tmp/hsp_set280.json <<'JS' | grep -q '^ok$' && ok "jsdom: Pool-Liste mit gelernter Stunde, Haken/Zeitfenster (erst wenn beide)/Entfernen/Hinzufügen speichern, Lauerzeit, Push, Start, Suche mit Termin, Lauern mit Restzeit, Pause, Stopp" || bad "Dashboard Frequenzpool"
+const { JSDOM } = require('jsdom'); process.on('unhandledRejection', () => {});
+const fs = require('fs');
+const src = process.argv[2], all = JSON.parse(fs.readFileSync(process.argv[3], 'utf8'));
+const html = fs.readFileSync(src + '/web/index.html', 'utf8').replace(/<script[^>]*src=[^>]*><\/script>/g, '');
+const dom = new JSDOM(html, { runScripts: 'outside-only', url: 'http://localhost/', pretendToBeVisual: true });
+const w = dom.window, d = w.document, posts = [];
+const now = Date.now() / 1000;
+const cfg = { entries: [{ f: 14230000, mode: 'usb', on: true, from: '', to: '' }, { f: 14233000, mode: 'usb', on: true, from: '', to: '' }, { f: 3730000, mode: 'lsb', on: true, from: '16:00', to: '08:00' }],
+  park_min: 5, dwell_s: 8, events: true, push: true };
+let info = { config: cfg, active: false, cands: [{ f: 14230000 }, { f: 14233000 }], push_on: true, hour_hits: { '14233000': 3 }, events: [{ f: 14230000, mode: 'usb', event: 'Marathon' }] };
+const resp = o => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(o), text: () => Promise.resolve(JSON.stringify(o)), headers: { get: () => 'application/json' } });
+w.fetch = (u, o) => { const url = String(u);
+  if (o && o.method === 'POST') { const b = JSON.parse(o.body || '{}'); posts.push([url, b]);
+    if (url === '/api/live/pool/start') { info = Object.assign({}, info, { active: true, state: 'search', f: 14230000, mode: 'usb', dwell_left_s: 5, images: 0, event: 'Marathon' }); return resp(Object.assign({ ok: true, live: { active: true, freq_hz: 14230000, mode: 'usb', device: 'trx', text: 'Empfang' } }, info)); }
+    if (url === '/api/live/pool/stop') { info = Object.assign({}, info, { active: false, state: null }); return resp(Object.assign({ ok: true }, info)); }
+    return resp(Object.assign({ ok: true }, info)); }
+  if (url.startsWith('/api/live/pool')) return resp(info);
+  if (url.startsWith('/api/settings')) return resp(all.settings);
+  if (url.startsWith('/api/bandplan')) return resp(all.bandplan);
+  if (url.startsWith('/api/status')) return resp({ state: 'idle', hardware: { rtlsdr: { present: true }, pmsdr: { present: true } } });
+  return resp({}); };
+let promptVal = '21,450';
+w.confirm = () => true; w.prompt = () => promptVal; w.scrollTo = () => {}; w.Element.prototype.scrollIntoView = () => {};
+w.matchMedia = q => ({ matches: false, addEventListener() {}, addListener() {} });
+w.localStorage.setItem('lang', 'de');
+w.eval(fs.readFileSync(src + '/web/i18n.js', 'utf8'));
+w.eval(fs.readFileSync(src + '/web/app.js', 'utf8'));
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const $ = id => d.getElementById(id);
+const last = () => posts.at(-1);
+(async () => {
+  await sleep(600);
+  $('poolBox').open = true; $('poolBox').dispatchEvent(new w.Event('toggle')); await sleep(300);
+  const rows = [...d.querySelectorAll('#poolList .pool-row')];
+  if (rows.length !== 3) throw new Error('Zeilen ' + rows.length);
+  const g = (r, k) => r.querySelector(`[data-pk="${k}"]`);
+  if (g(rows[0], 'f').value !== '14,230' || g(rows[2], 'mode').value !== 'lsb' || g(rows[2], 'from').value !== '16:00') throw new Error('Werte');
+  if (!rows[1].querySelector('.pool-hits') || rows[1].querySelector('.pool-hits').textContent !== '3' || rows[0].querySelector('.pool-hits')) throw new Error('gelernte Stunde');
+  if ($('poolStatus').textContent !== 'aus · 2 Frequenzen jetzt dran' || !$('poolStop').hidden || $('poolStart').hidden) throw new Error('Zustand aus ' + $('poolStatus').textContent);
+  if (!$('poolEv').textContent.includes('SSTV-Termin läuft: Marathon – 14,230 MHz')) throw new Error('Termin ' + $('poolEv').textContent);
+  if ($('poolPark').value !== '5' || $('poolDwell').value !== '8' || !$('poolEvents').checked || !$('poolPush').checked) throw new Error('Auswahl');
+  g(rows[1], 'on').checked = false; g(rows[1], 'on').dispatchEvent(new w.Event('change', { bubbles: true })); await sleep(150);
+  let b = last();
+  if (b[0] !== '/api/live/pool' || b[1].entries.length !== 3 || b[1].entries[1].on !== false || b[1].entries[1].f !== '14,233' || b[1].entries[2].to !== '08:00') throw new Error('Haken ' + JSON.stringify(b));
+  const n0 = posts.length;
+  g(rows[0], 'from').value = '06:00'; g(rows[0], 'from').dispatchEvent(new w.Event('change', { bubbles: true })); await sleep(150);
+  if (posts.length !== n0) throw new Error('halbes Zeitfenster gespeichert');
+  g(rows[0], 'to').value = '18:00'; g(rows[0], 'to').dispatchEvent(new w.Event('change', { bubbles: true })); await sleep(150);
+  if (last()[1].entries[0].from !== '06:00' || last()[1].entries[0].to !== '18:00') throw new Error('Zeitfenster');
+  rows[2].querySelector('[data-pk-del]').click(); await sleep(150);
+  if (last()[1].entries.length !== 2 || last()[1].entries.some(e => e.f === '3,730')) throw new Error('Entfernen');
+  $('poolAdd').click(); await sleep(150);
+  if (JSON.stringify(last()[1].entries.at(-1)) !== JSON.stringify({ f: '21,450', on: true })) throw new Error('Hinzufügen ' + JSON.stringify(last()));
+  $('poolPark').value = '10'; $('poolPark').dispatchEvent(new w.Event('change')); await sleep(150);
+  if (JSON.stringify(last()) !== JSON.stringify(['/api/live/pool', { park_min: 10 }])) throw new Error('Lauerzeit');
+  $('poolPush').checked = false; $('poolPush').dispatchEvent(new w.Event('change')); await sleep(150);
+  if (JSON.stringify(last()) !== JSON.stringify(['/api/live/pool', { push: false }])) throw new Error('Push');
+  $('poolStart').click(); await sleep(300);
+  if (!posts.some(p => p[0] === '/api/live/pool/start')) throw new Error('Start');
+  if ($('poolStatus').textContent !== 'sucht · 14,230 MHz USB · noch 5 s · Termin „Marathon“' || !$('poolStart').hidden || $('poolStop').hidden || $('poolSum').textContent !== '· sucht') throw new Error('Suche ' + $('poolStatus').textContent);
+  if (!$('poolBox').classList.contains('pool-on')) throw new Error('Kopf');
+  info = Object.assign({}, info, { state: 'park', f: 14233000, park_since: now - 125, park_left_s: 250, images_here: 1, images: 1, event: null });
+  await sleep(2300);
+  if ($('poolStatus').textContent !== 'lauscht auf 14,233 MHz USB seit 2 min · 1 Bild hier · weiter nach 4:10 ohne Bild · 1 Bild insgesamt' || $('poolSum').textContent !== '· lauscht 14,233') throw new Error('Lauern ' + $('poolStatus').textContent);
+  info = Object.assign({}, info, { paused: 'Überflug ISS' }); await sleep(2200);
+  if (!$('poolStatus').textContent.startsWith('Pause: Überflug ISS')) throw new Error('Pause ' + $('poolStatus').textContent);
+  $('poolStop').click(); await sleep(300);
+  if (JSON.stringify(posts.filter(p => p[0] === '/api/live/pool/stop').at(-1)) !== JSON.stringify(['/api/live/pool/stop', { stop_live: true }]) || $('poolStop').hidden === false) throw new Error('Stopp');
+  console.log('ok'); process.exit(0);
+})().catch(e => { console.log('FEHLER ' + e.message); process.exit(1); });
+JS
+    timeout 60 node - "$SRC" <<'JS' | grep -q '^ok$' && ok "Englisch: Pool-Hinweis, Knöpfe, Fehlermeldungen, Protokoll" || bad "englische Texte Frequenzpool"
+const fs = require('fs'), { JSDOM } = require('jsdom');
+const d = new JSDOM('<body></body>', { runScripts: 'outside-only', url: 'http://x/' });
+d.window.localStorage.setItem('lang', 'en'); d.window.fetch = () => Promise.reject(new Error('aus'));
+d.window.eval(fs.readFileSync(process.argv[2] + '/web/i18n.js', 'utf8'));
+const t = d.window.I18N.t, bad = [];
+const html = fs.readFileSync(process.argv[2] + '/web/index.html', 'utf8');
+const hint = html.match(/<p class="hint">(Live hört die Frequenzen reihum ab[\s\S]*?)<\/p>/)[1];
+const want = {
+  [hint]: null, '🎯 SSTV-Frequenzpool': '🎯 SSTV frequency pool', '▶ Pool starten': '▶ Start pool', 'Lauerzeit nach dem letzten Bild': 'Waiting time after the last picture',
+  'Jedes Bild als Push mit Bild schicken (ab einem Drittel der Zeilen)': null, 'Frequenzen laufender SSTV-Termine mit absuchen (zuerst)': null,
+  'Gerade ist keine Frequenz des Pools dran (Haken, Zeitfenster)': 'No pool frequency is due right now (ticks, time windows)',
+  'Zeitfenster: beide Zeiten als HH:MM (UTC) oder beide leer': null, 'Frequenz unklar: abc': 'Frequency unclear: abc', 'Frequenz außerhalb 1–470 MHz: 500': 'Frequency outside 1–470 MHz: 500',
+  'Frequenzpool: SSTV gefunden – lauscht': 'Frequency pool: SSTV found – listening', 'Frequenzpool: kein Bild mehr – sucht weiter': null, 'Frequenzpool: Bild empfangen': null,
+  'Zeilentakt (ms)': 'Line period (ms)', 'Lauerzeit (min)': null, 'davon an': 'of them on', 'von Hand umgestimmt': 'tuned by hand',
+  'Frequenzpool: lauscht auf 14.233 MHz': 'Frequency pool: listening on 14.233 MHz',
 };
 for (const [k, v] of Object.entries(want)) { const r = t(k); if (r === k || (v && r !== v) || /[äöüß]/.test(r)) bad.push(k.slice(0, 60) + ' → ' + r.slice(0, 80)); }
 if (bad.length) { console.log(bad.join('\n')); process.exit(1); }

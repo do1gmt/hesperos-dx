@@ -2006,6 +2006,8 @@ def _bot_scan(confirmed):
 
 def _bot_live(q):
     """!live / !wache: Live als Dauerwache starten (Gerät nach Frequenz, Betriebsart sonst aus dem Bandplan, Ende)."""
+    if _pool.get("state"):                                    # Frequenzpool endet (1.8.228)
+        pool_stop(stop_live=False, why="Antwortbot")
     st = read_json(SETTINGS, {})
     name = None
     if q.get("fav"):
@@ -3414,6 +3416,8 @@ def watch_set(on, until=0.0):
 
 def _watch_notice(w):
     import notices as NT
+    if w.get("pool"):                                        # Frequenzpool: eigener Hinweis (1.8.228)
+        return _pool_notice()
     until = float(w.get("until") or 0)
     end = f" bis {__import__('timefmt').hm(until)}" if until else ""
     NT.raise_("live_watch", "info", "scan", f"Dauerwache {w['freq_hz'] / 1e6:.4f} MHz {w['mode'].upper()}{end}",
@@ -3530,6 +3534,338 @@ def _watch_start(w, log_fail=True):
             if w.get("kind"):
                 _live.dec.set_kind(w["kind"])
     return True
+
+
+# ---------------------------------------------------------------- Frequenzpool SSTV (1.8.228)
+# Eine besondere Dauerwache (watch["pool"]): reihum jede Frequenz des Pools kurz hören (sstvdetect), wo SSTV läuft
+# bleiben, bis „Lauerzeit“ Minuten kein Bild mehr kam, dann weitersuchen. Pausen (Überflug, Zeitplan) und der Neustart
+# des Webservers laufen über die Dauerwache; der Pool macht danach weiter. Von Hand umgestimmt (Dashboard, Favorit,
+# !live) endet der Pool, Live bleibt als normale Dauerwache. Jedes fertige Bild (ab einem Drittel der Zeilen) wird
+# gezählt (gelernte Stunden) und, wenn eingestellt, als Push mit Bild verschickt.
+POOL_SETTLE_S = 2.0
+POOL_MIN_LINES = 0.3
+_pool = {"state": None}
+_pool_cache = {"t": 0.0, "c": None, "st": None, "evs": None, "evs_t": 0.0}
+
+
+def _pool_cfg(now):
+    import sstvpool as SP
+    if _pool_cache["c"] is None or now - _pool_cache["t"] > 10:
+        st = read_json(SETTINGS, {})
+        _pool_cache.update(t=now, c=SP.cfg(st), st=st)
+    if _pool_cache["evs"] is None or now - _pool_cache["evs_t"] > 60:
+        try:
+            import sstv_events as SE
+            _pool_cache["evs"] = SE.events(now, _pool_cache["st"])
+        except Exception:
+            _pool_cache["evs"] = []
+        _pool_cache["evs_t"] = now
+    return _pool_cache["c"]
+
+
+def pool_info():
+    import sstvpool as SP
+    import notify as NF
+    now = time.time()
+    st = read_json(SETTINGS, {})
+    c = SP.cfg(st)
+    _pool_cache["c"] = None
+    cands = SP.candidates(c, now, st, _pool_cfg(now) and _pool_cache["evs"])
+    stats, h = SP.stats_load(), time.gmtime(now).tm_hour
+    P = _pool
+    out = {"config": c, "active": bool(P.get("state")), "cands": cands, "push_on": NF.push_on(NF.cfg()),
+           "hour_hits": {str(e["f"]): (stats.get(str(e["f"])) or [0] * 24)[h] for e in c["entries"]},
+           "events": SP.event_entries(now, st, _pool_cache["evs"])}
+    if P.get("state"):
+        out.update(state=P["state"], f=P.get("f"), mode=P.get("mode"), event=P.get("event"), since=P.get("since"),
+                   images=P.get("images", 0), paused=P.get("paused"), note=P.get("note"))
+        if P["state"] == "park":
+            out.update(park_since=P.get("park_since"), park_left_s=max(0, round(P["last_act"] + c["park_min"] * 60 - now)),
+                       images_here=P.get("images_here", 0))
+        else:
+            out["dwell_left_s"] = max(0, round(P.get("t_tuned", now) + POOL_SETTLE_S + c["dwell_s"] - now))
+    return out
+
+
+def pool_set(data):
+    import sstvpool as SP
+    st = read_json(SETTINGS, {})
+    c = SP.validate(data, st.get("sstv_pool"))
+    st["sstv_pool"] = c
+    write_json(SETTINGS, st)
+    _pool_cache["c"] = None
+    APPLOG.log("INFO", "live", "pool_set", n=len(c["entries"]), n_on=sum(1 for e in c["entries"] if e["on"]),
+               park_min=c["park_min"], dwell_s=c["dwell_s"], events=c["events"], push=c["push"])
+    return c
+
+
+def _pool_notice():
+    import notices as NT
+    P = _pool
+    if P.get("state") == "park":
+        t = f"Frequenzpool: lauscht auf {P['f'] / 1e6:.3f} MHz"
+    else:
+        t = "Frequenzpool: sucht SSTV"
+    NT.raise_("live_watch", "info", "scan", t,
+              "Live hört die Frequenzen des Pools reihum ab und bleibt, wo SSTV läuft. Scans ruhen solange; "
+              "Satellitenüberflüge unterbrechen kurz, danach geht es weiter.",
+              fix="Beenden: Live → Frequenzpool → Stopp (oder Live → Stopp).", notify=False)
+
+
+def pool_start():
+    import sstvpool as SP
+    global _live
+    now = time.time()
+    st = read_json(SETTINGS, {})
+    c = SP.cfg(st)
+    _pool_cache["c"] = None
+    cands = SP.candidates(c, now, st)
+    if not cands:
+        raise ValueError("Gerade ist keine Frequenz des Pools dran (Haken, Zeitfenster)")
+    e = SP.pick(cands, {}, now)
+    if _pool.get("state"):
+        pool_stop(stop_live=False, why="neu gestartet")
+    live_start({"freq_hz": e["f"], "mode": e["mode"], "squelch_db": 0})
+    with _live_lock:
+        _live_dec_kind[0] = "sstv"
+        if _live and _live.running:
+            _live.dec.set_kind("sstv")
+    w = dict(watch_set(True), pool=True, kind="sstv")
+    live_state()["watch"] = w
+    _live_state["dirty"] = True
+    _live_state_write()
+    _pool.clear()
+    _pool.update(state="search", f=e["f"], mode=e["mode"], event=e.get("event"), t_tuned=now, since=now, images=0,
+                 visited={e["f"]: now}, last_act=0.0, img=None, img_mt=0.0, sent=[], images_here=0)
+    _pool_notice()
+    APPLOG.log("INFO", "live", "pool_on", n=len(cands), freq_hz=e["f"], park_min=c["park_min"])
+    return pool_info()
+
+
+def pool_stop(stop_live=True, why="von Hand"):
+    """Pool beenden. stop_live: Live ganz aus (Knopf); sonst bleibt Live als normale Dauerwache."""
+    was = bool(_pool.get("state"))
+    images = _pool.get("images", 0)
+    _pool.clear()
+    _pool["state"] = None
+    w = _watch_cfg()
+    if stop_live:
+        live_stop()
+    elif w and w.get("pool"):
+        w = {k: v for k, v in w.items() if k != "pool"}
+        live_state()["watch"] = w
+        _live_state["dirty"] = True
+        _live_state_write()
+        try:
+            _watch_notice(w)
+        except Exception:
+            pass
+    if was:
+        APPLOG.log("INFO", "live", "pool_off", why=why, images=images)
+    return {"active": False}
+
+
+def pool_manual(freq_hz=None, mode=None):
+    """Von Hand umgestimmt oder neu gestartet (Dashboard, Favorit, Antwortbot): der Pool hört auf, Live bleibt.
+    Gleiche Frequenz (Lautstärke, Rauschsperre, Verstärkung) zählt nicht."""
+    if not _pool.get("state"):
+        return
+    if freq_hz is not None and abs(int(float(freq_hz)) - int(_pool.get("f") or 0)) <= 500 and mode in (None, _pool.get("mode")):
+        return
+    pool_stop(stop_live=False, why="von Hand umgestimmt")
+
+
+def _pool_tune(e, live, now):
+    """Auf den nächsten Pool-Eintrag: gleiches Gerät umstimmen, sonst Live mit dem passenden Gerät neu starten."""
+    global _live
+    try:
+        check_not_restricted(e["f"])
+    except ValueError:
+        _pool["visited"][e["f"]] = now + 3600                    # gesperrter Bereich: eine Stunde auslassen
+        return False
+    try:
+        want = live_device_for(e["f"])
+    except ValueError as ex:                                     # kein Empfänger für diese Frequenz angesteckt
+        _pool["visited"][e["f"]] = now + 600
+        _pool["note"] = str(ex)
+        return False
+    if want != live.device:
+        try:
+            live_start({"freq_hz": e["f"], "mode": e["mode"], "squelch_db": 0, "device": want})
+        except ValueError as ex:                                 # Stick belegt o. Ä.: 10 min auslassen, die Wache startet neu
+            _pool["visited"][e["f"]] = now + 600
+            _pool["note"] = str(ex)
+            return False
+        w = _watch_cfg() or {}
+        with _live_lock:
+            if _live and _live.running:
+                _live.keep_alive, _live.watch_until = True, float(w.get("until") or 0)
+                _live.dec.set_kind("sstv")
+    else:
+        with _live_lock:
+            live.tune(e["f"], e["mode"])
+    w = _watch_cfg()
+    if w is not None:                                            # nur im Speicher – geschrieben wird beim Lauern
+        w.update(freq_hz=e["f"], mode=e["mode"], device=want)
+    return True
+
+
+def _pool_next(c, now, live):
+    import sstvpool as SP
+    P = _pool
+    cands = SP.candidates(c, now, _pool_cache["st"], _pool_cache["evs"])
+    if not cands:
+        P.update(note="Gerade ist keine Frequenz des Pools dran (Zeitfenster)", t_tuned=now)
+        return
+    P["note"] = None
+    e = SP.pick(cands, P["visited"], now, skip=P.get("f"))
+    P["visited"][e["f"]] = now
+    if (e["f"], e["mode"]) != (P.get("f"), P.get("mode")):
+        if not _pool_tune(e, live, now):
+            return
+    P.update(f=e["f"], mode=e["mode"], event=e.get("event"), t_tuned=now, state="search")
+
+
+def _pool_push(path, text):
+    import notify as NF
+    c = NF.cfg()
+    if not NF.push_on(c):
+        return
+    subj = "SSTV picture (frequency pool)" if NF._is_en() else "SSTV-Bild (Frequenzpool)"
+    try:
+        NF.send_push(subj, text, c, image=str(path))
+    except Exception as e:
+        if NF._network_error(e):
+            NF._queue("push", subj, text, str(path), "default")
+        APPLOG.log("WARN", "live", "pool_push_failed", error=f"{type(e).__name__}: {e}"[:200])
+
+
+def _pool_img_done(name, c, now):
+    import liveimages as LI
+    import sstvpool as SP
+    P = _pool
+    P["sent"] = (P.get("sent") or [])[-49:] + [name]
+    md = LI._meta(LI.REPORTS / name)
+    comp = float(md.get("complete") or 0)
+    if comp < POOL_MIN_LINES:
+        return
+    P["images"] = P.get("images", 0) + 1
+    P["images_here"] = P.get("images_here", 0) + 1
+    f = int(md.get("freq_hz") or P.get("f") or 0)
+    try:
+        SP.stats_add(f, now)
+    except OSError:
+        pass
+    APPLOG.log("INFO", "live", "pool_image", image=name, freq_hz=f, mode=md.get("image_mode"), complete=round(comp, 2),
+               call=md.get("fsk_call"))
+    if c.get("push"):
+        en = False
+        try:
+            import notify as NF
+            en = NF._is_en()
+        except Exception:
+            pass
+        txt = (f"{md.get('image_mode') or 'SSTV'} · {f / 1e6:.3f} MHz · {round(comp * 100)} % "
+               + ("of the lines" if en else "der Zeilen")
+               + (f" · FSK-ID {md['fsk_call']}" if md.get("fsk_call") else ""))
+        threading.Thread(target=_pool_push, args=(LI.REPORTS / name, txt), daemon=True, name="pool-push").start()
+
+
+def _pool_images(live, c, now):
+    """Bilder des Dekoders verfolgen: ein Bild ist fertig, wenn ein neues beginnt, der Dekoder es verwirft oder 40 s
+    nichts mehr dazukam."""
+    import liveimages as LI
+    P = _pool
+    cur = getattr(live.dec, "_sstv_img", None)
+    name = cur[1] if cur else None
+    sent = P.get("sent") or []
+    old = P.get("img")
+    if old and old != name and old not in sent:
+        _pool_img_done(old, c, now)
+    if not name:
+        P["img"] = None
+        return
+    try:
+        mt = (LI.REPORTS / name).stat().st_mtime
+    except OSError:
+        return
+    if name != old:
+        P.update(img=name, img_mt=mt, last_act=now)
+    elif mt > P.get("img_mt", 0):
+        P.update(img_mt=mt, last_act=now)
+    elif now - mt > 40 and name not in sent:
+        _pool_img_done(name, c, now)
+
+
+def pool_tick(now=None):
+    import sstvdetect as SDT
+    now = now or time.time()
+    w = _watch_cfg()
+    P = _pool
+    if not (w and w.get("pool")):
+        if P.get("state"):
+            images = P.get("images", 0)
+            P.clear()
+            P["state"] = None
+            APPLOG.log("INFO", "live", "pool_off", why="Live beendet", images=images)
+        return
+    c = _pool_cfg(now)
+    if not P.get("state"):                                       # nach Neustart des Webservers: weitermachen
+        P.update(state="search", f=int(w["freq_hz"]), mode=w["mode"], event=None, t_tuned=now, since=now, images=0,
+                 visited={int(w["freq_hz"]): now}, last_act=0.0, img=None, img_mt=0.0, sent=[], images_here=0)
+    with _live_lock:
+        live = _live if (_live and _live.running) else None
+    if not live or _watch.get("paused_until", 0) > now:
+        P["paused"] = _watch.get("why") or "Live startet"
+        P["t_tuned"] = now
+        return
+    if P.get("paused"):
+        P["paused"] = None
+        P["t_tuned"] = now
+        if P["state"] == "park":
+            P["last_act"] = max(P.get("last_act", 0), now - 60)       # nach der Pause nicht sofort weiter
+    cur = int(live.active_hz or live.freq_hz)
+    if abs(cur - int(P.get("f") or 0)) > 500:                    # Live steht woanders (z. B. nach Neustart)
+        P.update(f=cur, mode=live.mode, t_tuned=now)
+    _pool_images(live, c, now)
+    if P["state"] == "search":
+        if now - P["t_tuned"] < POOL_SETTLE_S + c["dwell_s"]:
+            return
+        a = live.audio_since(P["t_tuned"] + POOL_SETTLE_S, P["f"])
+        r = SDT.analyze(a, 24000) if len(a) >= 3 * 24000 else None
+        if r and r["sstv"]:
+            P.update(state="park", park_since=now, last_act=now, images_here=0, t_check=now)
+            w["freq_hz"], w["mode"] = P["f"], P["mode"]
+            _live_state["dirty"] = True
+            _live_state_write()                                  # beim Lauern merken: nach Neustart hierher
+            _pool_notice()
+            APPLOG.log("INFO", "live", "pool_park", freq_hz=P["f"], line_ms=r["line_ms"], score=r["score"],
+                       event_title=P.get("event"))
+            return
+        _pool_next(c, now, live)
+        return
+    if now - P.get("t_check", 0) >= 6:                           # Lauern: läuft noch SSTV?
+        P["t_check"] = now
+        a = live.audio_since(now - 7, P["f"])
+        r = SDT.analyze(a, 24000) if len(a) >= 3 * 24000 else None
+        if r and r["sstv"]:
+            P["last_act"] = now
+    if now - P["last_act"] > c["park_min"] * 60:
+        APPLOG.log("INFO", "live", "pool_resume", freq_hz=P["f"], images=P.get("images_here", 0),
+                   minutes=round((now - P.get("park_since", now)) / 60))
+        P["state"] = "search"
+        _pool_notice()
+        _pool_next(c, now, live)
+
+
+def pool_loop():
+    while True:
+        time.sleep(1)
+        try:
+            pool_tick()
+        except Exception as e:
+            APPLOG.log("WARN", "live", "pool_failed", error=f"{type(e).__name__}: {e}"[:200])
+            time.sleep(30)
 
 
 STALL_FILE = BASE / "log" / "webapp_stall.txt"
@@ -3769,7 +4105,7 @@ def _watch_stick_missing(w):
         dev = w.get("device") or live_device_for(int(w["freq_hz"]))
         if dev == "trx":
             import trx as TRX
-            return not TRX.cfg(load_settings())["enabled"]
+            return not TRX.cfg(read_json(SETTINGS, {}))["enabled"]
         return not (hw.get("rtlsdr" if dev == "rtlsdr" else "pmsdr") or {}).get("present", True)
     except Exception:
         return False
@@ -4446,7 +4782,9 @@ def live_device_for(freq, settings=None):
     (der Suchlauf landete sonst bei 7 MHz auf dem Stick und sprang auf 24 MHz). Unter 24 MHz kann auch ein Stick mit
     Direktabtastung (z. B. NESDR SMArt v5) übernehmen."""
     import trx as TRX
-    t = TRX.cfg(settings or load_settings())
+    # 1.8.228: aus der Einstellungsdatei – load_settings() liefert eine Auswahl ohne „trx“, darum griff der Haken
+    # „Live über das Funkgerät“ in 1.8.227 beim Start aus dem Dashboard nie
+    t = TRX.cfg(settings if (settings and "trx" in settings) else read_json(SETTINGS, {}))
     if t["enabled"] and t.get("rx") and t.get("audio") and 30_000 <= freq < TRX.RX_MAX_HZ:
         return "trx"                                 # Haken „Live über das Funkgerät“ (1.8.227)
     hw = DEV.detect_hardware()
@@ -4533,7 +4871,7 @@ def live_start(data, log_fail=True, if_idle=False):
         sq = 0.0 if (scan and scan.get("kind") == "seek") else float(data.get("squelch_db", 0))
         if device == "trx":
             import trx as TRX
-            t = TRX.cfg(settings)
+            t = TRX.cfg(read_json(SETTINGS, {}))                  # nicht load_settings(): dort fehlt „trx“ (1.8.228)
             if not (t["enabled"] and t.get("audio")):
                 raise ValueError("Funkgerät nicht eingerichtet – Live → Senden mit dem Funkgerät")
             if not 30_000 <= freq < TRX.RX_MAX_HZ:
@@ -5495,6 +5833,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json({"helper": SU.helper_ok(), "state": SU.state(), "run": rs, "requested": SU.requested(),
                                        "reboot_pending": SU.reboot_info(), "cfg": SU.cfg(read_json(SETTINGS, {})),
                                        "log": SU.log_tail() if rs else "", "checking": SU._check_lock.locked()})
+            if path == "/api/live/pool":                         # Frequenzpool (1.8.228)
+                return self.send_json(pool_info())
             if path == "/api/live/images":
                 import liveimages as LIM
                 items = LIM.listing()
@@ -6374,7 +6714,16 @@ class Handler(BaseHTTPRequestHandler):
                 APPLOG.log("INFO", "notify", "test_mail_sent", to=raw.get("mail_to"))
                 return self.send_json({"ok": True})
             if path == "/api/live/start":
+                pool_manual(data.get("freq_hz"), data.get("mode"))    # von Hand: Frequenzpool endet (1.8.228)
                 return self.send_json({"ok": True, "live": watch_keep(live_start(data), data)})
+            if path == "/api/live/pool":                       # Frequenzpool einstellen (1.8.228)
+                pool_set(data)
+                return self.send_json(dict(pool_info(), ok=True))
+            if path == "/api/live/pool/start":
+                d = pool_start()
+                return self.send_json(dict(d, ok=True, live=_live.status() if (_live and _live.running) else None))
+            if path == "/api/live/pool/stop":
+                return self.send_json(dict(pool_stop(stop_live=bool(data.get("stop_live", True))), ok=True))
             if path == "/api/antennas":
                 import antennas as AN
                 d = AN.set_profiles(data.get("profiles"))
@@ -6429,6 +6778,8 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/live/tune":
                 if data.get("freq_hz"):
                     live_freq_check(data["freq_hz"])            # Tippfehler (z. B. kHz ins MHz-Feld) abweisen (1.8.197)
+                if data.get("freq_hz") or data.get("mode"):
+                    pool_manual(data.get("freq_hz") or _pool.get("f"), data.get("mode"))   # Frequenzpool endet (1.8.228)
                 # andere Frequenz außerhalb des Geräts (z. B. von Kurzwelle auf 70 cm): Live mit dem passenden Gerät
                 # neu starten – vorher bekam die PMSDR 437 MHz geschickt („FreqProgSi570: error in calculation“)
                 if data.get("freq_hz") and _live and _live.running:
@@ -6973,6 +7324,7 @@ def main():
             time.sleep(60)
     threading.Thread(target=watch_loop, daemon=True).start()
     threading.Thread(target=watch_loop_live, daemon=True).start()
+    threading.Thread(target=pool_loop, daemon=True, name="sstv-pool").start()   # Frequenzpool (1.8.228)
     threading.Thread(target=watchdog_loop, args=(port,), daemon=True).start()
     threading.Thread(target=stall_loop, args=(port,), daemon=True).start()
     threading.Thread(target=trim_loop, daemon=True).start()

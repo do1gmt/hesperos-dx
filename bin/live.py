@@ -8,6 +8,7 @@ kurzer rtl_sdr-Weitbandaufnahme + Kanal-Pegel.
 PMSDR:   FIFO-Abstimmung + arecord, Demodulation in Python (zustandsbehaftet,
          ohne Blockgrenzen-Knacken).
 """
+import collections
 import json
 import math
 import os
@@ -94,6 +95,7 @@ class LiveSession:
         self.restart_wanted = threading.Event()
         self.keep_alive = False                # Dauerwache: ohne Browser weiterlaufen (nur Dekoder)
         self.watch_until = 0.0                 # Dauerwache endet um (Unixzeit, 0 = ohne Ende)
+        self.recent = collections.deque(maxlen=160)   # letzte ~16 s Ton (Zeit, Block, Frequenz) – Frequenzpool (1.8.228)
         import live_decode
         self.dec = live_decode.LiveDecoders()          # FT8/FT4, APRS/Packet, POCSAG, Mitschnitt
 
@@ -118,6 +120,7 @@ class LiveSession:
                 os.utime(LIVE_LOCK)
             except Exception:
                 pass
+        self.recent.append((time.time(), pcm_bytes, int(getattr(self, "active_hz", None) or self.freq_hz)))
         try:
             self.dec.scanning = bool(self.scan)          # Suchlauf/Kanalliste: Mitschnitt bleibt eine Datei (1.8.215)
             self.dec.feed(pcm_bytes, getattr(self, "active_hz", None) or self.freq_hz, self.mode)
@@ -134,6 +137,14 @@ class LiveSession:
                     q.put_nowait(pcm_bytes)
                 except Exception:
                     pass
+
+    def audio_since(self, t0, freq_hz=None, tol_hz=500):
+        """Ton (24 kHz, float32) ab Zeitpunkt t0, nur Blöcke dieser Frequenz – für die SSTV-Erkennung des Pools."""
+        blocks = [b for t, b, f in list(self.recent)
+                  if t - len(b) / 2 / 24000 >= t0 and (freq_hz is None or abs(f - freq_hz) <= tol_hz)]
+        if not blocks:
+            return np.zeros(0, np.float32)
+        return np.frombuffer(b"".join(blocks), dtype="<i2").astype(np.float32) / 32768.0
 
     def _wf_row(self, z, rate, rf_center, span_hz, bins=256):
         """Eine Wasserfall-Zeile: Leistungsspektrum um rf_center (±span/2), 0–255 skaliert."""

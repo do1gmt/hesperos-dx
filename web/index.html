@@ -726,6 +726,22 @@ window.addEventListener('load', function () { setTimeout(function () { try { ses
     <div class="eibi-now data-now" id="liveData" hidden></div>
     <div class="eibi-now" id="liveEibi" hidden></div>
     <div class="hint" id="liveSsbHint" hidden>SSB: Sprache unter 10 MHz meist <b>LSB</b>, darüber <b>USB</b> – FT8 und andere Digitalbetriebsarten immer USB. Klingt es wie „Gequake“, ist meist das Seitenband falsch.</div>
+    <details class="fav-manage pool-box" id="poolBox"><summary>🎯 SSTV-Frequenzpool <small class="muted" id="poolSum"></small></summary>
+      <div class="pool-status" id="poolStatus" aria-live="polite"></div>
+      <div class="row"><button type="button" class="btn btn-primary" id="poolStart">▶ Pool starten</button>
+        <button type="button" class="btn" id="poolStop" hidden>■ Pool beenden</button></div>
+      <div class="pool-list" id="poolList"></div>
+      <div class="row"><button type="button" class="btn btn-small" id="poolAdd">+ Frequenz</button></div>
+      <div class="mesh-set-row">
+        <label class="field"><span>Lauerzeit nach dem letzten Bild</span><select id="poolPark"></select></label>
+        <label class="field"><span>Hörzeit je Frequenz</span><select id="poolDwell"></select></label>
+      </div>
+      <label class="check check-long"><input type="checkbox" id="poolEvents"> <span>Frequenzen laufender SSTV-Termine mit absuchen (zuerst)</span></label>
+      <label class="check check-long"><input type="checkbox" id="poolPush"> <span>Jedes Bild als Push mit Bild schicken (ab einem Drittel der Zeilen)</span></label>
+      <div class="muted" id="poolEv"></div>
+      <p class="hint">Live hört die Frequenzen reihum ab und erkennt SSTV am Zeilentakt – auch mitten im Bild, Sprache, CW, FT8 und RTTY zählen nicht. Wo SSTV läuft, bleibt Live, bis die Lauerzeit lang kein Bild mehr kam. Das Bild, in das Live hineinkommt, fehlt meist (der Dekoder braucht den Bildanfang), ab dem nächsten kommt alles. Zeitfenster in UTC, leer = immer; Frequenzen mit Bildern zu dieser Stunde kommen öfter dran, die eines laufenden SSTV-Termins dreimal so oft. Empfangen wird mit dem Gerät, das Live für die Frequenz nimmt (unter 56 MHz das Funkgerät, wenn eingerichtet). Der Pool läuft als Dauerwache: Überflüge unterbrechen kurz, nach einem Neustart geht es weiter. Von Hand umstimmen beendet den Pool, Live bleibt.</p>
+      <div class="save-note" id="poolNote" aria-live="polite"></div>
+    </details>
     <details class="fav-manage trx-box" id="trxBox"><summary>📻 SSTV senden (Funkgerät) <small class="muted" id="trxSum"></small></summary>
       <div id="trxReady" class="hint warn-text" hidden></div>
       <div class="trx-send">

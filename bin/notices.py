@@ -174,6 +174,11 @@ def is_active(nid):
 import re as _re
 
 EN_EXACT = {
+    # 1.8.228
+    "Frequenzpool: sucht SSTV": "Frequency pool: searching for SSTV",
+    "Live hört die Frequenzen des Pools reihum ab und bleibt, wo SSTV läuft. Scans ruhen solange; Satellitenüberflüge unterbrechen kurz, danach geht es weiter.":
+        "Live listens to the pool frequencies in turn and stays where SSTV is on. Scans pause meanwhile; satellite passes interrupt briefly, then it carries on.",
+    "Beenden: Live → Frequenzpool → Stopp (oder Live → Stopp).": "To end: Live → Frequency pool → Stop (or Live → Stop).",
     # 1.8.226
     "Per MeshCore-Befehl !pause. Überflüge, Live und die Dauerwache laufen weiter.":
         "By MeshCore command !pause. Passes, Live and the continuous watch go on.",
@@ -418,6 +423,7 @@ EN_RX = [
      "If this happens often: download the diagnostics (System → Services) and send them along."),
     (r"^Notfall-Seite wurde neu gestartet$", "Rescue page was restarted"),
     (r"^Scans ausgesetzt bis (.+)$", lambda m: f"Scans paused until {m.group(1)}"),
+    (r"^Frequenzpool: lauscht auf ([\d.]+) MHz$", lambda m: f"Frequency pool: listening on {m.group(1)} MHz"),
     (r"^Eingang des Sticks massiv übersteuert \((\d+) % am Anschlag, ([\d.]+) MHz\)$",
      lambda m: f"Stick input heavily overloaded ({m.group(1)} % at the limit, {m.group(2)} MHz)"),
     (r"^Dauerwache ([\d.]+) MHz (\S+)( bis (.+))?$", lambda m: f"Continuous watch {m.group(1)} MHz {m.group(2)}" + (f" until {m.group(4)}" if m.group(4) else "")),

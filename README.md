@@ -1129,6 +1129,26 @@ card* is enabled only for the card as built – change a field and it has to be 
 through the same checks as the CQ image. Name, QTH and locator are left out of diagnostic packages. Next block: the
 attended automatic QSO and reading the callsign from the picture text.
 
+**SSTV frequency pool** (since 1.8.228): *🎯 SSTV frequency pool* in the Live card keeps a list of frequencies (MHz or
+kHz, USB/LSB/FM/AM, an optional time window in UTC – across midnight works, empty = always; up to 40). Prefilled with
+common SSTV frequencies (14.230, 14.233, 21.340, 28.680, 7.165 and 3.730 only 16:00–08:00 UTC). *▶ Start pool* starts
+Live and listens to each frequency for the listening time (6–15 s, default 8) plus 2 s to settle. SSTV is recognised
+by its line rhythm (`bin/sstvdetect.py`): short sync pulses at about 1200 Hz (±100 Hz mistuning is fine) repeating at
+the line period of an SSTV mode, with the rest of the audio in the picture range – also in the middle of a picture;
+noise, carriers, CW, RTTY, FT8 and voice do not trigger it. Where SSTV is on, Live stays ("listening") until no
+picture has come for the waiting time (2–30 min, default 5), then it searches on. The picture Live arrives in is usually
+lost (the decoder needs the start of the picture); from the next one on everything is decoded, with FSK ID and *↩ Reply*.
+Order: the frequency not visited for the longest time, weighted by the pictures received there at this hour (learned
+per frequency and UTC hour in `data/sstv_pool_stats.json`, written only when a picture comes, part of the backup); the
+frequencies of a running SSTV event (ground stations with frequencies in the SSTV events) come first and three times as
+often. Every finished picture (at least a third of the lines) is counted and, if ticked, sent as a push with the image
+(Telegram/ntfy, caption with mode, frequency, completeness and FSK ID). It receives with the device Live uses for the
+frequency – below 56 MHz the radio if *Listen to Live through the radio* is ticked (CAT, the sound card keeps running),
+otherwise PMSDR or stick. The pool runs as a continuous watch: satellite passes and schedules pause it, after a restart
+of the web server it carries on. Tuning by hand (dashboard, favourite, `!live`) ends the pool and Live stays as a normal
+continuous watch; *■ End pool*, Live → Stop or `!stop` end everything. Log: `pool_on`, `pool_park`, `pool_image`,
+`pool_resume`, `pool_off`. Next block: searching in the background with a second receiver while the radio listens.
+
 **Secret commands just for you** (since 1.8.222): below the answer bot, *Just for you – secret commands* adds commands
 that only your own node can use. They work by direct message only (in a channel the sender name is just text, anyone
 could type yours), even when the answer bot above is off, are never in the help and get no answer from anyone else.
