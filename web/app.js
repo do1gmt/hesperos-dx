@@ -5095,6 +5095,7 @@
   });
   // ---------------- SSTV senden mit dem Funkgerät (1.8.226): einrichten, Bild, CAT prüfen, senden, STOPP
   let trxInfo = null, trxTimer = null;
+  let trxLvlMoved = false;                                  // Regler während des Pegeltests verstellt (1.8.232)
   const trxOpt = (sel, items, cur) => { $(sel).innerHTML = items.map(x => `<option value="${esc(String(x.id))}">${esc(x.name)}</option>`).join(''); if (cur != null) $(sel).value = String(cur); };
   function trxRender(d) {
     trxInfo = d; const c = d.config, tx = d.tx || {};
@@ -5133,10 +5134,24 @@
     const on = !!tx.active;
     $('trxBox').classList.toggle('sending', on);
     $('trxSend').hidden = on; $('trxStop').hidden = !on; $('trxProg').hidden = !on; $('trxCSend').hidden = on;
-    $('trxSum').textContent = on ? (EN ? `· TRANSMITTING ${tx.name || ''} on ${(tx.freq_hz / 1e6).toFixed(4)} MHz` : `· SENDET ${tx.name || ''} auf ${(tx.freq_hz / 1e6).toFixed(4).replace('.', DS)} MHz`)
+    // Pegeltest (1.8.232): Knopf ↔ Stoppen, Restzeit, Hinweis auf die ALC; neuer Reglerwert gilt beim nächsten Test
+    const testing = on && tx.image === 'test';
+    $('trxTest').hidden = on; $('trxTestStop').hidden = !on;
+    $('trxTestState').textContent = testing
+      ? (EN ? `Test tone running – ${Math.max(0, Math.ceil((tx.secs || 0) - (Date.now() / 1000 - tx.start)))} s left: watch the ALC on the radio now` : `Testton läuft – noch ${Math.max(0, Math.ceil((tx.secs || 0) - (Date.now() / 1000 - tx.start)))} s: jetzt auf die ALC am Funkgerät schauen`)
+        + (trxLvlMoved ? (EN ? ' · the new level applies to the next test' : ' · der neue Pegel gilt beim nächsten Test') : '')
+      : on ? (EN ? 'transmitting …' : 'sendet …')
+      : (EN ? 'Tone at the set transmit level – watch the ALC meanwhile; the slider applies to the next test.' : 'Ton im eingestellten Sendepegel – dabei auf die ALC schauen; der Regler gilt ab dem nächsten Test.');
+    $('trxTestState').classList.toggle('warn-text', testing);
+    $('trxSum').textContent = on ? (EN ? `· TRANSMITTING ${I18N.t(tx.name || '')} on ${(tx.freq_hz / 1e6).toFixed(4)} MHz` : `· SENDET ${tx.name || ''} auf ${(tx.freq_hz / 1e6).toFixed(4).replace('.', DS)} MHz`)
       : c.enabled ? (EN ? '· set up' : '· eingerichtet') : '';
     if (on) { const p = Math.min(100, (Date.now() / 1000 - tx.start) / (tx.secs || 1) * 100); $('trxBar').style.width = p.toFixed(0) + '%'; }
-    else if (tx.done && tx.end && Date.now() / 1000 - tx.end < 20 && !$('trxNote').dataset.shown) {
+    else if (tx.done && tx.end && tx.image === 'test' && Date.now() / 1000 - tx.end < 20 && !$('trxTestNote').dataset.shown) {
+      $('trxTestNote').dataset.shown = '1';
+      note($('trxTestNote'), tx.ok ? (EN ? '✓ test finished – ALC barely moving? Then it fits; otherwise move the slider and test again.' : '✓ Test zu Ende – ALC kaum bewegt? Dann passt es; sonst Regler verstellen und noch einmal testen.')
+        : (EN ? 'Ended: ' : 'Beendet: ') + I18N.t(tx.why || ''), !tx.ok);
+    }
+    else if (tx.done && tx.end && tx.image !== 'test' && Date.now() / 1000 - tx.end < 20 && !$('trxNote').dataset.shown) {
       $('trxNote').dataset.shown = '1';
       note($('trxNote'), tx.ok ? (EN ? '✓ sent' : '✓ gesendet') : (EN ? 'Ended: ' : 'Beendet: ') + I18N.t(tx.why || ''), !tx.ok);
     }
@@ -5145,7 +5160,19 @@
   }
   async function trxLoad() { try { trxRender(await api('/api/trx')); } catch (e) { } }
   $('trxBox').addEventListener('toggle', () => { if ($('trxBox').open) trxLoad(); });
-  $('trxTxDb').addEventListener('input', () => { $('trxTxDbV').textContent = `${String($('trxTxDb').value).replace('-', '−')} dB`; });
+  $('trxTxDb').addEventListener('input', () => { $('trxTxDbV').textContent = `${String($('trxTxDb').value).replace('-', '−')} dB`;
+    if (trxInfo && trxInfo.tx && trxInfo.tx.active && trxInfo.tx.image === 'test') trxLvlMoved = true; });
+  // Pegeltest (1.8.232): einmal je Seitenaufruf bestätigen, dann direkt – der Pi prüft jedes Mal alles wie beim Senden
+  let trxTestOk = false;
+  $('trxTest').addEventListener('click', async () => {
+    const c = trxInfo && trxInfo.config;
+    if (!trxTestOk && !confirm(EN ? `Level test: 10 s tone (1900 Hz) at at most ${c ? c.max_w : '?'} W on the frequency set on the radio, at the end your callsign as FSK ID. Best into the dummy load – watch the ALC on the radio meanwhile. Start?`
+      : `Pegeltest: 10 s Ton (1900 Hz) mit höchstens ${c ? c.max_w : '?'} W auf der Frequenz, die am Funkgerät eingestellt ist, am Ende dein Rufzeichen als FSK-ID. Am besten in die Dummy Load – dabei auf die ALC am Funkgerät schauen. Los?`)) return;
+    trxTestOk = true; trxLvlMoved = false; delete $('trxTestNote').dataset.shown;
+    try { await post('/api/trx/test', {}); trxLoad(); }
+    catch (err) { note($('trxTestNote'), 'Fehler: ' + I18N.t(err.message), true); }
+  });
+  $('trxTestStop').addEventListener('click', async () => { try { await post('/api/trx/stop', {}); note($('trxTestNote'), EN ? 'stopped – PTT released' : 'gestoppt – Sendetaste los'); trxLoad(); } catch (e) { } });
   $('trxRxPct').addEventListener('input', () => { $('trxRxPctV').textContent = `${$('trxRxPct').value} %`; });
   $('trxSetup').addEventListener('toggle', () => { if ($('trxSetup').open) trxLoad(); });
   $('trxSetup').addEventListener('change', async e => {

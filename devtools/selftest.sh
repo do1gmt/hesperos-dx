@@ -14808,5 +14808,207 @@ JS
 fi
 rm -f /tmp/hsp_set283.json
 
+echo "== 284 Pegeltest: 10 s Ton 1900 Hz im Sendepegel mit FSK-ID, geprüft wie eine Sendung (1.8.232)"
+(cd bin && timeout 300 python3 - "$SRC" <<'PY') && ok "Pegeltest: Ton 1900 Hz in genau dem Sendepegel, FSK-ID mit dem eigenen Leser lesbar, zwischengespeichert je Pegel, Pegel begrenzt, steuert aus wie ein Bild im selben Pegel; Heimnetz/Band/Scan/Automatik/Haken/Soundkarte geprüft, Live über das Funkgerät nur stumm, Stick pausiert, keine zweite Sendung daneben, Route und STOPP" || bad "Pegeltest"
+import json, os, sys, threading, time, wave, urllib.request, urllib.error
+from pathlib import Path
+import numpy as np
+import trx as T, webapp as W, fskid
+from PIL import Image
+def rd(p):
+    with wave.open(str(p)) as w:
+        assert w.getnchannels() == 1 and w.getsampwidth() == 2 and w.getframerate() == 48000
+        return np.frombuffer(w.readframes(w.getnframes()), dtype="<i2").astype(np.float64)
+db = lambda x: 20 * np.log10(np.sqrt(np.mean(x ** 2)) / 32768)
+T.TXDIR.mkdir(parents=True, exist_ok=True)
+# Testton: 10 s 1900 Hz im Sendepegel, danach das Rufzeichen als FSK-ID – von Hesperos' eigenem Leser lesbar
+w30 = T.render_test("DO1GMT", level_db=-30)
+x = rd(w30)
+n_fsk = (2 + 6 + 1) * 6 * 1056
+assert len(x) == 10 * 48000 + n_fsk, len(x)
+assert abs(np.abs(x).max() - 32767 * 10 ** (-30 / 20)) <= 2
+seg = x[48000:96000]; sp = np.abs(np.fft.rfft(seg))
+assert abs(np.argmax(sp) * 48000 / len(seg) - 1900) <= 2
+assert fskid.decode(x[-(n_fsk + 2 * 48000):] / 32768.0, 48000) == "DO1GMT"
+assert np.abs(x[:100]).max() < np.abs(x[1000:1100]).max()          # weich eingeblendet
+# zwischengespeichert je Pegel und Rufzeichen; nur der jüngste bleibt; Pegel begrenzt
+m0 = w30.stat().st_mtime_ns; time.sleep(0.02)
+assert T.render_test("DO1GMT", level_db=-30) == w30 and w30.stat().st_mtime_ns == m0
+w20 = T.render_test("DO1GMT", level_db=-20)
+assert w20 != w30 and not w30.exists() and len(list(T.TXDIR.glob("test_*.wav"))) == 1
+assert abs(db(rd(w20)[48000:96000]) - db(x[48000:96000]) - 10) < 0.05
+assert abs(np.abs(rd(T.render_test("DO1GMT", level_db=5))).max() - 32767) <= 1
+assert abs(np.abs(rd(T.render_test("DO1GMT", level_db=-80))).max() - 32767 * 10 ** (T.TX_DB_MIN / 20)) <= 2
+assert len(rd(T.render_test("", level_db=-30))) == 10 * 48000       # ohne Rufzeichen keine FSK-ID
+# steuert das Funkgerät genauso aus wie ein Bild im selben Pegel (gleichbleibende Hüllkurve)
+Image.new("RGB", (320, 240), (40, 120, 200)).save(T.CQ_IMG)
+img_wav, _ = T.render(T.CQ_IMG, "robot36", "DO1GMT", level_db=-30)
+assert abs(db(rd(img_wav)) - db(rd(T.render_test("DO1GMT", level_db=-30))[:10 * 48000])) < 0.3
+# Pegeltest über die Sendefunktion: dieselben Prüfungen wie beim Senden von Hand
+c = T.validate({"enabled": True, "model": 1, "bands": ["20m"], "audio": "plughw:CARD=Device,DEV=0", "tx_db": -33}, {})
+st = W.read_json(W.SETTINGS, {}); st.update(trx=c, my_call="DO1GMT"); W.write_json(W.SETTINGS, st)
+W.AUTH.enabled = lambda: True
+freq = [14_230_000]
+T.status = lambda c: {"freq_hz": freq[0], "mode": "PKTUSB", "power_w": 5, "ptt": False, "band": T.band_of(freq[0])}
+scan = [False]
+W.scan_running = lambda: scan[0]
+logs = []
+orig_log = W.APPLOG.log
+W.APPLOG.log = lambda lv, comp, ev, **kw: (logs.append((ev, kw)), orig_log(lv, comp, ev, **kw))
+def refused(ip, part):
+    try:
+        W.trx_test(ip); raise SystemExit(f"gesendet trotz: {part}")
+    except ValueError as e:
+        assert part in str(e), str(e)
+refused("9.9.9.9", "Heimnetz")
+assert logs[-1][0] == "trx_tx_refused" and logs[-1][1]["image"] == "test"
+freq[0] = 7_100_000; refused("127.0.0.1", "Band 40m ist nicht freigegeben"); freq[0] = 14_230_000
+scan[0] = True; refused("127.0.0.1", "Scan"); scan[0] = False
+W.AUTO["state"] = "listen"; refused("127.0.0.1", "Automatikbetrieb"); W.AUTO["state"] = None
+st2 = dict(st, trx=dict(c, enabled=False)); W.write_json(W.SETTINGS, st2); refused("127.0.0.1", "Senden erlauben")
+st3 = W.read_json(W.SETTINGS, {}); st3["trx"] = dict(c, model=1027, audio=""); W.write_json(W.SETTINGS, st3); refused("127.0.0.1", "Soundkarte des Funkgeräts wählen")
+st4 = W.read_json(W.SETTINGS, {}); st4["trx"] = c; W.write_json(W.SETTINGS, st4)
+# Live über das Funkgerät: nur der eigene Dekoder schweigt, danach sofort wieder an
+class FakeDec:
+    def __init__(self): self.kind = "sstv"
+    def set_kind(self, k): self.kind = k
+class FakeLive:
+    def __init__(self, dev): self.running, self.device, self.dec = True, dev, FakeDec()
+live = FakeLive("trx"); W._live = live; W._live_dec_kind[0] = "sstv"
+W.LIVE_YIELD.unlink(missing_ok=True)
+s = W.trx_test("127.0.0.1")
+assert s["active"] and s["image"] == "test" and s["mode"] == "test" and s["name"] == "Pegeltest 1900 Hz" and s["tx_db"] == -33
+assert abs(s["secs"] - (10 + n_fsk / 48000)) < 0.01
+ev, kw = logs[-1]; assert ev == "trx_tx_start" and kw["image"] == "test" and kw["tx_db"] == -33 and kw["mode"] == "test" and kw["max_w"] == c["max_w"]
+assert live.dec.kind == "off" and not W.LIVE_YIELD.exists()
+assert any(abs(np.abs(rd(p)).max() - 32767 * 10 ** (-33 / 20)) <= 2 for p in T.TXDIR.glob("test_*.wav"))
+refused("127.0.0.1", "schon eine Sendung")
+try:
+    W.trx_send({"image": "cq"}, "127.0.0.1"); raise SystemExit("zweite Sendung")
+except ValueError as e:
+    assert "schon eine Sendung" in str(e)
+t0 = time.time()
+while time.time() - t0 < 30 and (T.tx_state().get("active") or live.dec.kind == "off"):
+    W.trx_tick(time.time()); time.sleep(0.2)
+assert live.dec.kind == "sstv" and T.tx_state()["ok"] is True and T.tx_state()["image"] == "test"
+# Live auf einem Stick: der pausiert während des Tons
+W._live = FakeLive("rtlsdr")
+W.trx_test("127.0.0.1"); y = W.read_json(W.LIVE_YIELD, {}); assert y.get("why") == "tx" and y["until"] > time.time() + 10
+W.LIVE_YIELD.unlink(missing_ok=True)
+for _ in range(60):
+    if not T.tx_state().get("active"):
+        break
+    time.sleep(0.2)
+W._live = None
+# Routen: Test starten, STOPP beendet ihn
+srv = W._Server(("127.0.0.1", 0), W.Handler); threading.Thread(target=srv.serve_forever, daemon=True).start()
+op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+base = f"http://127.0.0.1:{srv.server_address[1]}"
+def post(path, body):
+    r = urllib.request.Request(base + path, data=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
+    try:
+        return json.load(op.open(r, timeout=60))
+    except urllib.error.HTTPError as e:
+        return json.load(e)
+r = post("/api/trx/test", {}); assert r["ok"] and r["tx"]["image"] == "test", r
+assert "schon eine Sendung" in post("/api/trx/test", {})["error"]
+assert json.load(op.open(base + "/api/trx", timeout=10))["tx"]["image"] == "test"
+assert post("/api/trx/stop", {})["stopped"] is True
+for _ in range(40):
+    if not T.tx_state().get("active"):
+        break
+    time.sleep(0.1)
+assert not T.tx_state().get("active") and T.tx_state()["why"] == "STOPP"
+freq[0] = 7_100_000; assert "40m" in post("/api/trx/test", {})["error"]
+srv.shutdown()
+print("ok")
+PY
+(cd bin && python3 -c "import json, webapp as W; json.dump({'settings': W.load_settings(), 'bandplan': {'bands': W.bandplan(), 'modes': W.MODE_LABELS}}, open('/tmp/hsp_set284.json', 'w'))")
+if command -v node >/dev/null && node -e "require('jsdom')" 2>/dev/null; then
+    timeout 150 node - "$SRC" /tmp/hsp_set284.json <<'JS' | grep -q '^ok$' && ok "jsdom: Testknopf unter dem Sendepegel, einmal bestätigen, Restzeit mit ALC-Hinweis, Regler im Test gilt beim nächsten, Stoppen, Ergebnis und Fehler beim Knopf, Bild von Hand meldet wie bisher" || bad "Dashboard Pegeltest"
+const { JSDOM } = require('jsdom'); process.on('unhandledRejection', () => {});
+const fs = require('fs');
+const src = process.argv[2], all = JSON.parse(fs.readFileSync(process.argv[3], 'utf8'));
+const html = fs.readFileSync(src + '/web/index.html', 'utf8').replace(/<script[^>]*src=[^>]*><\/script>/g, '');
+const dom = new JSDOM(html, { runScripts: 'outside-only', url: 'http://localhost/', pretendToBeVisual: true });
+const w = dom.window, d = w.document, posts = []; let confirms = 0;
+const resp = o => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(o), text: () => Promise.resolve(JSON.stringify(o)), headers: { get: () => 'application/json' } });
+const fail = e => Promise.resolve({ ok: false, status: 400, json: () => Promise.resolve({ ok: false, error: e }), text: () => Promise.resolve(''), headers: { get: () => 'application/json' } });
+const trx = { config: { enabled: true, model: 1027, port: '', baud: 38400, audio: 'plughw:CARD=Device,DEV=0', max_w: 5, bands: ['15m'], tx_mode: 'data', sstv_mode: 'robot36', rx: false, tx_db: -35, rx_pct: null },
+  models: [{ id: 1027, name: 'Yaesu FT-450' }], bauds: [38400], bands: ['15m'], ports: [], audio: [{ id: 'plughw:CARD=Device,DEV=0', name: 'USB Audio Device' }], sstv_modes: [{ id: 'robot36', name: 'Robot 36', secs: 38 }],
+  tx: { active: false }, image: true, card: false, call: 'DO1GMT', password: true, mixer: {}, card_bg: {}, tx_db_min: -50 };
+let testErr = null;
+w.fetch = (u, o) => { const url = String(u);
+  if (o && o.method === 'POST') { const b = JSON.parse(o.body || '{}'); posts.push([url, b]);
+    if (url === '/api/trx/test') return testErr ? fail(testErr) : resp({ ok: true, tx: { active: true, image: 'test' } });
+    if (url === '/api/trx/stop') return resp({ ok: true, stopped: true });
+    if (url === '/api/trx') { Object.assign(trx.config, b); return resp(trx); }
+    return resp({ ok: true }); }
+  if (url.startsWith('/api/trx/auto')) return resp({ active: false, config: { cq_gap: 30, watchdog: 10, confirm_s: 90, repeats: 2 }, qsos: [], adif: false });
+  if (url.startsWith('/api/trx')) return resp(trx);
+  if (url.startsWith('/api/settings')) return resp(all.settings);
+  if (url.startsWith('/api/bandplan')) return resp(all.bandplan);
+  if (url.startsWith('/api/status')) return resp({ state: 'idle', hardware: {} });
+  return resp({}); };
+w.confirm = m => { confirms++; w._lastConfirm = m; return true; }; w.scrollTo = () => {}; w.Element.prototype.scrollIntoView = () => {};
+w.matchMedia = q => ({ matches: false, addEventListener() {}, addListener() {} });
+w.localStorage.setItem('lang', 'de');
+w.eval(fs.readFileSync(src + '/web/i18n.js', 'utf8'));
+w.eval(fs.readFileSync(src + '/web/app.js', 'utf8'));
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const $ = id => d.getElementById(id);
+const reload = async () => { $('trxBox').dispatchEvent(new w.Event('toggle')); await sleep(250); };
+(async () => {
+  await sleep(600);
+  $('trxBox').open = true; $('trxSetup').open = true; await reload();
+  if ($('trxTest').hidden || !$('trxTestStop').hidden || !$('trxTestState').textContent.startsWith('Ton im eingestellten Sendepegel')) throw new Error('Ruhe ' + $('trxTestState').textContent);
+  if ($('trxTest').closest('#trxSetup') === null || $('trxTest').compareDocumentPosition($('trxTxDb')) & w.Node.DOCUMENT_POSITION_FOLLOWING) throw new Error('Platz: unter dem Sendepegel in Einrichten');
+  $('trxTest').click(); await sleep(150);
+  if (confirms !== 1 || !/Pegeltest: 10 s Ton \(1900 Hz\) mit höchstens 5 W/.test(w._lastConfirm) || JSON.stringify(posts.at(-1)) !== JSON.stringify(['/api/trx/test', {}])) throw new Error('Start');
+  trx.tx = { active: true, image: 'test', mode: 'test', name: 'Pegeltest 1900 Hz', freq_hz: 21340000, start: Date.now() / 1000 - 2.5, secs: 11.19, tx_db: -35 };
+  await reload();
+  if (!$('trxTest').hidden || $('trxTestStop').hidden || !/^Testton läuft – noch (8|9) s: jetzt auf die ALC am Funkgerät schauen$/.test($('trxTestState').textContent) || !$('trxTestState').classList.contains('warn-text')) throw new Error('läuft ' + $('trxTestState').textContent);
+  if ($('trxSum').textContent !== '· SENDET Pegeltest 1900 Hz auf 21,3400 MHz' || !$('trxSend').hidden) throw new Error('Kopf ' + $('trxSum').textContent);
+  $('trxTxDb').value = '-28'; $('trxTxDb').dispatchEvent(new w.Event('input', { bubbles: true })); await sleep(1100);
+  if (!$('trxTestState').textContent.endsWith(' · der neue Pegel gilt beim nächsten Test')) throw new Error('Regler im Test ' + $('trxTestState').textContent);
+  $('trxTestStop').click(); await sleep(150);
+  if (posts.at(-1)[0] !== '/api/trx/stop' || $('trxTestNote').textContent !== 'gestoppt – Sendetaste los') throw new Error('Stopp');
+  trx.tx = { active: false, done: true, ok: true, why: 'fertig', image: 'test', end: Date.now() / 1000 - 1, start: Date.now() / 1000 - 12, secs: 11.19 };
+  $('trxTestNote').textContent = ''; $('trxNote').textContent = ''; await reload();
+  if (!$('trxTestNote').textContent.startsWith('✓ Test zu Ende – ALC kaum bewegt?') || $('trxNote').textContent || $('trxTest').hidden) throw new Error('Ende ' + $('trxTestNote').textContent);
+  // zweiter Test: keine Rückfrage mehr; Fehler des Pi steht beim Knopf
+  testErr = 'Band 40m ist nicht freigegeben (Einrichten → Sendebänder, nur die deiner Zeugnisklasse)';
+  $('trxTest').click(); await sleep(150);
+  if (confirms !== 1 || posts.at(-1)[0] !== '/api/trx/test' || $('trxTestNote').textContent !== 'Fehler: ' + testErr || !$('trxTestNote').classList.contains('err')) throw new Error('Fehler ' + $('trxTestNote').textContent);
+  testErr = null; trx.tx = { active: true, image: 'test', mode: 'test', name: 'Pegeltest 1900 Hz', freq_hz: 21340000, start: Date.now() / 1000, secs: 11.19 };
+  $('trxTest').click(); await sleep(150);
+  trx.tx = { active: false, done: true, ok: false, why: 'Fehler: Soundkarte: aplay: main:850: audio open error: No such device', image: 'test', end: Date.now() / 1000 - 1 };
+  await reload();
+  if ($('trxTestNote').textContent !== 'Beendet: Fehler: Soundkarte: aplay: main:850: audio open error: No such device') throw new Error('Fehlschlag ' + $('trxTestNote').textContent);
+  // ein Bild von Hand: Meldung wie bisher beim Senden, nicht beim Testknopf
+  $('trxTestNote').textContent = ''; delete $('trxNote').dataset.shown;
+  trx.tx = { active: false, done: true, ok: true, why: 'fertig', image: 'cq', end: Date.now() / 1000 - 1 };
+  await reload();
+  if ($('trxNote').textContent !== '✓ gesendet' || $('trxTestNote').textContent) throw new Error('Bild von Hand');
+  console.log('ok'); process.exit(0);
+})().catch(e => { console.log('FEHLER ' + e.message); process.exit(1); });
+JS
+    timeout 60 node - "$SRC" <<'JS' | grep -q '^ok$' && ok "Englisch und Warnfarbe im Funkgerät-Kasten" || bad "englische Texte 1.8.232"
+const fs = require('fs'), { JSDOM } = require('jsdom');
+const d = new JSDOM('<body></body>', { runScripts: 'outside-only', url: 'http://x/' });
+d.window.localStorage.setItem('lang', 'en'); d.window.fetch = () => Promise.reject(new Error('aus'));
+d.window.eval(fs.readFileSync(process.argv[2] + '/web/i18n.js', 'utf8'));
+const t = d.window.I18N.t, bad = [];
+for (const k of ['🔊 Pegel testen (10 s Ton)', '■ Stoppen', 'Pegeltest 1900 Hz', 'Erst die Soundkarte des Funkgeräts wählen (Einrichten)']) { const r = t(k); if (r === k || /[äöüß]/.test(r)) bad.push(k + ' → ' + r); }
+const app = fs.readFileSync(process.argv[2] + '/web/app.js', 'utf8');
+for (const s of ['Test tone running', 'watch the ALC on the radio now', 'the new level applies to the next test', 'Level test: 10 s tone (1900 Hz)', '✓ test finished – ALC barely moving?', 'Tone at the set transmit level']) if (!app.includes(s)) bad.push('EN fehlt: ' + s);
+const css = fs.readFileSync(process.argv[2] + '/web/style.css', 'utf8');
+if (!/#trxBox \.muted\.warn-text \{ color: var\(--amber\)/.test(css)) bad.push('Warnfarbe im Funkgerät-Kasten fehlt');
+if (bad.length) { console.log(bad.join('\n')); process.exit(1); }
+console.log('ok');
+JS
+fi
+rm -f /tmp/hsp_set284.json
+
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

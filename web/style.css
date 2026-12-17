@@ -77,6 +77,8 @@ a { color: var(--accent); }
 .trx-auto-confirm { border: 2px solid var(--amber); border-radius: 8px; padding: .5rem; margin: .4rem 0; }
 #trxAutoCall { text-transform: uppercase; }
 .auto-qsos { margin: .3rem 0; } .auto-qsos small { display: block; }
+#trxBox .muted.warn-text { color: var(--amber); font-weight: 600; }   /* .muted stand später und gewann (1.8.232) */
+.trx-test { align-items: center; }
 .trx-bg img { width: 64px; height: auto; border-radius: 4px; display: block; }
 .trx-their img { width: 64px; height: auto; border-radius: 4px; display: block; }
 #trxCCall { text-transform: uppercase; }

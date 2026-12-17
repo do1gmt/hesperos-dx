@@ -1168,7 +1168,7 @@ an antenna a stick is connected to – 10 W into an RTL-SDR destroys its input.
 
 **Levels for the radio** (since 1.8.230): under *Set up* the **transmit level** (−50 to 0 dB below full scale, default
 −30 dB) is applied to the SSTV audio itself – the FT-450 wants only about 60 mVpp at DATA IN, a USB sound card at full
-scale gives many times that. Set it while test-transmitting into a dummy load so that the ALC meter hardly moves. The
+scale gives many times that. Set it while test-transmitting into a dummy load so that the ALC meter hardly moves – since 1.8.232 with *🔊 Test level (10 s tone)* below the slider: a steady 1900 Hz tone at the set level (SSTV has a constant envelope, so it drives the radio exactly like a picture at the same level), followed by your callsign as FSK ID. It is checked like any transmission (transmitting allowed, password, home network, transmit band, no scan, no automatic mode), shows the seconds left and a *■ Stop* button, asks once per page load and logs as `trx_tx_start`/`trx_tx_end` with `image` = test and the level. The slider applies to the next test or transmission. The
 **receive level** sets the capture control of the sound card (`amixer -M`, found by its capability, e.g. *Mic* on a
 CM108 card) and switches the card's automatic gain off; it is applied when changed, when Live through the radio starts
 and stays in the setting. While Live listens through the radio the card shows the input peak of the last 4 s in dBFS

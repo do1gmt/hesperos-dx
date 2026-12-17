@@ -825,6 +825,12 @@ window.addEventListener('load', function () { setTimeout(function () { try { ses
           <label class="field"><span>Sendepegel <b id="trxTxDbV" class="no-i18n"></b></span><input type="range" id="trxTxDb" min="-50" max="0" step="1" aria-label="Sendepegel (dB)"></label>
           <label class="field" id="trxRxBox" hidden><span>Empfangspegel (Soundkarte) <b id="trxRxPctV" class="no-i18n"></b></span><input type="range" id="trxRxPct" min="0" max="100" step="1" aria-label="Empfangspegel (%)"></label>
         </div>
+        <div class="row trx-test">
+          <button type="button" class="btn" id="trxTest">🔊 Pegel testen (10 s Ton)</button>
+          <button type="button" class="btn btn-danger" id="trxTestStop" hidden>■ Stoppen</button>
+          <span class="muted" id="trxTestState" aria-live="polite"></span>
+        </div>
+        <div class="save-note" id="trxTestNote" aria-live="polite"></div>
         <div class="muted" id="trxPeak" aria-live="polite"></div>
         <p class="hint">Sendepegel: beim Probesenden in die Dummy Load so einstellen, dass sich die ALC-Anzeige am Funkgerät kaum bewegt – zu laut macht das Signal breit. Empfangspegel: so, dass der Eingang bei lauten Signalen unter −6 dBFS bleibt (die Anzeige läuft, solange Live über das Funkgerät hört); die automatische Verstärkung der Soundkarte schaltet Hesperos dabei aus.</p>
         <label class="check check-long"><input type="checkbox" id="trxRx"> <span>Live unter 56 MHz über das Funkgerät hören (Soundkarte des Funkgeräts als Eingang, Abstimmen per CAT)</span></label>

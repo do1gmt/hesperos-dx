@@ -360,6 +360,48 @@ def render(img_path, mode, call, out_dir=TXDIR, level_db=0):
     return wav, secs
 
 
+TEST_S, TEST_HZ = 10, 1900                   # Pegeltest (1.8.232): 10 s Ton 1900 Hz
+
+
+def render_test(call, out_dir=TXDIR, level_db=0, secs=TEST_S):
+    """Pegeltest (1.8.232): ein gleichbleibender Ton 1900 Hz (Mitte des SSTV-Bereichs) im Sendepegel level_db, am Ende
+    das Rufzeichen als FSK-ID wie bei jedem Bild. SSTV hat eine gleichbleibende Hüllkurve – der Ton steuert das
+    Funkgerät also genauso aus wie ein Bild im selben Pegel, nur lange genug, um die ALC in Ruhe anzusehen. Mit numpy
+    gerechnet (schnell, Pi schonen), zwischengespeichert je Pegel und Rufzeichen; nur der jüngste Testton bleibt."""
+    import wave
+    import numpy as np
+    sys.path.insert(0, str(Path(__file__).resolve().parent / "vendor"))
+    from pysstv.sstv import FREQ_FSKID_BIT0, FREQ_FSKID_BIT1, MSEC_FSKID_BIT
+    level_db = max(TX_DB_MIN, min(0, int(level_db)))
+    call = str(call or "")[:12].upper()
+    key = hashlib.sha256(f"test|{call}|{level_db}|{secs}|{TEST_HZ}".encode()).hexdigest()[:16]
+    out_dir.mkdir(parents=True, exist_ok=True)
+    wav = out_dir / f"test_{key}.wav"
+    if wav.exists():
+        return wav
+    for old in out_dir.glob("test_*.wav"):
+        old.unlink(missing_ok=True)
+    segs = [(TEST_HZ, secs * 1000)]
+    if call:                                                 # FSK-ID wie pysstv/MMSSTV: 0x20 0x2A Text-0x20 0x01, 6 Bit
+        for byte in map(ord, "\x20\x2a" + "".join(chr(ord(ch) - 0x20) for ch in call) + "\x01"):
+            for _ in range(6):
+                segs.append((FREQ_FSKID_BIT1 if byte & 1 else FREQ_FSKID_BIT0, MSEC_FSKID_BIT))
+                byte >>= 1
+    f = np.concatenate([np.full(int(round(RATE * ms / 1000)), fr, dtype=np.float64) for fr, ms in segs])
+    x = np.sin(2 * np.pi * np.cumsum(f) / RATE)              # Phase läuft durch – kein Knacken beim Tonwechsel
+    n = int(RATE * 0.01)
+    x[:n] *= np.linspace(0.0, 1.0, n)                        # 10 ms weich einblenden
+    x *= 32767 * (10 ** (level_db / 20.0))
+    tmp = wav.with_suffix(".tmp.wav")
+    with wave.open(str(tmp), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(RATE)
+        w.writeframes(np.clip(np.round(x), -32768, 32767).astype("<i2").tobytes())
+    os.replace(tmp, wav)
+    return wav
+
+
 def _scale_wav(path, db):
     """Ton leiser rechnen: der FT-450 will an DATA IN nur etwa 60 mV Spitze-Spitze, eine USB-Soundkarte gibt bei
     Vollaussteuerung ein Vielfaches – zu laut macht das Signal breit (ALC)."""

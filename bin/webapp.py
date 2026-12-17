@@ -2277,6 +2277,38 @@ def _trx_rx_peak():
     return round(20 * math.log10(max(max(pk), 1) / 32768.0), 1)
 
 
+def trx_test(ip):
+    """Pegeltest (1.8.232): 10 s Ton 1900 Hz im eingestellten Sendepegel, am Ende das Rufzeichen als FSK-ID – geprüft wie
+    eine Sendung von Hand (Haken, Passwort, Heimnetz, Band, kein Scan, keine Automatik). Live über das Funkgerät
+    dekodiert so lange nicht mit; ein Stick pausiert. Zum Einstellen der ALC, am besten in die Dummy Load."""
+    import trx as TRX
+    if AUTO.get("state"):
+        raise ValueError("Der Automatikbetrieb läuft – erst stoppen")
+    st = read_json(SETTINGS, {})
+    c = TRX.cfg(st)
+    if not c["enabled"]:
+        raise ValueError("Senden noch nicht erlaubt – unter Einrichten „Funkgerät eingerichtet – Senden erlauben“ anhaken")
+    if not c.get("audio") and c["model"] != 1:
+        raise ValueError("Erst die Soundkarte des Funkgeräts wählen (Einrichten)")
+    rs = TRX.status(c)
+    why = TRX.send_ok(c, st, AUTH.enabled(), _trx_local(ip), scan_running(), rs["freq_hz"])
+    if why:
+        APPLOG.log("WARN", "trx", "trx_tx_refused", why=why, freq_hz=rs["freq_hz"], image="test")
+        raise ValueError(why)
+    wav = TRX.render_test(st.get("my_call") or "", level_db=c["tx_db"])
+    real = TRX.wav_seconds(wav)
+    if _live and _live.running and _live.device == "trx":
+        _trx_mute(_live)
+    elif _live and _live.running:
+        write_json(LIVE_YIELD, {"why": "tx", "until": time.time() + real + 15, "sat": "Senden (Funkgerät)"})
+    meta = {"freq_hz": rs["freq_hz"], "mode": "test", "name": f"Pegeltest {TRX.TEST_HZ} Hz", "rig_mode": rs.get("mode"),
+            "image": "test", "tx_db": c["tx_db"]}
+    s = TRX.start_tx(c, wav, meta)
+    APPLOG.log("INFO", "trx", "trx_tx_start", freq_hz=rs["freq_hz"], mode="test", secs=round(real, 1), max_w=c["max_w"], ip=ip,
+               image="test", tx_db=c["tx_db"])
+    return s
+
+
 def trx_send(data, ip, auto=False):
     """SSTV-Bild senden (von Hand oder aus der Automatik): alle Prüfungen, Ton rechnen, Live pausieren bzw. bei Live über
     das Funkgerät nur den Dekoder stumm schalten, Sendeprozess starten."""
@@ -7049,6 +7081,11 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/trx/send":
                 try:
                     return self.send_json({"ok": True, "tx": trx_send(data, self.client_ip())})
+                except (ValueError, RuntimeError) as e:
+                    return self.send_json({"ok": False, "error": str(e)}, 400)
+            if path == "/api/trx/test":                       # Pegeltest: 10 s Ton (1.8.232)
+                try:
+                    return self.send_json({"ok": True, "tx": trx_test(self.client_ip())})
                 except (ValueError, RuntimeError) as e:
                     return self.send_json({"ok": False, "error": str(e)}, 400)
             if path == "/api/trx/stop":

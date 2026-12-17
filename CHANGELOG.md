@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.8.232 – 2026-12-17
+
+- **Level test** under *Send SSTV (radio) → Set up*: *🔊 Test level (10 s tone)* sends a steady 1900 Hz tone at the set
+  transmit level, then your callsign as FSK ID – to set the ALC into the dummy load without sending a whole picture.
+  Checked like any transmission; seconds left, *■ Stop*, result next to the button.
+- The warning colour now shows in the radio section (automatic-mode watchdog, “too loud” input, running test).
+- Self-test 284.
+
 ## 1.8.231 – 2026-12-17
 
 - **Attended SSTV automatic mode** (like WSJT-X): *🤖 Automatic mode (attended)* in *Send SSTV (radio)* – listen before
