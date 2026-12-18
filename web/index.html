@@ -204,7 +204,7 @@ window.addEventListener('load', function () { setTimeout(function () { try { ses
         <h2>SSTV-Termine <small class="muted" id="seSum"></small></h2>
         <div id="seList"><p class="muted">lade …</p></div>
         <div id="seRx"></div>
-        <details class="se-add"><summary>Termin selbst eintragen</summary>
+        <details id="seAddBox" class="zusatz se-add"><summary><span class="z-ico" aria-hidden="true">＋</span><span class="z-title">Termin selbst eintragen</span><span class="z-hint">SSTV-Event, Contest oder eigene Aktivität</span></summary><div class="z-body">
           <div class="chips se-kind" id="seKind" role="radiogroup" aria-label="Art des Termins">
             <button type="button" class="chip on" role="radio" aria-checked="true" data-sekind="sat">Satellit</button>
             <button type="button" class="chip" role="radio" aria-checked="false" data-sekind="ground">Bodenstationen (Kurzwelle/UKW)</button>
@@ -225,7 +225,7 @@ window.addEventListener('load', function () { setTimeout(function () { try { ses
             <button type="button" class="btn btn-small" id="seFreqAdd">＋ dazunehmen</button>
           </div>
           <div class="actions"><button type="button" class="btn" id="seAdd">Eintragen</button></div>
-        </details>
+        </div></details>
         <div class="save-note" id="seNote" aria-live="polite"></div>
         <p class="hint" id="seFoot"></p>
         <div class="actions"><label class="check"><input type="checkbox" id="seFetch"> Termine einmal am Tag aus dem Netz holen</label><button type="button" class="btn btn-small" id="seRefresh">Jetzt neu holen</button></div>
@@ -272,10 +272,10 @@ window.addEventListener('load', function () { setTimeout(function () { try { ses
           <label class="field" title="Eine gespeicherte Auswahl aus Bändern und Betriebsarten (z. B. „KW Tag“, „SSTV-Marathon“). Auswählen stellt sie sofort ein."><span>Profil</span><select id="bpSel"></select></label>
           <button type="button" class="btn btn-small btn-danger" id="bpDel" hidden>Profil löschen</button>
         </div>
-        <details class="bp-new" id="bpNew"><summary>Auswahl als Profil speichern</summary>
+        <details class="zusatz bp-new" id="bpNew"><summary><span class="z-ico" aria-hidden="true">＋</span><span class="z-title">Auswahl als Profil speichern</span><span class="z-hint">die angehakten Bänder unter einem Namen</span></summary><div class="z-body">
           <div class="bp-row"><label class="field"><span>Name</span><input id="bpName" type="text" maxlength="30" placeholder="z. B. KW Tag" autocomplete="off"></label>
           <button type="button" class="btn btn-small" id="bpSave">Profil anlegen</button></div>
-        </details>
+        </div></details>
         <div class="chips" id="bandChips"></div>
         <div class="segment-list" id="segmentList"></div>
         <details class="more-bands" id="moreBands" hidden>
@@ -290,7 +290,7 @@ window.addEventListener('load', function () { setTimeout(function () { try { ses
         <h2>Zeitpläne</h2>
         <p class="hint" id="schedHint">Zu bestimmten Zeiten ein anderes Profil aus „Bänder &amp; Betriebsarten“ scannen, z. B. nachts „KW Nacht“ mit 80 und 40 m. Solange ein Zeitplan gilt, ersetzt sein Profil die Auswahl oben – Bänder und Betriebsarten, auch „Satelliten“ – und, wenn eingestellt, die Antenne. Ändert man das Profil, folgt der Zeitplan. Er gilt nur, wenn das Profil Bänder des gewählten Geräts enthält.</p>
         <div id="schedList"></div>
-        <details class="sched-add"><summary>Zeitplan hinzufügen</summary>
+        <details id="schedAddBox" class="zusatz sched-add"><summary><span class="z-ico" aria-hidden="true">＋</span><span class="z-title">Zeitplan hinzufügen</span><span class="z-hint">Uhrzeit, Wochentage, Bänder</span></summary><div class="z-body">
           <div class="filter-grid">
             <label class="field"><span>Name</span><input id="scName" type="text" placeholder="z. B. Nacht" maxlength="40" autocomplete="off"></label>
             <label class="field"><span>von</span><input id="scFrom" type="time" value="22:00"></label>
@@ -303,7 +303,7 @@ window.addEventListener('load', function () { setTimeout(function () { try { ses
           <p class="hint" id="scProfHint" hidden>Noch kein Profil: oben unter „Bänder &amp; Betriebsarten“ die gewünschte Auswahl einstellen und „Auswahl als Profil speichern“ – dann hier wählen.</p>
           <div class="chips" id="scDays"></div>
           <div class="actions"><button type="button" class="btn btn-primary" id="scAdd">Zeitplan speichern</button></div>
-        </details>
+        </div></details>
         <div class="save-note" id="schedNote" aria-live="polite"></div>
       </section>
       <section class="panel" id="panel-satprio" data-sub="sat">
@@ -356,7 +356,7 @@ window.addEventListener('load', function () { setTimeout(function () { try { ses
       <label class="field" id="stWlBox" hidden title="Vergleich mit deinem Wavelog-Logbuch (Einstellungen → Dienste & Teilen)"><span>Logbuch</span><select id="stWl" data-keep="st.wl"><option value="">alle Stationen</option><option value="new">neue Länder oder Bänder</option><option value="entity">nur neue Länder</option><option value="call">nie gearbeitete Rufzeichen</option></select></label>
       <a class="btn" id="stAdif" href="#" download>↓ ADIF-Export</a>
     </div>
-    <details class="map-box" id="mapBox"><summary>Karte</summary>
+    <details class="zusatz map-box" id="mapBox"><summary><span class="z-ico" aria-hidden="true">🗺</span><span class="z-title">Karte</span><span class="z-hint">gehörte Stationen auf der Karte</span></summary><div class="z-body">
       <div class="map-opts"><div class="chips map-mode" role="radiogroup" aria-label="Darstellung"><button type="button" class="chip on" data-mm="calls">Rufzeichen</button><button type="button" class="chip" data-mm="grid">Locator-Felder</button><button type="button" class="chip" data-mm="mesh" id="mapMeshChip" hidden>Mesh</button><button type="button" class="chip" data-mm="xota" id="mapXotaChip" hidden>Parks &amp; Gipfel</button></div>
         <span class="map-legend" id="mapLegendCalls">Punktfarbe = SNR: <i style="background:#3b82f6"></i>≤ −20 <i style="background:#22c55e"></i>−10 <i style="background:#eab308"></i>0 <i style="background:#ef4444"></i>≥ +10 dB · Rand: FT8 blau, APRS gelb</span>
         <span class="map-legend" id="mapLegendGrid" hidden>Feld = 4-stelliger Locator (2° × 1°) · je kräftiger, desto mehr Stationen</span><span class="map-legend" id="mapLegendMesh" hidden>MeshCore-Nodes mit Position: <i style="background:#2dd4bf"></i>Companion <i style="background:#f5b942"></i>Repeater <i style="background:#a78bfa"></i>Room <i style="background:#94a3b8"></i>Sensor</span><span class="map-legend" id="mapLegendXota" hidden><i style="background:#22c55e"></i>POTA-Park <i style="background:#b45309"></i>SOTA-Gipfel · groß mit Rand = gerade aktiviert</span></div>
@@ -368,7 +368,7 @@ window.addEventListener('load', function () { setTimeout(function () { try { ses
       </div>
       <div id="stMap" class="st-map"></div>
       <p class="hint" id="mapNote">Kartenhintergrund: OpenStreetMap (braucht Internet im Browser). Nur Stationen mit Locator.</p>
-    </details>
+    </div></details>
     <div class="table-wrap"><table class="table stations-table">
       <thead><tr><th>Rufzeichen</th><th>Locator</th><th>Entfernung</th><th>Bänder</th><th>Betriebsart</th><th>Zuletzt (<span class="tzl">UTC</span>)</th><th title="Anzahl Aussendungen">×</th><th>SNR</th></tr></thead>
       <tbody id="stTable"></tbody></table></div>
@@ -409,10 +409,10 @@ window.addEventListener('load', function () { setTimeout(function () { try { ses
     <div class="row filter-row">
       <label class="field"><span>Band</span><select id="lbBand" data-keep="lb.band"><option value="">alle</option></select></label>
     </div>
-    <details class="map-box" id="lbMapBox"><summary>Karte der Locator-Felder</summary>
+    <details class="zusatz map-box" id="lbMapBox"><summary><span class="z-ico" aria-hidden="true">🗺</span><span class="z-title">Karte der Locator-Felder</span><span class="z-hint">Felder aus dem Logbuch</span></summary><div class="z-body">
       <div id="lbMap" class="st-map"></div>
       <p class="hint map-legend"><i style="background:#22c55e"></i>bestätigt <i style="background:#2dd4bf"></i>gearbeitet <i style="background:#f5b942"></i>gehört (letzte 30 Tage), noch nicht gearbeitet</p>
-    </details>
+    </div></details>
     <h3 class="sub">Fehlende Angaben</h3>
     <div class="chips" id="lbMissing" role="radiogroup" aria-label="Fehlende Angaben"></div>
     <div id="lbMissBox" hidden>
@@ -568,7 +568,7 @@ window.addEventListener('load', function () { setTimeout(function () { try { ses
         <p class="hint" id="meshRadioCheck"></p>
         <h4 class="sub">Verhalten</h4>
         <div class="sv-beh" id="meshBeh"></div>
-        <details class="sv-advbox" id="meshAdvBox"><summary>Erweitert</summary><div class="sv-adv" id="meshAdv"></div></details>
+        <details class="zusatz sv-advbox" id="meshAdvBox"><summary><span class="z-ico" aria-hidden="true">⚙</span><span class="z-title">Erweitert</span><span class="z-hint">weitere Einstellungen des Nodes</span></summary><div class="z-body"><div class="sv-adv" id="meshAdv"></div></div></details>
         <h4 class="sub">Region (Scope)</h4>
         <div class="mesh-set-row"><label class="field"><span>Region für eigene Flood-Pakete (Nachrichten, Antwortbot, Adverts)</span><select id="meshScope"><option value="">keine Region – ohne Markierung senden</option></select></label>
           <button type="button" class="btn" id="meshScopeScan">🔍 Mesh nach Regionen absuchen</button></div>
@@ -843,10 +843,10 @@ window.addEventListener('load', function () { setTimeout(function () { try { ses
       </details>
       <div class="save-note" id="trxNote" aria-live="polite"></div>
     </details>
-    <details class="fav-manage" id="liveFavManage"><summary>Favoriten verwalten <small class="muted" id="liveFavCount"></small></summary>
+    <details class="zusatz fav-manage" id="liveFavManage"><summary><span class="z-ico" aria-hidden="true">☆</span><span class="z-title">Favoriten verwalten</span><span class="z-hint" id="liveFavCount"></span></summary><div class="z-body">
       <div id="liveFavList"></div>
       <p class="hint">Name ändern: ins Feld tippen. Reihenfolge mit ↑. Gespeichert wird auf dem Pi – gilt für jeden Browser, ist in jeder Sicherung dabei.</p>
-    </details>
+    </div></details>
     <label class="check"><input type="checkbox" id="liveFallback"> einfacher Player (falls kein Ton kommt)</label>
     <audio id="liveAudio" controls hidden></audio>
   </section>
@@ -876,13 +876,13 @@ window.addEventListener('load', function () { setTimeout(function () { try { ses
     <div class="table-wrap eibi-wrap"><table class="table eibi-table"><thead><tr><th>kHz</th><th>Station</th><th>Sendesprache</th><th>Ziel</th><th>Senderstandort</th><th>bis (<span class="tzl">UTC</span>)</th></tr></thead>
       <tbody id="eibiList"><tr><td colspan="6" class="muted">–</td></tr></tbody></table></div>
     <p class="hint" id="eibiStatus"></p>
-    <details class="eibi-more"><summary>Liste verwalten</summary>
+    <details id="eibiMoreBox" class="zusatz eibi-more"><summary><span class="z-ico" aria-hidden="true">📋</span><span class="z-title">Liste verwalten</span><span class="z-hint">Sendeplan neu holen oder hochladen</span></summary><div class="z-body">
       <p class="hint">Sendeplan von <a href="http://www.eibispace.de/" target="_blank" rel="noopener">EiBi (Eike Bierwirth)</a>, frei nutzbar. Hesperos DX holt ihn selbst – beim Saisonwechsel (Ende März / Ende Oktober) und alle 14 Tage; ohne Internet bleibt die zuletzt geholte Liste. Eine Zeile antippen stimmt Live in AM darauf ab.</p>
       <div class="actions"><button type="button" class="btn" id="eibiRefresh">Jetzt neu holen</button>
         <label class="btn" title="sked-….csv von eibispace.de">CSV hochladen<input type="file" id="eibiFile" accept=".csv,.txt" hidden></label>
         <label class="btn" title="README.TXT von eibispace.de (Sprachen, Länder, Senderstandorte)">README hochladen<input type="file" id="eibiReadme" accept=".txt,.TXT" hidden></label></div>
       <div class="save-note" id="eibiNote" aria-live="polite"></div>
-    </details>
+    </div></details>
   </section>
   <section class="panel" id="panel-live-1">
     <h2>Zuletzt gehört</h2>
@@ -913,7 +913,7 @@ window.addEventListener('load', function () { setTimeout(function () { try { ses
       <span class="hint" id="logPos"></span>
       <button type="button" class="btn btn-small" id="logNext">ältere ▶</button>
     </div>
-    <details><summary>Scan-Ausgabe (roh, letzte Zeilen)</summary><pre class="log" id="scanLog"></pre></details>
+    <details id="scanLogBox" class="zusatz"><summary><span class="z-ico" aria-hidden="true">📄</span><span class="z-title">Scan-Ausgabe (roh, letzte Zeilen)</span><span class="z-hint">für die Fehlersuche</span></summary><div class="z-body"><pre class="log" id="scanLog"></pre></div></details>
   </section>
 </section>
 
@@ -984,12 +984,12 @@ window.addEventListener('load', function () { setTimeout(function () { try { ses
       </section>
       <section class="panel" id="panel-sticks" data-sub="geraete">
         <h2>Geräte</h2>
-        <details class="ant-profiles" id="antBox"><summary><b>Antennen</b> <small class="muted" id="antCount"></small></summary>
+        <details class="bereich ant-profiles" id="antBox"><summary><span class="b-ico" aria-hidden="true">📡</span><span class="b-title">Antennen</span><span class="b-state" id="antCount"></span></summary><div class="b-body">
           <p class="hint">Jede Antenne einmal anlegen. Welche benutzt wird, wählst du im Scan-Kasten (gilt auch für Überflüge) und in Live – fest oder „automatisch nach Band“: dann gilt das Profil, dessen Frequenzbereich passt. „gilt für“: Frequenzbereich in MHz – nur ein Hinweis, gescannt wird auch außerhalb (Satelliten außerhalb gelten als „falsches Band“); Richtung/Öffnungswinkel/Erhebung nur bei Richtantennen.</p>
           <div class="table-wrap"><table class="table ant-table"><thead><tr><th>Name</th><th>gilt für (MHz)</th><th>Richtung (°)</th><th>Öffnung (°)</th><th>Erhebung (°)</th><th></th></tr></thead><tbody id="antRows"></tbody></table></div>
           <div class="actions"><button type="button" class="btn" id="antAdd">＋ Antenne</button><button type="button" class="btn btn-primary" id="antSave" hidden>Speichern</button></div>
           <div class="save-note" id="antNote" aria-live="polite"></div>
-        </details>
+        </div></details>
         <p class="hint warn-text" id="sticksNew" hidden></p>
         <div id="sticksList"><div class="muted">–</div></div>
         <div class="save-note" id="sticksNote" aria-live="polite"></div>
@@ -1037,7 +1037,7 @@ window.addEventListener('load', function () { setTimeout(function () { try { ses
         <h2>Systemupdates <small class="muted">Raspberry Pi OS</small> <small class="muted" id="suSum"></small></h2>
         <p class="hint" id="suChecked"></p>
         <p class="warn-text su-kernel" id="suKernel" hidden></p>
-        <details id="suListBox" hidden><summary id="suListSum">Anstehende Pakete</summary><div class="table-wrap"><table class="table"><tbody id="suList"></tbody></table></div></details>
+        <details class="zusatz" id="suListBox" hidden><summary><span class="z-ico" aria-hidden="true">📦</span><span class="z-title" id="suListSum">Anstehende Pakete</span><span class="z-hint">was das Update einspielt</span></summary><div class="z-body"><div class="table-wrap"><table class="table"><tbody id="suList"></tbody></table></div></div></details>
         <div class="actions"><button type="button" class="btn btn-primary" id="suRun">System aktualisieren</button><button type="button" class="btn btn-small" id="suCheck">Jetzt prüfen</button><button type="button" class="btn btn-small" id="suCancel" hidden>Nicht mehr warten</button></div>
         <p id="suStatus"></p>
         <pre class="update-log" id="suLog" hidden></pre>
@@ -1087,7 +1087,7 @@ window.addEventListener('load', function () { setTimeout(function () { try { ses
           </select>
         </label>
         <p class="hint">Geschützte Treffer (★) werden nie automatisch gelöscht.</p>
-        <details><summary>Löschprotokoll</summary><ul class="plain" id="deletionLog"></ul></details>
+        <details id="delLogBox" class="zusatz"><summary><span class="z-ico" aria-hidden="true">📄</span><span class="z-title">Löschprotokoll</span><span class="z-hint">was wann gelöscht wurde</span></summary><div class="z-body"><ul class="plain" id="deletionLog"></ul></div></details>
       </section>
       <section class="panel" id="panel-backup" data-sub="wartung">
         <h2>Sicherung</h2>
@@ -1108,7 +1108,7 @@ window.addEventListener('load', function () { setTimeout(function () { try { ses
         <p class="hint">Nicht auf die Speicherkarte selbst – bei einem Kartenausfall wäre die Sicherung mit weg. USB-Stick oder Festplatte (FAT32, exFAT, NTFS oder ext4 – es wird nichts formatiert), eine Netzwerkfreigabe oder ein Server (FTP, SFTP, Nextcloud).</p>
         <p class="hint" id="stoTarget"></p>
         <div id="stoDrives"><div class="muted">–</div></div>
-        <details class="sto-nas" id="stoNasBox"><summary><b>Netzwerkfreigabe</b> (NAS, FRITZ!Box, Windows-Freigabe) <small class="muted" id="stoNasSum"></small></summary>
+        <details class="bereich sto-nas" id="stoNasBox"><summary><span class="b-ico" aria-hidden="true">🗄</span><span class="b-title">Netzwerkfreigabe <small class="b-sub">(NAS, FRITZ!Box, Windows-Freigabe)</small></span><span class="b-state" id="stoNasSum"></span></summary><div class="b-body">
           <div class="filter-grid">
             <label class="field" title="So wie im Windows-Explorer, nur mit Schrägstrichen: //Rechner/Freigabe, auch mit Unterordner. FRITZ!Box mit USB-Speicher: //192.168.178.1/FRITZ.NAS"><span>Adresse</span><input id="nasShare" type="text" placeholder="//192.168.178.1/FRITZ.NAS" autocomplete="off"></label>
             <label class="field"><span>Benutzer</span><input id="nasUser" type="text" autocomplete="off"></label>
@@ -1116,8 +1116,8 @@ window.addEventListener('load', function () { setTimeout(function () { try { ses
           </div>
           <div class="actions"><button class="btn" id="nasUse" type="button">Verbinden und verwenden</button><button class="btn btn-danger" id="nasForget" type="button" hidden>Trennen</button></div>
           <p class="hint">Das Passwort liegt nur auf dem Pi und ist nur für root lesbar – es steht nicht in den Einstellungen und nicht in Sicherungen. Mehrere Hesperos-DX-Stationen können dieselbe Freigabe (und denselben Stick) benutzen, jeder bekommt einen eigenen Ordner.</p>
-        </details>
-        <details class="sto-nas" id="stoRemBox"><summary><b>Server / Cloud</b> (FTP, SFTP, Nextcloud) <small class="muted" id="stoRemSum"></small></summary>
+        </div></details>
+        <details class="bereich sto-nas" id="stoRemBox"><summary><span class="b-ico" aria-hidden="true">☁</span><span class="b-title">Server / Cloud <small class="b-sub">(FTP, SFTP, Nextcloud)</small></span><span class="b-state" id="stoRemSum"></span></summary><div class="b-body">
           <div class="filter-grid">
             <label class="field"><span>Art</span><select id="remType"><option value="sftp">SFTP (SSH)</option><option value="ftps">FTPS (FTP mit TLS)</option><option value="ftp">FTP (unverschlüsselt)</option><option value="nextcloud">Nextcloud</option></select></label>
             <label class="field" title="Rechnername oder IP, ohne Benutzer. Nextcloud: die Adresse, unter der du Nextcloud im Browser öffnest, z. B. cloud.example.org oder 192.168.178.20/nextcloud"><span>Adresse</span><input id="remHost" type="text" placeholder="192.168.178.20" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
@@ -1129,7 +1129,7 @@ window.addEventListener('load', function () { setTimeout(function () { try { ses
           <label class="check" id="remInsecureRow"><input type="checkbox" id="remInsecure"> Zertifikat nicht prüfen (FRITZ!Box oder eigener Server mit selbst ausgestelltem Zertifikat)</label>
           <div class="actions"><button class="btn" id="remUse" type="button">Prüfen und verwenden</button><button class="btn" id="remTest" type="button" hidden>Verbindung prüfen</button><button class="btn btn-danger" id="remForget" type="button" hidden>Trennen</button></div>
           <p class="hint" id="remHint">Die Sicherung geht direkt über das Netz zum Server – auf der Speicherkarte entsteht dabei nichts. Das Passwort liegt nur auf dem Pi (nur für Hesperos DX lesbar), nicht in den Einstellungen, nicht im Protokoll und nicht in Sicherungen – nach einem Neuaufsetzen einmal neu eintragen.</p>
-        </details>
+        </div></details>
         <div class="save-note" id="stoNote" aria-live="polite"></div>
         <h3>Automatisch sichern</h3>
         <label class="check"><input type="checkbox" id="abOn"> regelmäßig sichern</label>
@@ -1147,9 +1147,9 @@ window.addEventListener('load', function () { setTimeout(function () { try { ses
           <label class="check check-long"><input type="checkbox" data-abp="spectra"> <span>Spektrumbilder der Treffer <small class="muted" data-bsp="spectra"></small></span></label>
           <p class="hint" data-bsum="data-abp"></p>
         </div>
-        <details class="sto-adv"><summary>Zielordner selbst eintragen (für Fortgeschrittene)</summary>
+        <details id="stoAdvBox" class="zusatz sto-adv"><summary><span class="z-ico" aria-hidden="true">⚙</span><span class="z-title">Zielordner selbst eintragen</span><span class="z-hint">für Fortgeschrittene</span></summary><div class="z-body">
         <label class="field" title="Nur nötig, wenn das Ziel nicht oben unter „Wohin sichern“ gewählt wird – etwa ein selbst eingehängtes Laufwerk. Nicht die Speicherkarte selbst."><span>Zielordner</span><input id="abDir" type="text" list="abDirs" placeholder="wird oben gewählt" autocomplete="off"><datalist id="abDirs"></datalist></label>
-        </details>
+        </div></details>
         <h3>Zugangsdaten in der Sicherung</h3>
         <label class="field"><span>Zugangsdaten (Mail, Telegram/ntfy, Webseite, Zugangsschutz)</span>
           <select id="abSecrets"><option value="none">nicht mitsichern</option><option value="encrypted">verschlüsselt mitsichern – auf eigenes Risiko</option></select></label>
@@ -1200,7 +1200,7 @@ window.addEventListener('load', function () { setTimeout(function () { try { ses
         </label>
         <label class="check"><input type="checkbox" id="pskOn"> FT8/FT4-Spots an PSK Reporter melden</label>
         <p class="hint">Gehörte FT8/FT4-Stationen erscheinen dann alle 5 Minuten auf <a href="https://pskreporter.info/pskmap.html" target="_blank" rel="noopener">pskreporter.info</a> – mit deinem Rufzeichen als Empfänger. Braucht Rufzeichen und Locator.</p>
-        <details class="wsjtx-box" id="wxBox" open><summary><b>Im Netzwerk bereitstellen (WSJT-X-Protokoll)</b> <small class="muted" id="wxSum"></small></summary>
+        <details class="bereich wsjtx-box" id="wxBox" open><summary><span class="b-ico" aria-hidden="true">📶</span><span class="b-title">Im Netzwerk bereitstellen (WSJT-X-Protokoll)</span><span class="b-state" id="wxSum"></span></summary><div class="b-body">
           <p class="hint">Wie WSJT-X: jede FT8/FT4-Dekodierung (Scan und Live) geht als UDP-Paket an die eingetragenen Ziele – für <b>OpenHamClock</b>, GridTracker, JTAlert und andere Programme, die den „UDP Server“ von WSJT-X lesen. Ziel = Rechner, auf dem das Programm läuft, Port meist 2237 (bei OpenHamClock: WSJTX_UDP_PORT). Mehrere Ziele mit Komma; eine Multicast-Gruppe wie 224.0.0.1:2237 können mehrere Programme gleichzeitig hören.</p>
           <label class="check"><input type="checkbox" id="wxOn"> Ins Netzwerk senden</label>
           <label class="field"><span>Ziele (Rechner:Port)</span><input id="wxTargets" type="text" placeholder="z. B. 192.168.178.50:2237, 224.0.0.1:2237" autocomplete="off"></label>
@@ -1210,7 +1210,7 @@ window.addEventListener('load', function () { setTimeout(function () { try { ses
           <div class="save-note" id="wxNote" aria-live="polite"></div>
           <p class="hint" id="wxState"></p>
           <p class="hint">Ohne Netz läuft alles weiter: Senden passiert im Hintergrund, ein nicht erreichbares Ziel wird einmal im Protokoll vermerkt, die Dekodierungen der letzten 2 Minuten werden nachgeschickt, sobald es wieder geht (ältere wären für eine Live-Anzeige wertlos).</p>
-        </details>
+        </div></details>
         <label class="field" title="Bandgrenzen, Relaisablagen, APRS, Jedermannfunk und Rundfunk unterscheiden sich je Land und IARU-Region. Wählt den Bandplan, nach dem gescannt und eingeordnet wird."><span>Land / Bandplan</span>
           <select id="country"></select>
         </label>

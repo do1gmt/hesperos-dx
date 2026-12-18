@@ -7,8 +7,10 @@
  */
 (function () {
   'use strict';
-  var EXACT = ['layout.v1', 'theme', 'lang', 'view', 'dnr', 'practice', 'runs.per', 'hits.per', 'stations.per', 'log.per', 'meshnodes.per', 'meshmsgs.per', 'meshadv.per', 'mesh.tab', 'nav.sub', 'histHours', 'mapMode', 'mapH',
+  var EXACT = ['layout.v1', 'theme', 'lang', 'dnr', 'practice', 'runs.per', 'hits.per', 'stations.per', 'log.per', 'meshnodes.per', 'meshmsgs.per', 'meshadv.per', 'mesh.tab', 'histHours', 'mapMode', 'mapH',
                'satCollapsed', 'satShowPast', 'satShowAll', 'sat.count', 'sat.others', 'bk.parts', 'logbook.per', 'prop.band', 'liveVol', 'liveGain'];
+  // nicht dabei (1.8.233): Ansicht, gemerkte Unterseiten und offene Aufklapp-Bereiche (view, nav.sub, nav.main, det.open) –
+  // die merkt sich jeder Browser selbst, sonst überschrieben sich zwei Geräte mit demselben Profil gegenseitig
   function synced(k) { k = String(k); return EXACT.indexOf(k) >= 0 || k.indexOf('f.') === 0; }
   var LS = null;
   try { LS = window.localStorage; LS.getItem('x'); } catch (e) { LS = null; }

@@ -219,12 +219,21 @@ shortwave.
   Between full-width cards the half-width ones stand in two columns, each in the column you dragged it to; while
   dragging, an empty column shows up as a drop zone. In a narrow window and on the phone everything is one block as
   before (⤢ hidden), each card in its column. Widths and sections are part of the view profile.
-- **View profiles on the Pi (PC and phone):** card layout and folded cards, design, language, hit filters, last
-  tab, Live volume and gain, map and history view are stored on the Pi – the same in every browser and in every
+- **View profiles on the Pi (PC and phone):** card layout and folded cards, design, language, hit filters, Live
+  volume and gain, map and history view are stored on the Pi – the same in every browser and in every
   backup, separately for PC and phone. The profile is chosen automatically (phone = touch screen whose shorter
   side is at most 600 CSS pixels, so a phone stays a phone in landscape and a tablet counts as PC) or fixed under
   *Settings → Access & view → Operation & view → View profile*, where you can also take over the other profile or reset this one. An
   empty profile takes over the settings of the first browser that opens it.
+- **Each browser remembers where you were** (since 1.8.233): every main tab returns to the sub-page you used last
+  (*Reception* → *Live* stays *Live*), also after reloading the page, and fold-out sections stay open or closed as you
+  left them. This is kept per browser, not in the view profile, so two PCs no longer overwrite each other's place; a
+  newly opened browser tab starts on the overview as before. A remembered sub-page that has nothing to show right now
+  (MeshCore without a node) opens the first one of that tab.
+- **Two kinds of fold-out sections** (since 1.8.233): a *section* (e.g. network share, WSJT-X protocol, antennas) is a
+  full-width heading with its state on the right and an arrow; open, its content hangs below it with a coloured line.
+  An *extra option* (e.g. *Advanced*, *Add schedule*, *Manage favourites*, *Deletion log*) is a quieter line with a
+  short hint of what is inside; open, its content sits in a box of its own. Small toggles inside lists keep their look.
 - **Sub-tabs on the phone** (since 1.8.208) stick under the top bar: they hide while you scroll down and come back
   as soon as you swipe up (and always at the very top), together with the jump bar to the cards below them.
 
@@ -1089,6 +1098,8 @@ ignored silently; the block itself is logged; own messages and notice board post
 already plugged in; while no companion answers, the card still shows the saved settings with a note and the bot
 waits for the node (since 1.8.197 – before, the card showed an empty form then, and one click saved it over the real
 settings; now only the field you change is saved). Messages the node hands over after (re)connecting (older than 2 minutes) are not answered (since 1.8.166). In a channel the answer starts with `@[sender] ` (since 1.8.162) – the mention the MeshCore apps use for “reply” – and the signal report then leaves out “pong Name”.
+
+<img src="docs/screenshots/sstv-radio.png" width="560" alt="Live card with the radio (Yaesu FT-450): SSTV frequency pool with listen-only frequencies, Send SSTV with CQ image, reply card, attended automatic mode and the set-up with transmit and receive level and the level test">
 
 **Send SSTV with your radio** (since 1.8.226, first block): *📻 Send SSTV (radio)* in the Live card connects a
 transceiver via CAT (Hamlib `rigctl`, package `libhamlib-utils`, installed by the update) and a USB sound card (the Pi

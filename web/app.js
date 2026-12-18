@@ -2500,6 +2500,9 @@
   const tabBtn = view => document.querySelector(`.tabs-main [data-main="${VIEW_MAIN[view] || view}"]`);
   let curView = 'scan', curSub = null;
   const subMem = () => { try { return JSON.parse(localStorage.getItem('nav.sub') || '{}') || {}; } catch (e) { return {}; } };
+  // letzte Unterseite je Hauptreiter (1.8.233): bleibt über das Neuladen erhalten, nur in diesem Browser – „Empfang“
+  // führt nach dem Neuladen wieder dorthin, wo man zuletzt war (z. B. Live), nicht auf „Scan“
+  const navLast = () => { try { return JSON.parse(localStorage.getItem('nav.main') || '{}') || {}; } catch (e) { return {}; } };
   const subsOf = view => [...new Set([...document.querySelectorAll(`section.view[data-view="${view}"] .panel[data-sub]`)].map(p => p.dataset.sub))];
   function applySub(view, sub) {
     const v = document.querySelector(`section.view[data-view="${view}"]`); if (!v) return;
@@ -2544,11 +2547,12 @@
         const box = el.closest('label, .field, details, h3') || el;
         // in der Karte ausgeblendet (z. B. nur mit Gerät oder je nach Auswahl): nicht anbieten – die Auswahl findet die Optionen
         for (let n = box; n && n !== p; n = n.parentElement) if (n.hidden || getComputedStyle(n).display === 'none') return;
-        const txt = el.textContent.replace(/\s+/g, ' ').trim();
+        const tEl = el.matches('summary') ? (el.querySelector('.b-title, .z-title') || el) : el;      // Kopf: Titel ohne Symbol und Hinweis (1.8.233)
+        const txt = tEl.textContent.replace(/\s+/g, ' ').trim();
         if (!txt || txt.length > 140) return;
         out.push({ el: box, txt, card, view: v, sub: p.dataset.sub || null, panel: p, name: setNorm(txt),
                    opts: setNorm([...box.querySelectorAll('option')].map(o => o.textContent).join(' ')),
-                   hay: setNorm(txt + ' ' + card + ' ' + (box.title || '') + ' ' + (el.title || '') + ' ' + [...box.querySelectorAll('option')].map(o => o.textContent).join(' ')) });
+                   hay: setNorm(txt + ' ' + (tEl !== el ? el.textContent : '') + ' ' + card + ' ' + (box.title || '') + ' ' + (el.title || '') + ' ' + [...box.querySelectorAll('option')].map(o => o.textContent).join(' ')) });
       });
       if (card) out.push({ el: p, txt: card, card: '', view: v, sub: p.dataset.sub || null, panel: p, name: setNorm(card), opts: '', hay: setNorm(card), isCard: true });
     }));
@@ -2612,6 +2616,7 @@
     const main = VIEW_MAIN[name];
     document.querySelectorAll('.tabs-main button').forEach(b => b.classList.toggle('on', b.dataset.main === main));
     const tb = tabBtn(name); if (tb) tb.dataset.view = name;      // Reiter öffnet beim nächsten Antippen wieder hier
+    { const nl = navLast(); if (nl[main] !== name) { nl[main] = name; try { localStorage.setItem('nav.main', JSON.stringify(nl)); } catch (e) { /* egal */ } } }
     renderSubTabs();
     localStorage.setItem('view', name);
     try { sessionStorage.setItem('view', name); } catch (e) { /* egal */ }
@@ -2647,14 +2652,29 @@
     // die Zahl am Reiter „Gehört“ (neu im letzten Lauf) antippen: nur diese Treffer zeigen
     if (b.dataset.main === 'gehoert' && e.target.closest('.n:not(.board-n)') && typeof setLastFilter === 'function') { showView('hits'); setLastFilter(true); return; }
     if (b.dataset.main === VIEW_MAIN[curView]) return;
-    showView(b.dataset.view);
+    // gemerkte Unterseite gerade ohne sichtbare Karte (z. B. MeshCore ohne Node): die erste des Reiters
+    let v = b.dataset.view;
+    const ps = [...document.querySelectorAll(`section.view[data-view="${v}"] .panel`)];
+    if (ps.length && ps.every(p => p.hidden) && (NAV[b.dataset.main] || []).length) v = NAV[b.dataset.main][0].view;
+    showView(v);
   }));
+  // gemerkte Unterseiten in die Hauptreiter (nach dem Neuladen)
+  { const nl = navLast(); document.querySelectorAll('.tabs-main button').forEach(b => { const v = nl[b.dataset.main]; if (v && VIEW_MAIN[v] === b.dataset.main) b.dataset.view = v; }); }
   // Start: in einem neu geöffneten Browser-Tab die Übersicht; beim Neuladen (auch nach einem Update) bleibt die Ansicht
   showView((() => { try { return sessionStorage.getItem('view'); } catch (e) { return null; } })() || 'overview');
   // Logo oben links: zurück zur Startseite (Übersicht), ohne die Seite neu zu laden
   $('brandHome').addEventListener('click', e => {
     if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey) return;   // Mittelklick/Strg: neuer Tab wie gewohnt
     e.preventDefault(); showView('overview');
+  });
+  // Aufklapp-Bereiche (1.8.233) merken sich pro Browser, ob sie offen oder zu sind – auch über das Neuladen hinweg
+  const detMem = () => { try { return JSON.parse(localStorage.getItem('det.open') || '{}') || {}; } catch (e) { return {}; } };
+  document.querySelectorAll('details.bereich[id], details.zusatz[id]').forEach(d => {
+    const m = detMem(); if (Object.prototype.hasOwnProperty.call(m, d.id)) d.open = !!m[d.id];
+    d.addEventListener('toggle', () => {
+      const m = detMem(); if (m[d.id] === d.open) return;
+      m[d.id] = d.open; try { localStorage.setItem('det.open', JSON.stringify(m)); } catch (e) { /* egal */ }
+    });
   });
   // ---------- Live-Favoriten (auf dem Pi: Einstellungen „live_favorites“) ----------
   let liveFavs = [];
@@ -2679,7 +2699,7 @@
     sel.innerHTML = `<option value="">${liveFavs.length ? (EN ? '– choose a favourite –' : '– Favorit wählen –') : (EN ? '– no favourites yet (☆ next to the frequency) –' : '– noch keine Favoriten (☆ neben der Frequenz) –')}</option>`
       + [...groups].map(([b, l]) => `<optgroup label="${esc(b)}">${l.map(([x, i]) => `<option value="${i}">${esc(x.name)} · ${favMHz(x)} ${x.mode.toUpperCase()}</option>`).join('')}</optgroup>`).join('');
     sel.value = '';
-    $('liveFavCount').textContent = liveFavs.length ? `(${liveFavs.length})` : '';
+    $('liveFavCount').textContent = liveFavs.length ? (EN ? `${liveFavs.length} favourites` : `${liveFavs.length} Favoriten`) : '';
     if ($('liveFavList').contains(document.activeElement) && document.activeElement.tagName === 'INPUT') { favStarUpdate(); return; }   // nicht mitten im Tippen
     $('liveFavList').innerHTML = liveFavs.length ? liveFavs.map((x, i) => `<div class="fav-item"><input type="text" maxlength="60" value="${esc(x.name)}" data-favname="${i}" aria-label="${EN ? 'Name' : 'Name'}">`
       + `<small class="muted no-i18n">${favMHz(x)} MHz · ${x.mode.toUpperCase()}${x.dec && x.dec !== 'auto' ? ' · ' + esc(x.dec) : ''}</small>`
@@ -4666,7 +4686,7 @@
               <p class="hint">${EN ? 'Choice from the regions the repeaters nearby pass on – search them in the companion settings (“🔍 Search the mesh for regions”).' : 'Auswahl aus den Regionen, die die Repeater in der Nähe weiterleiten – gesucht wird in den Companion-Einstellungen („🔍 Mesh nach Regionen absuchen“).'}</p></div>
             <h4 class="sub">${EN ? 'Behaviour' : 'Verhalten'}</h4>
             <div class="sv-beh"></div>
-            <details class="sv-advbox"><summary>${EN ? 'Advanced' : 'Erweitert'}</summary><div class="sv-adv"></div></details>
+            <details class="sv-advbox zusatz"><summary><span class="z-ico" aria-hidden="true">⚙</span><span class="z-title">${EN ? 'Advanced' : 'Erweitert'}</span><span class="z-hint">${EN ? 'further settings of the node' : 'weitere Einstellungen des Nodes'}</span></summary><div class="z-body"><div class="sv-adv"></div></div></details>
             ${room ? `<h4 class="sub">${EN ? 'Access' : 'Zugang'}</h4><div class="mesh-set-row"><label class="field"><span>${EN ? 'Guest password (to read and write)' : 'Gast-Passwort (lesen und schreiben)'}</span><input type="password" class="sv-pw" maxlength="15" autocomplete="new-password"></label><button type="button" class="btn" data-sv="pw">${EN ? 'Set' : 'Setzen'}</button></div>
             <label class="check"><input type="checkbox" class="sv-ro"> ${EN ? 'others without password may read (read-only guests)' : 'ohne Passwort nur lesen erlaubt (Gäste)'}</label>` : ''}
             <h4 class="sub">${EN ? 'Maintenance' : 'Wartung'}</h4>
@@ -6518,7 +6538,7 @@
   var antData = { profiles: [], current: {} };   // var: Zeitpläne lesen sie schon beim ersten Zeichnen
   const antRange = p => (p.fmin != null && p.fmax != null) ? `${String(p.fmin).replace('.', DS)}–${String(p.fmax).replace('.', DS)}` : '';
   function renderAntProfiles() {
-    $('antCount').textContent = antData.profiles.length ? `· ${antData.profiles.length}` : '';
+    $('antCount').textContent = antData.profiles.length ? (EN ? `${antData.profiles.length} ${antData.profiles.length === 1 ? 'profile' : 'profiles'}` : `${antData.profiles.length} ${antData.profiles.length === 1 ? 'Profil' : 'Profile'}`) : '';
     $('antRows').innerHTML = antData.profiles.map((p, i) => `<tr data-i="${i}">
       <td><input type="text" data-k="name" value="${esc(p.name)}" maxlength="60"></td>
       <td><input type="text" data-k="range" value="${esc(antRange(p))}" placeholder="z. B. 137–150"></td>
@@ -6766,7 +6786,7 @@
       $('wxPerBand').checked = c.per_band !== false;
     }
     $('wxPerBandEx').textContent = `(${EN ? 'e.g.' : 'z. B.'} „${$('wxIdent').value || 'Hesperos DX'} 20m“)`;
-    $('wxSum').textContent = c.enabled ? `· an ${c.targets}` : '· aus';
+    $('wxSum').textContent = c.enabled ? (EN ? `on · ${c.targets}` : `an · ${c.targets}`) : (EN ? 'off' : 'aus');
     const ago = t => t ? tfmt(t, { date: false, sec: true }) : '–';
     const bad = Object.entries(st.targets || {}).filter(([k, v]) => v.error).map(([k, v]) => `${k}: ${v.error}`);
     $('wxState').textContent = c.enabled ? `Gesendet: ${st.sent || 0} Pakete · zuletzt ${ago(st.last_ok)}${st.pending ? ` · wartend ${st.pending}` : ''}${st.dropped ? ` · verworfen ${st.dropped}` : ''}`
@@ -7101,11 +7121,11 @@
         : x.mounted_at || (mine && u.mounted) ? ` · <span class="ok-text">${EN ? 'OK' : 'in Ordnung'}</span>` : '';
       return `<div class="sto-drive${mine && u.mounted ? ' sto-active' : ''}"><span><b class="no-i18n">${name}</b> <small class="muted">${esc(x.fs_name)} · ${x.size_gb} GB${fill}${state}</small></span> ${act}</div>`;
     }).join('') : '<p class="hint">Kein USB-Stick und keine USB-Festplatte erkannt – einstecken, die Liste aktualisiert sich von selbst.</p>';
-    $('stoNasSum').textContent = t.kind === 'nas' ? (n.mounted ? '· verbunden' : '· nicht erreichbar') : '';
+    $('stoNasSum').textContent = t.kind === 'nas' ? (n.mounted ? (EN ? 'connected' : 'verbunden') : (EN ? 'not reachable' : 'nicht erreichbar')) : '';
     { const nt = t.kind === 'nas' ? t : ((d.saved || {}).nas || {});        // auch nicht aktiv: zuletzt benutzte Freigabe
       if (nt.share && !document.activeElement.closest?.('#stoNasBox')) { $('nasShare').value = nt.share || ''; $('nasUser').value = nt.user || ''; }
       $('nasForget').hidden = !(t.kind === 'nas' || nt.share);
-      if (t.kind !== 'nas' && nt.share) $('stoNasSum').textContent = EN ? '· saved, not in use' : '· gespeichert, nicht in Benutzung'; }
+      if (t.kind !== 'nas' && nt.share) $('stoNasSum').textContent = EN ? 'saved, not in use' : 'gespeichert, nicht in Benutzung'; }
     const bks = d.backups || [];
     $('stoBackupsWrap').hidden = !bks.length;
     $('stoBackups').innerHTML = bks.slice(0, 30).map(b => `<tr><td class="no-i18n">${esc(tfmt(b.mtime, { date: true, year: true }))}</td>
@@ -7149,7 +7169,7 @@
     const t0 = d.target || {}, mine = t0.kind === 'remote', r = d.remote || {};
     // nicht aktiv: die zuletzt benutzten Server-Angaben stehen trotzdem im Formular (1.8.121)
     const t = mine ? t0 : ((d.saved || {}).remote || {});
-    $('stoRemSum').textContent = mine ? (r.error ? '· nicht erreichbar' : '· in Benutzung') : (t.host ? (EN ? '· saved, not in use' : '· gespeichert, nicht in Benutzung') : '');
+    $('stoRemSum').textContent = mine ? (r.error ? (EN ? 'not reachable' : 'nicht erreichbar') : (EN ? 'in use' : 'in Benutzung')) : (t.host ? (EN ? 'saved, not in use' : 'gespeichert, nicht in Benutzung') : '');
     $('remForget').hidden = !(mine || t.host); $('remTest').hidden = !mine;
     if (t.rtype && !document.activeElement.closest?.('#stoRemBox')) {
       $('remType').value = t.rtype; remPorts(t.rtype, t.port);
@@ -7377,11 +7397,11 @@
         body = `<div class="stick-form" data-key="${esc(r.key)}" data-role="${esc(role)}">
           ${manySticks ? `<label class="field" title="Rolle: Haupt-Stick = wird für Scan, Satelliten und Live benutzt. Reserve = springt ein, wenn der Haupt-Stick fehlt (nur wenn genau eine Reserve steckt), sonst unbenutzt. Ignoriert = Hesperos DX fasst ihn nie an."><span>Rolle</span><select data-f="role">${['', 'main', 'spare', 'ignore'].map(v => `<option value="${v}"${v === role ? ' selected' : ''}>${v === '' ? '– festlegen –' : ROLE_TEXT[v]}</option>`).join('')}</select></label>` : ''}
           <label class="field" title="Kann dieser Stick Kurzwelle empfangen (Direktabtastung, bis 28,8 MHz)? „automatisch (nach Modell)“: entschieden wird nach der Modellbezeichnung, die im Stick gespeichert ist – die stimmt nicht immer: ältere Sticks melden sich als neuere, No-Name-Sticks tragen beliebige Namen. „an“: Kurzwelle per Direktabtastung, auch wenn das Modell es nicht angibt – dafür muss eine Kurzwellenantenne am Stick hängen, die Verstärkung ist dann nicht einstellbar. „aus“: nur 24 MHz bis 1,7 GHz; Kurzwelle dann nur mit einem anderen Empfänger (z. B. PMSDR)."><span>Kurzwelle <button type="button" class="info-btn" data-info="Kann dieser Stick Kurzwelle empfangen (Direktabtastung, bis 28,8 MHz)? „automatisch (nach Modell)“: entschieden wird nach der Modellbezeichnung, die im Stick gespeichert ist – die stimmt nicht immer: ältere Sticks melden sich als neuere, No-Name-Sticks tragen beliebige Namen. „an“: Kurzwelle per Direktabtastung, auch wenn das Modell es nicht angibt – dafür muss eine Kurzwellenantenne am Stick hängen, die Verstärkung ist dann nicht einstellbar. „aus“: nur 24 MHz bis 1,7 GHz; Kurzwelle dann nur mit einem anderen Empfänger (z. B. PMSDR).">ⓘ</button></span><select data-f="hf_mode">${[['auto', EN ? 'automatic (by model)' : 'automatisch (nach Modell)'], ['on', EN ? 'on (direct sampling)' : 'an (Direktabtastung)'], ['off', EN ? 'off (from 24 MHz)' : 'aus (erst ab 24 MHz)']].map(([v, l]) => `<option value="${v}"${(r.hf_mode || 'auto') === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
-          <details class="stick-more"${r.ppm != null || r.gain != null ? ' open' : ''}><summary>${EN ? 'Advanced' : 'Erweitert'}</summary><div class="stick-more-grid">
+          <details class="stick-more zusatz"${r.ppm != null || r.gain != null ? ' open' : ''}><summary><span class="z-ico" aria-hidden="true">⚙</span><span class="z-title">${EN ? 'Advanced' : 'Erweitert'}</span><span class="z-hint">${EN ? 'frequency correction (ppm), gain' : 'Frequenzkorrektur (ppm), Verstärkung'}</span></summary><div class="z-body"><div class="stick-more-grid">
           ${manySticks ? '' : `<label class="field" title="Rolle: Haupt-Stick = wird für Scan, Satelliten und Live benutzt. Reserve = springt ein, wenn der Haupt-Stick fehlt (nur wenn genau eine Reserve steckt), sonst unbenutzt. Ignoriert = Hesperos DX fasst ihn nie an."><span>Rolle</span><select data-f="role">${['', 'main', 'spare', 'ignore'].map(v => `<option value="${v}"${v === role ? ' selected' : ''}>${v === '' ? '– festlegen –' : ROLE_TEXT[v]}</option>`).join('')}</select></label>`}
           <label class="field" title="Frequenzkorrektur des Sticks in ppm (Quarzfehler). Leer = Wert aus dem Bandplan. Sticks mit TCXO wie der NESDR SMArt brauchen meist 0."><span>ppm</span><input data-f="ppm" type="number" step="1" min="-200" max="200" placeholder="–" value="${r.ppm ?? ''}"></label>
           <label class="field" title="Verstärkung in dB für Scan und Live. Leer = Wert aus dem Bandplan. Zu hoch übersteuert bei starken Ortssendern, zu niedrig verliert schwache Signale. Für Satelliten gibt es eine eigene Einstellung."><span>Verstärkung (dB)</span><input data-f="gain" type="number" step="0.1" min="0" max="60" placeholder="–" value="${r.gain ?? ''}"></label>
-          </div></details>
+          </div></div></details>
           <div class="stick-actions"><button class="btn" data-a="save" hidden>Speichern</button>${(r.generic || r.duplicate) && r.present && d.eeprom ? '<button class="btn" data-a="serial">Seriennummer schreiben</button>' : ''}${r.present ? '' : '<button class="btn btn-danger" data-a="forget">Vergessen</button>'}<span class="save-note stick-note" aria-live="polite"></span></div>
         </div>`;
       } else if (!r.present) {

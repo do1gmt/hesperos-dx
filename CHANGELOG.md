@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.8.233 – 2026-12-18
+
+- **Each browser remembers where you were:** every main tab returns to the sub-page used last, also after reloading
+  (Reception → Live stays Live); fold-out sections stay open or closed as left. Kept per browser instead of the view
+  profile, so two PCs no longer overwrite each other.
+- **Fold-out sections in two kinds:** sections as full-width headings with state and arrow, extra options as a quiet
+  line with a hint and a box of their own – network share, server/cloud, WSJT-X, antennas, Advanced, schedules,
+  events, favourites, maps, logs and more. The SSTV blocks follow once the SSTV page is decided.
+- The warning colour now shows wherever muted text warns (message length, system updates, radio section).
+- Documentation picture of the radio part of the Live card.
+- Self-test 285.
+
 ## 1.8.232 – 2026-12-17
 
 - **Level test** under *Send SSTV (radio) → Set up*: *🔊 Test level (10 s tone)* sends a steady 1900 Hz tone at the set

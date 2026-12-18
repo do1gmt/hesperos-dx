@@ -3098,9 +3098,9 @@ t(w.HSPPrefs.profile === 'pc', 'Profil pc'); t(w.localStorage.getItem('theme') =
 t(w.localStorage.getItem('f.mode') === null, 'f.mode entfernt'); t(w.localStorage.getItem('other') === 'x', 'fremder Schlüssel bleibt');
 t(sent.length === 0, 'nichts gesendet'); t(w.HSPPrefs.has('theme') && !w.HSPPrefs.has('lang'), 'has()');
 // 2) Änderung wird gesammelt gesendet
-w.localStorage.setItem('theme', 'night'); w.localStorage.setItem('view', 'live'); w.localStorage.removeItem('f.band'); w.localStorage.setItem('nope', '1');
+w.localStorage.setItem('theme', 'night'); w.localStorage.setItem('histHours', '12'); w.localStorage.setItem('view', 'live'); w.localStorage.setItem('nav.sub', '{}'); w.localStorage.removeItem('f.band'); w.localStorage.setItem('nope', '1');
 w.dispatchEvent(new w.Event('pagehide'));
-t(sent.length === 1 && sent[0].profile === 'pc' && sent[0].set.theme === 'night' && sent[0].set.view === 'live' && sent[0].set['f.band'] === null && !('nope' in sent[0].set), 'gesammelt gesendet: ' + JSON.stringify(sent));
+t(sent.length === 1 && sent[0].profile === 'pc' && sent[0].set.theme === 'night' && sent[0].set.histHours === '12' && !('view' in sent[0].set) && !('nav.sub' in sent[0].set) && sent[0].set['f.band'] === null && !('nope' in sent[0].set), 'gesammelt gesendet: ' + JSON.stringify(sent));
 // 3) leeres Profil übernimmt diesen Browser
 ({ w, sent } = page({ profiles: { pc: {}, handy: {} } }, { theme: 'light', 'layout.v1': '{}', other: 'x' }));
 t(sent.length === 1 && JSON.stringify(sent[0]) === JSON.stringify({ profile: 'pc', replace: { theme: 'light', 'layout.v1': '{}' } }), 'übernommen: ' + JSON.stringify(sent));
@@ -3831,7 +3831,7 @@ assert "stick_pending" not in act and "stick_main_missing" not in act and "stick
 assert act["stick_failover"]["title"].startswith("Anderer Stick wird benutzt"), act["stick_failover"]["title"]
 web = Path(sys.argv[1]) / "web"
 js = (web / "app.js").read_text()
-assert 'class="stick-more"' in js and "const manySticks" in js and "EINZIGER STICK" in js
+assert 'class="stick-more zusatz"' in js and "const manySticks" in js and "EINZIGER STICK" in js
 PY
 
 echo "== 96 Neustart nach Systemupdate: sofort aus dem Ergebnis, neuer Kernel erkannt, Hinweis im Kopf"
@@ -5249,7 +5249,7 @@ assert SE.received_in(db, mar[0]) == 1
 ch = SE.sat_choices(); assert ch[0]["name"] == "ISS" and "145.800" in ch[0]["freqs"] and "437.550" in ch[0]["freqs"], ch[:2]
 assert "14.230" in SE.GROUND_FREQS and "10.132" in SE.GROUND_FREQS_MPN and "MP-73N" in SE.MODES
 src = Path(sys.argv[1]); html = (src / "web" / "index.html").read_text(); js = (src / "web" / "app.js").read_text()
-form = html[html.index('<details class="se-add">'):html.index('</details>', html.index('<details class="se-add">'))]
+form = html[html.index('<details id="seAddBox" class="zusatz se-add">'):html.index('</details>', html.index('<details id="seAddBox" class="zusatz se-add">'))]
 assert 'type="date"' in form and 'type="time"' in form and '<select id="seSat">' in form and '<select id="seMode">' in form
 assert 'id="seFrom"' not in form and 'id="seFreq"' not in form and 'data-sekind="ground"' in form
 assert "freqs: [...seSel]" in js and "function seForm(reset)" in js and '"choices": {"sats": SE.sat_choices()' in (src / "bin" / "webapp.py").read_text()
@@ -5341,7 +5341,7 @@ for pid in ("panel-satprio", "panel-follow"):
     assert f'id="{pid}" data-sub="sat"' in view("scan") and f'id="{pid}"' not in view("settings"), pid
 assert "const NAV = {" in js and "function applySub(view, sub)" in js and "function renderSubTabs()" in js
 assert "const tsys = tabBtn('system');" in js and "const tb = tabBtn('logs');" in js and "const tb = tabBtn('mesh');" in js
-assert "pv.hidden || el.classList.contains('sub-off')" in js and "'nav.sub'," in pj
+assert "pv.hidden || el.classList.contains('sub-off')" in js and "'nav.sub'," not in pj and "'view'," not in pj   # pro Browser (1.8.233)
 assert ".panel.sub-off { display: none !important; }" in (src / "web" / "style.css").read_text()
 PY
 
@@ -7271,14 +7271,14 @@ panel = html[html.index('id="panel-mesh"'):html.index('<section class="view" dat
 pane = panel[panel.index('data-meshpane="set"'):]
 for i in ("meshPort", "meshSetup", "meshChannels", "meshBotBox", "wpMeshBox", "wpMeshEvery", "meshKeyAsk"):
     assert f'id="{i}"' in pane, i
-assert panel.count("<details") == 1 and '<details class="sv-advbox" id="meshAdvBox">' in pane   # nur „Erweitert“ im Reiter (1.8.132)
+assert panel.count("<details") == 1 and '<details class="zusatz sv-advbox" id="meshAdvBox">' in pane   # nur „Erweitert“ im Reiter (1.8.132)
 assert panel.index('data-meshtab="set"') < panel.index('data-meshpane="msgs"')
 assert "['msgs', 'send', 'nodes', 'adv', 'reach', 'find', 'contacts', 'set'].includes(tab)" in js and "classList.toggle('mesh-set-mode', tab === 'set')" in js
 assert "#panel-mesh.mesh-set-mode #meshCompose { display: none; }" in css
 assert "addEventListener('toggle'" not in js[js.index("function wpMeshRender"):js.index("function wpMeshRender") + 6000]
 srv = js[js.index("function renderMeshServers"):js.index("async function meshServerAction")]
 assert 'data-svtab="board"' in srv and 'data-svtab="set"' in srv and "'f.mesh.srvtab.' + el.dataset.key" in srv
-assert srv.count("<details") == 1 and '<details class="sv-advbox">' in srv            # nur „Erweitert“ (1.8.129)
+assert srv.count("<details") == 1 and '<details class="sv-advbox zusatz">' in srv            # nur „Erweitert“ (1.8.129)
 PY
 
 echo "== 179 Übersicht hängt nicht mehr fest; „Jetzt“ nur letzte 3 h; Handy-Kopfzeile nie breiter als der Bildschirm (1.8.127)"
@@ -14993,7 +14993,7 @@ const reload = async () => { $('trxBox').dispatchEvent(new w.Event('toggle')); a
   console.log('ok'); process.exit(0);
 })().catch(e => { console.log('FEHLER ' + e.message); process.exit(1); });
 JS
-    timeout 60 node - "$SRC" <<'JS' | grep -q '^ok$' && ok "Englisch und Warnfarbe im Funkgerät-Kasten" || bad "englische Texte 1.8.232"
+    timeout 60 node - "$SRC" <<'JS' | grep -q '^ok$' && ok "Englisch und Warnfarbe bei gedämpftem Text (Funkgerät, Nachrichtenlänge, Systemupdates)" || bad "englische Texte 1.8.232"
 const fs = require('fs'), { JSDOM } = require('jsdom');
 const d = new JSDOM('<body></body>', { runScripts: 'outside-only', url: 'http://x/' });
 d.window.localStorage.setItem('lang', 'en'); d.window.fetch = () => Promise.reject(new Error('aus'));
@@ -15003,12 +15003,138 @@ for (const k of ['🔊 Pegel testen (10 s Ton)', '■ Stoppen', 'Pegeltest 1900 
 const app = fs.readFileSync(process.argv[2] + '/web/app.js', 'utf8');
 for (const s of ['Test tone running', 'watch the ALC on the radio now', 'the new level applies to the next test', 'Level test: 10 s tone (1900 Hz)', '✓ test finished – ALC barely moving?', 'Tone at the set transmit level']) if (!app.includes(s)) bad.push('EN fehlt: ' + s);
 const css = fs.readFileSync(process.argv[2] + '/web/style.css', 'utf8');
-if (!/#trxBox \.muted\.warn-text \{ color: var\(--amber\)/.test(css)) bad.push('Warnfarbe im Funkgerät-Kasten fehlt');
+if (!/(^|\n)\.muted\.warn-text \{ color: var\(--amber\)/.test(css)) bad.push('Warnfarbe bei gedämpftem Text fehlt');
 if (bad.length) { console.log(bad.join('\n')); process.exit(1); }
 console.log('ok');
 JS
 fi
 rm -f /tmp/hsp_set284.json
+
+echo "== 285 Navigation pro Browser gemerkt, Aufklapp-Bereiche in zwei Arten (1.8.233)"
+(cd bin && timeout 60 python3 - "$SRC" <<'PY') && ok "16 Aufklapp-Bereiche als Bereich oder Zusatzoption mit Kopf und Rahmen, Zustände ohne Punkt, kleine Listen-Schalter bleiben; Stil; Navigation und offene Bereiche nicht im Ansichtsprofil" || bad "Aufklapp-Bereiche/Navigation"
+import re, sys
+from pathlib import Path
+src = Path(sys.argv[1]); html = (src / "web" / "index.html").read_text(); js = (src / "web" / "app.js").read_text()
+css = (src / "web" / "style.css").read_text(); pj = (src / "web" / "prefs.js").read_text()
+# Aufklapp-Bereiche: Art, Kopf mit Titel, Inhalt im Rahmen-div
+heads = re.findall(r'<details([^>]*class="(?:bereich|zusatz)[^"]*"[^>]*)>(<summary>.*?</summary>)(<div class="(?:b|z)-body">)', html, re.S)
+assert len(heads) == 16, len(heads)
+for attrs, summ, body in heads:
+    kind = 'z' if 'zusatz' in attrs else 'b'
+    assert f'<span class="{kind}-ico" aria-hidden="true">' in summ and f'class="{kind}-title"' in summ, summ
+    assert body == f'<div class="{kind}-body">', (attrs, body)
+for i in ("seAddBox", "schedAddBox", "eibiMoreBox", "scanLogBox", "delLogBox", "stoAdvBox", "mapBox", "lbMapBox", "meshAdvBox", "liveFavManage",
+          "antBox", "suListBox", "stoNasBox", "stoRemBox", "wxBox", "bpNew"):
+    assert re.search(rf'<details[^>]*id="{i}"[^>]*class="(?:bereich|zusatz)|<details[^>]*class="[^"]*(?:bereich|zusatz)[^"]*"[^>]*id="{i}"', html), i
+for st in ("antCount", "stoNasSum", "stoRemSum", "wxSum"):
+    assert f'<span class="b-state" id="{st}"></span>' in html, st
+assert '<span class="z-hint" id="liveFavCount"></span>' in html and '<span class="z-title" id="suListSum">Anstehende Pakete</span>' in html
+assert '<details class="more-bands" id="moreBands" hidden>' in html                   # Band-Knopf „weitere“ bleibt klein
+assert 'class="stick-more zusatz"' in js and 'class="sv-advbox zusatz"' in js and js.count('<div class="z-body"><div class="stick-more-grid">') == 1
+# die SSTV-Blöcke bleiben, bis über die eigene SSTV-Seite entschieden ist
+for i in ("poolBox", "trxBox", "trxCardBox", "trxAutoBox", "trxSetup"):
+    assert not re.search(rf'<details class="(?:bereich|zusatz)[^"]*" id="{i}"', html), i
+# Stil: beide Arten, Pfeil rechts, Rahmen um den Inhalt, nichts bricht um
+for rule in ("details.bereich > summary, details.zusatz > summary { display: flex; flex-wrap: nowrap;",
+             "details[open].bereich > summary::after, details[open].zusatz > summary::after { transform: translateY(2px) rotate(-135deg); }",
+             "details.bereich > .b-body { margin: .55rem 0 .3rem .7rem; padding: .1rem 0 .1rem .95rem; border-left: 2px solid var(--accent); }",
+             "details.zusatz > .z-body {", ".z-hint { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;",
+             ".muted.warn-text { color: var(--amber); font-weight: 600; }"):
+    assert rule in css, rule
+assert css.index("details.bereich > summary, details.zusatz > summary") > css.index("details:not(.collapsible) > summary {")
+# Zustände ohne vorangestellten Punkt, englisch direkt
+for t in ("'connected' : 'verbunden'", "'in use' : 'in Benutzung'", "`on · ${c.targets}` : `an · ${c.targets}`", "`${liveFavs.length} favourites` : `${liveFavs.length} Favoriten`"):
+    assert t in js, t
+assert "'· verbunden'" not in js and "`· an ${c.targets}`" not in js and "`· ${antData.profiles.length}`" not in js
+# Navigation und offene Bereiche: pro Browser
+assert "localStorage.setItem('nav.main', JSON.stringify(nl))" in js and "VIEW_MAIN[v] === b.dataset.main) b.dataset.view = v;" in js
+assert "localStorage.setItem('det.open', JSON.stringify(m))" in js and "details.bereich[id], details.zusatz[id]" in js
+for k in ("'view'", "'nav.sub'", "'nav.main'", "'det.open'"):
+    assert k + "," not in pj[:pj.index("function synced")], k
+# Einstellungssuche nimmt den Titel des Kopfes
+assert "el.matches('summary') ? (el.querySelector('.b-title, .z-title') || el) : el" in js
+print("ok")
+PY
+(cd bin && python3 -c "import json, webapp as W; json.dump({'settings': W.load_settings(), 'bandplan': {'bands': W.bandplan(), 'modes': W.MODE_LABELS}}, open('/tmp/hsp_set285.json', 'w'))")
+if command -v node >/dev/null && node -e "require('jsdom')" 2>/dev/null; then
+    timeout 150 node - "$SRC" /tmp/hsp_set285.json <<'JS' | grep -q '^ok$' && ok "jsdom: nach dem Neuladen führt jeder Hauptreiter zur zuletzt benutzten Unterseite, offene Bereiche wie zuletzt, Wechsel und Auf-/Zuklappen gemerkt, leere Unterseite → erste, Suche findet den Titel" || bad "Navigation im Browser"
+const { JSDOM } = require('jsdom'); process.on('unhandledRejection', () => {});
+const fs = require('fs');
+const src = process.argv[2], all = JSON.parse(fs.readFileSync(process.argv[3], 'utf8'));
+const html = fs.readFileSync(src + '/web/index.html', 'utf8').replace(/<script[^>]*src=[^>]*><\/script>/g, '');
+const resp = o => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(o), text: () => Promise.resolve(JSON.stringify(o)), headers: { get: () => 'application/json' } });
+function page(local) {
+  const dom = new JSDOM(html, { runScripts: 'outside-only', url: 'http://localhost/', pretendToBeVisual: true });
+  const w = dom.window;
+  w.fetch = (u, o) => { const url = String(u);
+    if (url.startsWith('/api/settings')) return resp(all.settings);
+    if (url.startsWith('/api/bandplan')) return resp(all.bandplan);
+    if (url.startsWith('/api/status')) return resp({ state: 'idle', hardware: {} });
+    return resp({}); };
+  w.confirm = () => true; w.scrollTo = () => {}; w.Element.prototype.scrollIntoView = () => {};
+  w.matchMedia = q => ({ matches: false, addEventListener() {}, addListener() {} });
+  w.localStorage.setItem('lang', 'de');
+  Object.entries(local || {}).forEach(([k, v]) => w.localStorage.setItem(k, v));
+  w.eval(fs.readFileSync(src + '/web/i18n.js', 'utf8'));
+  w.eval(fs.readFileSync(src + '/web/app.js', 'utf8'));
+  return w;
+}
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const shown = (w, v) => !w.document.querySelector(`section.view[data-view="${v}"]`).hidden;
+const tab = (w, m) => w.document.querySelector(`.tabs-main [data-main="${m}"]`);
+(async () => {
+  // 1) nach dem Neuladen: Hauptreiter führen zur zuletzt benutzten Unterseite, offene Bereiche wie zuletzt
+  let w = page({ 'nav.main': JSON.stringify({ empfang: 'live', gehoert: 'stations', system: 'logs' }), 'det.open': JSON.stringify({ seAddBox: true, wxBox: false }) });
+  await sleep(500);
+  const $ = id => w.document.getElementById(id);
+  if (tab(w, 'empfang').dataset.view !== 'live' || tab(w, 'gehoert').dataset.view !== 'stations' || tab(w, 'system').dataset.view !== 'logs') throw new Error('gemerkte Unterseiten');
+  if (!shown(w, 'overview')) throw new Error('Start auf der Übersicht');
+  if (!$('seAddBox').open || $('wxBox').open) throw new Error('offene Bereiche wiederhergestellt');
+  tab(w, 'empfang').click(); await sleep(50);
+  if (!shown(w, 'live')) throw new Error('Empfang → Live');
+  tab(w, 'gehoert').click(); await sleep(50);
+  if (!shown(w, 'stations')) throw new Error('Gehört → Stationen');
+  tab(w, 'empfang').click(); await sleep(50);
+  if (!shown(w, 'live')) throw new Error('zurück zu Live');
+  // Unterreiter wechseln: wird gemerkt
+  w.document.querySelector('#subTabs [data-sview="scan"][data-ssub="sat"]').click(); await sleep(50);
+  const nm = JSON.parse(w.localStorage.getItem('nav.main'));
+  if (nm.empfang !== 'scan' || JSON.parse(w.localStorage.getItem('nav.sub')).scan !== 'sat') throw new Error('Wechsel gemerkt ' + JSON.stringify(nm));
+  // Bereich auf- und zuklappen: gemerkt
+  $('scanLogBox').open = true; await sleep(30);
+  $('seAddBox').open = false; await sleep(30);
+  let m = JSON.parse(w.localStorage.getItem('det.open'));
+  if (m.scanLogBox !== true || m.seAddBox !== false) throw new Error('auf/zu gemerkt ' + JSON.stringify(m));
+  // Einstellungssuche: Titel des Kopfes, nicht Symbol und Hinweis
+  $('setSearch').value = 'Zielordner'; $('setSearch').dispatchEvent(new w.Event('input')); await sleep(30);
+  const hit = [...$('setResults').querySelectorAll('.set-hit b')].map(b => b.textContent);
+  if (!hit.includes('Zielordner selbst eintragen')) throw new Error('Suche ' + JSON.stringify(hit));
+  // 2) gemerkte Unterseite gerade leer (MeshCore ohne Node): die erste des Reiters
+  w = page({ 'nav.main': JSON.stringify({ empfang: 'mesh' }) }); await sleep(500);
+  tab(w, 'empfang').click(); await sleep(50);
+  if (!shown(w, 'scan')) throw new Error('MeshCore ohne Node → Scan');
+  // 3) neuer Browser ohne Gedächtnis: wie bisher
+  w = page({}); await sleep(500);
+  if (tab(w, 'empfang').dataset.view !== 'scan') throw new Error('ohne Gedächtnis');
+  console.log('ok'); process.exit(0);
+})().catch(e => { console.log('FEHLER ' + e.message); process.exit(1); });
+JS
+    timeout 60 node - "$SRC" <<'JS' | grep -q '^ok$' && ok "Englisch: Titel und Hinweise der Aufklapp-Bereiche" || bad "englische Texte 1.8.233"
+const fs = require('fs'), { JSDOM } = require('jsdom');
+const d = new JSDOM('<body></body>', { runScripts: 'outside-only', url: 'http://x/' });
+d.window.localStorage.setItem('lang', 'en'); d.window.fetch = () => Promise.reject(new Error('aus'));
+d.window.eval(fs.readFileSync(process.argv[2] + '/web/i18n.js', 'utf8'));
+const t = d.window.I18N.t, bad = [];
+const html = fs.readFileSync(process.argv[2] + '/web/index.html', 'utf8');
+for (const m of html.matchAll(/<span class="(?:z-title|z-hint|b-title)"[^>]*>([^<]+)</g)) { const k = m[1].trim(); const r = t(k); if (k && (r === k || /[äöüß]/.test(r))) bad.push(k + ' → ' + r); }
+for (const m of html.matchAll(/<small class="b-sub">([^<]+)</g)) { const r = t(m[1]); if (/[äöüß]/.test(r)) bad.push(m[1]); }
+for (const k of ['Karte', 'Erweitert', 'Antennen', 'Anstehende Pakete', 'für Fortgeschrittene', 'was wann gelöscht wurde', 'verbunden', 'in Benutzung'])
+  if (t(k) === k || /[äöüß]/.test(t(k))) bad.push(k);
+if (bad.length) { console.log(bad.join('\n')); process.exit(1); }
+console.log('ok');
+JS
+fi
+rm -f /tmp/hsp_set285.json
 
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

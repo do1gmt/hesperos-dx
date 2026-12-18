@@ -77,7 +77,7 @@ a { color: var(--accent); }
 .trx-auto-confirm { border: 2px solid var(--amber); border-radius: 8px; padding: .5rem; margin: .4rem 0; }
 #trxAutoCall { text-transform: uppercase; }
 .auto-qsos { margin: .3rem 0; } .auto-qsos small { display: block; }
-#trxBox .muted.warn-text { color: var(--amber); font-weight: 600; }   /* .muted stand später und gewann (1.8.232) */
+.muted.warn-text { color: var(--amber); font-weight: 600; }   /* .muted stand später und gewann – überall (1.8.233, Funkgerät 1.8.232) */
 .trx-test { align-items: center; }
 .trx-bg img { width: 64px; height: auto; border-radius: 4px; display: block; }
 .trx-their img { width: 64px; height: auto; border-radius: 4px; display: block; }
@@ -998,6 +998,31 @@ details:not(.collapsible) > summary b { font-weight: 600; }
 .loglist li details > summary { display: block; min-height: 0; padding: 0; margin: 0; border: 0; background: none; font-weight: normal; }
 .loglist li details > summary::before { content: none; }
 .more-bands > summary { opacity: 1; font-size: .8rem; min-height: 0; padding: .15rem .6rem; }
+/* Zwei Arten von Aufklapp-Bereichen (1.8.233): „Bereich“ als Zwischenüberschrift über die volle Breite mit Zustand rechts,
+   „Zusatzoption“ als dezente Zeile mit kurzem Hinweis und eingerücktem Kasten. Pfeil rechts, dreht beim Öffnen. */
+details.bereich, details.zusatz { margin: .45rem 0; }
+details.bereich > summary, details.zusatz > summary { display: flex; flex-wrap: nowrap; align-items: center; gap: .55rem; width: 100%;
+  box-sizing: border-box; list-style: none; margin: 0; border: 0; border-radius: 0; background: none; cursor: pointer; user-select: none;
+  transition: background .15s, color .15s, border-color .15s; }
+details.bereich > summary::before, details.zusatz > summary::before { content: none; }
+details.bereich > summary::after, details.zusatz > summary::after { content: ''; flex: none; width: .5rem; height: .5rem; margin: 0 .35rem 0 .4rem;
+  border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: translateY(-2px) rotate(45deg); transition: transform .15s; }
+details[open].bereich > summary::after, details[open].zusatz > summary::after { transform: translateY(2px) rotate(-135deg); }
+details.bereich > summary { min-height: 46px; padding: .4rem .5rem; color: var(--text); font-weight: 700; font-size: 1.02rem; border-bottom: 1px solid var(--line); }
+details.bereich > summary:hover, details.zusatz > summary:hover { background: var(--shade); }
+details.bereich.sub > summary { font-size: .96rem; min-height: 42px; }
+.b-ico { width: 1.5rem; text-align: center; flex: none; }
+.b-title { flex: 1 0 auto; max-width: 72%; }
+.b-sub { color: var(--muted); font-weight: 400; font-size: .82rem; }
+.b-state { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-weight: 500; font-size: .84rem; }
+details.bereich > .b-body { margin: .55rem 0 .3rem .7rem; padding: .1rem 0 .1rem .95rem; border-left: 2px solid var(--accent); }
+details.bereich.sub > .b-body { border-left-color: var(--line); }
+details.zusatz > summary { min-height: 40px; padding: .3rem .5rem; color: var(--muted); font-size: .9rem; font-weight: 600; border-top: 1px dashed var(--line); }
+details.zusatz > summary:hover, details[open].zusatz > summary { color: var(--text); }
+.z-ico { width: 1.4rem; text-align: center; flex: none; font-size: .95rem; }
+.z-title { flex: none; white-space: nowrap; }
+.z-hint { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-weight: 400; font-size: .8rem; }
+details.zusatz > .z-body { margin: .25rem 0 .6rem; padding: .75rem .85rem; border: 1px solid var(--line); border-radius: 8px; background: var(--shade); }
 .stick-more > summary { font-size: .85rem; min-height: 0; padding: .2rem .7rem; color: var(--text); }
 
 /* Funkwetter (1.8.68) */
