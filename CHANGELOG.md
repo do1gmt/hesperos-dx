@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.8.234 – 2026-12-18
+
+- **HAT on the pin header** (*System → Devices*): choose the board – first the *Waveshare SX1262 LoRaWAN/GNSS HAT
+  (868 MHz, GPS)* – and press *Set up*. Hesperos DX switches on SPI and the serial port, takes the login console off the
+  serial port (config.txt and cmdline.txt are backed up first), installs gpsd and chrony, then asks for one restart
+  (button with confirmation). Nothing is transmitted.
+- **Read-only check** afterwards: pin header, LoRa chip (*SX1262 responds* – one register is read over SPI), GPS (fix,
+  satellites, 6-character locator) and clock (time from GPS, or GPS ready while internet time leads).
+- **GPS via gpsd:** the whole Pi takes its time from the GPS when there is no internet. *Location from GPS* (default) or
+  your own coordinates (decimal degrees or a locator); without a fix the own coordinates step in. *Send position in the
+  advert* for repeater and room server on the HAT, off by default – it takes effect once they run on the HAT (next
+  versions).
+- The exact position stays on the Pi: the dashboard only shows the 6-character locator, it never goes into the log or
+  the diagnostics package, and into the backup only in the encrypted part.
+- Self-test 286.
+
 ## 1.8.233 – 2026-12-18
 
 - **Each browser remembers where you were:** every main tab returns to the sub-page used last, also after reloading

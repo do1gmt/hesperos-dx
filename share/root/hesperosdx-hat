@@ -1,0 +1,168 @@
+#!/bin/bash
+# Hesperos DX – HAT an der Stiftleiste einrichten (1.8.234), ohne dass jemand per SSH auf den Pi muss. Wird von
+# bin/setup_system.sh nach /usr/local/sbin/hesperosdx-hat kopiert (gehört root, für den Benutzer nicht beschreibbar);
+# die sudo-Regel erlaubt genau diese Datei.
+#
+#   hesperosdx-hat setup <modell>   Einrichten als eigener systemd-Lauf starten (übersteht einen Neustart des Dashboards)
+#   hesperosdx-hat run <modell>     (vom systemd-Lauf) SPI und serielle Schnittstelle einschalten, Anmeldekonsole auf der
+#                                   Schnittstelle aus, gpsd (GPS) und chrony (Uhr vom GPS) einrichten – danach Neustart
+#   hesperosdx-hat probe            nur lesen: antwortet der LoRa-Chip über SPI? Liest sein Sync-Wort-Register, sendet nichts
+#
+# Modelle: waveshare_sx1262_gnss (Waveshare SX1262 LoRaWAN/GNSS HAT: SX1262 an SPI0 CE0, RESET GPIO18, BUSY GPIO20,
+#          DIO1 GPIO16, TXEN GPIO6, RXEN über DIO2 – wie im Beispielcode von Waveshare; GPS L76K an GPIO14/15, 9600 Bd)
+# Zustand für das Dashboard (für alle lesbar): /run/hesperosdx-hat.json, Ablauf: /var/log/hesperosdx-hat.log
+# Nie automatisch: gestartet wird nur auf Knopfdruck im Dashboard. Vorher werden config.txt und cmdline.txt einmal gesichert
+# (*.hesperos-vorher); bestehende Zeilen bleiben, ergänzt wird ein eigener Abschnitt am Ende.
+set -u
+# (HSP_HAT_* nur für den Selbsttest – sudo gibt keine Umgebungsvariablen weiter)
+STATE="${HSP_HAT_STATE:-/run/hesperosdx-hat.json}"
+LOG="${HSP_HAT_LOG:-/var/log/hesperosdx-hat.log}"
+ETC="${HSP_HAT_ETC:-/etc}"
+SPIDEV="${HSP_HAT_SPIDEV:-/dev/spidev0.0}"
+DTMODEL="${HSP_HAT_DTMODEL:-/proc/device-tree/model}"
+DRY="${HSP_HAT_DRY:-}"            # Selbsttest: kein systemctl, kein apt
+BOOT="${HSP_HAT_BOOT:-}"
+if [ -z "$BOOT" ]; then
+    if [ -f /boot/firmware/config.txt ]; then BOOT=/boot/firmware; else BOOT=/boot; fi
+fi
+UNIT=hesperosdx-hatsetup
+MARK="# Hesperos DX: HAT an der Stiftleiste"
+PKGS=(gpsd chrony python3-spidev)
+export DEBIAN_FRONTEND=noninteractive LC_ALL=C
+
+state() {   # state <zustand> [schlüssel=wert …] – JSON über python3 (sicher maskiert)
+    python3 - "$STATE" "$@" <<'PY'
+import json, sys, time
+path, st, *kv = sys.argv[1:]
+try:
+    d = json.load(open(path))
+except Exception:
+    d = {}
+if st == "queued":
+    d = {}
+d["state"] = st
+d["t"] = time.time()
+for x in kv:
+    k, _, v = x.partition("=")
+    d[k] = True if v == "true" else False if v == "false" else int(v) if v.isdigit() else v
+tmp = path + ".tmp"
+with open(tmp, "w") as f:
+    json.dump(d, f)
+import os
+os.chmod(tmp, 0o644)
+os.replace(tmp, path)
+PY
+}
+log() { echo "$(date '+%F %T') $*" >> "$LOG"; }
+fail() { log "FEHLER: $1"; state failed "error=$1"; exit 1; }
+model_ok() { case "${1:-}" in waveshare_sx1262_gnss) return 0 ;; *) return 1 ;; esac; }
+
+case "${1:-}" in
+  setup)
+    model_ok "${2:-}" || { echo "Unbekanntes Modell"; exit 2; }
+    state queued "model=$2"
+    if [ -n "${HSP_HAT_NOSYSTEMD:-}" ]; then exec bash "$0" run "$2"; fi
+    systemctl reset-failed "$UNIT" 2>/dev/null
+    systemd-run --unit="$UNIT" --collect --quiet /usr/local/sbin/hesperosdx-hat run "$2" \
+      || { state failed "error=systemd-run fehlgeschlagen"; exit 1; }
+    ;;
+  run)
+    model_ok "${2:-}" || fail "Unbekanntes Modell"
+    : > "$LOG" 2>/dev/null || true
+    log "Einrichten: $2 (Boot-Dateien in $BOOT)"
+    CFG="$BOOT/config.txt"; CMD="$BOOT/cmdline.txt"
+    [ -f "$CFG" ] || fail "config.txt nicht gefunden"
+    [ -f "$CMD" ] || fail "cmdline.txt nicht gefunden"
+    state running "model=$2" "step=boot"
+    [ -f "$CFG.hesperos-vorher" ] || cp -p "$CFG" "$CFG.hesperos-vorher"
+    [ -f "$CMD.hesperos-vorher" ] || cp -p "$CMD" "$CMD.hesperos-vorher"
+    # SPI und serielle Schnittstelle: eigener Abschnitt am Ende (spätere Zeilen gelten, [all] für jedes Modell)
+    if ! grep -qF "$MARK" "$CFG"; then
+        # Pi 5: GPIO 14/15 ist uart0 und muss eigens eingeschaltet werden (serial0 zeigt dort auf den Debug-Stecker)
+        printf '\n%s (SPI und serielle Schnittstelle)\n[all]\ndtparam=spi=on\nenable_uart=1\n[pi5]\ndtparam=uart0=on\n[all]\n' "$MARK" >> "$CFG" \
+          || fail "config.txt nicht beschreibbar"
+        log "config.txt: dtparam=spi=on und enable_uart=1 ergänzt"
+    fi
+    GPSDEV=/dev/serial0
+    tr -d '\0' < "$DTMODEL" 2>/dev/null | grep -q "Raspberry Pi 5" && GPSDEV=/dev/ttyAMA0
+    # Anmeldekonsole von der seriellen Schnittstelle nehmen – dort spricht jetzt das GPS
+    python3 - "$CMD" >> "$LOG" 2>&1 <<'PY' || fail "cmdline.txt nicht beschreibbar"
+import re, sys
+p = sys.argv[1]
+old = open(p).read()
+toks = old.split()
+new = [t for t in toks if not re.match(r"^console=(serial0|serial1|ttyAMA0|ttyS0),\d+$", t)]
+if new != toks:
+    open(p, "w").write(" ".join(new) + "\n")
+    print("Anmeldekonsole aus der cmdline.txt genommen")
+PY
+    log "cmdline.txt geprüft"
+    [ -n "$DRY" ] || systemctl disable --now serial-getty@ttyS0.service serial-getty@ttyAMA0.service >/dev/null 2>&1 || true
+    state running "model=$2" "step=packages"
+    if [ -z "$DRY" ] && ! dpkg -s "${PKGS[@]}" >/dev/null 2>&1; then
+        log "Pakete: ${PKGS[*]}"
+        apt-get update -q >> "$LOG" 2>&1 || fail "Paketlisten nicht abrufbar – Internet?"
+        apt-get install -y -q "${PKGS[@]}" >> "$LOG" 2>&1 || fail "gpsd/chrony ließen sich nicht installieren"
+    fi
+    state running "model=$2" "step=gps"
+    mkdir -p "$ETC/default" "$ETC/chrony/conf.d"
+    [ -f "$ETC/default/gpsd" ] && [ ! -f "$ETC/default/gpsd.hesperos-vorher" ] && cp -p "$ETC/default/gpsd" "$ETC/default/gpsd.hesperos-vorher"
+    cat > "$ETC/default/gpsd" <<EOF
+# Hesperos DX: GPS des HAT an der seriellen Schnittstelle (1.8.234)
+START_DAEMON="true"
+USBAUTO="false"
+DEVICES="$GPSDEV"
+GPSD_OPTIONS="-n -s 9600"
+EOF
+    cat > "$ETC/chrony/conf.d/hesperosdx-gps.conf" <<'EOF'
+# Hesperos DX: Uhrzeit vom GPS (über gpsd, gemeinsamer Speicher 0) – ohne Internet die Zeitquelle, mit Internet Gegenprobe
+# (nur NMEA, ohne Sekundenimpuls: auf etwa 0,1 s genau – die große Verzögerung lässt eine Internet-Zeitquelle vorgehen)
+refclock SHM 0 refid GPS precision 1e-1 offset 0.2 delay 0.5 poll 3
+EOF
+    [ -n "$DRY" ] || systemctl enable gpsd.service chrony.service >/dev/null 2>&1 || true
+    log "gpsd und chrony eingerichtet – Neustart nötig"
+    state done "model=$2" "reboot=true"
+    ;;
+  probe)
+    out() { echo "$1"; exit 0; }
+    [ -e "$SPIDEV" ] || out '{"ok": false, "error": "SPI ist aus – erst einrichten und neu starten"}'
+    command -v pinctrl >/dev/null 2>&1 || out '{"ok": false, "error": "pinctrl fehlt – Raspberry Pi OS Bookworm nötig"}'
+    if systemctl is-active --quiet hesperosdx-lora 2>/dev/null; then
+        out '{"ok": false, "error": "Der Chip ist gerade in Benutzung (openHop)"}'
+    fi
+    pinctrl set 18 op dh                       # RESET hoch = Betrieb (nur lesen, der Chip sendet nichts)
+    BUSY=1
+    for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do   # BUSY (GPIO20) muss frei sein
+        pinctrl get 20 | grep -q '| hi' || { BUSY=0; break; }
+        sleep 0.02
+    done
+    [ "$BUSY" = 0 ] || out '{"ok": false, "error": "Der Chip meldet dauerhaft „beschäftigt“ (BUSY) – sitzt der HAT richtig?"}'
+    python3 - "$SPIDEV" <<'PY'
+import json, re, sys
+try:
+    import spidev
+except ImportError:
+    print(json.dumps({"ok": False, "error": "python3-spidev fehlt – erst einrichten"})); sys.exit(0)
+bus, dev = (int(x) for x in re.findall(r"(\d+)\.(\d+)$", sys.argv[1])[0])
+s = spidev.SpiDev()
+try:
+    s.open(bus, dev)
+    s.max_speed_hz = 1000000
+    s.mode = 0
+    r = s.xfer2([0x1D, 0x07, 0x40, 0x00, 0x00, 0x00])        # ReadRegister 0x0740: LoRa-Sync-Wort (Vorgabe 0x1424)
+except OSError as e:
+    print(json.dumps({"ok": False, "error": f"SPI: {e}"})); sys.exit(0)
+finally:
+    s.close()
+sync = "%02x%02x" % (r[4], r[5])
+if sync in ("1424", "3444"):
+    print(json.dumps({"ok": True, "sync": sync, "chip": "SX1262"}))
+elif sync in ("0000", "ffff"):
+    print(json.dumps({"ok": False, "sync": sync, "error": "Keine Antwort über SPI – sitzt der HAT richtig?"}))
+else:
+    print(json.dumps({"ok": False, "sync": sync, "error": "Antwort, aber nicht die eines SX1262"}))
+PY
+    ;;
+  *)
+    echo "Aufruf: hesperosdx-hat setup <modell> | run <modell> | probe"; exit 2 ;;
+esac

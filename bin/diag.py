@@ -429,6 +429,12 @@ def write(fileobj, stream=True, scrub=None):
                                          "hesperosdx-rescue", "hesperosdx-mdns"]))
         add("git.txt", git_info())                                                    # woher kommen Updates?
         add("pmsdr.txt", pmsdr_info())                                                # Kurzwelle: Soundkarte, Empfangstest
+        try:                                                                          # HAT an der Stiftleiste (1.8.234)
+            import hat as HAT
+            add("hat.json", json.dumps(HAT.diag_info(json.loads((BASE / "config" / "web_settings.json").read_text(encoding="utf-8"))),
+                                       ensure_ascii=False, indent=1))
+        except Exception as e:
+            add("hat.json", json.dumps({"error": f"{type(e).__name__}: {e}"}))
         for name in ("notices.json", "health_state.json", "live_state.json", "sticks.json", "pskreporter_state.json",
                      "runtime_status.json", "sat_stats.json", "update_check.json"):
             p = BASE / "data" / name

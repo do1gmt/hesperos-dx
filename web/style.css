@@ -1543,3 +1543,17 @@ p.node-telem { background: none; border-left-color: var(--line); padding: .2rem 
 .node-card-h > span { min-width: 0; overflow-wrap: anywhere; }
 .node-card-h .node-pdf { flex: 0 0 auto; text-decoration: none; }
 .node-inline .node-card-h .node-pdf { margin-right: 2.4rem; }            /* Platz für das ✕ der aufgeklappten Zeile */
+
+/* HAT an der Stiftleiste (1.8.234): Prüfliste mit Zeichen, am Handy zweizeilig */
+.hat-checks { list-style: none; margin: .6rem 0; padding: 0; display: grid; gap: .35rem; font-size: .92rem; }
+.hat-checks li { display: grid; grid-template-columns: 1.4rem 7.5rem minmax(0, 1fr); gap: .4rem; align-items: baseline; }
+.hat-checks li > span:last-child { overflow-wrap: anywhere; }
+.hat-checks .hc-ico { font-weight: 700; text-align: center; }
+.hat-checks li.hc-ok .hc-ico { color: var(--green); }
+.hat-checks li.hc-bad .hc-ico { color: var(--red); }
+.hat-checks li.hc-pending .hc-ico { color: var(--amber); }
+.hat-reboot { margin: .5rem 0; }
+@media (max-width: 600px) {
+  .hat-checks li { grid-template-columns: 1.4rem minmax(0, 1fr); }
+  .hat-checks li > span:last-child { grid-column: 2; }
+}

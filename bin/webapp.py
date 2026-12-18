@@ -6627,6 +6627,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json({"helper": SU.helper_ok(), "state": SU.state(), "run": rs, "requested": SU.requested(),
                                        "reboot_pending": SU.reboot_info(), "cfg": SU.cfg(read_json(SETTINGS, {})),
                                        "log": SU.log_tail() if rs else "", "checking": SU._check_lock.locked()})
+            if path == "/api/hat":                               # HAT an der Stiftleiste (1.8.234) – ohne genaue Position
+                import hat as HAT
+                return self.send_json(HAT.status(read_json(SETTINGS, {})))
             if path == "/api/live/pool":                         # Frequenzpool (1.8.228)
                 return self.send_json(pool_info())
             if path == "/api/trx/auto":                          # Automatikbetrieb (1.8.231)
@@ -7660,6 +7663,66 @@ class Handler(BaseHTTPRequestHandler):
                     watch_follow(data.get("freq_hz"), data.get("mode"), gain=getattr(_live, "gain", None),
                                  keep_gain=data.get("gain") not in (None, ""))      # Dauerwache zieht mit (1.8.219)
                     return self.send_json({"ok": True, "live": _live.status(), **({"retuned": retuned} if retuned else {})})
+            if path == "/api/hat":                               # HAT an der Stiftleiste (1.8.234)
+                import hat as HAT
+                act = str(data.get("action") or "")
+                st = read_json(SETTINGS, {})
+                c = dict(st["hat"]) if isinstance(st.get("hat"), dict) else {}
+                if act == "settings":
+                    changed = []
+                    if "model" in data:
+                        m = str(data.get("model") or "")
+                        if m and m not in HAT.MODELS:
+                            raise ValueError("Unbekanntes Modell")
+                        if m != c.get("model", ""):
+                            c["model"] = m
+                            changed.append(f"Modell: {m or 'keins'}")
+                    if "pos_src" in data:
+                        v = "own" if data.get("pos_src") == "own" else "gps"
+                        if v != c.get("pos_src", "gps"):
+                            c["pos_src"] = v
+                            changed.append("Standort vom GPS" if v == "gps" else "eigene Koordinaten")
+                    if "own_pos" in data:                        # genaue Position: nie protokolliert, nie zurückgegeben
+                        t = str(data.get("own_pos") or "").strip()
+                        if t:
+                            c["own_lat"], c["own_lon"] = HAT.parse_pos(t)
+                            changed.append("eigene Koordinaten gesetzt")
+                        elif "own_lat" in c or "own_lon" in c:
+                            c.pop("own_lat", None)
+                            c.pop("own_lon", None)
+                            changed.append("eigene Koordinaten entfernt")
+                    if "advert_pos" in data:
+                        v = bool(data.get("advert_pos"))
+                        if v != bool(c.get("advert_pos", False)):
+                            c["advert_pos"] = v
+                            changed.append("Position im Advert " + ("an" if v else "aus"))
+                    if changed:
+                        st["hat"] = c
+                        write_json(SETTINGS, st)
+                        APPLOG.log("INFO", "webapp", "hat_set", changes="; ".join(changed))
+                    return self.send_json({"ok": True, "changed": changed, "hat": HAT.status(st, do_probe=False)})
+                if act == "setup":
+                    model = str(data.get("model") or "")
+                    rs = HAT.setup(model)
+                    c["model"] = model
+                    st["hat"] = c
+                    write_json(SETTINGS, st)
+                    APPLOG.log("WARN", "webapp", "hat_setup_started", model=model, ip=self.client_ip())
+                    return self.send_json({"ok": True, "run": rs})
+                if act == "probe":                               # nur lesend: SPI-Register, GPS, Uhr
+                    d = HAT.probe() if HAT.boot_state()["spi"] and HAT.helper_ok() else None
+                    HAT.gps_info(force=True)
+                    out = HAT.status(st, do_probe=False)
+                    g = out.get("gps") or {}
+                    APPLOG.log("INFO", "webapp", "hat_probe", chip=(d or {}).get("chip"), spi_error=(d or {}).get("error"),
+                               fix=g.get("fix"), sats=g.get("used"))
+                    return self.send_json({"ok": True, "hat": out})
+                if act == "reboot":
+                    import services as SV
+                    APPLOG.log("WARN", "webapp", "reboot_requested", ip=self.client_ip(), via="HAT")
+                    threading.Thread(target=SV.reboot, args=(APPLOG.log,), kwargs={"via": "HAT einrichten"}, daemon=True).start()
+                    return self.send_json({"ok": True, "reboot": True})
+                raise ValueError("Aktion: settings, setup, probe oder reboot")
             if path == "/api/sysupdate":
                 import sysupdate as SU
                 act = str(data.get("action") or "")

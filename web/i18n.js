@@ -686,6 +686,19 @@
     'Gilt überall: Dashboard, Hinweise, Mail, Telegram, Webseite. Jede Zeit trägt ihre Kennung. Die Uhr oben rechts zeigt immer beides.':
       'Applies everywhere: dashboard, notices, mail, Telegram, website. Every time carries its label. The clock top right always shows both.',
     'Eingespielt wird, sobald kein Scan und kein Überflug läuft. Der bisherige Stand von Einstellungen und Datenbeständen wird vorher nach': 'It is restored as soon as no scan and no pass is running. The previous state of settings and data is first moved to',
+    // 1.8.234 – HAT an der Stiftleiste
+    'HAT an der Stiftleiste': 'HAT on the pin header', 'HAT: Einstellungen geändert': 'HAT: settings changed', 'HAT: Einrichten gestartet': 'HAT: setup started',
+    'HAT geprüft (nur lesend)': 'HAT checked (read only)', 'Änderungen': 'Changes', 'SPI-Fehler': 'SPI error', 'GPS-Fix': 'GPS fix', 'keiner': 'none',
+    'Eine Aufsteckplatine auf den 40 Stiften des Pi, etwa LoRa mit GPS. Die meisten haben keinen Kennungsspeicher – dann hier das Modell wählen. Eingerichtet wird nur auf Knopfdruck, gesendet wird dabei nichts.':
+      'An add-on board on the 40 pins of the Pi, for example LoRa with GPS. Most have no ID memory – then choose the model here. Setup only happens at the press of a button, nothing is transmitted.',
+    'Eingerichtet. Jetzt einmal neu starten – erst dann gelten SPI und die serielle Schnittstelle.': 'Set up. Now restart once – only then do SPI and the serial port take effect.',
+    'Pi neu starten': 'Restart Pi', 'Standort': 'Location', 'Standort vom GPS': 'Location from GPS', 'Eigene Koordinaten': 'Own coordinates',
+    '48.1234, 11.5678 oder Locator': '48.1234, 11.5678 or locator', 'Koordinaten entfernen': 'Remove coordinates', 'Position im Advert senden': 'Send position in the advert',
+    'Gilt für Repeater und Room-Server auf dem HAT, Vorgabe aus. Ohne Haken kennt niemand im Mesh den Standort.':
+      'Applies to repeater and room server on the HAT, off by default. Without the tick nobody in the mesh knows the location.',
+    'Die genaue Position bleibt auf dem Pi: Hier steht nur der 6-stellige Locator, ins Protokoll und ins Diagnosepaket kommt sie nie, in die Sicherung nur verschlüsselt.':
+      'The exact position stays on the Pi: only the 6-character locator is shown here, it never goes into the log or the diagnostics package, and into the backup only encrypted.',
+    'Waveshare SX1262 LoRaWAN/GNSS HAT (868 MHz, GPS)': 'Waveshare SX1262 LoRaWAN/GNSS HAT (868 MHz, GPS)',
     'gelegt; Aufnahmen werden ergänzt, nicht gelöscht. Danach starten die Dienste neu und die Seite lädt sich neu.': '; recordings are added, not deleted. Then the services restart and the page reloads.',
   };
 

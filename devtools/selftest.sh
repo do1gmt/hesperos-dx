@@ -3366,7 +3366,7 @@ g["sysupdate_tick"](True); assert not reb and "reboot_postponed" in calls       
 g["live_watch_on"] = lambda: True
 g["sysupdate_tick"](True); assert reb == ["Systemupdate"]                          # Dauerwache läuft nach dem Neustart weiter
 PY
-grep -q '/usr/local/sbin/hesperosdx-sys\\n' "$SRC/bin/setup_system.sh" && grep -q 'share/root/hesperosdx-sys" /usr/local/sbin/hesperosdx-sys' "$SRC/bin/setup_system.sh" \
+grep -q '/usr/local/sbin/hesperosdx-sys[,\\]' "$SRC/bin/setup_system.sh" && grep -q 'share/root/hesperosdx-sys" /usr/local/sbin/hesperosdx-sys' "$SRC/bin/setup_system.sh" \
   && grep -q 'id="panel-sysupd"' "$SRC/web/index.html" && grep -q 'function loadSysupd' "$SRC/web/app.js" \
   && ok "sudo-Regel und Helfer installiert, Karte unter System" || bad "Systemupdates: Einbau"
 
@@ -15136,5 +15136,307 @@ JS
 fi
 rm -f /tmp/hsp_set285.json
 
+echo "== 286 HAT an der Stiftleiste: einrichten auf Knopfdruck, nur lesend prüfen, GPS über gpsd, Standort bleibt auf dem Pi (1.8.234)"
+H286=$(mktemp -d)
+mkdir -p "$H286/boot" "$H286/etc"
+printf 'dtparam=audio=on\n' > "$H286/boot/config.txt"
+printf 'console=serial0,115200 console=tty1 root=PARTUUID=abc rootwait\n' > "$H286/boot/cmdline.txt"
+printf 'Raspberry Pi 4 Model B Rev 1.4\0' > "$H286/model"
+E286="HSP_HAT_STATE=$H286/st.json HSP_HAT_LOG=$H286/log HSP_HAT_ETC=$H286/etc HSP_HAT_BOOT=$H286/boot HSP_HAT_DTMODEL=$H286/model HSP_HAT_DRY=1 HSP_HAT_NOSYSTEMD=1"
+(set -e
+ bash -n "$SRC/share/root/hesperosdx-hat"
+ env $E286 bash "$SRC/share/root/hesperosdx-hat" setup waveshare_sx1262_gnss >/dev/null
+ grep -q '"state": "done"' "$H286/st.json" && grep -q '"reboot": true' "$H286/st.json"
+ grep -qx 'dtparam=spi=on' "$H286/boot/config.txt" && grep -qx 'enable_uart=1' "$H286/boot/config.txt" && grep -qx 'dtparam=audio=on' "$H286/boot/config.txt"
+ grep -qx 'console=tty1 root=PARTUUID=abc rootwait' "$H286/boot/cmdline.txt"
+ grep -q 'console=serial0' "$H286/boot/cmdline.txt.hesperos-vorher" && grep -qx 'dtparam=audio=on' "$H286/boot/config.txt.hesperos-vorher"
+ grep -qx 'DEVICES="/dev/serial0"' "$H286/etc/default/gpsd" && grep -q '^refclock SHM 0 refid GPS ' "$H286/etc/chrony/conf.d/hesperosdx-gps.conf"
+ env $E286 bash "$SRC/share/root/hesperosdx-hat" setup waveshare_sx1262_gnss >/dev/null
+ [ "$(grep -c 'Hesperos DX: HAT an der Stiftleiste' "$H286/boot/config.txt")" = 1 ]
+ grep -q 'console=serial0' "$H286/boot/cmdline.txt.hesperos-vorher"
+ printf 'Raspberry Pi 5 Model B Rev 1.0\0' > "$H286/model"
+ env $E286 bash "$SRC/share/root/hesperosdx-hat" setup waveshare_sx1262_gnss >/dev/null
+ grep -qx 'DEVICES="/dev/ttyAMA0"' "$H286/etc/default/gpsd" && grep -A1 '^\[pi5\]' "$H286/boot/config.txt" | grep -qx 'dtparam=uart0=on'
+ ! env $E286 bash "$SRC/share/root/hesperosdx-hat" setup 'x;rm' >/dev/null 2>&1
+ rm "$H286/boot/cmdline.txt"; env $E286 bash "$SRC/share/root/hesperosdx-hat" run waveshare_sx1262_gnss >/dev/null 2>&1 || true
+ grep -q '"state": "failed"' "$H286/st.json" && grep -q 'cmdline.txt nicht gefunden' "$H286/st.json"
+ HSP_HAT_SPIDEV="$H286/nope" bash "$SRC/share/root/hesperosdx-hat" probe | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is False and "SPI ist aus" in d["error"]'
+ # nur lesend: ReadRegister (0x1D) – kein Schreibbefehl, kein Senden (SetTx 0x83, WriteRegister 0x0D, WriteBuffer 0x0E)
+ P=$(sed -n '/^  probe)/,/^    ;;/p' "$SRC/share/root/hesperosdx-hat")
+ echo "$P" | grep -q 'xfer2(\[0x1D, 0x07, 0x40' && ! echo "$P" | grep -qiE '0x83|0x0D,|0x0E,|pinctrl set 6 ' && ! echo "$P" | grep -q 'pinctrl set 21'
+ grep -q 'share/root/hesperosdx-hat" /usr/local/sbin/hesperosdx-hat' "$SRC/bin/setup_system.sh" && grep -q '/usr/local/sbin/hesperosdx-sys, /usr/local/sbin/hesperosdx-hat\\n' "$SRC/bin/setup_system.sh"
+ [ "$(git -C "$SRC" ls-files -s share/root/hesperosdx-hat 2>/dev/null | cut -c1-6)" = 100755 ] || [ -x "$SRC/share/root/hesperosdx-hat" ]
+) && ok "Root-Helfer: SPI und serielle Schnittstelle an, Anmeldekonsole aus (vorher gesichert), gpsd und chrony; zweimal einrichten ändert nichts doppelt; Pi 5 über uart0; nur bekannte Modelle; Prüfung liest nur ein Register" || bad "HAT: Root-Helfer"
+rm -rf "$H286"
+(cd bin && timeout 120 python3 - "$SRC" <<'PY') && ok "HAT: Koordinaten und Locator, NMEA und gpsd gelesen, Uhr über chrony; Dashboard und Protokoll ohne genaue Position, Sicherung nur verschlüsselt, Diagnose ohne Standort; Einrichten, Prüfen und Neustart über die Routen" || bad "HAT: Zustand, Datenschutz, Routen"
+import json, socket, sys, tempfile, threading, time, urllib.request, urllib.error
+from pathlib import Path
+import hat as HAT, webapp as W, backup as BK, services as SV
+assert HAT.parse_pos("48.1234, 11.5678") == (48.1234, 11.5678) and HAT.parse_pos("48,1234; 11,5678") == (48.1234, 11.5678)
+assert HAT.parse_pos(" -33.5 151.2 ") == (-33.5, 151.2)
+la, lo = HAT.parse_pos("AB12cd"); assert HAT.loc6(la, lo) == "AB12cd"
+for bad in ("", "abc", "91, 10", "0, 0", "AB12", "48.1"):
+    try:
+        HAT.parse_pos(bad); raise SystemExit("angenommen: " + bad)
+    except ValueError:
+        pass
+def nm(body):
+    c = 0
+    for ch in body:
+        c ^= ord(ch)
+    return f"${body}*{c:02X}"
+d = HAT.parse_nmea("\r\n".join([nm("GNGGA,120000.00,1230.0000,N,00145.0000,W,1,07,1.0,100.0,M,0,M,,"), nm("GNGSA,A,3,01,02,03,,,,,,,,,,1.5,1.0,1.1"),
+                                nm("GPGSV,3,1,11,01,40,083,40"), "$GNGGA,kaputt*00"]))
+assert d["fix"] == 3 and d["used"] == 7 and d["seen"] == 11 and abs(d["lat"] - 12.5) < 1e-9 and abs(d["lon"] + 1.75) < 1e-9, d
+d = HAT.parse_nmea(nm("GNGGA,120000.00,,,,,0,00,,,M,,M,,")); assert d["data"] and d["fix"] == 0 and "lat" not in d
+assert HAT.parse_nmea("Zeichensalat")["data"] is False
+# gpsd zum Schein
+srv = socket.socket(); srv.bind(("127.0.0.1", 0)); srv.listen(4); GP = ("127.0.0.1", srv.getsockname()[1])
+FIX = {"tpv": {"class": "TPV", "mode": 3, "lat": 12.5, "lon": -1.75}, "sky": {"class": "SKY", "satellites": [{"used": True}] * 6 + [{"used": False}] * 3}}
+def gpsd():
+    while True:
+        try:
+            c, _ = srv.accept()
+        except OSError:
+            return
+        try:
+            c.recv(200)
+            for m in ({"class": "VERSION"}, {"class": "DEVICES", "devices": [{"path": "/dev/serial0"}]}, FIX["tpv"], FIX["sky"]):
+                c.sendall((json.dumps(m) + "\n").encode()); time.sleep(0.02)
+            time.sleep(0.2)
+        finally:
+            c.close()
+threading.Thread(target=gpsd, daemon=True).start()
+d = HAT._gpsd_read(GP, timeout=2)
+assert d["fix"] == 3 and d["used"] == 6 and d["seen"] == 9 and d["devices"] == 1 and d["lat"] == 12.5, d
+assert HAT._gpsd_read(("127.0.0.1", 1), timeout=1) is None
+assert HAT.parse_chrony("#,*,GPS,0,3,377,8,0.01,0.01,0.2\n^,-,192.0.2.1,2,6,377,1,1,1,1") == {"gps": "selected", "other_selected": False}
+assert HAT.parse_chrony("#,-,GPS,0,3,377,8\n^,*,192.0.2.1,2,6,377") == {"gps": "standby", "other_selected": True}
+assert HAT.parse_chrony("^,*,192.0.2.1") == {"gps": "none", "other_selected": True}
+# Zustand: Pfade des Pi umgelenkt
+T = Path(tempfile.mkdtemp())
+(T / "boot").mkdir(); (T / "boot" / "config.txt").write_text("dtparam=audio=on\n")
+(T / "cmdline").write_text("console=serial0,115200 console=tty1 root=x\n"); (T / "model").write_text("Raspberry Pi 4 Model B\0")
+HAT.boot_dir = lambda: T / "boot"; HAT.CMDLINE = T / "cmdline"; HAT.DT_MODEL = T / "model"; HAT.DT_HAT = T / "nohat"
+HAT.SPIDEV = str(T / "spidev0.0"); HAT.RUN_STATE = T / "run.json"; HAT.RUN_LOG = T / "run.log"; HAT.GPSD = GP
+HAT.gps_device = lambda: str(T / "serial0")
+HAT.helper_ok = lambda: True
+probes = []
+def fake_probe(runner=None):
+    probes.append(1); HAT._probe["d"] = {"ok": True, "chip": "SX1262", "sync": "1424", "t": time.time()}; return HAT._probe["d"]
+HAT.probe = fake_probe
+HAT._clock.update(t=time.time() + 3600, d={"gps": "standby", "other_selected": True, "chrony": True})
+s0 = HAT.status({})
+assert s0["cfg"] == {"model": "", "pos_src": "gps", "has_own": False, "advert_pos": False} and s0["gps"] is None and s0["clock"] is None
+assert s0["boot"] == {"configured": False, "spi": False, "uart": False, "console_on_serial": True} and not probes and s0["eeprom"] is None
+assert s0["models"][0]["id"] == "waveshare_sx1262_gnss" and s0["models"][0]["gps"] is True
+st = {"hat": {"model": "waveshare_sx1262_gnss"}}
+HAT.RUN_STATE.write_text(json.dumps({"state": "done", "reboot": True, "model": "waveshare_sx1262_gnss"}))
+(T / "boot" / "config.txt").write_text("dtparam=audio=on\n" + HAT.MARK + " (SPI)\n")
+s1 = HAT.status(st)
+assert s1["reboot_pending"] and s1["boot"]["configured"] and not s1["boot"]["spi"] and not probes and s1["probe"] is None
+# nach dem Neustart: /run ist leer, SPI und Schnittstelle da, Anmeldekonsole weg
+HAT.RUN_STATE.unlink(); Path(HAT.SPIDEV).touch(); (T / "serial0").touch(); (T / "cmdline").write_text("console=tty1 root=x\n")
+s2 = HAT.status(st)
+assert not s2["reboot_pending"] and s2["boot"] == {"configured": True, "spi": True, "uart": True, "console_on_serial": False}
+assert len(probes) == 1 and s2["probe"]["chip"] == "SX1262" and s2["gps"] == {"source": "gpsd", "data": True, "fix": 3, "used": 6, "seen": 9, "loc": HAT.loc6(12.5, -1.75)}
+assert s2["clock"]["gps"] == "standby" and s2["pos"] == {"src": "gps", "loc": HAT.loc6(12.5, -1.75), "own_loc": None}
+HAT.status(st); assert len(probes) == 1                                    # einmal je Start, danach nur auf Knopfdruck
+txt = json.dumps(s2)
+assert "12.5" not in txt and "1.75" not in txt and '"lat"' not in txt and '"lon"' not in txt, txt
+# ohne Fix: eigene Koordinaten springen ein; Quelle „eigene Koordinaten“
+FIX["tpv"] = {"class": "TPV", "mode": 1}; HAT._gps["t"] = 0
+st_own = {"hat": {"model": "waveshare_sx1262_gnss", "own_lat": 48.1234, "own_lon": 11.5678}}
+s3 = HAT.status(st_own)
+assert s3["gps"]["fix"] == 0 and "loc" not in s3["gps"] and s3["pos"]["src"] == "own_fallback" and s3["pos"]["loc"] == HAT.loc6(48.1234, 11.5678) == s3["pos"]["own_loc"]
+assert HAT.position(st_own)["latlon"] == (48.1234, 11.5678)
+assert HAT.status({"hat": {"model": "waveshare_sx1262_gnss"}})["pos"]["src"] == "none"
+st_own["hat"]["pos_src"] = "own"; FIX["tpv"] = {"class": "TPV", "mode": 3, "lat": 12.5, "lon": -1.75}; HAT._gps["t"] = 0
+assert HAT.position(st_own) == {"src": "own", "latlon": (48.1234, 11.5678)}
+assert "48.1234" not in json.dumps(HAT.status(st_own)) and "11.5678" not in json.dumps(HAT.status(st_own))
+dg = HAT.diag_info(st_own)
+assert "models" not in dg and dg["pos"]["loc"] == "gesetzt" and dg["pos"]["own_loc"] == "gesetzt" and dg["gps"]["loc"] == "gesetzt"
+assert HAT.loc6(48.1234, 11.5678) not in json.dumps(dg) and HAT.loc6(12.5, -1.75) not in json.dumps(dg)
+# Rückfall ohne gpsd: NMEA direkt von der Schnittstelle (hier eine Datei)
+HAT.GPSD = ("127.0.0.1", 1); HAT._gps["t"] = 0
+(T / "serial0").write_text(nm("GNGGA,120000.00,1230.0000,N,00145.0000,W,1,05,1.0,100.0,M,0,M,,") + "\r\n")
+g = HAT.gps_info(force=True); assert g["source"] == "nmea" and g["fix"] == 2 and g["used"] == 5, g
+HAT.GPSD = GP; HAT._gps["t"] = 0
+# Sicherung: eigene Koordinaten nur im verschlüsselten Teil, Rücksicherung setzt sie wieder
+W.write_json(W.SETTINGS, dict(W.read_json(W.SETTINGS, {}), hat={"model": "waveshare_sx1262_gnss", "own_lat": 48.1234, "own_lon": 11.5678}))
+plain = [b for a, b in BK._config_files(False) if a.endswith("web_settings.json")][0]
+plain = plain if isinstance(plain, (bytes, bytearray)) else Path(plain).read_bytes()
+assert b"48.1234" not in plain and b"11.5678" not in plain and json.loads(plain)["hat"]["model"] == "waveshare_sx1262_gnss"
+sec = BK.current_secrets(); assert sec["hat"] == {"own_lat": 48.1234, "own_lon": 11.5678}
+st9 = W.read_json(W.SETTINGS, {}); st9["hat"] = {"model": "waveshare_sx1262_gnss"}; W.write_json(W.SETTINGS, st9)
+BK.apply_secrets(sec); assert json.loads(Path(W.SETTINGS).read_text())["hat"]["own_lat"] == 48.1234
+# Routen
+logs = []
+orig_log = W.APPLOG.log
+W.APPLOG.log = lambda lv, comp, ev, **kw: (logs.append((ev, kw)), orig_log(lv, comp, ev, **kw))
+setups, reboots = [], []
+HAT.setup = lambda m, runner=None: (setups.append(m), {"state": "queued", "model": m})[1] if m in HAT.MODELS else (_ for _ in ()).throw(ValueError("Unbekanntes Modell"))
+SV.reboot = lambda log=None, via="Dashboard": reboots.append(via)
+st9 = W.read_json(W.SETTINGS, {}); st9.pop("hat", None); W.write_json(W.SETTINGS, st9)
+srv2 = W._Server(("127.0.0.1", 0), W.Handler); threading.Thread(target=srv2.serve_forever, daemon=True).start()
+op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+base = f"http://127.0.0.1:{srv2.server_address[1]}"
+def post(body):
+    r = urllib.request.Request(base + "/api/hat", data=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
+    try:
+        return json.load(op.open(r, timeout=30))
+    except urllib.error.HTTPError as e:
+        return json.load(e)
+g0 = json.load(op.open(base + "/api/hat", timeout=30)); assert g0["cfg"]["model"] == "" and g0["cfg"]["advert_pos"] is False
+assert "Unbekanntes Modell" in post({"action": "settings", "model": "evil"})["error"]
+assert "Unbekanntes Modell" in post({"action": "setup", "model": "evil"})["error"] and not setups
+r = post({"action": "setup", "model": "waveshare_sx1262_gnss"}); assert r["ok"] and setups == ["waveshare_sx1262_gnss"]
+assert W.read_json(W.SETTINGS, {})["hat"]["model"] == "waveshare_sx1262_gnss" and logs[-1][0] == "hat_setup_started"
+r = post({"action": "settings", "own_pos": "48.1234, 11.5678", "advert_pos": True, "pos_src": "own"})
+assert r["ok"] and r["hat"]["cfg"] == {"model": "waveshare_sx1262_gnss", "pos_src": "own", "has_own": True, "advert_pos": True}
+assert r["changed"] == ["eigene Koordinaten", "eigene Koordinaten gesetzt", "Position im Advert an"], r["changed"]
+assert "48.1234" not in json.dumps(r) and "11.5678" not in json.dumps(r) and r["hat"]["pos"]["loc"] == HAT.loc6(48.1234, 11.5678)
+h = W.read_json(W.SETTINGS, {})["hat"]; assert (h["own_lat"], h["own_lon"], h["advert_pos"], h["pos_src"]) == (48.1234, 11.5678, True, "own")
+assert logs[-1][0] == "hat_set" and "48.1234" not in json.dumps(logs) and "11.5678" not in json.dumps(logs)
+assert "Koordinaten" in post({"action": "settings", "own_pos": "irgendwo"})["error"]
+assert post({"action": "settings", "advert_pos": True})["changed"] == []
+r = post({"action": "settings", "own_pos": "", "pos_src": "gps", "advert_pos": False})
+assert r["changed"] == ["Standort vom GPS", "eigene Koordinaten entfernt", "Position im Advert aus"] and "own_lat" not in W.read_json(W.SETTINGS, {})["hat"]
+HAT._probe["d"] = None; r = post({"action": "probe"}); assert r["ok"] and r["hat"]["probe"]["chip"] == "SX1262" and r["hat"]["gps"]["fix"] == 3
+assert logs[-1][0] == "hat_probe" and logs[-1][1]["chip"] == "SX1262" and logs[-1][1]["sats"] == 6 and "loc" not in logs[-1][1]
+assert post({"action": "reboot"})["reboot"] is True
+for _ in range(20):
+    if reboots:
+        break
+    time.sleep(0.05)
+assert reboots == ["HAT einrichten"]
+assert "Aktion" in post({"action": "x"})["error"]
+srv2.shutdown(); srv.close()
+# Diagnosepaket bekommt hat.json, Einrichten ohne Helfer verweigert
+import importlib, diag
+assert 'add("hat.json", json.dumps(HAT.diag_info(' in Path(diag.__file__).read_text()
+H2 = importlib.reload(HAT); H2.helper_ok = lambda: False
+try:
+    H2.setup("waveshare_sx1262_gnss"); raise SystemExit("ohne Helfer eingerichtet")
+except ValueError as e:
+    assert "Jetzt aktualisieren" in str(e)
+print("ok")
+PY
+(cd bin && python3 -c "import json, webapp as W; json.dump({'settings': W.load_settings(), 'bandplan': {'bands': W.bandplan(), 'modes': W.MODE_LABELS}}, open('/tmp/hsp_set286.json', 'w'))")
+if command -v node >/dev/null && node -e "require('jsdom')" 2>/dev/null; then
+    timeout 150 node - "$SRC" /tmp/hsp_set286.json <<'JS' | grep -q '^ok$' && ok "jsdom: HAT-Karte unter System → Geräte – Modell wählen, Einrichten mit Rückfrage, Neustart-Knopf, Prüfliste, Standort mit Locator statt Koordinaten, Kopfzeile" || bad "HAT: Karte im Dashboard"
+const { JSDOM } = require('jsdom'); process.on('unhandledRejection', () => {});
+const fs = require('fs');
+const src = process.argv[2], all = JSON.parse(fs.readFileSync(process.argv[3], 'utf8'));
+const html = fs.readFileSync(src + '/web/index.html', 'utf8').replace(/<script[^>]*src=[^>]*><\/script>/g, '');
+const dom = new JSDOM(html, { runScripts: 'outside-only', url: 'http://localhost/', pretendToBeVisual: true });
+const w = dom.window, d = w.document, posts = []; let confirms = 0;
+const resp = o => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(o), text: () => Promise.resolve(JSON.stringify(o)), headers: { get: () => 'application/json' } });
+const fail = e => Promise.resolve({ ok: false, status: 400, json: () => Promise.resolve({ ok: false, error: e }), text: () => Promise.resolve(''), headers: { get: () => 'application/json' } });
+const models = [{ id: 'waveshare_sx1262_gnss', de: 'Waveshare SX1262 LoRaWAN/GNSS HAT (868 MHz, GPS)', en: 'Waveshare SX1262 LoRaWAN/GNSS HAT (868 MHz, GPS)', gps: true }];
+let hat = { cfg: { model: '', pos_src: 'gps', has_own: false, advert_pos: false }, models, eeprom: null, boot: { configured: false, spi: false, uart: false, console_on_serial: true },
+  helper: true, run: {}, log: '', reboot_pending: false, probe: null, gps: null, clock: null, pos: { src: 'none', loc: null, own_loc: null } };
+let posErr = null;
+w.fetch = (u, o) => { const url = String(u);
+  if (o && o.method === 'POST') { const b = JSON.parse(o.body || '{}'); posts.push([url, b]);
+    if (url === '/api/hat') {
+      if (b.action === 'settings') { if (posErr && b.own_pos) return fail(posErr);
+        if ('model' in b) hat.cfg.model = b.model; if ('own_pos' in b) { hat.cfg.has_own = !!b.own_pos; hat.pos.own_loc = b.own_pos ? 'AB12cd' : null; }
+        if ('pos_src' in b) hat.cfg.pos_src = b.pos_src; if ('advert_pos' in b) hat.cfg.advert_pos = b.advert_pos; return resp({ ok: true, hat }); }
+      if (b.action === 'setup') { hat.run = { state: 'running', step: 'packages' }; return resp({ ok: true, run: hat.run }); }
+      if (b.action === 'probe') return resp({ ok: true, hat });
+      if (b.action === 'reboot') return resp({ ok: true, reboot: true }); }
+    return resp({ ok: true }); }
+  if (url.startsWith('/api/hat')) return resp(hat);
+  if (url.startsWith('/api/settings')) return resp(all.settings);
+  if (url.startsWith('/api/bandplan')) return resp(all.bandplan);
+  if (url.startsWith('/api/status')) return resp({ state: 'idle', hardware: {} });
+  return resp({}); };
+w.confirm = m => { confirms++; w._lastConfirm = m; return true; }; w.scrollTo = () => {}; w.Element.prototype.scrollIntoView = () => {};
+w.matchMedia = q => ({ matches: false, addEventListener() {}, addListener() {} });
+w.localStorage.setItem('lang', 'de');
+w.eval(fs.readFileSync(src + '/web/i18n.js', 'utf8'));
+w.eval(fs.readFileSync(src + '/web/app.js', 'utf8'));
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const $ = id => d.getElementById(id);
+const head = () => (d.querySelector('#panel-hat > h2 .card-status') || {}).textContent || '';
+(async () => {
+  await sleep(600);
+  const p = $('panel-hat');
+  if (!p || p.dataset.sub !== 'geraete' || p.closest('section.view').id !== $('panel-sticks').closest('section.view').id) throw new Error('Platz: System → Geräte');
+  // die Ladefunktion ist innen; ein Modellwechsel speichert und zeigt den neuen Zustand
+  $('hatModel').value = ''; $('hatModel').dispatchEvent(new w.Event('change')); await sleep(150);
+  if ($('hatModel').options.length !== 2 || $('hatModel').options[1].textContent !== models[0].de) throw new Error('Modelle ' + $('hatModel').options.length);
+  if (!$('hatSetup').disabled || !$('hatPosBox').hidden || !$('hatChecks').hidden || !$('hatProbe').hidden || head() !== '· keiner') throw new Error('ohne Modell ' + head());
+  $('hatModel').value = 'waveshare_sx1262_gnss'; $('hatModel').dispatchEvent(new w.Event('change')); await sleep(150);
+  if (JSON.stringify(posts.at(-1)) !== JSON.stringify(['/api/hat', { action: 'settings', model: 'waveshare_sx1262_gnss' }])) throw new Error('Modell gespeichert');
+  if ($('hatSetup').disabled || $('hatSetup').textContent !== 'Einrichten' || head() !== '· nicht eingerichtet' || $('hatPosBox').hidden) throw new Error('Modell ' + head());
+  const li = () => [...$('hatChecks').children].map(x => x.className.replace('hc-', '') + ':' + x.textContent);
+  if (li().length !== 1 || !/^bad:✕StiftleisteSPI oder serielle Schnittstelle aus/.test(li()[0])) throw new Error('Prüfliste aus ' + li());
+  $('hatSetup').click(); await sleep(200);
+  if (confirms !== 1 || !/Gesendet wird nichts\. Danach braucht der Pi einen Neustart\./.test(w._lastConfirm) || JSON.stringify(posts.at(-1)) !== JSON.stringify(['/api/hat', { action: 'setup', model: 'waveshare_sx1262_gnss' }])) throw new Error('Einrichten');
+  if (!$('hatSetup').disabled || $('hatSetup').textContent !== 'Wird eingerichtet …' || head() !== '· wird eingerichtet' || !/läuft: gpsd und chrony installieren/.test(li()[0])) throw new Error('läuft ' + li());
+  hat.run = { state: 'done', reboot: true }; hat.reboot_pending = true; hat.boot.configured = true;
+  await sleep(3300);
+  if ($('hatReboot').hidden || head() !== '· Neustart nötig' || !p.classList.contains('attn') || !/^pending:…Stiftleisteeingerichtet – gilt nach dem Neustart/.test(li()[0])) throw new Error('Neustart ' + head() + li());
+  $('hatRebootBtn').click(); await sleep(150);
+  if (confirms !== 2 || JSON.stringify(posts.at(-1)) !== JSON.stringify(['/api/hat', { action: 'reboot' }]) || !/Der Pi startet neu/.test($('hatNote').textContent)) throw new Error('Neustart-Knopf');
+  // nach dem Neustart: alles da
+  Object.assign(hat, { run: {}, reboot_pending: false, boot: { configured: true, spi: true, uart: true, console_on_serial: false }, probe: { ok: true, chip: 'SX1262', sync: '1424' },
+    gps: { source: 'gpsd', data: true, fix: 3, used: 7, seen: 11, loc: 'AB12cd' }, clock: { gps: 'standby', other_selected: true, chrony: true }, pos: { src: 'gps', loc: 'AB12cd', own_loc: null } });
+  $('hatProbe').hidden = false; $('hatProbe').click(); await sleep(150);
+  const L = li();
+  if (L.length !== 4 || L[0] !== 'ok:✓StiftleisteSPI und serielle Schnittstelle an' || L[1] !== 'ok:✓LoRa-ChipSX1262 antwortet (nur gelesen, nichts gesendet)'
+      || L[2] !== 'ok:✓GPSFix (3D) · 7 Satelliten · AB12cd' || L[3] !== 'ok:✓UhrGPS bereit, Internetzeit führt') throw new Error('Prüfliste ' + L.join(' | '));
+  if (head() !== '· SX1262 · GPS-Fix' || p.classList.contains('attn') || $('hatSetup').textContent !== 'Erneut einrichten' || $('hatProbe').hidden || $('hatReboot').hidden !== true) throw new Error('fertig ' + head());
+  if ($('hatPosState').textContent !== 'In Benutzung: GPS (AB12cd).' || !$('hatPosGps').checked || $('hatAdvPos').checked || !$('hatOwnClear').hidden) throw new Error('Standort ' + $('hatPosState').textContent);
+  if (!/^✓ geprüft \(nur gelesen\)/.test($('hatNote').textContent)) throw new Error('Prüfen-Meldung');
+  // eigene Koordinaten: Fehler steht beim Feld, Erfolg leert das Feld; das Feld wird nicht im Browser gemerkt
+  if ($('hatOwn').dataset.keep !== undefined) throw new Error('data-keep am Koordinatenfeld');
+  if (p.querySelector('#hatOwnSave') || [...p.querySelectorAll('button')].some(b => b.textContent === 'Speichern')) throw new Error('Speichern-Knopf');
+  posErr = 'Koordinaten wie 48.1234, 11.5678 oder Locator mit 6, 8 oder 10 Stellen';
+  $('hatOwn').value = 'irgendwo'; $('hatOwn').dispatchEvent(new w.Event('change')); await sleep(150);
+  if ($('hatPosNote').textContent !== 'Fehler: ' + posErr || $('hatOwn').value !== 'irgendwo') throw new Error('Fehler eigene Koordinaten');
+  posErr = null; $('hatOwn').value = '48.1234, 11.5678';
+  $('hatOwn').dispatchEvent(new w.Event('change')); await sleep(150);
+  if (JSON.stringify(posts.at(-1)) !== JSON.stringify(['/api/hat', { action: 'settings', own_pos: '48.1234, 11.5678' }]) || $('hatOwn').value !== '' || $('hatOwnClear').hidden) throw new Error('eigene Koordinaten');
+  if ($('hatOwn').placeholder !== 'gespeichert: AB12cd') throw new Error('Platzhalter ' + $('hatOwn').placeholder);
+  $('hatPosGps').checked = false; $('hatPosGps').dispatchEvent(new w.Event('change')); await sleep(150);
+  if (JSON.stringify(posts.at(-1)[1]) !== JSON.stringify({ action: 'settings', pos_src: 'own' })) throw new Error('Quelle');
+  $('hatAdvPos').checked = true; $('hatAdvPos').dispatchEvent(new w.Event('change')); await sleep(150);
+  if (JSON.stringify(posts.at(-1)[1]) !== JSON.stringify({ action: 'settings', advert_pos: true }) || $('hatPosNote').textContent !== '✓ Position wird im Advert gesendet') throw new Error('Advert');
+  // ohne Fix, Uhr noch nicht nutzbar, Chip antwortet nicht
+  Object.assign(hat, { probe: { ok: false, sync: 'ffff', error: 'Keine Antwort über SPI – sitzt der HAT richtig?' }, gps: { source: 'gpsd', data: true, fix: 0, used: 0, seen: 4 },
+    clock: { gps: 'unreachable', other_selected: true, chrony: true }, pos: { src: 'own', loc: 'AB12cd', own_loc: 'AB12cd' } });
+  hat.cfg.pos_src = 'own';
+  $('hatProbe').click(); await sleep(150);
+  const M = li();
+  if (M[1] !== 'bad:✕LoRa-ChipKeine Antwort über SPI – sitzt der HAT richtig?' || !/^pending:…GPSnoch kein Fix · 4 Satelliten in Sicht – der erste Fix/.test(M[2]) || M[3] !== 'pending:…UhrGPS-Zeit noch nicht nutzbar (kein Fix)') throw new Error('ohne Fix ' + M.join(' | '));
+  if (head() !== '· LoRa-Chip antwortet nicht' || !p.classList.contains('attn') || $('hatPosState').textContent !== 'In Benutzung: eigene Koordinaten (AB12cd).') throw new Error('ohne Fix Kopf ' + head());
+  // Einrichten fehlgeschlagen: Protokoll sichtbar
+  Object.assign(hat, { run: { state: 'failed', error: 'gpsd/chrony ließen sich nicht installieren' }, log: 'E: Paket nicht gefunden' });
+  $('hatProbe').click(); await sleep(150);
+  if ($('hatLog').hidden || $('hatLog').textContent !== 'E: Paket nicht gefunden' || head() !== '· Einrichten fehlgeschlagen' || li()[0] !== 'bad:✕Einrichtengpsd/chrony ließen sich nicht installieren') throw new Error('Fehlschlag ' + head());
+  console.log('ok'); process.exit(0);
+})().catch(e => { console.log('FEHLER ' + e.message); process.exit(1); });
+JS
+    timeout 60 node - "$SRC" <<'JS' | grep -q '^ok$' && ok "HAT-Karte auf Englisch" || bad "englische Texte 1.8.234"
+const fs = require('fs'), { JSDOM } = require('jsdom');
+const d = new JSDOM('<body></body>', { runScripts: 'outside-only', url: 'http://x/' });
+d.window.localStorage.setItem('lang', 'en'); d.window.fetch = () => Promise.reject(new Error('aus'));
+d.window.eval(fs.readFileSync(process.argv[2] + '/web/i18n.js', 'utf8'));
+const t = d.window.I18N.t, bad = [];
+const html = fs.readFileSync(process.argv[2] + '/web/index.html', 'utf8');
+const card = html.slice(html.indexOf('<section class="panel" id="panel-hat"'), html.indexOf('</section>', html.indexOf('id="panel-hat"')));
+const texts = [...card.matchAll(/>([^<>]*[A-Za-zÄÖÜäöüß][^<>]*)</g)].map(m => m[1].trim()).filter(Boolean).concat([...card.matchAll(/placeholder="([^"]+)"/g)].map(m => m[1]));
+for (const k of texts.concat(['HAT: Einstellungen geändert', 'HAT: Einrichten gestartet', 'HAT geprüft (nur lesend)', 'Änderungen', 'SPI-Fehler', 'GPS-Fix'])) {
+  const r = t(k); if ((r === k && /[äöüß]|\b(der|die|das|und|nicht|wird|Eigene|Standort)\b/.test(k)) || /[äöüß]/.test(r)) bad.push(k + ' → ' + r); }
+const app = fs.readFileSync(process.argv[2] + '/web/app.js', 'utf8');
+for (const s of ['responds (read only, nothing sent)', 'GPS ready, internet time leads', 'In use: your own coordinates', 'restart needed', 'Set up the HAT?', 'the first fix can take a few minutes']) if (!app.includes(s)) bad.push('app.js EN: ' + s);
+if (bad.length) { console.log(bad.join('\n')); process.exit(1); }
+console.log('ok');
+JS
+fi
+rm -f /tmp/hsp_set286.json
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

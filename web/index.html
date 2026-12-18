@@ -996,6 +996,36 @@ window.addEventListener('load', function () { setTimeout(function () { try { ses
         <p class="hint">Hesperos DX benutzt für VHF/UHF, Satelliten und Live nur den <b>Haupt-Stick</b> und spricht ihn über seine Seriennummer an – egal an welchem USB-Port. Steckt nur ein Stick, wird er benutzt, auch ohne Festlegen (Stickwechsel ohne Einstellen); bei mehreren entscheidet die Rolle, ein neuer zweiter Stick wird nie von selbst benutzt. ppm und Verstärkung (unter „Erweitert“) leer = Werte aus dem Bandplan. Die PMSDR (Kurzwelle) ist davon unabhängig.</p>
         <p class="hint"><b>Antennen</b> sind nur eine Beschriftung (mit Frequenzbereich und Richtung für die Überflugplanung): Hesperos DX kann nicht sehen, welche Antenne tatsächlich angeschlossen ist. Profile oben unter „Antennen“ anlegen, gewählt wird im Scan-Kasten (gilt auch für Überflüge) und in Live – beim Umschalten dort das passende Profil wählen.</p>
       </section>
+      <section class="panel" id="panel-hat" data-sub="geraete">
+        <h2>HAT an der Stiftleiste</h2>
+        <p class="hint">Eine Aufsteckplatine auf den 40 Stiften des Pi, etwa LoRa mit GPS. Die meisten haben keinen Kennungsspeicher – dann hier das Modell wählen. Eingerichtet wird nur auf Knopfdruck, gesendet wird dabei nichts.</p>
+        <p class="hint" id="hatEeprom" hidden></p>
+        <div class="row">
+          <label class="field"><span>Modell</span><select id="hatModel"><option value="">keiner</option></select></label>
+          <button type="button" class="btn btn-primary" id="hatSetup" disabled>Einrichten</button>
+          <button type="button" class="btn" id="hatProbe" hidden>Prüfen</button>
+        </div>
+        <div class="save-note" id="hatNote" aria-live="polite"></div>
+        <div class="hat-reboot" id="hatReboot" hidden>
+          <p class="hint warn-text">Eingerichtet. Jetzt einmal neu starten – erst dann gelten SPI und die serielle Schnittstelle.</p>
+          <button type="button" class="btn btn-danger" id="hatRebootBtn">Pi neu starten</button>
+        </div>
+        <ul class="hat-checks" id="hatChecks" hidden></ul>
+        <pre class="update-log" id="hatLog" hidden></pre>
+        <div id="hatPosBox" hidden>
+          <h3>Standort</h3>
+          <label class="check"><input type="checkbox" id="hatPosGps"> Standort vom GPS</label>
+          <div class="row">
+            <label class="field"><span>Eigene Koordinaten</span><input type="text" id="hatOwn" autocomplete="off" spellcheck="false" placeholder="48.1234, 11.5678 oder Locator"></label>
+            <button type="button" class="btn btn-small btn-danger" id="hatOwnClear" hidden>Koordinaten entfernen</button>
+          </div>
+          <p class="hint" id="hatPosState"></p>
+          <label class="check"><input type="checkbox" id="hatAdvPos"> Position im Advert senden</label>
+          <p class="hint">Gilt für Repeater und Room-Server auf dem HAT, Vorgabe aus. Ohne Haken kennt niemand im Mesh den Standort.</p>
+          <p class="hint">Die genaue Position bleibt auf dem Pi: Hier steht nur der 6-stellige Locator, ins Protokoll und ins Diagnosepaket kommt sie nie, in die Sicherung nur verschlüsselt.</p>
+          <div class="save-note" id="hatPosNote" aria-live="polite"></div>
+        </div>
+      </section>
       <section class="panel" id="panel-pi" data-sub="zustand">
         <h2>Raspberry Pi</h2>
         <dl class="kv" id="sysPi"></dl>

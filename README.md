@@ -282,6 +282,7 @@ same daily for hits older than the chosen age.
 | Antenna | a discone or a vertical works for strong passes; a turnstile or QFH is better for satellites; a separate HF antenna for shortwave |
 | PMSDR (optional) | shortwave 160–10 m, needs a USB sound card for I/Q and its control program – see [docs/pmsdr.md](docs/pmsdr.md) |
 | MeshCore node (optional) | e.g. Heltec V3/V4 or a RAK board with the firmware **"Companion Radio (USB)"** – messages, nodes, adverts, answer bot (see *Mesh (MeshCore)*); optionally a second board as room server or repeater on the Pi |
+| LoRa HAT with GPS (optional) | e.g. the Waveshare SX1262 LoRaWAN/GNSS HAT (868 MHz) on the pin header – set up under *System → Devices → HAT on the pin header*; GPS gives the Pi its time and position (see *HAT on the pin header*) |
 | SSD (optional) | instead of the SD card for long-term operation – see *SD card or SSD* |
 
 **Stations:** every heard callsign is kept (FT8/FT4, APRS, CW, RTTY – scan and Live), nothing is deleted. The full
@@ -465,6 +466,20 @@ system's network service, readable only by root). *Search networks in range* lis
 tap one to take its name. The system history shows the Wi-Fi signal; a weak signal
 (median below −75 dBm for 15 min) gives a notice. With a network cable the Wi-Fi is left alone.
 
+**HAT on the pin header** (since 1.8.234): most add-on boards have no ID memory, so the Pi cannot see them by itself.
+Under *System → Devices → HAT on the pin header* choose the model – so far the *Waveshare SX1262 LoRaWAN/GNSS HAT
+(868 MHz, GPS)* – and press *Set up*. Hesperos DX switches on SPI and the serial port in `config.txt` (a section of its
+own at the end, Pi 5: `uart0`), takes the login console off the serial port in `cmdline.txt` (both files are backed up
+first as `*.hesperos-vorher`), installs `gpsd` and `chrony` and asks for one restart. Nothing is transmitted. Afterwards
+the card checks, read only: pin header, LoRa chip (one register over SPI – *SX1262 responds*), GPS (fix, satellites,
+6-character locator) and clock. With the GPS the Pi keeps the right time without internet; with internet, internet
+time leads and the GPS stands by. **Location:** *Location from GPS* (default) or your own coordinates (`48.1234,
+11.5678` or a locator); without a fix your own coordinates step in. *Send position in the advert* (repeater and room
+server on the HAT, once they run there) is off by default. The exact position stays on the Pi: the dashboard shows only the 6-character
+locator, the log and the diagnostics package never get it, the backup only in its encrypted part. The first fix can
+take a few minutes and needs the GPS antenna with a view of the sky; the *STANDBY* switch on the Waveshare board must
+be off.
+
 **USB Wi-Fi stick** (since 1.8.101), e.g. one with a better antenna: *System → Devices & network → Wi-Fi* lists
 the internal Wi-Fi and the stick (model, driver, network, signal – no MAC address) and offers *Which adapter to
 use*: **both** (as before, NetworkManager decides), **prefer the Wi-Fi stick** (internal without stick) or **internal
@@ -524,7 +539,8 @@ dashboard itself does not answer, the **rescue page** on port 8081 (`http://<pi>
 same password) does the same and shows memory and the latest log lines. Restarting needs root: the update
 installs `/etc/sudoers.d/hesperosdx`, which allows exactly `systemctl --no-block restart hesperosdx-web |
 hesperosdx-scheduler | hesperosdx-rescue` and `systemctl reboot` plus the root helpers `hesperosdx-net` (Wi-Fi,
-host name), `hesperosdx-store` (USB stick, network share) and `hesperosdx-sys` (system updates) in
+host name), `hesperosdx-store` (USB stick, network share), `hesperosdx-sys` (system updates) and `hesperosdx-hat`
+(HAT on the pin header) in
 `/usr/local/sbin` – nothing else (checked with `visudo` first; the helpers belong to root and check their input).
 *Download diagnostics* (dashboard or rescue page, or `python3 bin/diag.py`) packs logs (including the output of
 the scan runs and the scheduler), kernel and service messages of the last 2 days, the system history, which

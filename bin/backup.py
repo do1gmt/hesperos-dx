@@ -102,6 +102,9 @@ def _config_files(secrets=False):
                 d["afutools"].pop("los_locator", None)       # genauer Standort nur im verschlüsselten Teil (1.8.71)
             if isinstance(d.get("wavelog"), dict):          # Schlüssel fürs Wavelog-Logbuch (1.8.86)
                 d["wavelog"].pop("api_key", None)
+            if isinstance(d.get("hat"), dict):              # eigene Koordinaten des HAT: genauer Standort (1.8.234)
+                d["hat"].pop("own_lat", None)
+                d["hat"].pop("own_lon", None)
             out.append((f"config/{p.name}", json.dumps(d, indent=2, ensure_ascii=False).encode("utf-8")))
             continue
         out.append((f"config/{p.name}", p))
@@ -157,6 +160,9 @@ def current_secrets():
     wl = st.get("wavelog") if isinstance(st.get("wavelog"), dict) else {}
     if wl.get("api_key"):
         out["wavelog"] = {"api_key": wl["api_key"]}
+    hat = st.get("hat") if isinstance(st.get("hat"), dict) else {}
+    if hat.get("own_lat") is not None and hat.get("own_lon") is not None:
+        out["hat"] = {"own_lat": hat["own_lat"], "own_lon": hat["own_lon"]}
     try:
         out["auth"] = (BASE / "config" / "auth.json").read_text(encoding="utf-8")
     except OSError:
@@ -220,6 +226,12 @@ def apply_secrets(sec, only_missing=False):
         wl = st.setdefault("wavelog", {})
         if isinstance(wl, dict) and not (only_missing and wl.get("api_key")):
             wl["api_key"] = wk
+            changed = True
+    hs = (sec or {}).get("hat") or {}
+    if hs.get("own_lat") is not None and hs.get("own_lon") is not None:
+        hat = st.setdefault("hat", {})
+        if isinstance(hat, dict) and not (only_missing and hat.get("own_lat") is not None):
+            hat["own_lat"], hat["own_lon"] = hs["own_lat"], hs["own_lon"]
             changed = True
     if changed:
         tmp = p.with_suffix(".tmp")

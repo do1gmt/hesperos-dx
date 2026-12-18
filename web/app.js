@@ -2048,6 +2048,8 @@
 
   // ---------- Protokoll ----------
   const EVENT_TEXT = {
+    // 1.8.234
+    'hat_set': 'HAT: Einstellungen geändert', 'hat_setup_started': 'HAT: Einrichten gestartet', 'hat_probe': 'HAT geprüft (nur lesend)',
     // 1.8.80
     'sstv_call_set': 'SSTV-Bild: Rufzeichen eingetragen', 'sstv_adif_downloaded': 'SSTV-Hörer-Log heruntergeladen', 'cleanup_keep_sstv_set': 'Aufräumen: SSTV-Bilder behalten eingestellt',
     // 1.8.78
@@ -2087,7 +2089,7 @@
     channel_watch_failed: 'Kanalbeobachtung fehlgeschlagen', voice_watch_failed: 'Sprachbeobachtung fehlgeschlagen',
     live_start: 'Live-Empfang gestartet', login: 'Anmeldung', login_failed: 'Anmeldung fehlgeschlagen', login_blocked: 'Anmeldung gesperrt', password_set: 'Passwort gesetzt', auth_disabled: 'Zugangsschutz ausgeschaltet', run_summary: 'Scan-Zusammenfassung', phase_start: 'Auswertung', decode_done: 'Dekodierung fertig', live_stop: 'Live-Empfang beendet', notify_sent: 'Mail verschickt', notify_failed: 'Mail fehlgeschlagen',
   };
-  const KEY_TEXT = { dist: 'Entfernung', line_ms: 'Zeilentakt (ms)', cqs: 'CQ-Rufe', qsos: 'QSOs', fsk: 'FSK-ID', base_db: 'ruhiger Pegel (dB)', level_db: 'Pegel (dB)', sstv: 'SSTV erkannt', repeat: 'Wiederholung', repeats: 'Wiederholungen', cq_gap: 'CQ-Pause (s)', watchdog: 'Watchdog (min)', confirm_s: 'Bestätigen binnen (s)', auto: 'Automatik', tx_db: 'Sendepegel (dB)', rx_pct: 'Empfangspegel (%)', by: 'gefunden von', n_on: 'davon an', score: 'Sicherheit', event_title: 'Termin', images: 'Bilder', minutes: 'Minuten', park_min: 'Lauerzeit (min)', dwell_s: 'Hörzeit (s)', complete: 'vollständig', why: 'Grund', events: 'Termine', push: 'Push', call: 'Rufzeichen', rsv: 'RSV', image: 'Bild', secs: 'Dauer (s)', max_w: 'Leistung (W)', ptt_off: 'Sendetaste los', tx_mode: 'Betriebsart beim Senden', model: 'Funkgerät', running: 'lief', kb: 'Größe (KB)', ask: 'Rückfrage', mb: 'Größe (MB)', clip_pct: 'am Anschlag (%)', direct: 'Direktabtastung', cmd: 'Befehl', sender: 'Absender', via: 'Antwort über', skew_min: 'Abweichung (min)', names: 'Nodes', way: 'Weg', n: 'Anzahl', host: 'Name im Browser', path: 'Pfad', from_mhz: 'von (MHz)', to_mhz: 'auf (MHz)', sysload: 'Systemlast (1 min, Prozesse)', attempts: 'Versuche', retry_s: 'nächster Versuch in s', files: 'Dateien', took_s: 'Dauer s', calls: 'Stationen', farthest_km: 'weiteste (km)', width_hz: 'Breite (Hz)', raster_hz: 'Trägerabstand (Hz)', snr_db: 'Abstand zum Rauschen (dB)', mode: 'Betriebsart', kind: 'Art', port: 'Anschluss', rss_mb: 'im RAM (MB)', swap_mb: 'ausgelagert (MB)', from_mb: 'vorher zusammen (MB)', schedule: 'Zeitplan', name: 'Name', bands: 'Bänder', until: 'bis', run_id: 'Lauf', peaks: 'Treffer', rejected: 'verworfen', duration_s: 'Dauer s', band: 'Band', sat: 'Satellit', error: 'Fehler',
+  const KEY_TEXT = { dist: 'Entfernung', changes: 'Änderungen', chip: 'Chip', spi_error: 'SPI-Fehler', fix: 'GPS-Fix', sats: 'Satelliten', line_ms: 'Zeilentakt (ms)', cqs: 'CQ-Rufe', qsos: 'QSOs', fsk: 'FSK-ID', base_db: 'ruhiger Pegel (dB)', level_db: 'Pegel (dB)', sstv: 'SSTV erkannt', repeat: 'Wiederholung', repeats: 'Wiederholungen', cq_gap: 'CQ-Pause (s)', watchdog: 'Watchdog (min)', confirm_s: 'Bestätigen binnen (s)', auto: 'Automatik', tx_db: 'Sendepegel (dB)', rx_pct: 'Empfangspegel (%)', by: 'gefunden von', n_on: 'davon an', score: 'Sicherheit', event_title: 'Termin', images: 'Bilder', minutes: 'Minuten', park_min: 'Lauerzeit (min)', dwell_s: 'Hörzeit (s)', complete: 'vollständig', why: 'Grund', events: 'Termine', push: 'Push', call: 'Rufzeichen', rsv: 'RSV', image: 'Bild', secs: 'Dauer (s)', max_w: 'Leistung (W)', ptt_off: 'Sendetaste los', tx_mode: 'Betriebsart beim Senden', model: 'Funkgerät', running: 'lief', kb: 'Größe (KB)', ask: 'Rückfrage', mb: 'Größe (MB)', clip_pct: 'am Anschlag (%)', direct: 'Direktabtastung', cmd: 'Befehl', sender: 'Absender', via: 'Antwort über', skew_min: 'Abweichung (min)', names: 'Nodes', way: 'Weg', n: 'Anzahl', host: 'Name im Browser', path: 'Pfad', from_mhz: 'von (MHz)', to_mhz: 'auf (MHz)', sysload: 'Systemlast (1 min, Prozesse)', attempts: 'Versuche', retry_s: 'nächster Versuch in s', files: 'Dateien', took_s: 'Dauer s', calls: 'Stationen', farthest_km: 'weiteste (km)', width_hz: 'Breite (Hz)', raster_hz: 'Trägerabstand (Hz)', snr_db: 'Abstand zum Rauschen (dB)', mode: 'Betriebsart', kind: 'Art', port: 'Anschluss', rss_mb: 'im RAM (MB)', swap_mb: 'ausgelagert (MB)', from_mb: 'vorher zusammen (MB)', schedule: 'Zeitplan', name: 'Name', bands: 'Bänder', until: 'bis', run_id: 'Lauf', peaks: 'Treffer', rejected: 'verworfen', duration_s: 'Dauer s', band: 'Band', sat: 'Satellit', error: 'Fehler',
     reason: 'Grund', hits: 'Treffer', channels: 'Kanäle', max_el: 'max. Höhe°', freq_hz: 'Frequenz', rf_hz: 'Frequenz', device: 'Gerät',
     problem: 'Problem', interval_min: 'Intervall min', rule: 'Regel', detail: 'Was', coverage: 'abgehört (MHz)', windows: 'Fenstermitten (MHz)', segments: 'Segmente', channels_n: 'Kanäle', digital: 'Digital (MHz)', freq_mhz: 'Frequenzen (MHz)', seconds_band: 'Dauer s', seconds: 'Sekunden', stack: 'Stelle', target: 'für', old: 'vorher', new: 'jetzt', where: 'Stand', silent_min: 'still seit min', tune_hz: 'Mitte', until: 'bis', per_channel: 'je Kanal', plan: 'Plan' };
   function fmtVal(k, v) {
@@ -2466,7 +2468,7 @@
   const panelOpen = id => panelShown(id) && !$(id).classList.contains('folded');
   const LAZY = [
     [['panel-now', 'panel-pi', 'panel-procs'], () => loadSysLive()], [['panel-hist'], () => loadHistory()],
-    [['panel-system'], () => loadSystem()], [['panel-sticks'], () => loadSticks()], [['panel-backup'], () => loadBackup()], [['panel-xota'], () => loadXota()],
+    [['panel-system'], () => loadSystem()], [['panel-sticks'], () => loadSticks()], [['panel-hat'], () => loadHat(), 1], [['panel-backup'], () => loadBackup()], [['panel-xota'], () => loadXota()],
     [['panel-psk'], () => loadPsk(), 1], [['panel-services'], () => loadServices()], [['panel-sysupd'], () => loadSysupd(), 1],
     [['panel-stations-1'], () => { fillStationBands(); loadStations(); }], [['panel-stations-4'], () => loadActivity()],
     [['panel-stations-3'], () => loadFm()], [['panel-stations-2'], () => loadInterf()],
@@ -7477,6 +7479,131 @@
       const n = box.querySelector('.stick-note'); if (n) note(n, 'Fehler: ' + e.message, true);
     }
   }
+  // ---------- HAT an der Stiftleiste (1.8.234): einrichten, nur lesend prüfen, GPS-Standort ----------
+  // Der Pi gibt nie die genaue Position heraus, nur den 6-stelligen Locator (GPS oder eigene Koordinaten).
+  let hatPoll = null, hatLast = null;
+  function hatLine(ok, label, text) {
+    const li = document.createElement('li');
+    li.className = ok === true ? 'hc-ok' : ok === false ? 'hc-bad' : 'hc-pending';   // nicht „wait“: das ist die Sanduhr der Knöpfe
+    const i = document.createElement('span'); i.className = 'hc-ico'; i.setAttribute('aria-hidden', 'true');
+    i.textContent = ok === true ? '✓' : ok === false ? '✕' : '…';
+    const b = document.createElement('b'); b.textContent = label;
+    const t = document.createElement('span'); t.textContent = text;
+    li.append(i, b, t);
+    return li;
+  }
+  function renderHat(d) {
+    hatLast = d;
+    const c = d.cfg || {}, b = d.boot || {}, run = d.run || {};
+    const sel = $('hatModel');
+    if (sel.options.length < 2) (d.models || []).forEach(m => sel.add(new Option(EN ? m.en : m.de, m.id)));
+    if (document.activeElement !== sel) sel.value = c.model || '';
+    $('hatEeprom').hidden = !d.eeprom;
+    $('hatEeprom').textContent = d.eeprom ? (EN ? `HAT memory reports: ${d.eeprom}` : `HAT-Speicher meldet: ${d.eeprom}`) : '';
+    const busy = run.state === 'queued' || run.state === 'running';
+    const model = sel.value;
+    $('hatSetup').disabled = !model || busy;
+    $('hatSetup').textContent = busy ? (EN ? 'Setting up …' : 'Wird eingerichtet …') : (b.configured && b.spi ? (EN ? 'Set up again' : 'Erneut einrichten') : (EN ? 'Set up' : 'Einrichten'));
+    $('hatProbe').hidden = !c.model || !b.spi;
+    $('hatReboot').hidden = !d.reboot_pending;
+    $('hatLog').hidden = !(run.state === 'failed' && d.log);
+    $('hatLog').textContent = run.state === 'failed' ? (d.log || '') : '';
+    const ul = $('hatChecks'); ul.textContent = '';
+    if (c.model) {
+      const step = { boot: EN ? 'boot files' : 'Startdateien', packages: EN ? 'installing gpsd and chrony' : 'gpsd und chrony installieren', gps: EN ? 'GPS and clock' : 'GPS und Uhr' }[run.step] || '';
+      if (busy) ul.append(hatLine(null, EN ? 'Setup' : 'Einrichten', step ? (EN ? `running: ${step}` : `läuft: ${step}`) : (EN ? 'running' : 'läuft')));
+      else if (run.state === 'failed') ul.append(hatLine(false, EN ? 'Setup' : 'Einrichten', run.error || (EN ? 'failed' : 'fehlgeschlagen')));
+      const pins = b.spi && b.uart && !b.console_on_serial;
+      ul.append(hatLine(pins ? true : (b.configured ? null : false), EN ? 'Pin header' : 'Stiftleiste',
+        pins ? (EN ? 'SPI and serial port on' : 'SPI und serielle Schnittstelle an')
+          : b.configured ? (EN ? 'set up – takes effect after the restart' : 'eingerichtet – gilt nach dem Neustart')
+          : (EN ? 'SPI or serial port off – press “Set up”' : 'SPI oder serielle Schnittstelle aus – „Einrichten“ drücken')));
+      const pr = d.probe;
+      if (b.spi) ul.append(hatLine(pr ? pr.ok : null, EN ? 'LoRa chip' : 'LoRa-Chip',
+        !pr ? (EN ? 'not checked yet' : 'noch nicht geprüft') : pr.ok ? (EN ? `${pr.chip} responds (read only, nothing sent)` : `${pr.chip} antwortet (nur gelesen, nichts gesendet)`) : (pr.error || (EN ? 'no answer' : 'keine Antwort'))));
+      const g = d.gps;
+      if (g !== null && g !== undefined && (b.uart || g.data)) {
+        let gt, gok;
+        if (!g.data) { gok = false; gt = g.source === 'gpsd' ? (EN ? 'gpsd runs but gets no data – GPS antenna, STANDBY switch on the HAT off?' : 'gpsd läuft, bekommt aber keine Daten – GPS-Antenne dran, STANDBY-Schalter am HAT aus?') : (EN ? 'no data on the serial port' : 'keine Daten an der seriellen Schnittstelle'); }
+        else if (g.fix) { gok = true; gt = (EN ? `fix (${g.fix}D)` : `Fix (${g.fix}D)`) + (g.used != null ? (EN ? ` · ${g.used} satellites` : ` · ${g.used} Satelliten`) : '') + (g.loc ? ` · ${g.loc}` : ''); }
+        else { gok = null; gt = (EN ? 'no fix yet' : 'noch kein Fix') + (g.seen != null ? (EN ? ` · ${g.seen} satellites in view` : ` · ${g.seen} Satelliten in Sicht`) : '') + (EN ? ' – the first fix can take a few minutes, the antenna needs a view of the sky' : ' – der erste Fix kann einige Minuten dauern, die Antenne braucht freien Himmel'); }
+        ul.append(hatLine(gok, 'GPS', gt));
+      }
+      const k = d.clock;
+      if (k && k.chrony !== false && (b.uart || k.gps !== 'none')) {
+        const ct = { selected: EN ? 'time from GPS' : 'Zeit vom GPS', combined: EN ? 'GPS and internet time together' : 'GPS und Internetzeit zusammen',
+          standby: k.other_selected ? (EN ? 'GPS ready, internet time leads' : 'GPS bereit, Internetzeit führt') : (EN ? 'GPS ready' : 'GPS bereit'),
+          unreachable: EN ? 'GPS time not usable yet (no fix)' : 'GPS-Zeit noch nicht nutzbar (kein Fix)', falseticker: EN ? 'GPS time differs too much – internet time is used' : 'GPS-Zeit weicht zu stark ab – Internetzeit wird benutzt',
+          jitter: EN ? 'GPS time unsteady' : 'GPS-Zeit unruhig', none: EN ? 'not set up yet' : 'noch nicht eingerichtet' }[k.gps] || k.gps;
+        ul.append(hatLine(['selected', 'combined', 'standby'].includes(k.gps) ? true : k.gps === 'none' ? false : null, EN ? 'Clock' : 'Uhr', ct));
+      }
+    }
+    ul.hidden = !ul.children.length;
+    const hasGps = !!(c.model && ((d.models || []).find(m => m.id === c.model) || {}).gps);
+    $('hatPosBox').hidden = !hasGps;
+    if (hasGps) {
+      if (document.activeElement !== $('hatPosGps')) $('hatPosGps').checked = c.pos_src !== 'own';
+      if (document.activeElement !== $('hatAdvPos')) $('hatAdvPos').checked = !!c.advert_pos;
+      $('hatOwnClear').hidden = !c.has_own;
+      $('hatOwn').placeholder = c.has_own ? (EN ? `saved: ${(d.pos || {}).own_loc || ''}` : `gespeichert: ${(d.pos || {}).own_loc || ''}`) : (EN ? '48.1234, 11.5678 or locator' : '48.1234, 11.5678 oder Locator');
+      const p = d.pos || {};
+      $('hatPosState').textContent = {
+        gps: EN ? `In use: GPS (${p.loc}).` : `In Benutzung: GPS (${p.loc}).`,
+        own_fallback: EN ? `In use: your own coordinates (${p.loc}) until the GPS has a fix.` : `In Benutzung: eigene Koordinaten (${p.loc}), bis das GPS einen Fix hat.`,
+        own: EN ? `In use: your own coordinates (${p.loc}).` : `In Benutzung: eigene Koordinaten (${p.loc}).`,
+        none: c.pos_src === 'own' ? (EN ? 'No coordinates yet – enter them above.' : 'Noch keine Koordinaten – oben eintragen.') : (EN ? 'No position yet: the GPS has no fix and there are no own coordinates.' : 'Noch keine Position: das GPS hat keinen Fix, eigene Koordinaten fehlen.'),
+      }[p.src] || '';
+    }
+    let cs = '', attn = false;
+    if (!c.model) cs = EN ? 'none' : 'keiner';
+    else if (busy) cs = EN ? 'setting up' : 'wird eingerichtet';
+    else if (run.state === 'failed') { cs = EN ? 'setup failed' : 'Einrichten fehlgeschlagen'; attn = true; }
+    else if (d.reboot_pending) { cs = EN ? 'restart needed' : 'Neustart nötig'; attn = true; }
+    else if (!b.spi) cs = EN ? 'not set up' : 'nicht eingerichtet';
+    else if (d.probe && !d.probe.ok) { cs = EN ? 'LoRa chip not answering' : 'LoRa-Chip antwortet nicht'; attn = true; }
+    else cs = [d.probe && d.probe.ok ? d.probe.chip : '', d.gps && d.gps.fix ? (EN ? 'GPS fix' : 'GPS-Fix') : d.gps ? (EN ? 'GPS without fix' : 'GPS ohne Fix') : ''].filter(Boolean).join(' · ');
+    cardStatus('panel-hat', cs, attn);
+    clearTimeout(hatPoll);
+    if (busy) hatPoll = setTimeout(loadHat, 3000);
+  }
+  async function loadHat() {
+    try { renderHat(await api('/api/hat')); } catch (e) { /* nächste Runde */ }
+  }
+  setInterval(() => { if (panelOpen('panel-hat')) loadHat(); }, 30000);
+  $('hatModel').addEventListener('change', async () => {
+    try { const r = await post('/api/hat', { action: 'settings', model: $('hatModel').value }); renderHat(r.hat); }
+    catch (err) { note($('hatNote'), (EN ? 'Error: ' : 'Fehler: ') + err.message, true); }
+  });
+  $('hatSetup').addEventListener('click', async () => {
+    const m = $('hatModel').value; if (!m) return;
+    if (!confirm(EN ? 'Set up the HAT? Hesperos DX switches on SPI and the serial port, takes the login console off the serial port and installs gpsd and chrony (GPS time). Nothing is transmitted. Afterwards the Pi needs one restart.'
+      : 'Den HAT einrichten? Hesperos DX schaltet SPI und die serielle Schnittstelle ein, nimmt die Anmeldekonsole von der Schnittstelle und installiert gpsd und chrony (Uhrzeit vom GPS). Gesendet wird nichts. Danach braucht der Pi einen Neustart.')) return;
+    try { await post('/api/hat', { action: 'setup', model: m }); note($('hatNote'), EN ? 'Setup started – this takes a minute or two' : 'Einrichten gestartet – dauert ein, zwei Minuten'); loadHat(); }
+    catch (err) { note($('hatNote'), (EN ? 'Error: ' : 'Fehler: ') + err.message, true); }
+  });
+  $('hatProbe').addEventListener('click', async () => {
+    try { const r = await post('/api/hat', { action: 'probe' }); renderHat(r.hat); note($('hatNote'), EN ? '✓ checked (read only)' : '✓ geprüft (nur gelesen)'); }
+    catch (err) { note($('hatNote'), (EN ? 'Error: ' : 'Fehler: ') + err.message, true); }
+  });
+  $('hatRebootBtn').addEventListener('click', async () => {
+    if (!confirm(EN ? 'Restart the Raspberry Pi now? Running scans and recordings are stopped. It is back in about a minute.' : 'Den Raspberry Pi jetzt neu starten? Laufende Scans und Aufnahmen werden abgebrochen. In etwa einer Minute ist er wieder da.')) return;
+    try { await post('/api/hat', { action: 'reboot' }); note($('hatNote'), EN ? 'The Pi is restarting – the page reloads in 90 s' : 'Der Pi startet neu – die Seite lädt in 90 s neu'); setTimeout(() => location.reload(), 90000); }
+    catch (err) { note($('hatNote'), (EN ? 'Error: ' : 'Fehler: ') + err.message, true); }
+  });
+  const hatSet = async (body, ok) => {
+    try { const r = await post('/api/hat', Object.assign({ action: 'settings' }, body)); renderHat(r.hat); note($('hatPosNote'), ok); return true; }
+    catch (err) { note($('hatPosNote'), (EN ? 'Error: ' : 'Fehler: ') + err.message, true); return false; }
+  };
+  $('hatPosGps').addEventListener('change', e => hatSet({ pos_src: e.target.checked ? 'gps' : 'own' }, EN ? '✓ saved' : '✓ gespeichert'));
+  $('hatAdvPos').addEventListener('change', e => hatSet({ advert_pos: e.target.checked }, e.target.checked ? (EN ? '✓ position will be sent in the advert' : '✓ Position wird im Advert gesendet') : (EN ? '✓ no position in the advert' : '✓ keine Position im Advert')));
+  // gespeichert beim Verlassen des Felds oder mit Enter (wie überall, kein Speichern-Knopf); danach ist das Feld leer
+  $('hatOwn').addEventListener('change', async () => {
+    const v = $('hatOwn').value.trim(); if (!v) return;
+    if (await hatSet({ own_pos: v }, EN ? '✓ own coordinates saved' : '✓ eigene Koordinaten gespeichert')) $('hatOwn').value = '';
+  });
+  $('hatOwn').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('hatOwn').blur(); } });
+  $('hatOwnClear').addEventListener('click', () => hatSet({ own_pos: '' }, EN ? '✓ own coordinates removed' : '✓ eigene Koordinaten entfernt'));
+
   async function loadSticks() {
     if (sticksDirty && Date.now() - sticksDirty > 600000) sticksDirty = false;   // nach 10 min verworfen
     if (sticksEditing || sticksDirty) return;        // keine (ungespeicherte) Eingabe überschreiben
