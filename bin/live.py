@@ -28,6 +28,9 @@ _OVERLOAD = {"said": 0.0, "active": False, "last": 0.0}   # Hinweis „massiv ü
 # Wache gegen hängenden Empfang (1.8.235): liefert der Empfänger so lange nichts, wird sein Programm (rtl_sdr bzw.
 # arecord) neu gestartet; ab dem dritten Versuch hintereinander mit Pause und Hinweis; so lange wieder Daten: vorbei
 STALL_S, STALL_WAIT_S, STALL_NOTICE_N, STALL_OK_S, STALL_LOG_GAP_S = 5.0, 30.0, 3, 30.0, 600.0
+# 1.8.237: hilft der Neustart nicht, hängt der Stick am USB – ab dem 2. Versuch hintereinander wird er am USB
+# zurückgesetzt (wie Ab- und Anstecken), danach höchstens alle 10 min wieder
+STALL_RESET_N, STALL_RESET_GAP_S, STALL_RESET_SETTLE_S = 2, 600.0, 2.0
 STALL_NAME = {"rtlsdr": "Stick", "trx": "Soundkarte des Funkgeräts"}        # sonst „PMSDR“
 OUT_RATE = 24000          # Audio zum Browser (s16le mono)
 
@@ -262,14 +265,38 @@ class LiveSession:
             return
         if st["n"] and self._data_wait and self._flow_since and now - self._flow_since >= STALL_OK_S:
             self._stall_log("INFO", "live_stall_end", device=self.device, freq_hz=int(self.freq_hz), attempts=st["n"],
-                            seconds=round(self._flow_since - st["since"]) if st["since"] else None)
+                            seconds=round(self._flow_since - st["since"]) if st["since"] else None, resets=st.get("resets") or None)
             if st["noticed"]:
                 try:
                     import notices as NT
                     NT.clear("live_stall", "liefert wieder Daten")
                 except Exception:
                     pass
-            self._stall.update(n=0, since=None, logged=0.0, noticed=False)
+            self._stall.update(n=0, since=None, logged=0.0, noticed=False, resets=0, reset_t=0.0)
+
+    def _usb_reset(self):
+        """Stick am USB neu anmelden lassen (USBDEVFS_RESET, wie Ab- und Anstecken; braucht dieselben Rechte wie
+        rtl_sdr selbst). Bisher hing er dann, bis jemand ihn abzog oder den Pi neu startete."""
+        st = self._stall
+        st["reset_t"] = time.time()
+        st["resets"] = st.get("resets", 0) + 1
+        self.status_text = f"{self._stall_name()} liefert keine Daten – am USB zurückgesetzt, neuer Versuch"
+        try:
+            import devices as DV
+            node = getattr(self, "_rtl_node", None)
+            if not node:                                     # Haupt-Stick unbekannt: nur bei genau einem RTL-Stick
+                import sticks as STK
+                rtl = [d for d in STK.usb_scan() if d["kind"] == "rtl" and d.get("node")]
+                node = rtl[0]["node"] if len(rtl) == 1 else None
+            ok, how = DV.usb_reset_rtl(0, node=node) if node else (False, "Haupt-Stick nicht eindeutig – nichts zurückgesetzt")
+        except Exception as e:
+            ok, how = False, f"{type(e).__name__}: {e}"
+        self._stall_log("WARN", "live_usb_reset", ok=bool(ok), attempt=st["n"], freq_hz=int(self.freq_hz),
+                        node=how if ok else None, error=None if ok else str(how)[:160])
+        if ok:
+            end = time.time() + STALL_RESET_SETTLE_S                # der Stick meldet sich neu an
+            while self.running and time.time() < end:
+                time.sleep(0.1)
 
     @staticmethod
     def _stall_log(level, event, **kw):
@@ -280,9 +307,12 @@ class LiveSession:
             pass
 
     def _stall_pause(self):
-        """Nach einem Neustart wegen fehlender Daten: ab dem 3. Versuch 30 s warten (Umstimmen bricht ab)."""
+        """Nach einem Neustart wegen fehlender Daten: ab dem 2. Versuch den Stick am USB zurücksetzen (höchstens alle
+        10 min), ab dem 3. Versuch 30 s warten (Umstimmen bricht ab)."""
         st = self._stall
         st["killed"] = False
+        if self.device == "rtlsdr" and st["n"] >= STALL_RESET_N and time.time() - st.get("reset_t", 0.0) >= STALL_RESET_GAP_S:
+            self._usb_reset()
         if st["n"] < STALL_NOTICE_N:
             return
         end = time.time() + STALL_WAIT_S
@@ -574,6 +604,7 @@ class LiveSession:
         import sticks as STK
         rtl = self.cfg.get("rtlsdr", {}) if isinstance(self.cfg.get("rtlsdr"), dict) else {}
         sp = STK.rtl_params(rtl)                        # Haupt-Stick (Seriennummer), eigener ppm
+        self._rtl_node = sp.get("node")                 # /dev/bus/usb/… – für den USB-Reset der Wache (1.8.237)
         self.active_hz = int(freq_hz)
         gain = self._rtl_gain()
         # „automatisch“: nicht die Regelung im Stick (übersteuert bei starken Ortssendern), sondern eine

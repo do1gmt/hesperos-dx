@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.8.237 – 2026-12-19
+
+- **Stick hangs on USB:** if restarting rtl_sdr does not bring data back, Live resets the main stick on USB from the
+  second attempt in a row – like unplugging it – at most every 10 min. Log `live_usb_reset`; `live_stall_end` counts
+  the resets. With several sticks and no known main stick nothing is reset.
+- **Frequency pool waits** while the receiver delivers no data (pause “Receiver delivers no data”) instead of
+  switching on – every switch restarted rtl_sdr at once (106 attempts in an hour instead of one every 30 s).
+- Self-test 289.
+
 ## 1.8.236 – 2026-12-19
 
 - **Repeater on the HAT (openHop):** *Install openHop* in the HAT card installs a fixed version (core 1.1.4, repeater

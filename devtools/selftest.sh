@@ -15922,5 +15922,121 @@ console.log('ok');
 JS
 fi
 rm -f /tmp/hsp_set288.json
+echo "== 289 Wache: Stick hängt am USB – ab dem 2. Versuch USB-Reset (höchstens alle 10 min), Pool schaltet während des Ausfalls nicht weiter (1.8.237)"
+F289=$(mktemp -d)
+cat > "$F289/fake_rtl.py" <<'FAKE'
+#!/usr/bin/env python3
+# Attrappe für rtl_sdr: Verhalten je Start aus einer Liste (data N s dann hängen / gleich hängen / dauernd liefern)
+import os, sys, time
+d = os.environ.get("FAKE_RTL_DIR") or os.path.dirname(os.path.abspath(__file__))
+plan = open(os.path.join(d, "plan")).read().split()
+cnt_f = os.path.join(d, "count")
+n = int(open(cnt_f).read()) if os.path.exists(cnt_f) else 0
+open(cnt_f, "w").write(str(n + 1))
+open(os.path.join(d, f"argv.{n + 1}"), "w").write(" ".join(sys.argv[1:]))
+step = plan[min(n, len(plan) - 1)]
+out = sys.stdout.buffer
+blk = bytes([127, 128]) * 96000            # 0,1 s bei 960 kS/s
+t0 = time.time()
+kind, _, arg = step.partition(":")
+try:
+    while True:
+        if kind == "hang" or (kind == "data" and time.time() - t0 > float(arg)):
+            time.sleep(3600)
+        out.write(blk); out.flush(); time.sleep(0.1)
+except (BrokenPipeError, KeyboardInterrupt):
+    pass
+FAKE
+chmod +x "$F289/fake_rtl.py"
+(cd bin && FAKE_RTL_DIR="$F289" timeout 150 python3 - "$F289" <<'PY') && ok "Hängt der Stick auch nach dem Neustart: beim 2. Versuch am USB zurückgesetzt (Haupt-Stick, ins Protokoll), nicht bei jedem Versuch, danach liefert er wieder; ohne eindeutigen Haupt-Stick kein Reset; PMSDR/Funkgerät ohne Reset" || bad "Wache: USB-Reset"
+import json, os, re, sys, time
+from pathlib import Path
+import live as LIVE, webapp as W, applog, devices as DV, sticks as STK, notices as NT
+D = Path(sys.argv[1])
+LIVE.STALL_S, LIVE.STALL_WAIT_S, LIVE.STALL_OK_S, LIVE.STALL_RESET_SETTLE_S = 1.0, 1.0, 2.0, 0.2
+DV.detect_hardware = lambda *a, **k: {"rtlsdr": {"present": True}, "pmsdr": {"present": False}}
+logs, resets = [], []
+orig = applog.log
+applog.log = lambda lv, comp, ev, **kw: (logs.append((ev, kw)), orig(lv, comp, ev, **kw))[1]
+def reset(index=0, node=None):
+    resets.append(node)
+    (D / "plan").write_text("data:999"); (D / "count").write_text("0")     # nach dem Reset liefert er wieder
+    return True, node
+DV.usb_reset_rtl = reset
+STK.rtl_params = lambda rtl=None: {"d": "0", "ppm": 0, "gain": 30, "node": "/dev/bus/usb/001/004", "label": None, "how": "index"}
+cfg = W.scanner_config(); cfg.setdefault("rtlsdr", {}).update(binary=str(D / "fake_rtl.py"), gain=30)
+(Path(W.BASE) / "data").mkdir(exist_ok=True)
+(D / "plan").write_text("data:1.5 hang hang hang hang"); (D / "count").unlink(missing_ok=True)
+s = LIVE.LiveSession(cfg, "rtlsdr", 14_230_000 + 30_000_000, "usb", 0.0, None); s.keep_alive = True; s.gain = 30
+s.start()
+t0 = time.time()
+while time.time() - t0 < 30:
+    if resets and s.status()["stall"] is None:
+        break
+    time.sleep(0.1)
+s.stop()
+assert resets == ["/dev/bus/usb/001/004"], resets
+ev = [k for e, k in logs if e == "live_usb_reset"]
+assert len(ev) == 1 and ev[0]["ok"] is True and ev[0]["attempt"] == 2 and ev[0]["node"] == "/dev/bus/usb/001/004" and ev[0]["error"] is None, ev
+end = [k for e, k in logs if e == "live_stall_end"]
+assert len(end) == 1 and end[0]["attempts"] == 2 and end[0]["resets"] == 1, end
+# höchstens alle 10 min: zweiter Ausfall gleich danach – kein zweiter Reset
+u = LIVE.LiveSession(cfg, "rtlsdr", 44_230_000, "usb", 0.0, None); u._rtl_node = "/dev/bus/usb/001/004"
+u._stall.update(n=5, reset_t=time.time() - 60, killed=True); u.running = True
+u._stall_pause(); assert len(resets) == 1
+u._stall.update(n=5, reset_t=time.time() - 601, killed=True); u.running = False
+u._stall_pause(); assert len(resets) == 2
+# Haupt-Stick unbekannt und zwei Sticks: kein Reset, Fehler im Protokoll
+STK.usb_scan = lambda: [{"kind": "rtl", "node": "/dev/bus/usb/001/004"}, {"kind": "rtl", "node": "/dev/bus/usb/001/005"}]
+u._rtl_node = None; u._stall.update(n=2, reset_t=0.0, killed=True)
+u._stall_pause()
+assert len(resets) == 2 and logs[-1][0] == "live_usb_reset" and logs[-1][1]["ok"] is False and "nicht eindeutig" in logs[-1][1]["error"], logs[-1]
+STK.usb_scan = lambda: [{"kind": "rtl", "node": "/dev/bus/usb/001/007"}]
+u._stall.update(n=2, reset_t=0.0, killed=True); u._stall_pause(); assert resets[-1] == "/dev/bus/usb/001/007"
+for dev in ("pmsdr", "trx"):
+    v = LIVE.LiveSession({}, dev, 7_165_000, "lsb"); v._stall.update(n=4, killed=True)
+    v._stall_pause(); assert len(resets) == 3
+print("ok")
+PY
+(cd bin && timeout 60 python3 - <<'PY') && ok "Pool: während der Empfänger nichts liefert, steht er (Pause „Empfänger liefert keine Daten“, kein Weiterschalten, Hintergrund-Suche läuft weiter); danach geht es weiter" || bad "Pool wartet bei Ausfall"
+import time
+import webapp as W
+calls = []
+W._watch_cfg = lambda: {"freq_hz": 14_230_000, "mode": "usb", "pool": True}
+W._pool_cfg = lambda now: {"entries": [], "park_min": 5, "dwell_s": 8}
+W._pool_next = lambda c, now, live: calls.append("next")
+W._bg_tick = lambda c, now, live: calls.append("bg")
+W._pool_images = lambda live, c, now: None
+W._slot_check = lambda P, live, c, now: {"sstv": False}
+class L:
+    running, active_hz, freq_hz, mode, device = True, 14_230_000, 14_230_000, "usb", "rtlsdr"
+    def __init__(self, n):
+        self._stall = {"n": n}
+W._watch["paused_until"] = 0
+W._pool.clear(); W._pool.update(state="search", f=14_230_000, mode="usb", t_tuned=0, visited={}, since=0, images=0)
+W._live = L(3)
+W.pool_tick(time.time())
+assert W._pool["paused"] == "Empfänger liefert keine Daten" and calls == ["bg"], (W._pool.get("paused"), calls)
+W._live = L(0); calls.clear()
+W.pool_tick(time.time())
+assert not W._pool.get("paused") and calls == ["next", "bg"], (W._pool.get("paused"), calls)
+print("ok")
+PY
+rm -rf "$F289"
+if command -v node >/dev/null && node -e "require('jsdom')" 2>/dev/null; then
+    timeout 60 node - "$SRC" <<'JS' | grep -q '^ok$' && ok "Texte zum USB-Reset und zur Pool-Pause auf Englisch" || bad "englische Texte 1.8.237"
+const fs = require('fs'), { JSDOM } = require('jsdom');
+const d = new JSDOM('<body></body>', { runScripts: 'outside-only', url: 'http://x/' });
+d.window.localStorage.setItem('lang', 'en'); d.window.fetch = () => Promise.reject(new Error('aus'));
+d.window.eval(fs.readFileSync(process.argv[2] + '/web/i18n.js', 'utf8'));
+const t = d.window.I18N.t, bad = [], app = fs.readFileSync(process.argv[2] + '/web/app.js', 'utf8');
+for (const [k, v] of [['Stick liefert keine Daten – am USB zurückgesetzt, neuer Versuch', 'The stick delivers no data – reset on USB, new attempt'],
+                      ['Live: Stick am USB zurückgesetzt', 'Live: stick reset on USB'], ['Empfänger liefert keine Daten', 'Receiver delivers no data'], ['USB-Resets', 'USB resets']])
+  if (t(k) !== v) bad.push(k + ' → ' + t(k));
+for (const s of ["'live_usb_reset': 'Live: Stick am USB zurückgesetzt'", "resets: 'USB-Resets'"]) if (!app.includes(s)) bad.push('app.js: ' + s);
+if (bad.length) { console.log(bad.join('\n')); process.exit(1); }
+console.log('ok');
+JS
+fi
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

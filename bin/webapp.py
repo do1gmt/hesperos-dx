@@ -4170,6 +4170,9 @@ def bg_yield(why):
     _bg_stop_all(why)
 
 
+POOL_STALL_WHY = "Empfänger liefert keine Daten"
+
+
 def pool_tick(now=None):
     now = now or time.time()
     w = _watch_cfg()
@@ -4194,6 +4197,12 @@ def pool_tick(now=None):
         P["t_tuned"] = now
         if _bg:
             _bg_stop_all(P["paused"])
+        return
+    c_stall = getattr(live, "_stall", None)
+    if isinstance(c_stall, dict) and c_stall.get("n"):           # Empfänger liefert nichts (1.8.237): nicht weiterschalten –
+        P["paused"] = POOL_STALL_WHY                             # jedes Weiterschalten startete rtl_sdr sofort neu
+        P["t_tuned"] = now
+        _bg_tick(c, now, live)
         return
     if P.get("paused"):
         P["paused"] = None

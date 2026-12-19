@@ -1199,7 +1199,11 @@ frequency pool did not switch on (retuning waits for the next block). Now Live r
 arecord for the PMSDR and the radio) after 5 s without data. From the third attempt in a row it waits 30 s between
 attempts and shows the notice *The stick delivers no data*; retuning (for example by the pool) ends the wait at once.
 Once data has been flowing again for 30 s the notice goes away. The status line under the waterfall says what is
-happening, and the waterfall is greyed out meanwhile. Second net: a continuous watch whose Live has passed nothing to
+happening, and the waterfall is greyed out meanwhile. If restarting does not help, the stick hangs on USB: from the
+second attempt in a row (since 1.8.237) Live resets the main stick on USB – like unplugging it – at most every 10 min
+(log `live_usb_reset`); with several sticks and no known main stick nothing is reset. While the receiver delivers no
+data the frequency pool waits (*Pause: Receiver delivers no data*) instead of switching on – before, every switch
+started rtl_sdr again at once. Second net: a continuous watch whose Live has passed nothing to
 the decoders for 60 s is restarted. Log: `live_stall` (first attempt, then at most every 10 min), `live_stall_end`
 (attempts, duration), `watch_hung`. If it happens often, the stick usually hangs on USB: plug it into the Pi directly
 instead of the hub, use a short cable with a ferrite, check the power supply.

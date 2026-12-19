@@ -686,6 +686,9 @@
     'Gilt überall: Dashboard, Hinweise, Mail, Telegram, Webseite. Jede Zeit trägt ihre Kennung. Die Uhr oben rechts zeigt immer beides.':
       'Applies everywhere: dashboard, notices, mail, Telegram, website. Every time carries its label. The clock top right always shows both.',
     'Eingespielt wird, sobald kein Scan und kein Überflug läuft. Der bisherige Stand von Einstellungen und Datenbeständen wird vorher nach': 'It is restored as soon as no scan and no pass is running. The previous state of settings and data is first moved to',
+    // 1.8.237 – USB-Reset des Sticks, Pool wartet
+    'Live: Stick am USB zurückgesetzt': 'Live: stick reset on USB', 'geklappt': 'Succeeded', 'USB-Resets': 'USB resets',
+    'Empfänger liefert keine Daten': 'Receiver delivers no data',
     // 1.8.236 – openHop auf dem HAT
     'Repeater (openHop)': 'Repeater (openHop)', 'openHop installieren': 'Install openHop', 'Starten': 'Start', 'Stoppen': 'Stop', 'Name des Repeaters': 'Repeater name', 'Senden erlauben': 'Allow transmitting',
     'openHop macht den HAT zum MeshCore-Repeater. Hesperos installiert eine feste Version als eigenen Dienst; Weboberfläche und Zugang bleiben auf dem Pi. Gesendet wird erst, wenn du „Senden erlauben“ anhakst.':
@@ -888,6 +891,7 @@
     [/^Empfang über das Funkgerät /, 'Receiving via the radio '], [/ · CAT: Funkgerät gerade belegt \(CAT\)/, ' · CAT: radio busy right now'], [/^Fehler: Soundkarte des Funkgeräts – /, 'Error: the radio’s sound card – '], [/ · FSK-ID /g, ' · FSK-ID '],
     [/^Empfang (.+?) · (\d+) dB über Rauschen/, 'Receiving $1 · $2 dB above noise'], [/ · ÜBERSTEUERT \(([\d.,]+) %\) – Verstärkung senken/, ' · OVERLOAD ($1 %) – reduce gain'], [/ · ÜBERSTEUERT \(([\d.,]+) %\) – bei Kurzwelle mit dem Stick lässt sich nichts herunterregeln: Dämpfungsglied davor oder mehr Abstand zum Sender/, ' · OVERLOAD ($1 %) – shortwave with the stick has no gain to lower: attenuator in front or more distance to the transmitter'],
     [/^(Stick|PMSDR|Soundkarte des Funkgeräts) liefert seit (\d+) s keine Daten – starte neu \((\d+)\. Versuch\)$/, (m, d, a, n) => `${d === 'Stick' ? 'The stick' : d === 'PMSDR' ? 'The PMSDR' : 'The radio’s sound card'} has delivered no data for ${a} s – restarting (attempt ${n})`],
+    [/^(Stick|PMSDR|Soundkarte des Funkgeräts) liefert keine Daten – am USB zurückgesetzt, neuer Versuch$/, (m, d) => `${d === 'Stick' ? 'The stick' : d === 'PMSDR' ? 'The PMSDR' : 'The radio’s sound card'} delivers no data – reset on USB, new attempt`],
     [/^(Stick|PMSDR|Soundkarte des Funkgeräts) liefert keine Daten – neuer Versuch \((\d+)\.\)$/, (m, d, n) => `${d === 'Stick' ? 'The stick' : d === 'PMSDR' ? 'The PMSDR' : 'The radio’s sound card'} delivers no data – new attempt (${n})`],
     [/^(Stick|PMSDR|Soundkarte des Funkgeräts) liefert keine Daten – nächster Versuch in (\d+) s \((\d+) Versuche\)$/, (m, d, a, n) => `${d === 'Stick' ? 'The stick' : d === 'PMSDR' ? 'The PMSDR' : 'The radio’s sound card'} delivers no data – next attempt in ${a} s (${n} attempts)`],
     [/^Empfang (.+)$/, 'Receiving $1'], [/^(.+) scannt (\d+)\/(\d+)$/, '$1 scanning $2/$3'], [/^Grund: /, 'Reason: '], [/(\d+) Pakete\b/g, '$1 packets'],
