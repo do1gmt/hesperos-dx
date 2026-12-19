@@ -58,8 +58,22 @@ def room(m):
                    "stats-core": '{"battery_mv":4980,"uptime_secs":5400,"errors":0,"queue_len":0}',
                    "stats-radio": '{"noise_floor":-110,"last_rssi":-70,"last_snr":9.25,"tx_air_secs":33,"rx_air_secs":812}',
                    "stats-packets": '{"recv":2410,"sent":96,"flood_tx":80,"direct_tx":16,"flood_rx":2000,"direct_rx":410,"recv_errors":3}'}.get(cmd)
-            if cmd == "get public.key":
-                rep = "> " + "33" * 32
+            if cmd == "get public.key":                     # nach „set prv.key“ und Neustart: neuer Schlüssel (1.8.241)
+                rep = "> " + ("44" if cfg.get("rebooted") else "33") * 32
+            elif cmd == "get prv.key":                       # nur über die serielle Konsole (1.8.241)
+                rep = "> " + cfg.setdefault("prv", "ab" * 64)
+            elif cmd.startswith("set prv.key "):             # erster Zufall „ungültig“ (öffentlicher Teil 00/FF), dann OK
+                cfg["prv_tries"] = cfg.get("prv_tries", 0) + 1
+                if cfg["prv_tries"] == 1 or len(cmd[12:]) != 128:
+                    rep = "Error, bad key"
+                else:
+                    cfg["prv"] = cmd[12:]
+                    rep = "OK, reboot to apply! New pubkey: " + "44" * 32
+            elif cmd == "reboot":                            # die Firmware antwortet nicht – hier nur vermerkt
+                cfg["rebooted"] = cfg.get("rebooted", 0) + 1
+                continue
+            elif cmd == "get rebooted":
+                rep = "> " + str(cfg.get("rebooted", 0))
             elif cmd == "get guest.password":
                 rep = "> " + cfg["guest"]
             elif cmd == "get allow.read.only":

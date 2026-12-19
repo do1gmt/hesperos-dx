@@ -2055,6 +2055,10 @@
     'mesh_usb_parked': 'Mesh: USB-Companion ruht (Bot über den HAT)', 'mesh_identity_new': 'Mesh: Node hat einen neuen Schlüssel',
     'lora_bot': 'Bot: Weg geändert (HAT oder USB-Node)', 'hat_clone_started': 'Bot: Übernehmen vom USB-Node gestartet',
     'hat_clone': 'Bot vom USB-Node auf den HAT übernommen', 'hat_clone_failed': 'Bot: Übernehmen fehlgeschlagen',
+    // 1.8.241
+    'hat_room_clone_started': 'Room-Server: Umzug vom USB auf den HAT gestartet', 'hat_room_clone': 'Room-Server vom USB auf den HAT übernommen',
+    'hat_room_clone_failed': 'Room-Server: Übernehmen fehlgeschlagen', 'hat_room_password': 'Room-Server auf dem HAT: Admin-Passwort geändert',
+    'hat_room_login': 'Room-Server auf dem HAT: Bot angemeldet',
     // 1.8.239
     'lora_advert': 'openHop: Advert', 'lora_tick_failed': 'openHop: Advert nach dem Start fehlgeschlagen',
     // 1.8.236
@@ -2102,7 +2106,7 @@
     channel_watch_failed: 'Kanalbeobachtung fehlgeschlagen', voice_watch_failed: 'Sprachbeobachtung fehlgeschlagen',
     live_start: 'Live-Empfang gestartet', login: 'Anmeldung', login_failed: 'Anmeldung fehlgeschlagen', login_blocked: 'Anmeldung gesperrt', password_set: 'Passwort gesetzt', auth_disabled: 'Zugangsschutz ausgeschaltet', run_summary: 'Scan-Zusammenfassung', phase_start: 'Auswertung', decode_done: 'Dekodierung fertig', live_stop: 'Live-Empfang beendet', notify_sent: 'Mail verschickt', notify_failed: 'Mail fehlgeschlagen',
   };
-  const KEY_TEXT = { dist: 'Entfernung', identity: 'Identität', usb: 'USB-Node', key_state: 'Schlüssel', private: 'davon privat', contacts: 'Kontakte', failed: 'nicht angenommen', usb_error: 'USB-Node meldet', resume: 'fortgesetzt', hat: 'über den HAT', step: 'Schritt', cs: 'Chip-Auswahl', gpio_chip: 'GPIO-Baustein', sync_ce0: 'Antwort über CE0', sync_gpio21: 'Antwort über GPIO21', lora: 'openHop', ok: 'geklappt', node: 'Gerät', resets: 'USB-Resets', attempt: 'Versuch', changes: 'Änderungen', chip: 'Chip', spi_error: 'SPI-Fehler', fix: 'GPS-Fix', sats: 'Satelliten', line_ms: 'Zeilentakt (ms)', cqs: 'CQ-Rufe', qsos: 'QSOs', fsk: 'FSK-ID', base_db: 'ruhiger Pegel (dB)', level_db: 'Pegel (dB)', sstv: 'SSTV erkannt', repeat: 'Wiederholung', repeats: 'Wiederholungen', cq_gap: 'CQ-Pause (s)', watchdog: 'Watchdog (min)', confirm_s: 'Bestätigen binnen (s)', auto: 'Automatik', tx_db: 'Sendepegel (dB)', rx_pct: 'Empfangspegel (%)', by: 'gefunden von', n_on: 'davon an', score: 'Sicherheit', event_title: 'Termin', images: 'Bilder', minutes: 'Minuten', park_min: 'Lauerzeit (min)', dwell_s: 'Hörzeit (s)', complete: 'vollständig', why: 'Grund', events: 'Termine', push: 'Push', call: 'Rufzeichen', rsv: 'RSV', image: 'Bild', secs: 'Dauer (s)', max_w: 'Leistung (W)', ptt_off: 'Sendetaste los', tx_mode: 'Betriebsart beim Senden', model: 'Funkgerät', running: 'lief', kb: 'Größe (KB)', ask: 'Rückfrage', mb: 'Größe (MB)', clip_pct: 'am Anschlag (%)', direct: 'Direktabtastung', cmd: 'Befehl', sender: 'Absender', via: 'Antwort über', skew_min: 'Abweichung (min)', names: 'Nodes', way: 'Weg', n: 'Anzahl', host: 'Name im Browser', path: 'Pfad', from_mhz: 'von (MHz)', to_mhz: 'auf (MHz)', sysload: 'Systemlast (1 min, Prozesse)', attempts: 'Versuche', retry_s: 'nächster Versuch in s', files: 'Dateien', took_s: 'Dauer s', calls: 'Stationen', farthest_km: 'weiteste (km)', width_hz: 'Breite (Hz)', raster_hz: 'Trägerabstand (Hz)', snr_db: 'Abstand zum Rauschen (dB)', mode: 'Betriebsart', kind: 'Art', port: 'Anschluss', rss_mb: 'im RAM (MB)', swap_mb: 'ausgelagert (MB)', from_mb: 'vorher zusammen (MB)', schedule: 'Zeitplan', name: 'Name', bands: 'Bänder', until: 'bis', run_id: 'Lauf', peaks: 'Treffer', rejected: 'verworfen', duration_s: 'Dauer s', band: 'Band', sat: 'Satellit', error: 'Fehler',
+  const KEY_TEXT = { dist: 'Entfernung', identity: 'Identität', usb: 'USB-Node', key_state: 'Schlüssel', private: 'davon privat', contacts: 'Kontakte', failed: 'nicht angenommen', usb_error: 'USB-Node meldet', resume: 'fortgesetzt', hat: 'über den HAT', step: 'Schritt', guest: 'Gast-Passwort gesetzt', read_only: 'nur lesen ohne Passwort', login: 'Bot angemeldet als', repeater: 'Repeater', role: 'Rolle', cs: 'Chip-Auswahl', gpio_chip: 'GPIO-Baustein', sync_ce0: 'Antwort über CE0', sync_gpio21: 'Antwort über GPIO21', lora: 'openHop', ok: 'geklappt', node: 'Gerät', resets: 'USB-Resets', attempt: 'Versuch', changes: 'Änderungen', chip: 'Chip', spi_error: 'SPI-Fehler', fix: 'GPS-Fix', sats: 'Satelliten', line_ms: 'Zeilentakt (ms)', cqs: 'CQ-Rufe', qsos: 'QSOs', fsk: 'FSK-ID', base_db: 'ruhiger Pegel (dB)', level_db: 'Pegel (dB)', sstv: 'SSTV erkannt', repeat: 'Wiederholung', repeats: 'Wiederholungen', cq_gap: 'CQ-Pause (s)', watchdog: 'Watchdog (min)', confirm_s: 'Bestätigen binnen (s)', auto: 'Automatik', tx_db: 'Sendepegel (dB)', rx_pct: 'Empfangspegel (%)', by: 'gefunden von', n_on: 'davon an', score: 'Sicherheit', event_title: 'Termin', images: 'Bilder', minutes: 'Minuten', park_min: 'Lauerzeit (min)', dwell_s: 'Hörzeit (s)', complete: 'vollständig', why: 'Grund', events: 'Termine', push: 'Push', call: 'Rufzeichen', rsv: 'RSV', image: 'Bild', secs: 'Dauer (s)', max_w: 'Leistung (W)', ptt_off: 'Sendetaste los', tx_mode: 'Betriebsart beim Senden', model: 'Funkgerät', running: 'lief', kb: 'Größe (KB)', ask: 'Rückfrage', mb: 'Größe (MB)', clip_pct: 'am Anschlag (%)', direct: 'Direktabtastung', cmd: 'Befehl', sender: 'Absender', via: 'Antwort über', skew_min: 'Abweichung (min)', names: 'Nodes', way: 'Weg', n: 'Anzahl', host: 'Name im Browser', path: 'Pfad', from_mhz: 'von (MHz)', to_mhz: 'auf (MHz)', sysload: 'Systemlast (1 min, Prozesse)', attempts: 'Versuche', retry_s: 'nächster Versuch in s', files: 'Dateien', took_s: 'Dauer s', calls: 'Stationen', farthest_km: 'weiteste (km)', width_hz: 'Breite (Hz)', raster_hz: 'Trägerabstand (Hz)', snr_db: 'Abstand zum Rauschen (dB)', mode: 'Betriebsart', kind: 'Art', port: 'Anschluss', rss_mb: 'im RAM (MB)', swap_mb: 'ausgelagert (MB)', from_mb: 'vorher zusammen (MB)', schedule: 'Zeitplan', name: 'Name', bands: 'Bänder', until: 'bis', run_id: 'Lauf', peaks: 'Treffer', rejected: 'verworfen', duration_s: 'Dauer s', band: 'Band', sat: 'Satellit', error: 'Fehler',
     reason: 'Grund', hits: 'Treffer', channels: 'Kanäle', max_el: 'max. Höhe°', freq_hz: 'Frequenz', rf_hz: 'Frequenz', device: 'Gerät',
     problem: 'Problem', interval_min: 'Intervall min', rule: 'Regel', detail: 'Was', coverage: 'abgehört (MHz)', windows: 'Fenstermitten (MHz)', segments: 'Segmente', channels_n: 'Kanäle', digital: 'Digital (MHz)', freq_mhz: 'Frequenzen (MHz)', seconds_band: 'Dauer s', seconds: 'Sekunden', stack: 'Stelle', target: 'für', old: 'vorher', new: 'jetzt', where: 'Stand', silent_min: 'still seit min', tune_hz: 'Mitte', until: 'bis', per_channel: 'je Kanal', plan: 'Plan' };
   function fmtVal(k, v) {
@@ -7588,7 +7592,8 @@
     else cs = [d.probe && d.probe.ok ? d.probe.chip : '', d.gps && d.gps.fix ? (EN ? 'GPS fix' : 'GPS-Fix') : d.gps ? (EN ? 'GPS without fix' : 'GPS ohne Fix') : ''].filter(Boolean).join(' · ');
     cardStatus('panel-hat', cs, attn);
     clearTimeout(hatPoll);
-    const lbusy = ['queued', 'running'].includes(((d.lora || {}).install || {}).state) || ((d.bot || {}).clone || {}).state === 'running';
+    const lbusy = ['queued', 'running'].includes(((d.lora || {}).install || {}).state) || ((d.bot || {}).clone || {}).state === 'running'
+      || ((d.bot || {}).room_clone || {}).state === 'running';
     if (busy || lbusy) hatPoll = setTimeout(loadHat, 3000);
   }
   // openHop (1.8.236): installieren, Zustand, Name, Senden erlauben – Schlüssel und Passwörter sieht das Dashboard nie
@@ -7641,6 +7646,7 @@
         (conf.mode === 'forward' ? (EN ? `allowed · ${conf.tx_dbm} dBm` : `erlaubt · ${conf.tx_dbm} dBm`) + advText : (EN ? 'off – receive only' : 'aus – nur Empfang'))
         + ` · ${mhz(conf.freq_hz)} MHz · ${khz(conf.bw_hz)} kHz · SF${conf.sf} · CR${conf.cr}`));
       if (d.bot) ul.append(botLine(d.bot, lo));
+      if (d.bot) { const rl = roomLine(d.bot, conf); if (rl) ul.append(rl); }
     }
     ul.hidden = !ul.children.length;
     $('hatLoraSet').hidden = !lo.installed || busy;
@@ -7655,6 +7661,39 @@
     $('hatLoraBot').disabled = cl.state === 'running';
     $('hatLoraClone').hidden = cl.state === 'running' || !(cl.resume || (!bot.cloned && bm.connected && bm.via === 'usb'));
     $('hatLoraClone').textContent = cl.resume ? (EN ? 'Continue taking over' : 'Übernehmen fortsetzen') : (EN ? 'Take over from the USB node' : 'Vom USB-Node übernehmen');
+    // Room-Server auf dem HAT (1.8.241): übernehmen (Bot über den HAT verbunden, genau ein Room am USB), Passwort ändern, neu anmelden
+    const rc = bot.room_clone || {}, onHat = !!(bot.room || conf.room), here = bm.connected && bm.via === 'hat', li = bm.room_login || {};
+    $('hatRoomBox').hidden = !lo.installed || busy || !d.bot || !(onHat || (bm.usb_rooms || []).length);
+    $('hatRoomClone').hidden = onHat || rc.state === 'running' || !(bot.bot && here && (bm.usb_rooms || []).length === 1);
+    $('hatRoomPwSet').hidden = !conf.room || rc.state === 'running';
+    $('hatRoomLogin').hidden = !bot.room || rc.state === 'running' || !here || (li.logged_in && li.admin);
+  }
+  // Zeile „Room“ (1.8.241): wo der Room-Server läuft, Fortschritt und Ergebnis des Übernehmens, Anmeldung des Bots
+  function roomLine(bot, conf) {
+    const rc = bot.room_clone || {}, bm = bot.mesh || {}, li = bm.room_login || {}, room = conf.room;
+    const stepT = { read: EN ? 'reading the room server on USB' : 'Room-Server am USB lesen', config: EN ? 'handing it to openHop' : 'an openHop geben',
+      usb: EN ? 'new key for the room server on USB' : 'neuer Schlüssel für den Room-Server am USB', start: EN ? 'starting openHop' : 'openHop starten',
+      wait: EN ? 'waiting for the companion on the HAT' : 'auf den Companion auf dem HAT warten', login: EN ? 'bot logs in as admin' : 'Bot meldet sich als Admin an' }[rc.step] || '';
+    if (rc.state === 'running') return hatLine(null, 'Room', (EN ? 'taking over: ' : 'Übernehmen: ') + stepT);
+    if (rc.state === 'failed') return hatLine(false, 'Room', (EN ? 'taking over failed: ' : 'Übernehmen fehlgeschlagen: ') + (rc.error || '?'));
+    if (!room) {
+      const u = bm.usb_rooms || [];
+      if (!u.length) return null;
+      return hatLine(null, 'Room', (EN ? `still on USB: ${u.map(x => x.name || x.key).join(', ')}` : `noch am USB: ${u.map(x => x.name || x.key).join(', ')}`)
+        + (bot.bot ? '' : (EN ? ' – first let the bot run on the HAT' : ' – erst den Bot über den HAT laufen lassen')));
+    }
+    let t = (EN ? 'runs on the HAT' : 'läuft auf dem HAT') + (room.name ? ` · ${room.name}` : '')
+      + (room.read_only ? (EN ? ' · read-only without password' : ' · nur lesen ohne Passwort') : '');
+    const ok = li.logged_in && li.admin;
+    t += ' · ' + (ok ? (EN ? 'bot logged in as admin' : 'Bot als Admin angemeldet') : li.logged_in ? (EN ? 'bot logged in (not admin)' : 'Bot angemeldet (nicht als Admin)')
+      : li.pending ? (EN ? 'bot logging in …' : 'Bot meldet sich an …') : li.failed ? (EN ? 'bot login refused – "Log the bot in again" with the admin password' : 'Anmeldung des Bots abgelehnt – „Bot neu anmelden“ mit dem Admin-Passwort')
+      : (EN ? 'bot not logged in yet' : 'Bot noch nicht angemeldet'));
+    const r = rc.state === 'done' ? (rc.result || {}) : null;
+    if (r) t += ' · ' + (EN ? `taken over: identity ${r.identity === 'übernommen' ? 'kept' : 'new'}` : `übernommen: Identität ${r.identity}`)
+      + (r.usb_error ? (EN ? ` (the room server on USB kept its key: ${r.usb_error})` : ` (der Room-Server am USB behielt seinen Schlüssel: ${r.usb_error})`) : '')
+      + (r.repeater ? (EN ? ' · the repeater got a new identity (same ID byte as the room)' : ' · der Repeater bekam eine neue Identität (gleiche Kennung wie der Room)') : '')
+      + (rc.login_error ? (EN ? ` · login: ${rc.login_error}` : ` · Anmeldung: ${rc.login_error}`) : '');
+    return hatLine(ok ? true : li.failed ? false : null, 'Room', t);
   }
   // Zeile „Bot“ in der HAT-Karte (1.8.240): über welchen Weg, Fortschritt und Ergebnis des Übernehmens – nur Zahlen, keine Namen
   function botLine(bot, lo) {
@@ -7712,6 +7751,25 @@
     if (!resume && !confirm(EN ? 'Take over from the USB node? Hesperos DX copies identity, channels (private ones too, with their keys) and contacts from the USB node into the companion on the HAT and lets the bot run on the HAT. The USB node then gets a new random key and rests – do not use it as the bot any more, reflash it later. openHop restarts on the way. This cannot be undone.'
       : 'Vom USB-Node übernehmen? Hesperos DX holt Identität, Kanäle (auch private, samt Schlüssel) und Kontakte vom USB-Node in den Companion auf dem HAT und lässt den Bot über den HAT laufen. Der USB-Node bekommt danach einen neuen Zufallsschlüssel und ruht – nicht mehr als Bot verwenden, später neu flashen. openHop startet dabei neu. Das lässt sich nicht rückgängig machen.')) return;
     loraPost({ action: 'lora_clone' }, EN ? 'Taking over started' : 'Übernehmen gestartet');
+  });
+  const roomPw = () => { const v = $('hatRoomPw').value; if (!v) { note($('hatLoraNote'), EN ? 'Enter the admin password of the room first' : 'Erst das Admin-Passwort des Rooms eintragen', true); $('hatRoomPw').focus(); } return v; };
+  $('hatRoomClone').addEventListener('click', async () => {
+    const pw = roomPw(); if (!pw) return;
+    if (!confirm(EN ? 'Move the room server from USB to the HAT? Identity, name, position, guest password, read-only and advert intervals go into openHop; the old posts stay on the USB device. The room server on USB then gets a new random key and restarts – unplug it afterwards. openHop restarts on the way. This cannot be undone.'
+      : 'Room-Server vom USB auf den HAT umziehen? Identität, Name, Position, Gast-Passwort, „nur lesen“ und Advert-Abstände kommen in openHop; die alten Beiträge bleiben auf dem USB-Gerät. Der Room-Server am USB bekommt danach einen neuen Zufallsschlüssel und startet neu – danach abziehen. openHop startet dabei neu. Das lässt sich nicht rückgängig machen.')) return;
+    const r = await loraPost({ action: 'lora_room_clone', password: pw }, EN ? 'Taking over started' : 'Übernehmen gestartet');
+    if (r) $('hatRoomPw').value = '';
+  });
+  $('hatRoomPwSet').addEventListener('click', async () => {
+    const pw = roomPw(); if (!pw) return;
+    if (!confirm(EN ? 'Change the admin password of the room on the HAT? openHop restarts.' : 'Admin-Passwort des Rooms auf dem HAT ändern? openHop startet dabei neu.')) return;
+    const r = await loraPost({ action: 'lora_room_password', password: pw }, EN ? '✓ admin password changed' : '✓ Admin-Passwort geändert');
+    if (r) $('hatRoomPw').value = '';
+  });
+  $('hatRoomLogin').addEventListener('click', async () => {
+    const pw = roomPw(); if (!pw) return;
+    const r = await loraPost({ action: 'lora_room_login', password: pw }, EN ? '✓ bot logged in' : '✓ Bot angemeldet');
+    if (r) $('hatRoomPw').value = '';
   });
   async function loadHat() {
     try { renderHat(await api('/api/hat')); } catch (e) { /* nächste Runde */ }

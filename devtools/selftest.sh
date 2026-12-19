@@ -16684,7 +16684,7 @@ assert r["ok"] and not cmds and applied[-1]["freq_hz"] == 869618000 and applied[
 M.STATUS.update(state="connected", port=M.HAT_ADDR)
 assert "am USB verbunden" in post("/api/hat", {"action": "lora_clone"})["error"] and not started
 M.STATUS.update(state="connected", port="/dev/serial/by-id/usb-x")
-assert W.mesh_info_for_hat() == {"connected": True, "via": "usb", "parked": []}
+assert {k: W.mesh_info_for_hat()[k] for k in ("connected", "via", "parked")} == {"connected": True, "via": "usb", "parked": []}
 r = post("/api/hat", {"action": "lora_clone"}); time.sleep(0.2)
 assert r["ok"] and len(started) == 1 and logs[-1][0] == "hat_clone_started" and logs[-1][1]["resume"] is False, (r, logs[-1:])
 W.hat_save_lora(cloned=123)
@@ -16783,5 +16783,367 @@ console.log('ok');
 JS
 fi
 rm -rf "$F292" /tmp/hsp_set292.json
+echo "== 293 Room-Server auf dem HAT: vom USB übernehmen (Schlüssel, Name, Position, Gast-Passwort, nur lesen, Advert-Abstände), neues Admin-Passwort, Bot meldet sich als Admin an und danach ohne Passwort; USB-Room bekommt neuen Schlüssel (1.8.241)"
+F293=$(mktemp -d)
+cat > "$F293/fakecomp.py" <<'PYF'
+# Attrappe eines MeshCore-Companions über TCP (Selbsttest 1.8.241, mit Anmeldung an einem Room)
+import socket, threading, time, struct, hashlib
+
+class FakeCompanion:
+    def __init__(self, name="Bot", key=None, export=True, importable=True, max_ch=8, channels=None, contacts=None, adv_delay=0.0,
+                 model="openHop-Repeater-Companion", bad_channel=None):
+        self.name, self.export, self.importable, self.max_ch = name, export, importable, max_ch
+        self.prv = key or bytes(range(64))
+        self.pub = hashlib.sha256(self.prv).digest()
+        self.channels, self.contacts = dict(channels or {}), dict(contacts or {})
+        self.lat, self.lon, self.other, self.scope = 0, 0, bytes(4), (b"", bytes(16))
+        self.adv_delay, self.model, self.bad_channel = adv_delay, model, bad_channel
+        self.got, self.import_tries, self.path_hash = [], 0, None
+        self.srv = socket.socket(); self.srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        self.srv.bind(("127.0.0.1", 0)); self.srv.listen(2)
+        self.addr = "tcp:127.0.0.1:%d" % self.srv.getsockname()[1]
+        threading.Thread(target=self._accept, daemon=True).start()
+    def _accept(self):
+        while True:
+            try:
+                c, _ = self.srv.accept()
+            except OSError:
+                return
+            threading.Thread(target=self._client, args=(c,), daemon=True).start()
+    def close(self):
+        self.srv.close()
+    def self_info(self):
+        return (bytes([5, 1, 22, 22]) + self.pub + struct.pack("<ii", self.lat, self.lon) + self.other + struct.pack("<II", 869618, 62500)
+                + bytes([8, 8]) + self.name.encode())
+    def _client(self, c):
+        buf = b""
+        try:
+            while True:
+                d = c.recv(4096)
+                if not d:
+                    return
+                buf += d
+                while len(buf) >= 3 and buf[:1] == b"<":
+                    n = int.from_bytes(buf[1:3], "little")
+                    if len(buf) < 3 + n:
+                        break
+                    p, buf = buf[3:3 + n], buf[3 + n:]
+                    self.got.append(p[0])
+                    for r in self.handle(p):
+                        c.sendall(b">" + len(r).to_bytes(2, "little") + r)
+        except OSError:
+            return
+    def handle(self, p):
+        c = p[0]
+        if c == 1:
+            return [self.self_info()]
+        if c == 0x16:
+            return [bytes([13, 8, 0, self.max_ch]) + bytes(4) + b"13 Feb 2026".ljust(12, b"\0") + self.model.encode().ljust(40, b"\0") + b"1.14.0".ljust(20, b"\0")]
+        if c == 0x1f:
+            if p[1] >= self.max_ch:
+                return [bytes([1, 2])]
+            nm, sec = self.channels.get(p[1], ("", bytes(16)))
+            return [bytes([18, p[1]]) + nm.encode().ljust(32, b"\0") + sec]
+        if c == 0x20:
+            if p[1] >= self.max_ch or p[1] == self.bad_channel:
+                return [bytes([1, 2])]
+            nm = p[2:34].split(b"\0", 1)[0].decode()
+            if nm:
+                self.channels[p[1]] = (nm, bytes(p[34:50]))
+            else:
+                self.channels.pop(p[1], None)
+            return [b"\x00"]
+        if c == 5:
+            return [bytes([9]) + int(time.time()).to_bytes(4, "little")]
+        if c == 4:
+            return ([bytes([2]) + len(self.contacts).to_bytes(4, "little")] + [bytes([3]) + bytes.fromhex(f) + bytes(4) for f in self.contacts.values()]
+                    + [bytes([4]) + int(time.time()).to_bytes(4, "little")])
+        if c == 9:
+            self.contacts[p[1:33].hex()] = bytes(p[1:144]).hex()
+            return [b"\x00"]
+        if c == 0x0a:
+            return [bytes([10])]
+        if c == 0x17:
+            return [bytes([14]) + self.prv] if self.export else [bytes([15])]
+        if c == 0x18:
+            if not self.importable:
+                return [bytes([15])]
+            self.import_tries += 1
+            if self.import_tries == 1:                   # erster Zufall: öffentlicher Schlüssel beginnt mit 00/FF → Fehler 6
+                return [bytes([1, 6])]
+            self.prv = bytes(p[1:65]); self.pub = hashlib.sha256(self.prv).digest()
+            return [b"\x00"]
+        if c == 0x1a:                                    # Anmeldung: gesendet, dann angemeldet (Admin) oder abgelehnt
+            key, pw = bytes(p[1:33]), bytes(p[33:]).decode()
+            self.logins = getattr(self, "logins", []) + [pw]
+            ok = pw == getattr(self, "room_pw", None) or (pw == "" and getattr(self, "room_acl", False))
+            if ok and pw:
+                self.room_acl = True
+            return [bytes([6, 1]) + bytes(4) + (1000).to_bytes(4, "little"), bytes([0x85 if ok else 0x86, 1]) + key[:6] + bytes(5)]
+        if c == 0x0d:
+            return [b"\x00"]
+        if c == 8:
+            self.name = p[1:].decode(); return [b"\x00"]
+        if c == 0x0e:
+            self.lat, self.lon = struct.unpack("<ii", p[1:9]); return [b"\x00"]
+        if c == 0x26:
+            self.other = bytes([p[4], p[3], p[2], p[1]]); return [b"\x00"]
+        if c == 64:
+            return [bytes([28]) + self.scope[0].ljust(31, b"\0") + self.scope[1]]
+        if c == 63:
+            self.scope = (p[1:32].split(b"\0", 1)[0], bytes(p[32:48])) if len(p) > 1 else (b"", bytes(16)); return [b"\x00"]
+        if c == 61:
+            self.path_hash = p[2]; return [b"\x00"]
+        if c in (3, 7):
+            time.sleep(self.adv_delay); return [b"\x00"]
+        return [bytes([1, 1])]
+PYF
+MF=$(mktemp -d); (python3 "$SRC/devtools/mesh_fake.py" "$MF" room > "$MF/o2" 2>&1 &); mfwait "$MF" 1
+(cd bin && HSP_MESH_DEV_GLOB="$MF/by-id/*" HSP_MESH_SYS_TTY="$MF/sys" timeout 150 python3 - "$MF" "$F293" <<'PY') && ok "Umzug: Room-Server am USB gelesen (Schlüssel nur über die Konsole), alles an openHop (Funk und Companion bleiben), USB-Room bekommt einen gültigen Zufallsschlüssel (ungültig: neuer Versuch) und startet neu, Bot als Room-Kontakt eingetragen und als Admin angemeldet, danach alle 6 h ohne Passwort; abgelehnt: erst nach 6 h wieder; Anfragen über den HAT warten 15 s; kein Passwort und kein Schlüssel im Protokoll" || bad "Room-Server auf dem HAT: Umzug"
+import sys, time, tempfile, threading, glob
+from pathlib import Path
+sys.path.insert(0, sys.argv[2])
+import mesh as M, hat as H
+from fakecomp import FakeCompanion
+M.DB = Path(tempfile.mkdtemp()) / "t.db"
+room = glob.glob(sys.argv[1] + "/by-id/*room*")[0]
+hat = FakeCompanion(name="N0CALL Bot", max_ch=4)
+hat.room_pw = "Adm1n"
+flag = {"stop": False, "rooms": []}
+M._HAT[0] = lambda: hat.addr
+M.HAT_ROOMS[0] = lambda: flag["rooms"]
+logs = []
+L = lambda *a, **k: logs.append((a, k))
+threading.Thread(target=M.run, args=(lambda: room, L), kwargs={"stop": lambda: flag["stop"], "rescan": 1}, daemon=True).start()
+def wait(c, t=30):
+    e = time.time() + t
+    while time.time() < e:
+        if c():
+            return True
+        time.sleep(0.2)
+    return False
+assert wait(lambda: M.STATUS["state"] == "connected" and M.is_tcp(M.STATUS["port"]) and M.SERVERS), (M.STATUS["state"], M.SERVERS)
+sv = list(M.SERVERS.values())[0]
+assert sv["role_id"] == "room_server" and sv["key"] == "33" * 6
+applied, runs = [], []
+H.lora_status = lambda force=False, runner=None: {"installed": True, "active": True}
+H.lora_run = lambda on, runner=None: runs.append(on)
+def apply(spec, runner=None):
+    applied.append(dict(spec, room=dict(spec["room"]) if spec.get("room") else None)); return {"ok": True, "room": "übernommen"}
+H.lora_apply = apply
+st = {"my_call": "N0CALL", "hat": {"model": "waveshare_sx1262_gnss", "lora": {"tx": True, "bot": True}}}
+def save(**kw):
+    st["hat"]["lora"].update(kw)
+    if kw.get("room"):
+        flag["rooms"] = [{"key": kw["room"]["key"], "name": kw["room"]["name"]}]
+H.room_clone_run(lambda: st, save, M, L, sv["key"], "Adm1n", sleep=lambda s: time.sleep(min(s, 0.2)), wait_s=10)
+assert H.ROOM_CLONE["state"] == "done", H.ROOM_CLONE
+rm = applied[0]["room"]
+assert rm == {"key": "ab" * 64, "name": "DO1GMT Room", "lat": 49.123, "lon": 10.456, "guest_password": "geheim", "admin_password": "Adm1n",
+              "read_only": False, "advert_h": 47, "direct_h": 0}, rm
+assert applied[0]["companion_name"] is None and applied[0]["freq_hz"] is None and len(applied) == 1
+assert H.ROOM_CLONE["result"] == {"identity": "übernommen", "usb": "neue Identität", "read_only": False, "guest": True, "login": "admin"}, H.ROOM_CLONE
+assert st["hat"]["lora"]["room"]["key"] == "33" * 32 and st["hat"]["lora"]["room"]["name"] == "DO1GMT Room" and runs == [False, True]
+assert hat.logins[-1] == "Adm1n" and ("33" * 32) in hat.contacts and bytes.fromhex(hat.contacts["33" * 32])[32] == 3      # als Room eingetragen
+assert M.ROOMS["33" * 32]["logged_in"] and M.ROOMS["33" * 32]["admin"] and M.ROOMS["33" * 32]["hat"]
+assert M.server_command(sv["key"], "get_nothing")["ok"] is False
+assert M.server_command(sv["key"], "room_clone_read")["key"] != "ab" * 64                  # neuer Schlüssel am USB …
+assert sv["_key"] == "44" * 32                                                              # … und nach dem Neustart ein anderer Room
+txt = repr(logs)
+assert "Adm1n" not in txt and "geheim" not in txt and "ab" * 64 not in txt
+assert [a[2] for a, k in logs if a[1] == "hat"] == ["hat_room_clone"] and "mesh_identity_new" in [a[2] for a, k in logs]
+n0 = len(hat.logins)
+M.ROOMS["33" * 32]["tried"] -= 7 * 3600                                                    # 6 h später: ohne Passwort
+assert wait(lambda: "" in hat.logins[n0:], 10), hat.logins
+assert wait(lambda: M.ROOMS["33" * 32].get("logged_in") and not M.ROOMS["33" * 32].get("pending"), 10)
+hat.room_acl = False; n1 = len(hat.logins)                                                  # abgelehnt: nicht alle 2 min wieder
+M.ROOMS["33" * 32]["tried"] -= 7 * 3600
+assert wait(lambda: M.ROOMS["33" * 32].get("failed"), 10)
+time.sleep(4); assert hat.logins[n1:].count("") == 1, hat.logins
+flag["stop"] = True
+s = M.Session(M.TcpLink(hat.addr), L); assert s.req_s == 15 and s.tx_s == 15
+class Ser:
+    path = "/dev/ttyACM0"
+assert M.Session(Ser(), L).req_s == 4
+print("ok")
+PY
+pkill -f "mesh_fake.py $MF" 2>/dev/null; rm -rf "$MF"
+(cd bin && timeout 120 python3 - "$SRC/share/root/hesperosdx-hat" <<'PY') && ok "Helfer: Room mit übernommenem Schlüssel, Name, Position, Passwörtern, nur lesen und Advert-Abständen (nur über stdin, nie ausgegeben), Admin- und Gast-Passwort verschieden, Passwort ohne Leerzeichen, „neu“ würfelt einen Schlüssel, gleiche Kennung wie der Repeater → Repeater neu; Zustand ohne Passwörter" || bad "Room-Server auf dem HAT: Helfer"
+import json, os, subprocess, sys, tempfile
+import yaml
+H = sys.argv[1]
+L = tempfile.mkdtemp(); os.makedirs(f"{L}/etc")
+env = dict(os.environ, HSP_LORA_STATE=f"{L}/st.json", HSP_LORA_LOG=f"{L}/log", HSP_LORA_OPT=f"{L}/opt", HSP_LORA_ETC=f"{L}/etc",
+           HSP_LORA_VAR=f"{L}/var", HSP_LORA_JWT=f"{L}/jwt", HSP_HAT_DRY="1")
+run = lambda spec: subprocess.run(["bash", H, "lora-config"], input=json.dumps(spec), capture_output=True, text=True, env=env, timeout=60)
+load = lambda: yaml.safe_load(open(f"{L}/etc/config.yaml"))
+assert run({}).returncode == 0 and load()["identities"]["room_servers"] is None
+room = {"key": "AB" * 64, "name": "DO1GMT Room", "lat": 12.5, "lon": -1.75, "guest_password": "geheim", "admin_password": "Adm1n",
+        "read_only": True, "advert_h": 47, "direct_h": 1}
+r = run({"room": room}); out = json.loads(r.stdout)
+assert r.returncode == 0 and out["room"] == "übernommen" and "geheim" not in r.stdout + r.stderr and "Adm1n" not in r.stdout and "ab" * 64 not in r.stdout.lower(), r.stdout
+rs = load()["identities"]["room_servers"]
+assert len(rs) == 1 and rs[0]["name"] == "hesperos-room" and rs[0]["identity_key"] == "ab" * 64
+assert rs[0]["settings"] == {"node_name": "DO1GMT Room", "latitude": 12.5, "longitude": -1.75, "admin_password": "Adm1n", "guest_password": "geheim",
+                             "allow_read_only": True, "flood_advert_interval_hours": 47, "direct_advert_interval_hours": 1, "max_clients": 50}, rs[0]["settings"]
+assert oct(os.stat(f"{L}/etc/config.yaml").st_mode & 0o777) == "0o600"
+assert run({"tx": True}).returncode == 0 and load()["identities"]["room_servers"] == rs                # bleibt bei anderen Änderungen
+for bad, msg in (({"admin_password": "geheim"}, "unterscheiden"), ({"admin_password": "mit leer"}, "Leer"), ({"admin_password": "x" * 16}, "15 Zeichen"),
+                 ({"key": "12" * 63}, "Room-Server-Schlüssel"), ("x", "Objekt")):
+    r = run({"room": bad})
+    assert r.returncode != 0 and msg in r.stderr and "geheim" not in r.stdout, (bad, r.stderr)
+assert load()["identities"]["room_servers"] == rs
+r = run({"room": {"admin_password": "Neu123"}}); assert r.returncode == 0 and "room" not in json.loads(r.stdout)
+assert load()["identities"]["room_servers"][0]["settings"]["admin_password"] == "Neu123" and load()["identities"]["room_servers"][0]["identity_key"] == "ab" * 64
+r = run({"room": {"key_new": True}}); kn = load()["identities"]["room_servers"][0]["identity_key"]
+assert json.loads(r.stdout)["room"] == "neu" and len(kn) == 64 and kn != "ab" * 64 and kn not in r.stdout
+st = json.loads(subprocess.run(["bash", H, "lora-status"], capture_output=True, text=True, env=env, timeout=60).stdout.splitlines()[-1])
+assert st["config"]["room"] == {"name": "DO1GMT Room", "read_only": True, "guest": True, "advert_h": 47}, st["config"]
+# gleiche Kennung (1. Byte des öffentlichen Schlüssels) wie der Repeater: Repeater bekommt eine neue Identität – mit nachgebautem openHop
+os.makedirs(f"{L}/opt/venv/bin"); os.makedirs(f"{L}/fake/openhop_core")
+open(f"{L}/fake/openhop_core/__init__.py", "w").write("class LocalIdentity:\n    def __init__(self, seed): self.s = bytes(seed)\n    def get_public_key(self): return self.s[:1] + bytes(31)\n")
+open(f"{L}/opt/venv/bin/python", "w").write(f'#!/bin/sh\n[ "$1" = "-I" ] && shift\nPYTHONPATH={L}/fake exec python3 "$@"\n'); os.chmod(f"{L}/opt/venv/bin/python", 0o755)
+c = load(); c["repeater"]["identity_key"] = bytes([0xCD]) + bytes(31); yaml.safe_dump(c, open(f"{L}/etc/config.yaml", "w"))
+r = run({"room": {"key": "cd" * 64}}); out = json.loads(r.stdout)
+assert out["room"] == "übernommen" and out["repeater_new"] is True and out["room_pub"] == "cd" + "00" * 31, out
+assert load()["repeater"]["identity_key"][0] != 0xCD
+r = run({"room": {"name": "X"}}); assert "repeater_new" not in json.loads(r.stdout)
+print("ok")
+PY
+(cd bin && timeout 120 python3 - <<'PY') && ok "Routen: Übernehmen nur mit Passwort (ohne Leerzeichen, höchstens 15 Zeichen), Bot über den HAT verbunden und genau einem Room am USB, nicht doppelt; Passwort ändern geht an openHop, neu anmelden an den Companion; Passwort nie im Protokoll; Anmeldeliste des Bots nur mit Bot über den HAT" || bad "Room-Server auf dem HAT: Routen"
+import json, threading, time, urllib.request, urllib.error
+import hat as HAT, webapp as W, mesh as M
+logs, applied, cmds, started = [], [], [], []
+orig = W.APPLOG.log
+W.APPLOG.log = lambda lv, comp, ev, **kw: (logs.append((ev, kw)), orig(lv, comp, ev, **kw))[1]
+HAT.lora_status = lambda force=False, runner=None: {"installed": True, "active": True}
+HAT.lora_apply = lambda spec, runner=None: (applied.append(spec), {"ok": True})[1]
+HAT.helper_ok = lambda: True
+M.command = lambda cmd, timeout=None, **kw: (cmds.append((cmd, kw)), {"ok": True, "role": "admin"})[1]
+HAT.room_clone_run = lambda *a, **k: started.append(a)
+s0 = W.read_json(W.SETTINGS, {}); s0["hat"] = {"model": "waveshare_sx1262_gnss", "lora": {"tx": True, "bot": False}}; W.write_json(W.SETTINGS, s0)
+W._HAT_ROOMS["t"] = 0; W._MESH_HAT["t"] = 0
+srv = W._Server(("127.0.0.1", 0), W.Handler); threading.Thread(target=srv.serve_forever, daemon=True).start()
+op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+def post(body):
+    r = urllib.request.Request(f"http://127.0.0.1:{srv.server_address[1]}/api/hat", data=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
+    try:
+        return json.load(op.open(r, timeout=30))
+    except urllib.error.HTTPError as e:
+        return json.load(e)
+assert "1 bis 15 Zeichen" in post({"action": "lora_room_clone", "password": "mit leer"})["error"]
+assert "1 bis 15 Zeichen" in post({"action": "lora_room_clone", "password": ""})["error"]
+assert "Bot über den HAT" in post({"action": "lora_room_clone", "password": "Adm1n"})["error"]
+W.hat_save_lora(bot=True)
+M.STATUS.update(state="connected", port=M.HAT_ADDR); M.SERVERS.clear()
+assert "genau ein Room-Server" in post({"action": "lora_room_clone", "password": "Adm1n"})["error"]
+M.SERVERS["/dev/a"] = {"role_id": "room_server", "key": "333333333333", "name": "DO1GMT Room"}
+M.SERVERS["/dev/b"] = {"role_id": "repeater", "key": "555555555555", "name": "Rpt"}
+r = post({"action": "lora_room_clone", "password": "Adm1n"}); time.sleep(0.2)
+assert r["ok"] and len(started) == 1 and started[0][4] == "333333333333" and started[0][5] == "Adm1n", started
+assert logs[-1][0] == "hat_room_clone_started" and "Adm1n" not in repr(logs)
+assert W.mesh_info_for_hat()["usb_rooms"] == [{"key": "333333333333", "name": "DO1GMT Room"}]
+assert "noch kein Room-Server" in post({"action": "lora_room_password", "password": "Neu123"})["error"]
+W.hat_save_lora(room={"key": "33" * 32, "name": "DO1GMT Room", "cloned": 1})
+assert W.hat_rooms() == [{"key": "33" * 32, "name": "DO1GMT Room"}]
+assert "läuft schon auf dem HAT" in post({"action": "lora_room_clone", "password": "Adm1n"})["error"]
+r = post({"action": "lora_room_password", "password": "Neu123"})
+assert r["ok"] and applied[-1]["room"] == {"admin_password": "Neu123"} and applied[-1]["freq_hz"] is None and logs[-1][0] == "hat_room_password"
+r = post({"action": "lora_room_login", "password": "Neu123"})
+assert r["ok"] and cmds[-1] == ("room_login", {"key": "33" * 32, "name": "DO1GMT Room", "password": "Neu123"}) and logs[-1][0] == "hat_room_login" and logs[-1][1]["ok"] is True and logs[-1][1]["role"] == "admin"
+assert "Neu123" not in repr(logs)
+M.ROOMS["33" * 32] = {"logged_in": "x", "admin": True}
+assert W.mesh_info_for_hat()["room_login"] == {"logged_in": True, "admin": True, "failed": False, "pending": False}
+assert r["hat"]["bot"]["room"] == {"key": "333333333333", "name": "DO1GMT Room", "cloned": 1}
+W.hat_save_lora(bot=False); assert W.hat_rooms() == []
+srv.shutdown()
+print("ok")
+PY
+(cd bin && python3 -c "import json, webapp as W; json.dump({'settings': W.load_settings(), 'bandplan': {'bands': W.bandplan(), 'modes': W.MODE_LABELS}}, open('/tmp/hsp_set293.json', 'w'))")
+if command -v node >/dev/null && node -e "require('jsdom')" 2>/dev/null; then
+    timeout 120 node - "$SRC" /tmp/hsp_set293.json <<'JS' | grep -q '^ok$' && ok "jsdom: Zeile „Room“ (noch am USB / Umzug läuft mit Schritt / läuft auf dem HAT mit Anmeldung des Bots / abgelehnt / fehlgeschlagen), Knöpfe nur, wenn sie gehen, Passwort nötig und danach geleert, Rückfrage – deutsch und englisch" || bad "Room-Server auf dem HAT: Anzeige"
+const { JSDOM } = require('jsdom'); process.on('unhandledRejection', () => {});
+const fs = require('fs');
+const src = process.argv[2], all = JSON.parse(fs.readFileSync(process.argv[3], 'utf8'));
+const html = fs.readFileSync(src + '/web/index.html', 'utf8').replace(/<script[^>]*src=[^>]*><\/script>/g, '');
+const run = async lang => {
+  const dom = new JSDOM(html, { runScripts: 'outside-only', url: 'http://localhost/', pretendToBeVisual: true });
+  const w = dom.window, d = w.document, posts = [], asks = [];
+  const resp = o => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(o), text: () => Promise.resolve(JSON.stringify(o)), headers: { get: () => 'application/json' } });
+  const hat = { cfg: { model: 'waveshare_sx1262_gnss', pos_src: 'gps', has_own: false, advert_pos: false },
+    models: [{ id: 'waveshare_sx1262_gnss', de: 'Waveshare SX1262 LoRaWAN/GNSS HAT (868 MHz, GPS)', en: 'x', gps: true }], eeprom: null,
+    boot: { configured: true, spi: true, uart: true, console_on_serial: false }, helper: true, run: {}, log: '', reboot_pending: false,
+    probe: null, chip: { cs: 'gpio21', tcxo: null, gpio_chip: 0 }, gps: null, clock: null, pos: { src: 'none' },
+    lora: { installed: true, active: true, install: { state: 'done' }, uptime_s: 600, stats: { rx_count: 4, uptime_seconds: 600 },
+      config: { mode: 'forward', name: 'N0CALL Repeater', freq_hz: 869618000, bw_hz: 62500, sf: 8, cr: 8, tx_dbm: 22, room: null } },
+    lora_advert: {}, bot: { bot: true, cloned: 1, room: null, clone: { state: 'done', result: { identity: 'übernommen', channels: 1, contacts: 2, failed: 0 } },
+      room_clone: { state: 'idle' }, mesh: { connected: true, via: 'hat', parked: [], usb_rooms: [{ key: '333333333333', name: 'DO1GMT Room' }], room_login: null } } };
+  w.fetch = (u, o) => { const url = String(u);
+    if (o && o.method === 'POST') { posts.push(JSON.parse(o.body || '{}')); return resp({ ok: true, hat }); }
+    if (url.startsWith('/api/hat')) return resp(hat);
+    if (url.startsWith('/api/settings')) return resp(all.settings);
+    if (url.startsWith('/api/bandplan')) return resp(all.bandplan);
+    if (url.startsWith('/api/status')) return resp({ state: 'idle', hardware: {} });
+    return resp({}); };
+  let answer = true;
+  w.confirm = m => { asks.push(m); return answer; }; w.scrollTo = () => {}; w.Element.prototype.scrollIntoView = () => {};
+  w.matchMedia = q => ({ matches: false, addEventListener() {}, addListener() {} });
+  w.localStorage.setItem('lang', lang);
+  w.eval(fs.readFileSync(src + '/web/i18n.js', 'utf8'));
+  w.eval(fs.readFileSync(src + '/web/app.js', 'utf8'));
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const $ = id => d.getElementById(id);
+  const line = () => { const x = [...$('hatLoraChecks').children].at(-1); return x.className.replace('hc-', '') + ':' + x.textContent; };
+  const refresh = async () => { $('hatProbe').hidden = false; $('hatProbe').click(); await sleep(150); };
+  const vis = () => ['hatRoomClone', 'hatRoomPwSet', 'hatRoomLogin'].filter(i => !$(i).hidden).join(',');
+  await sleep(600); await refresh();
+  const de = lang === 'de';
+  if (line() !== (de ? 'pending:…Roomnoch am USB: DO1GMT Room' : 'pending:…Roomstill on USB: DO1GMT Room')) throw new Error(lang + ' usb ' + line());
+  if ($('hatRoomBox').hidden || vis() !== 'hatRoomClone') throw new Error('Knöpfe ' + vis());
+  if ($('hatRoomPw').type !== 'password' || $('hatRoomPw').maxLength !== 15 || $('hatRoomPw').autocomplete !== 'new-password') throw new Error('Feld');
+  const p0 = posts.length; $('hatRoomClone').click(); await sleep(100);
+  if (posts.length !== p0 || $('hatLoraNote').textContent !== (de ? 'Erst das Admin-Passwort des Rooms eintragen' : 'Enter the admin password of the room first')) throw new Error('ohne Passwort ' + $('hatLoraNote').textContent);
+  $('hatRoomPw').value = 'Adm1n'; answer = false; $('hatRoomClone').click(); await sleep(100);
+  if (posts.length !== p0 || !asks.at(-1).includes(de ? 'neuen Zufallsschlüssel' : 'new random key')) throw new Error('Rückfrage');
+  answer = true; $('hatRoomClone').click(); await sleep(150);
+  if (JSON.stringify(posts.at(-1)) !== '{"action":"lora_room_clone","password":"Adm1n"}' || $('hatRoomPw').value !== '') throw new Error('post ' + JSON.stringify(posts.at(-1)));
+  hat.bot.room_clone = { state: 'running', step: 'login' }; await refresh();
+  if (line() !== (de ? 'pending:…RoomÜbernehmen: Bot meldet sich als Admin an' : 'pending:…Roomtaking over: bot logs in as admin')) throw new Error('läuft ' + line());
+  if (vis() !== '') throw new Error('während ' + vis());
+  hat.bot.room_clone = { state: 'done', result: { identity: 'übernommen', usb: 'neue Identität', login: 'admin' } };
+  hat.bot.room = { key: '333333333333', name: 'DO1GMT Room', cloned: 1 }; hat.bot.mesh.usb_rooms = [];
+  hat.lora.config.room = { name: 'DO1GMT Room', read_only: true, guest: true, advert_h: 47 }; hat.bot.mesh.room_login = { logged_in: true, admin: true };
+  await refresh();
+  const want = de ? 'ok:✓Roomläuft auf dem HAT · DO1GMT Room · nur lesen ohne Passwort · Bot als Admin angemeldet · übernommen: Identität übernommen'
+    : 'ok:✓Roomruns on the HAT · DO1GMT Room · read-only without password · bot logged in as admin · taken over: identity kept';
+  if (line() !== want) throw new Error('fertig ' + line());
+  if (vis() !== 'hatRoomPwSet') throw new Error('nach dem Umzug ' + vis());
+  hat.bot.mesh.room_login = { failed: true }; hat.bot.room_clone = { state: 'idle' }; await refresh();
+  if (!line().startsWith(de ? 'bad:✕Roomläuft auf dem HAT · DO1GMT Room · nur lesen ohne Passwort · Anmeldung des Bots abgelehnt' : 'bad:✕Roomruns on the HAT · DO1GMT Room · read-only without password · bot login refused')) throw new Error('abgelehnt ' + line());
+  if (vis() !== 'hatRoomPwSet,hatRoomLogin') throw new Error('neu anmelden ' + vis());
+  $('hatRoomPw').value = 'Neu123'; $('hatRoomLogin').click(); await sleep(150);
+  if (JSON.stringify(posts.at(-1)) !== '{"action":"lora_room_login","password":"Neu123"}') throw new Error('login');
+  $('hatRoomPw').value = 'Neu124'; $('hatRoomPwSet').click(); await sleep(150);
+  if (JSON.stringify(posts.at(-1)) !== '{"action":"lora_room_password","password":"Neu124"}' || !asks.at(-1).includes(de ? 'openHop startet dabei neu' : 'openHop restarts')) throw new Error('passwort');
+  hat.bot.room_clone = { state: 'failed', step: 'usb', error: 'keine Antwort – openHop bleibt aus, damit nicht zwei Geräte dieselbe Identität haben' }; await refresh();
+  if (!line().startsWith(de ? 'bad:✕RoomÜbernehmen fehlgeschlagen: keine Antwort' : 'bad:✕Roomtaking over failed: ')) throw new Error('fehlgeschlagen ' + line());
+};
+(async () => { await run('de'); await run('en'); console.log('ok'); process.exit(0); })().catch(e => { console.log('FEHLER ' + e.message); process.exit(1); });
+JS
+    timeout 60 node - "$SRC" <<'JS' | grep -q '^ok$' && ok "Texte 1.8.241 auf Englisch (Knöpfe, Hinweis, Protokoll, Fehler)" || bad "englische Texte 1.8.241"
+const fs = require('fs'), { JSDOM } = require('jsdom');
+const d = new JSDOM('<body></body>', { runScripts: 'outside-only', url: 'http://x/' });
+d.window.localStorage.setItem('lang', 'en'); d.window.fetch = () => Promise.reject(new Error('aus'));
+d.window.eval(fs.readFileSync(process.argv[2] + '/web/i18n.js', 'utf8'));
+const t = d.window.I18N.t, bad = [], app = fs.readFileSync(process.argv[2] + '/web/app.js', 'utf8');
+for (const [k, v] of [['Room-Server vom USB übernehmen', 'Take over the room server from USB'], ['Admin-Passwort ändern', 'Change admin password'], ['Bot neu anmelden', 'Log the bot in again'],
+  ['Room-Server vom USB auf den HAT übernommen', 'Room server taken over from USB to the HAT'], ['Erst den Bot über den HAT laufen lassen – er meldet sich am Room an', 'First let the bot run on the HAT – it logs in to the room']])
+  if (t(k) !== v) bad.push(k + ' → ' + t(k));
+if (!app.includes("'hat_room_clone': 'Room-Server vom USB auf den HAT übernommen'")) bad.push('EVENT_TEXT');
+if (bad.length) { console.log(bad.join('\n')); process.exit(1); }
+console.log('ok');
+JS
+fi
+rm -rf "$F293" /tmp/hsp_set293.json
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

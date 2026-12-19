@@ -189,7 +189,65 @@ st0 = c0.setdefault("settings", {})
 st0.update(node_name=name(spec.get("companion_name"), st0.get("node_name") or "Hesperos-Bot"),
            tcp_port=comp_port, bind_address="127.0.0.1", tcp_timeout=0)
 ids["companions"] = comps
+# Room-Server (1.8.241, K6): vom USB übernommen (Schlüssel, Gast-Passwort) – Admin-Passwort legt Tom fest. Alles nur über
+# stdin, nie ausgegeben. Nur ein Room, Name „hesperos-room“ (Namen müssen in openHop eindeutig sein).
+rs_in, rstate, room_pub, rep_new = spec.get("room"), "unverändert", None, False
+rooms = ids.get("room_servers") or []
+if rs_in is not None:
+    if not isinstance(rs_in, dict):
+        fail("Room-Server: Objekt erwartet")
+    r0 = dict(rooms[0]) if rooms else {"name": "hesperos-room", "settings": {}}
+    rk = rs_in.get("key")
+    if rk is not None:
+        if not isinstance(rk, str) or not re.fullmatch(r"(?:[0-9a-fA-F]{64}){1,2}", rk):
+            fail("Room-Server-Schlüssel: 64 oder 128 Hexzeichen")
+        r0["identity_key"], rstate = rk.lower(), "übernommen"
+    elif rs_in.get("key_new") is True or not r0.get("identity_key"):
+        r0["identity_key"], rstate = secrets.token_bytes(32).hex(), "neu"
+    rst = dict(r0.get("settings") or {})
+    if "name" in rs_in:
+        rst["node_name"] = name(rs_in.get("name"), rst.get("node_name") or "Hesperos-Room")
+    if "lat" in rs_in or "lon" in rs_in:
+        la, lo = rs_in.get("lat"), rs_in.get("lon")
+        rst["latitude"], rst["longitude"] = (0.0, 0.0) if la is None or lo is None else (round(num(la, -90, 90, 0.0), 5), round(num(lo, -180, 180, 0.0), 5))
+    def rpw(v, what):
+        if not isinstance(v, str) or len(v.encode("utf-8")) > 15 or re.search(r"[\x00-\x20\x7f]", v):
+            fail(what + ": höchstens 15 Zeichen, ohne Leer- und Steuerzeichen")
+        return v
+    if "admin_password" in rs_in:
+        rst["admin_password"] = rpw(rs_in["admin_password"], "Admin-Passwort")
+    if "guest_password" in rs_in:
+        rst["guest_password"] = rpw(rs_in["guest_password"], "Gast-Passwort")
+    if "read_only" in rs_in:
+        rst["allow_read_only"] = rs_in["read_only"] is True
+    if "advert_h" in rs_in:
+        rst["flood_advert_interval_hours"] = int(num(rs_in["advert_h"], 0, 168, 0, int))
+    if "direct_h" in rs_in:
+        rst["direct_advert_interval_hours"] = int(num(rs_in["direct_h"], 0, 24, 0, int))
+    rst.setdefault("max_clients", 50)
+    if not rst.get("admin_password"):
+        fail("Room-Server: Admin-Passwort fehlt")
+    if rst["admin_password"] == rst.get("guest_password"):
+        fail("Room-Server: Admin- und Gast-Passwort müssen sich unterscheiden")
+    r0["settings"] = rst
+    rooms = [r0]
+    ids["room_servers"] = rooms
+    rs_in = spec["room"] = None
 ids.setdefault("room_servers", None)
+# Repeater und Room-Server teilen sich in openHop die Kennung (1. Byte des öffentlichen Schlüssels): gleiche Kennung →
+# openHop startet nicht. Dann bekommt der Repeater eine neue Identität (der Room behält die übernommene). Ohne openHop
+# (Testmodus) entfällt die Prüfung.
+if rooms:
+    try:
+        from openhop_core import LocalIdentity
+        hb = lambda k: LocalIdentity(seed=bytes.fromhex(k) if isinstance(k, str) else bytes(k)).get_public_key()
+        room_pub = hb(rooms[0]["identity_key"]).hex()
+        for _ in range(64):
+            if hb(R["identity_key"])[0] != bytes.fromhex(room_pub)[0]:
+                break
+            R["identity_key"], rep_new = secrets.token_bytes(32), True
+    except ImportError:
+        pass
 # Rest: sparsam, still, nur lokal
 cfg["http"] = {"enabled": True, "host": "127.0.0.1", "port": http_port, "thread_pool": 2, "thread_pool_max": 4,
                "socket_timeout": 65, "socket_queue_size": 10}
@@ -223,7 +281,10 @@ if not dry:
     u = pwd.getpwnam("hesperosdx-lora")
     os.chown(tmp, u.pw_uid, u.pw_gid)
 os.replace(tmp, path)
-print(json.dumps({"ok": True, "mode": R["mode"], "cs": cs, "tcxo": tcxo, "gpio_chip": gchip, "companion": cstate}))
+out = {"ok": True, "mode": R["mode"], "cs": cs, "tcxo": tcxo, "gpio_chip": gchip, "companion": cstate}
+if rstate != "unverändert" or rep_new:                    # öffentlicher Schlüssel des Rooms ist nicht geheim
+    out.update(room=rstate, room_pub=room_pub, repeater_new=rep_new)
+print(json.dumps(out))
 PYCFG_END
 read -r -d '' LADVERT_PY <<'PYADVERT_END'
 import json, os, sys, urllib.error, urllib.request
@@ -300,12 +361,16 @@ R = cfg.get("repeater") or {}
 rad = cfg.get("radio") or {}
 sx = cfg.get("sx1262") or {}
 comp = ((((cfg.get("identities") or {}).get("companions") or [{}])[0]) or {}).get("settings") or {}
+room = ((((cfg.get("identities") or {}).get("room_servers") or [{}])[0]) or {}).get("settings") or {}
 out["config"] = {"mode": R.get("mode"), "name": R.get("node_name"), "freq_hz": rad.get("frequency"),
                  "bw_hz": rad.get("bandwidth"), "sf": rad.get("spreading_factor"), "cr": rad.get("coding_rate"),
                  "tx_dbm": rad.get("tx_power"), "cs": sx.get("_hesperos_cs"),
                  "tcxo": sx.get("dio3_tcxo_voltage") if sx.get("use_dio3_tcxo") else None, "gpio_chip": sx.get("gpio_chip"),
                  "position": bool(R.get("latitude") or R.get("longitude")),
-                 "companion": comp.get("node_name")} if cfg else None
+                 "companion": comp.get("node_name"),
+                 "room": {"name": room.get("node_name"), "read_only": bool(room.get("allow_read_only")),
+                          "guest": bool(room.get("guest_password")), "advert_h": room.get("flood_advert_interval_hours")}
+                 if room else None} if cfg else None
 if err:
     out["error_line"] = err[:200]
 p = int(pid or 0)

@@ -1658,6 +1658,29 @@ def mesh_hat():
     return _MESH_HAT["v"]
 
 
+_HAT_ROOMS = {"t": 0, "v": []}
+
+
+def hat_rooms():
+    """1.8.241 (K6): Room-Server auf dem HAT für die Anmeldung des Bots – öffentlicher Schlüssel und Name, nur mit Bot
+    über den HAT (höchstens alle 10 s aus der Datei gelesen)."""
+    if time.time() - _HAT_ROOMS["t"] > 10:
+        import hat as HAT
+        lc = HAT.lora_cfg(read_json(SETTINGS, {}))
+        rm = lc["room"] or {}
+        key = str(rm.get("key") or "").lower()
+        _HAT_ROOMS.update(t=time.time(), v=[{"key": key, "name": rm.get("name") or ""}] if lc["bot"] and len(key) == 64 else [])
+    return _HAT_ROOMS["v"]
+
+
+def _room_pw(v):
+    """Admin-Passwort des Rooms auf dem HAT: 1–15 Zeichen ohne Leer- und Steuerzeichen (nie gespeichert außer in openHop)."""
+    v = str(v or "")
+    if not 0 < len(v.encode("utf-8")) <= 15 or any(ord(c) <= 32 or ord(c) == 127 for c in v):
+        raise ValueError("Admin-Passwort: 1 bis 15 Zeichen, ohne Leerzeichen")
+    return v
+
+
 def hat_save_lora(**kw):
     """hat.lora in den Einstellungen ändern (Bot über den HAT, übernommen am …) – für den Ablauf in hat.clone_run."""
     def f(st):
@@ -1668,6 +1691,7 @@ def hat_save_lora(**kw):
         st["hat"] = c
     SIO.update(SETTINGS, f)
     _MESH_HAT["t"] = 0
+    _HAT_ROOMS["t"] = 0
 
 
 def mesh_info_for_hat():
@@ -1675,8 +1699,14 @@ def mesh_info_for_hat():
     Namen, Schlüssel oder Pfade."""
     s = MESH.STATUS
     on = s.get("state") == "connected"
+    rooms = [{"key": sv.get("key"), "name": sv.get("name") or ""} for sv in list(MESH.SERVERS.values())
+             if sv.get("role_id") == "room_server" and sv.get("key")]
+    hr = next(iter(hat_rooms()), None)
+    rl = MESH.ROOMS.get(hr["key"]) if hr else None
     return {"connected": on, "via": ("hat" if MESH.is_tcp(s.get("port")) else "usb") if on else "",
-            "parked": sorted(MESH.port_name(p) for p in list(MESH._PARKED))}
+            "parked": sorted(MESH.port_name(p) for p in list(MESH._PARKED)), "usb_rooms": rooms,       # 1.8.241
+            "room_login": {"logged_in": bool(rl.get("logged_in")), "admin": bool(rl.get("admin")), "failed": bool(rl.get("failed")),
+                           "pending": bool(rl.get("pending"))} if rl else None}
 
 
 def mesh_notice(kind, port):
@@ -7931,6 +7961,42 @@ class Handler(BaseHTTPRequestHandler):
                     APPLOG.log("WARN", "webapp", "hat_clone_started", resume=resume, ip=self.client_ip())
                     time.sleep(0.3)
                     return self.send_json({"ok": True, "hat": HAT.status(read_json(SETTINGS, {}), do_probe=False)})
+                if act == "lora_room_clone":                     # 1.8.241 (K6): Room-Server vom USB auf den HAT
+                    pw = _room_pw(data.get("password"))
+                    if HAT.ROOM_CLONE.get("state") == "running" or HAT.CLONE.get("state") == "running":
+                        raise ValueError("Das Übernehmen läuft schon")
+                    if not HAT.lora_status(force=True).get("installed"):
+                        raise ValueError("openHop ist nicht installiert")
+                    if HAT.lora_cfg(st)["room"]:
+                        raise ValueError("Der Room-Server läuft schon auf dem HAT")
+                    m = mesh_info_for_hat()
+                    if not (HAT.lora_cfg(st)["bot"] and m["connected"] and m["via"] == "hat"):
+                        raise ValueError("Erst den Bot über den HAT laufen lassen – er meldet sich am Room an")
+                    if len(m["usb_rooms"]) != 1:
+                        raise ValueError("Dafür muss genau ein Room-Server am USB verbunden sein" if not m["usb_rooms"]
+                                         else "Mehr als ein Room-Server am USB – bitte nur den einen stecken lassen")
+                    threading.Thread(target=HAT.room_clone_run, args=(lambda: read_json(SETTINGS, {}), hat_save_lora, MESH, APPLOG.log,
+                                                                      m["usb_rooms"][0]["key"], pw), daemon=True, name="hat-room").start()
+                    pw = None
+                    APPLOG.log("WARN", "webapp", "hat_room_clone_started", ip=self.client_ip())
+                    time.sleep(0.3)
+                    return self.send_json({"ok": True, "hat": HAT.status(read_json(SETTINGS, {}), do_probe=False)})
+                if act in ("lora_room_password", "lora_room_login"):   # 1.8.241: Admin-Passwort ändern / Bot neu anmelden
+                    pw = _room_pw(data.get("password"))
+                    rm = HAT.lora_cfg(st)["room"]
+                    if not rm or len(str(rm.get("key") or "")) != 64:
+                        raise ValueError("Auf dem HAT läuft noch kein Room-Server")
+                    if act == "lora_room_password":
+                        HAT.lora_apply(dict(HAT.lora_spec(st), room={"admin_password": pw}))
+                        APPLOG.log("INFO", "webapp", "hat_room_password", ip=self.client_ip())
+                        return self.send_json({"ok": True, "hat": HAT.status(read_json(SETTINGS, {}), do_probe=False)})
+                    r = MESH.command("room_login", timeout=120, key=rm["key"], name=rm.get("name") or "", password=pw)
+                    pw = None
+                    APPLOG.log("INFO" if r.get("ok") else "WARN", "webapp", "hat_room_login", ok=bool(r.get("ok")),
+                               role=r.get("role"), error=r.get("error"), ip=self.client_ip())
+                    if not r.get("ok"):
+                        raise ValueError(r.get("error") or "Anmeldung fehlgeschlagen")
+                    return self.send_json({"ok": True, "hat": HAT.status(read_json(SETTINGS, {}), do_probe=False)})
                 if act in ("lora_start", "lora_stop"):
                     on = act == "lora_start"
                     if on:                                       # mit den aktuellen Werten starten
@@ -7943,7 +8009,7 @@ class Handler(BaseHTTPRequestHandler):
                     APPLOG.log("WARN", "webapp", "reboot_requested", ip=self.client_ip(), via="HAT")
                     threading.Thread(target=SV.reboot, args=(APPLOG.log,), kwargs={"via": "HAT einrichten"}, daemon=True).start()
                     return self.send_json({"ok": True, "reboot": True})
-                raise ValueError("Aktion: settings, setup, probe, reboot, lora_install, lora_set, lora_start, lora_stop, lora_advert, lora_bot oder lora_clone")
+                raise ValueError("Aktion: settings, setup, probe, reboot, lora_install, lora_set, lora_start, lora_stop, lora_advert, lora_bot, lora_clone, lora_room_clone, lora_room_password oder lora_room_login")
             if path == "/api/sysupdate":
                 import sysupdate as SU
                 act = str(data.get("action") or "")
@@ -8522,6 +8588,7 @@ def main():
         MESH.ON_EVENT[0] = mesh_alert                         # Beobachtungsliste: Node, Stichwort, Direktnachricht
         import hat as _HATM
         _HATM.MESH_INFO[0] = mesh_info_for_hat                 # Bot über den HAT (1.8.240)
+        MESH.HAT_ROOMS[0] = hat_rooms                          # Room-Server auf dem HAT (1.8.241)
         MESH.start(mesh_port, APPLOG.log, mesh_notice, get_hat=mesh_hat)
         bot_reboot_notice()                                   # nach !reboot: „wieder da“ an den Absender (1.8.226)
         trx_start_safe()                                      # Funkgerät: Sendetaste los, falls sie hing (1.8.226)

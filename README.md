@@ -518,7 +518,23 @@ gets counts only (`hat_clone`). Afterwards the USB node gets a new random key, s
 identity; if its firmware refuses that, the HAT gets a new identity instead. If the firmware does not hand out the key,
 the bot on the HAT keeps its own identity and the rest is still copied. If writing breaks off, *Continue taking over*
 carries on without reading the USB node again. Log: `lora_bot`, `hat_clone_started`, `hat_clone`, `hat_clone_failed`,
-`mesh_usb_parked`, `mesh_identity_new`.
+`mesh_usb_parked`, `mesh_identity_new`. Since 1.8.241 requests to other nodes through the HAT (status, telemetry,
+neighbours, login …) wait up to 15 s as well – openHop answers only after it has transmitted.
+
+**Room server on the HAT** (since 1.8.241): with the bot running on the HAT and exactly one room server on USB, the HAT
+card offers *Take over the room server from USB*. You type a new **admin password** (1–15 characters, no spaces; the
+admin password of the USB room server cannot be read out). Hesperos reads the room server's private key over the
+serial console (the firmware hands it out there only), its name, position, guest password, *read-only* setting and
+advert intervals, and writes them as a room server into the openHop configuration (readable by the service only; key
+and passwords go to the root helper on stdin and are never shown or logged). The old posts stay on the USB device –
+the firmware has no command to read them out. Then the room server on USB gets a new random key and restarts (unplug
+it afterwards); if its firmware refuses, the room on the HAT gets a new identity instead. openHop restarts, the bot adds
+the room as a contact and logs in once with the admin password – from then on it is in the room's access list and logs
+in every 6 h without a password (refused: next try after 6 h, every login is a packet on the mesh). If the room and the
+repeater would get the same one-byte ID (openHop refuses to start then), the repeater gets a new identity. *Change admin
+password* and *Log the bot in again* work with the same field. Not taken over: the room's default region (openHop has
+one region for everything) and a separate read-only password of newer firmware. Log: `hat_room_clone_started`,
+`hat_room_clone`, `hat_room_clone_failed`, `hat_room_password`, `hat_room_login`.
 
 **USB Wi-Fi stick** (since 1.8.101), e.g. one with a better antenna: *System → Devices & network → Wi-Fi* lists
 the internal Wi-Fi and the stick (model, driver, network, signal – no MAC address) and offers *Which adapter to

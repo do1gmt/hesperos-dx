@@ -369,7 +369,11 @@ def status(settings, do_probe=True):
     out["chip"] = chip(settings)
     out["lora_advert"] = advert_info() if lo and lo.get("installed") else None
     if lo and lo.get("installed"):                       # Bot über den HAT (1.8.240) – ohne Schlüssel, ohne Namen
-        out["bot"] = dict(lora_cfg(settings), clone=clone_info(), mesh=MESH_INFO[0]())
+        lc = lora_cfg(settings)
+        out["bot"] = dict(lc, clone=clone_info(), mesh=MESH_INFO[0]())
+        rm = lc["room"] or {}                                # Room-Server (1.8.241): Schlüsselanfang und Name, nie mehr
+        out["bot"]["room"] = {"key": str(rm.get("key") or "")[:12], "name": rm.get("name"), "cloned": rm.get("cloned")} if rm else None
+        out["bot"]["room_clone"] = dict(ROOM_CLONE)
     g = gps_info() if c["model"] and MODELS[c["model"]].get("gps") else None
     out["gps"] = None if g is None else {k: g.get(k) for k in ("source", "data", "fix", "used", "seen")}
     if g and g.get("fix") and g.get("lat") is not None:
@@ -419,8 +423,9 @@ def lora_cfg(settings):
     c = (settings or {}).get("hat")
     lc = (c or {}).get("lora") if isinstance(c, dict) else None
     lc = lc if isinstance(lc, dict) else {}
+    room = lc.get("room") if isinstance(lc.get("room"), dict) else None
     return {"name": str(lc.get("name") or ""), "tx": bool(lc.get("tx", False)), "bot": bool(lc.get("bot", False)),
-            "cloned": lc.get("cloned")}
+            "cloned": lc.get("cloned"), "room": room}
 
 
 def chip(settings):
@@ -668,4 +673,83 @@ def clone_run(get_settings, save_lora, mesh, log, runner=None, sleep=time.sleep,
         elif CLONE.get("step") == "usb":                     # beide hätten dieselbe Identität: openHop bleibt aus
             CLONE["error"] = (CLONE["error"] + " – openHop bleibt aus, damit nicht zwei Geräte dieselbe Identität haben")[:240]
         log("WARN", "hat", "hat_clone_failed", step=CLONE.get("step"), error=CLONE["error"])
+
+
+# ---------- Room-Server vom USB auf den HAT (1.8.241, K6) ----------
+# Vom USB-Room-Server (Text-Konsole) kommen Schlüssel, Name, Position, Gast-Passwort, „nur lesen“ und Advert-Abstände in
+# openHop; das Admin-Passwort legt Tom fest – damit meldet sich der Bot einmal als Admin an und steht dann in der
+# Zugriffsliste des Rooms (danach ohne Passwort). Alte Beiträge gibt die Firmware nicht heraus. Danach bekommt der
+# USB-Room-Server einen neuen Zufallsschlüssel und startet neu; geht das nicht, bekommt der Room auf dem HAT einen neuen.
+ROOM_CLONE = {"state": "idle"}
+
+
+def room_clone_run(get_settings, save_lora, mesh, log, server_key, admin_pw, runner=None, sleep=time.sleep, wait_s=None):
+    """Eigener Faden. server_key: Schlüsselanfang (12 Hex) des USB-Room-Servers. admin_pw nur im Speicher."""
+    wait_s = CLONE_WAIT_S if wait_s is None else wait_s
+    ROOM_CLONE.clear()
+    ROOM_CLONE.update(state="running", step="read", t=time.time())
+    was_on, pub, rname = False, None, ""
+    try:
+        st = get_settings()
+        r = mesh.server_command(server_key, "room_clone_read", timeout=40)
+        if not r.get("ok"):
+            raise RuntimeError(r.get("error") or "Room-Server antwortet nicht")
+        res = {"identity": "neu", "usb": "unverändert", "read_only": r.get("read_only"), "guest": bool(r.get("guest_password"))}
+        ROOM_CLONE["step"] = "config"
+        was_on = bool(lora_status(force=True, runner=runner).get("active"))
+        if was_on:
+            lora_run(False, runner=runner)
+        room = {"key": r.pop("key"), "name": r.get("name") or "", "lat": r.get("lat"), "lon": r.get("lon"),
+                "guest_password": r.pop("guest_password", ""), "admin_password": admin_pw, "read_only": bool(r.get("read_only")),
+                "advert_h": max(0, min(168, int(r.get("flood_h") or 0))), "direct_h": max(0, min(24, round(int(r.get("advert_min") or 0) / 60)))}
+        out = lora_apply(dict(lora_spec(st), room=room), runner=runner)
+        room = None
+        pub = (out or {}).get("room_pub") or r.get("pub")
+        if (out or {}).get("repeater_new"):
+            res["repeater"] = "neue Identität"
+        ROOM_CLONE["step"] = "usb"
+        ri = mesh.server_command(server_key, "identity_new", timeout=40)
+        if ri.get("ok"):
+            res.update(identity="übernommen", usb="neue Identität")
+        else:                                                # zwei Geräte mit derselben Identität vermeiden
+            out = lora_apply(dict(lora_spec(st), room={"key_new": True}), runner=runner)
+            pub = (out or {}).get("room_pub")
+            res["usb_error"] = str(ri.get("error") or "?")[:120]
+        ROOM_CLONE["step"] = "start"
+        rname = r.get("name") or ""
+        lora_run(True, runner=runner)
+        if not pub:
+            raise RuntimeError("Schlüssel des neuen Rooms unbekannt – der Bot kann sich nicht anmelden")
+        ROOM_CLONE["step"] = "wait"
+        t0 = time.time()
+        while True:
+            m = mesh.status() or {}
+            if m.get("state") == "connected" and m.get("via") == "hat":
+                break
+            if time.time() - t0 > wait_s:
+                raise RuntimeError("Der Companion auf dem HAT meldet sich nicht – läuft openHop?")
+            sleep(2)
+        sleep(5)                                             # openHop braucht nach dem Start einen Moment für den Room
+        ROOM_CLONE["step"] = "login"
+        li = mesh.command("room_login", timeout=120, key=pub, name=r.get("name") or "", password=admin_pw)
+        res["login"] = li.get("role") if li.get("ok") else None
+        save_lora(room={"key": pub, "name": rname, "cloned": int(time.time())})      # ab jetzt meldet sich der Bot selbst an
+        ROOM_CLONE.update(state="done", step=None, result=dict(res), t_end=time.time())
+        if not li.get("ok"):
+            ROOM_CLONE["login_error"] = str(li.get("error") or "?")[:160]
+        log("INFO", "hat", "hat_room_clone", **res)
+    except Exception as e:
+        ROOM_CLONE.update(state="failed", error=f"{e}"[:200])
+        if pub and ROOM_CLONE.get("step") in ("start", "wait", "login"):   # Room steht schon in openHop: merken
+            save_lora(room={"key": pub, "name": rname, "cloned": int(time.time())})
+        if was_on and ROOM_CLONE.get("step") == "config":
+            try:
+                lora_run(True, runner=runner)
+            except (OSError, RuntimeError, subprocess.SubprocessError):
+                pass
+        elif ROOM_CLONE.get("step") == "usb":
+            ROOM_CLONE["error"] = (ROOM_CLONE["error"] + " – openHop bleibt aus, damit nicht zwei Geräte dieselbe Identität haben")[:240]
+        log("WARN", "hat", "hat_room_clone_failed", step=ROOM_CLONE.get("step"), error=ROOM_CLONE["error"])
+    finally:
+        admin_pw = None
 

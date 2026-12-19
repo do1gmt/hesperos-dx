@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.8.241 – 2026-12-19
+
+- **Room server on the HAT:** *Take over the room server from USB* moves identity, name, position, guest password,
+  read-only and advert intervals of the room server on USB into openHop; you set a new admin password. The bot logs in
+  once as admin and afterwards every 6 h without a password. The room server on USB then gets a new random key and
+  restarts. The old posts stay on the USB device. If room and repeater would share the one-byte ID, the repeater gets a
+  new identity. *Change admin password* and *Log the bot in again* in the HAT card.
+- **Requests through the HAT** (status, telemetry, neighbours, login …) wait up to 15 s like sending – openHop answers
+  only after transmitting.
+- Self-test 293.
+
 ## 1.8.240 – 2026-12-19
 
 - **Bot on the HAT:** Hesperos talks to the companion of openHop over TCP (127.0.0.1:5000) when *Bot on the HAT* is

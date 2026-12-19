@@ -686,6 +686,19 @@
     'Gilt überall: Dashboard, Hinweise, Mail, Telegram, Webseite. Jede Zeit trägt ihre Kennung. Die Uhr oben rechts zeigt immer beides.':
       'Applies everywhere: dashboard, notices, mail, Telegram, website. Every time carries its label. The clock top right always shows both.',
     'Eingespielt wird, sobald kein Scan und kein Überflug läuft. Der bisherige Stand von Einstellungen und Datenbeständen wird vorher nach': 'It is restored as soon as no scan and no pass is running. The previous state of settings and data is first moved to',
+    // 1.8.241 – Room-Server auf dem HAT
+    'Der Room-Server (schwarzes Brett) kann vom USB-Gerät auf den HAT umziehen: Identität, Name, Position, Gast-Passwort, „nur lesen“ und Advert-Abstände kommen mit, die alten Beiträge nicht. Das Admin-Passwort legst du hier neu fest – damit meldet sich der Bot einmal als Admin an, danach ohne Passwort. Angezeigt oder gespeichert wird es nur in openHop.':
+      'The room server (notice board) can move from the USB device to the HAT: identity, name, position, guest password, read-only and advert intervals come along, the old posts do not. You set the admin password anew here – the bot logs in with it once as admin, afterwards without a password. It is shown or stored only in openHop.',
+    'Admin-Passwort des Rooms': 'Admin password of the room', 'Room-Server vom USB übernehmen': 'Take over the room server from USB',
+    'Admin-Passwort ändern': 'Change admin password', 'Bot neu anmelden': 'Log the bot in again',
+    'Room-Server: Umzug vom USB auf den HAT gestartet': 'Room server: move from USB to the HAT started', 'Room-Server vom USB auf den HAT übernommen': 'Room server taken over from USB to the HAT',
+    'Room-Server: Übernehmen fehlgeschlagen': 'Room server: taking over failed', 'Room-Server auf dem HAT: Admin-Passwort geändert': 'Room server on the HAT: admin password changed',
+    'Room-Server auf dem HAT: Bot angemeldet': 'Room server on the HAT: bot logged in',
+    'Gast-Passwort gesetzt': 'Guest password set', 'nur lesen ohne Passwort': 'read-only without password', 'Bot angemeldet als': 'Bot logged in as',
+    'Der Room-Server läuft schon auf dem HAT': 'The room server already runs on the HAT', 'Auf dem HAT läuft noch kein Room-Server': 'No room server runs on the HAT yet',
+    'Erst den Bot über den HAT laufen lassen – er meldet sich am Room an': 'First let the bot run on the HAT – it logs in to the room',
+    'Dafür muss genau ein Room-Server am USB verbunden sein': 'For this exactly one room server must be connected on USB',
+    'Admin-Passwort: 1 bis 15 Zeichen, ohne Leerzeichen': 'Admin password: 1 to 15 characters, no spaces',
     // 1.8.240 – Bot über den HAT, vom USB-Node übernehmen
     'Bot über den HAT': 'Bot on the HAT', 'Vom USB-Node übernehmen': 'Take over from the USB node',
     'Nachrichten und Antwortbot können statt über den USB-Node über den HAT laufen – openHop bringt dafür einen eigenen Companion mit. „Vom USB-Node übernehmen“ holt Identität, Kanäle (auch private, samt Schlüssel) und Kontakte vom USB-Node auf den HAT; der USB-Node bekommt danach einen neuen Schlüssel und ruht. Senden kann der Bot über den HAT nur mit „Senden erlauben“.':

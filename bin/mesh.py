@@ -109,6 +109,10 @@ HAT_RETRY_S = 15                      # openHop nicht erreichbar: so bald wieder
 SLOW_SEND_S = 15                      # openHop sendet erst nach seiner Wartezeit (Flood bis 5 s) und der Sendezeit
 _PARKED = {}                          # USB-Companion, der ruht, solange der Bot über den HAT läuft: Anschluss → Kennung
 _TCP_DOWN = set()                     # openHop nicht erreichbar: nur einmal je Ausfall ins Protokoll (sonst alle 15 s)
+# Room-Server auf dem HAT (1.8.241, K6): HAT_ROOMS[0]() → [{"key": öffentlicher Schlüssel (64 Hex), "name"}]. Der Companion
+# meldet sich dort ohne Passwort an – er steht seit dem Übernehmen als Admin in der Zugriffsliste des Rooms.
+HAT_ROOMS = [lambda: []]
+HAT_ROOM_RETRY_S = 6 * 3600           # abgelehnt: erst nach 6 h wieder (jede Anmeldung ist ein Paket übers Mesh)
 _LOGINS = {}       # Kennungsanfang → {"time", "role"}: zuletzt angemeldet (1.8.172) – nur im Speicher, nie das Kennwort
 LOGIN_FRESH_S = 900                   # so lange gilt eine Anmeldung am Repeater als noch gültig (dann ohne neues Anmelden fragen)
 LOGIN_ROLES = {0: "guest", 1: "read_only", 2: "read_write", 3: "admin"}
@@ -427,6 +431,8 @@ class Session:
         self.waiting = True
         self.contacts_mod = 0
         self.tx_s = SLOW_SEND_S if is_tcp(getattr(link, "path", "")) else 6      # Antwort aufs Senden (1.8.240)
+        # 1.8.241: auch Anfragen an Nodes (Status, Telemetrie, Anmeldung …) beantwortet openHop erst nach dem Senden
+        self.req_s = SLOW_SEND_S if is_tcp(getattr(link, "path", "")) else 4
 
     def probe(self):
         """Antwortet hier ein Companion? Ohne etwas zu übernehmen (1.8.240: ruhender USB-Companion)."""
@@ -441,7 +447,9 @@ class Session:
             except queue.Empty:
                 break
 
-    def request(self, payload, want, timeout=4):
+    def request(self, payload, want, timeout=None):
+        if timeout is None:
+            timeout = getattr(self, "req_s", 4)
         self.l.send(payload)
         end = time.time() + timeout
         while time.time() < end:
@@ -538,12 +546,34 @@ class Session:
             if fresh or r.get("pending") or time.time() - r.get("tried", 0) < 120:
                 continue
             r.update(tried=time.time(), server_since=sv.get("since"))
-            res = self.request(b"\x1a" + bytes.fromhex(key) + (sv.get("_pw") or "").encode("utf-8"), (6, 1), timeout=4)
+            res = self.request(b"\x1a" + bytes.fromhex(key) + (sv.get("_pw") or "").encode("utf-8"), (6, 1))
             if res and res[0] == 6:
                 r.update(pending=True, failed=False)
             else:                                            # Kontakt fehlt: Server soll sich ankündigen
                 r.update(pending=False, failed=False, no_contact=True, logged_in=None)
                 sv["_advert"] = True
+        # Room-Server auf dem HAT (1.8.241): ohne Passwort – der Companion ist dort Admin; abgelehnt: erst nach 6 h wieder
+        try:
+            hat_rooms = HAT_ROOMS[0]() or []
+        except Exception:
+            hat_rooms = []
+        for hr in hat_rooms:
+            key = str(hr.get("key") or "").lower()
+            if len(key) != 64 or any(sv.get("_key") == key for sv in SERVERS.values()):
+                continue
+            r = ROOMS.setdefault(key, {"own": True})
+            r.update(name=hr.get("name"), hat=True, own=True)
+            wait = HAT_ROOM_RETRY_S if (r.get("logged_in") or r.get("failed")) else 120
+            if r.get("pending") and time.time() - r.get("tried", 0) > 120:
+                r["pending"] = False                         # Antwort kam nie: als nicht angemeldet weiter
+            if r.get("pending") or time.time() - r.get("tried", 0) < wait:
+                continue
+            r["tried"] = time.time()
+            res = self.request(b"\x1a" + bytes.fromhex(key), (6, 1))
+            if res and res[0] == 6:
+                r.update(pending=True, failed=False)
+            else:
+                r.update(pending=False, no_contact=True, logged_in=None)
 
     def _telemetry(self, n):
         """Telemetrie anfragen und auf die Antwort warten (bis 40 s)."""
@@ -1006,6 +1036,28 @@ class Session:
             return {"ok": ok(r)} if ok(r) else {"ok": False, "error": "Node hat das Advert abgelehnt"}
         if name in ("clone_read", "identity_new", "clone_write"):         # Übernehmen auf den HAT (1.8.240, K4)
             return self._clone(name, kw)
+        if name == "room_login":                             # Room-Server auf dem HAT (1.8.241): einmal als Admin anmelden
+            key = str(kw.get("key") or "").lower()
+            pw = str(kw.get("password") or "")
+            if len(key) != 64 or any(c not in "0123456789abcdef" for c in key):
+                return {"ok": False, "error": "Schlüssel des Rooms unbekannt"}
+            if not 0 < len(pw.encode("utf-8")) <= 15:
+                return {"ok": False, "error": "Passwort: 1 bis 15 Zeichen"}
+            if key not in self.contact_keys():                # Room als Kontakt eintragen (bleibt – er gehört uns)
+                nb = str(kw.get("name") or "Room").encode("utf-8")[:31]
+                fr = b"\x09" + bytes.fromhex(key) + bytes([3, 0, 0xFF]) + bytes(64) + nb + bytes(32 - len(nb)) + bytes(12)
+                if not ok(self.request(fr, (0, 1))):
+                    return {"ok": False, "error": "Room ließ sich nicht als Kontakt eintragen (Liste voll?)"}
+            err = self._login({"key": key}, pw)
+            pw = None
+            r = ROOMS.setdefault(key, {"own": True})
+            r.update(name=kw.get("name") or r.get("name"), hat=True, own=True, tried=time.time(), pending=False)
+            if err:
+                r.update(failed=True, logged_in=None)
+                return err
+            role = (_LOGINS.get(key[:12]) or {}).get("role")
+            r.update(failed=False, logged_in=_iso(), admin=role == "admin", no_contact=False)
+            return {"ok": True, "role": role}
         return {"ok": False, "error": "unbekannter Auftrag"}
 
     # ------------------------------------------------ Übernehmen auf den HAT (1.8.240, K4)
@@ -2693,6 +2745,37 @@ class CliSession:
         elif name == "reboot":
             os.write(self.l.fd, b"reboot\r")                 # antwortet nicht; die Verbindung kommt danach neu
             return {"ok": True}
+        elif name == "room_clone_read":                      # Room-Server auf den HAT (1.8.241, K6) – nur im Speicher
+            if SERVERS[self.port].get("role_id") != "room_server":
+                return {"ok": False, "error": "Das ist kein Room-Server"}
+            prv = (self.get("prv.key") or "").lower()          # geht nur über die serielle Konsole
+            if not re.fullmatch(r"[0-9a-f]{128}", prv):
+                return {"ok": False, "error": "Room-Server gibt seinen Schlüssel nicht heraus (Firmware zu alt?)"}
+            self.read_admin()
+            self.read_settings(("advert.interval", "flood.advert.interval"))
+            sv = SERVERS[self.port]
+            num = lambda k: int(float(sv.get("cfg", {}).get(k) or 0))
+            out = {"ok": True, "key": prv, "pub": sv.get("_key"), "name": sv.get("name") or "", "lat": sv.get("lat"),
+                   "lon": sv.get("lon"), "guest_password": sv.get("_pw") or "", "read_only": bool(sv.get("read_only")),
+                   "advert_min": num("advert.interval"), "flood_h": num("flood.advert.interval")}
+            prv = None
+            return out
+        elif name == "identity_new":                         # neuer Zufallsschlüssel, dann Neustart (1.8.241)
+            # Format der Firmware (SHA-512 des Zufalls, geklemmt); „Error, bad key“ (öffentlicher Teil beginnt mit 00/FF):
+            # neuer Zufall
+            for _ in range(8):
+                prv = bytearray(hashlib.sha512(os.urandom(32)).digest())
+                prv[0] &= 248
+                prv[31] = (prv[31] & 63) | 64
+                r = self.cmd("set prv.key " + bytes(prv).hex(), timeout=5)
+                prv = None
+                if r and r.startswith("OK"):
+                    self.log("INFO", "mesh", "mesh_identity_new", node=SERVERS[self.port].get("name"))
+                    os.write(self.l.fd, b"reboot\r")         # gilt erst nach dem Neustart
+                    return {"ok": True}
+                if not r or "bad key" not in r:
+                    return {"ok": False, "error": (r or "keine Antwort")[:120]}
+            return {"ok": False, "error": "Room-Server hat keinen neuen Schlüssel angenommen"}
         else:
             return {"ok": False, "error": "unbekannter Auftrag"}
         if name == "clear_stats":
