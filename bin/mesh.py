@@ -21,6 +21,7 @@ import os
 import re
 import queue
 import select
+import socket
 import sqlite3
 import termios
 import threading
@@ -100,6 +101,14 @@ def parse_secret(text):
 
 
 _CONNECTED_AT = [0.0]                 # Zeitpunkt des letzten Verbindens (1.8.166)
+# Bot über den HAT (1.8.240, K3): openHop stellt einen Companion auf 127.0.0.1:5000 bereit – gleiche Rahmen wie am USB.
+# _HAT[0]() liefert die Adresse, wenn der Bot über den HAT laufen soll (Einstellung im Dashboard), sonst None.
+HAT_ADDR = "tcp:127.0.0.1:5000"
+_HAT = [lambda: None]
+HAT_RETRY_S = 15                      # openHop nicht erreichbar: so bald wieder versuchen (USB: 15 min)
+SLOW_SEND_S = 15                      # openHop sendet erst nach seiner Wartezeit (Flood bis 5 s) und der Sendezeit
+_PARKED = {}                          # USB-Companion, der ruht, solange der Bot über den HAT läuft: Anschluss → Kennung
+_TCP_DOWN = set()                     # openHop nicht erreichbar: nur einmal je Ausfall ins Protokoll (sonst alle 15 s)
 _LOGINS = {}       # Kennungsanfang → {"time", "role"}: zuletzt angemeldet (1.8.172) – nur im Speicher, nie das Kennwort
 LOGIN_FRESH_S = 900                   # so lange gilt eine Anmeldung am Repeater als noch gültig (dann ohne neues Anmelden fragen)
 LOGIN_ROLES = {0: "guest", 1: "read_only", 2: "read_write", 3: "admin"}
@@ -177,12 +186,19 @@ VENDOR_NAMES = {"303a": "Espressif", "10c4": "Silicon Labs", "1a86": "WCH", "239
 _MAC_RX = re.compile(r"[0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5}")
 
 
+def is_tcp(p):
+    """Companion über TCP (openHop auf dem HAT, 1.8.240) statt am USB."""
+    return str(p or "").startswith("tcp:")
+
+
 def port_name(p):
     """Kurzer Name eines Anschlusses für Dashboard und Protokoll (1.8.207): „ttyACM0“ statt des festen Pfads unter
     /dev/serial/by-id – der enthält bei den ESP32-Boards (Heltec, T-Beam …) die MAC als Seriennummer, und eine MAC
     gehört nicht ins Dashboard. Ohne Gerät dahinter: der Name aus dem Pfad, MAC durch „…“ ersetzt."""
     if not p:
         return ""
+    if is_tcp(p):                                            # Companion von openHop auf dem HAT (1.8.240)
+        return "HAT"
     real = os.path.realpath(p)
     if real != os.path.abspath(p):                           # Verweis aufs Gerät: dessen Name (ttyACM0, ttyUSB0 …)
         return os.path.basename(real)
@@ -276,6 +292,59 @@ class Link:
                 self.buf += d
 
 
+class TcpLink:
+    """Companion von openHop auf dem HAT (1.8.240, K3): dieselben Rahmen wie am USB („<“ an den Node, „>“ vom Node,
+    2 Byte Länge), nur über TCP auf 127.0.0.1. openHop nimmt einen Client – ein zweiter verdrängt den ersten."""
+
+    def __init__(self, addr):
+        self.path = addr
+        host, _, port = addr[4:].rpartition(":")
+        self.sock = socket.create_connection((host or "127.0.0.1", int(port)), timeout=3)
+        self.sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        self.sock.settimeout(5)
+        self.buf = b""
+
+    def close(self):
+        try:
+            self.sock.close()
+        except OSError:
+            pass
+
+    def send(self, payload):
+        self.sock.sendall(b"<" + len(payload).to_bytes(2, "little") + payload)
+
+    def frame(self, timeout):
+        """Nächster Rahmen oder None nach timeout s. OSError/EOFError = Verbindung weg (openHop beendet)."""
+        end = time.time() + timeout
+        while True:
+            i = self.buf.find(b">")
+            if i < 0:
+                self.buf = b""
+            elif len(self.buf) >= i + 3:
+                n = int.from_bytes(self.buf[i + 1:i + 3], "little")
+                if n == 0 or n > 300:
+                    self.buf = self.buf[i + 1:]
+                    continue
+                if len(self.buf) >= i + 3 + n:
+                    f = self.buf[i + 3:i + 3 + n]
+                    self.buf = self.buf[i + 3 + n:]
+                    return f
+                self.buf = self.buf[i:]
+            left = end - time.time()
+            if left <= 0:
+                return None
+            r, _, _ = select.select([self.sock], [], [], left)
+            if r:
+                d = self.sock.recv(4096)
+                if not d:
+                    raise EOFError("openHop hat die Verbindung beendet")
+                self.buf += d
+
+
+def open_link(p):
+    return TcpLink(p) if is_tcp(p) else Link(p)
+
+
 # ---------- Rahmen lesen ----------
 
 def _s8(b):
@@ -357,6 +426,11 @@ class Session:
         self.l, self.log = link, log
         self.waiting = True
         self.contacts_mod = 0
+        self.tx_s = SLOW_SEND_S if is_tcp(getattr(link, "path", "")) else 6      # Antwort aufs Senden (1.8.240)
+
+    def probe(self):
+        """Antwortet hier ein Companion? Ohne etwas zu übernehmen (1.8.240: ruhender USB-Companion)."""
+        return bool(self.request(b"\x01\x03      hesperos", (5,), timeout=5))
 
     def drain(self):
         while True:                                          # Aufträge aus einer früheren Verbindung verwerfen
@@ -925,12 +999,126 @@ class Session:
             return {"ok": True}
         if name == "advert":                                 # Advert versenden: 0 = nur direkte Nachbarn, 1 = übers Mesh
             flood = bool(kw.get("flood"))
-            r = self.request(b"\x07" + bytes([1 if flood else 0]), (0, 1))
+            r = self.request(b"\x07" + bytes([1 if flood else 0]), (0, 1), timeout=max(4, self.tx_s))
             if ok(r):
                 self.log("INFO", "mesh", "mesh_advert_sent", flood=flood)
                 _emit("advert_sent", {"flood": flood})
             return {"ok": ok(r)} if ok(r) else {"ok": False, "error": "Node hat das Advert abgelehnt"}
+        if name in ("clone_read", "identity_new", "clone_write"):         # Übernehmen auf den HAT (1.8.240, K4)
+            return self._clone(name, kw)
         return {"ok": False, "error": "unbekannter Auftrag"}
+
+    # ------------------------------------------------ Übernehmen auf den HAT (1.8.240, K4)
+    # Was der USB-Node weiß, kommt in den Companion von openHop: Identität (privater Schlüssel, wenn die Firmware ihn
+    # herausgibt), Kanäle samt Schlüsseln, Kontakte (genau so, mit Weg), Name, Position, Verhalten, Region. Das Ergebnis
+    # von clone_read bleibt nur im Speicher des Webservers; Schlüssel kommen nie ins Protokoll oder Dashboard.
+    def _clone(self, name, kw):
+        tcp = is_tcp(getattr(self.l, "path", ""))
+        if name in ("clone_read", "identity_new") and tcp:
+            return {"ok": False, "error": "Das geht nur mit dem Node am USB"}
+        if name == "clone_write" and not tcp:
+            return {"ok": False, "error": "Das geht nur mit dem Companion auf dem HAT"}
+        n_ch = min(int(STATUS["device"].get("max_channels") or 16), 40)
+        if name == "clone_read":
+            out = {"ok": True, "key": None}
+            r = self.request(b"\x17", (14, 15, 1), timeout=4)
+            if r and r[0] == 14 and len(r) >= 65:
+                out.update(key=bytes(r[1:65]).hex(), key_state="ok")
+            else:                                            # 15: Firmware ohne ENABLE_PRIVATE_KEY_EXPORT
+                out["key_state"] = "disabled" if r and r[0] == 15 else "error"
+            r = None
+            chans = []
+            for i in range(n_ch):
+                c = self.request(b"\x1f" + bytes([i]), (18, 1), timeout=2)
+                if not c or c[0] != 18:
+                    break
+                if _str(c[2:34]):
+                    chans.append({"index": i, "name": _str(c[2:34]), "secret": bytes(c[34:50]).hex()})
+            out["channels"] = chans
+            out["contacts"] = [f.hex() for f in self.contact_frames().values()]
+            self.refresh_self()
+            me = dict(STATUS.get("self") or {})
+            out["self"] = {k: me.get(k) for k in ("name", "lat", "lon", "tx_power", "freq_mhz", "bw_khz", "sf", "cr") + tuple(SELF_OTHER)}
+            f = self.request(bytes([64]), (28, 1), timeout=5)           # Region: Name und Schlüssel, wie sie sind
+            out["scope"] = ({"name": f[1:32].split(b"\0", 1)[0].decode("utf-8", "replace"), "key": bytes(f[32:48]).hex()}
+                            if f and f[0] == 28 and len(f) >= 48 else None)
+            return out
+        if name == "identity_new":
+            # Zufälliger Schlüssel im Format der Firmware (SHA-512 des Zufalls, geklemmt); den öffentlichen Teil rechnet
+            # der Node selbst und lehnt ab, wenn er mit 00/FF beginnt (Fehler 6) – dann mit neuem Zufall noch einmal
+            old = (STATUS.get("self") or {}).get("key", "")
+            for _ in range(8):
+                prv = bytearray(hashlib.sha512(os.urandom(32)).digest())
+                prv[0] &= 248
+                prv[31] = (prv[31] & 63) | 64
+                r = self.request(b"\x18" + bytes(prv), (0, 1, 15), timeout=5)
+                prv = None
+                if not r:
+                    return {"ok": False, "error": "Node antwortet nicht"}
+                if r[0] == 15:
+                    return {"ok": False, "error": "Die Firmware des Nodes nimmt keinen neuen Schlüssel an"}
+                if r[0] == 0:
+                    self.refresh_self()
+                    if (STATUS.get("self") or {}).get("key", "") == old:
+                        return {"ok": False, "error": "Node meldet noch den alten Schlüssel"}
+                    self.log("INFO", "mesh", "mesh_identity_new", node=(STATUS.get("self") or {}).get("name"))
+                    return {"ok": True}
+                if len(r) < 2 or r[1] != 6:
+                    return {"ok": False, "error": f"Node hat den Schlüssel abgelehnt (Fehler {r[1] if len(r) > 1 else '?'})"}
+            return {"ok": False, "error": "Node hat keinen neuen Schlüssel angenommen"}
+        # clone_write
+        d = kw.get("data") or {}
+        me = d.get("self") or {}
+        ok = lambda r: bool(r and r[0] == 0)
+        res = {"ok": True, "channels": 0, "contacts": 0, "failed": 0}
+        nb = str(me.get("name") or "").strip().encode("utf-8")[:31]
+        if nb and not ok(self.request(b"\x08" + nb, (0, 1))):
+            res["failed"] += 1
+        if me.get("lat") is not None and me.get("lon") is not None:
+            r = self.request(b"\x0e" + int(round(float(me["lat"]) * 1e6)).to_bytes(4, "little", signed=True)
+                             + int(round(float(me["lon"]) * 1e6)).to_bytes(4, "little", signed=True) + bytes(4), (0, 1))
+            res["failed"] += 0 if ok(r) else 1
+        if all(isinstance(me.get(k), int) for k in SELF_OTHER):
+            tel = (me["telem_base"] & 3) | ((me["telem_loc"] & 3) << 2) | ((me["telem_env"] & 3) << 4)
+            res["failed"] += 0 if ok(self.request(b"\x26" + bytes([me["manual_add"], tel, me["adv_loc"], me["multi_acks"]]), (0, 1))) else 1
+        sc = d.get("scope")
+        if isinstance(sc, dict):
+            scn = str(sc.get("name") or "").encode("utf-8")[:31]
+            r = self.request(bytes([63]) + (scn + bytes(31 - len(scn)) + bytes.fromhex(sc.get("key") or "")[:16].ljust(16, b"\0") if scn else b""), (0, 1))
+            res["failed"] += 0 if ok(r) else 1
+        if kw.get("path_hash") in (0, 1, 2):
+            res["failed"] += 0 if ok(self.request(bytes([61, 0, kw["path_hash"]]), (0, 1))) else 1
+        # Kanäle auf dieselben Plätze; was der Companion auf dem HAT sonst noch hat, wird geleert
+        want = {int(c["index"]): c for c in d.get("channels") or []}
+        have = set()
+        for i in range(n_ch):
+            c = self.request(b"\x1f" + bytes([i]), (18, 1), timeout=2)
+            if not c or c[0] != 18:
+                break
+            if _str(c[2:34]):
+                have.add(i)
+        for i in sorted(set(want) | have):
+            c = want.get(i)
+            if i >= n_ch:
+                res["failed"] += 1
+                continue
+            body = c["name"].encode("utf-8")[:31].ljust(32, b"\0") + bytes.fromhex(c["secret"])[:16].ljust(16, b"\0") if c else bytes(48)
+            if ok(self.request(b"\x20" + bytes([i]) + body, (0, 1))):
+                res["channels"] += 1 if c else 0
+            else:
+                res["failed"] += 1
+            body = None
+        for fh in d.get("contacts") or []:
+            if ok(self.request(b"\x09" + bytes.fromhex(fh), (0, 1), timeout=5)):
+                res["contacts"] += 1
+            else:
+                res["failed"] += 1
+        self.read_channels()
+        self.refresh_self()
+        self.contacts_mod = 0
+        self.contacts()
+        res["private"] = len(STATUS.get("private") or [])
+        return res
 
     def send_text(self, kw):
         """Kanalnachricht (channel = Nummer) oder Direktnachricht (to = Schlüsselanfang, 12 Zeichen) senden und als
@@ -948,7 +1136,7 @@ class Session:
                 return {"ok": False, "error": "Empfänger unbekannt"}
             if len(text.encode("utf-8")) > MAX_DM:
                 return {"ok": False, "error": f"Zu lang – höchstens {MAX_DM} Byte"}
-            r = self.request(b"\x02\x00\x00" + ts.to_bytes(4, "little") + bytes.fromhex(to) + text.encode("utf-8"), (6, 1), timeout=6)
+            r = self.request(b"\x02\x00\x00" + ts.to_bytes(4, "little") + bytes.fromhex(to) + text.encode("utf-8"), (6, 1), timeout=self.tx_s)
             if not r or r[0] != 6:
                 return {"ok": False, "error": "Node kennt den Empfänger nicht (nicht in seinen Kontakten)" if r else "Node antwortet nicht"}
             ack = r[2:6].hex() if len(r) >= 6 else None
@@ -968,7 +1156,7 @@ class Session:
         room = MAX_CHAN - len(me.encode("utf-8")) - 2           # der Node setzt „Name: “ davor
         if len(text.encode("utf-8")) > room:
             return {"ok": False, "error": f"Zu lang – höchstens {room} Byte"}
-        r = self.request(b"\x03\x00" + bytes([ch]) + ts.to_bytes(4, "little") + text.encode("utf-8"), (0, 1), timeout=6)
+        r = self.request(b"\x03\x00" + bytes([ch]) + ts.to_bytes(4, "little") + text.encode("utf-8"), (0, 1), timeout=self.tx_s)
         if not r or r[0] != 0:
             return {"ok": False, "error": "Node hat die Nachricht abgelehnt" if r else "Node antwortet nicht"}
         store_msg({"sender_ts": ts, "kind": "chan", "channel": ch, "channel_name": STATUS["channels"][ch], "sender": me,
@@ -1526,6 +1714,9 @@ def status():
     # 1.8.207: Anschlüsse nur mit kurzem Namen und Kennung – der Pfad unter /dev/serial/by-id enthält die MAC
     cands = candidates()
     unused = [p for p, _, _ in cands if p not in _ACTIVE]              # gesteckt, aber nicht in Gebrauch
+    s["via"] = "hat" if is_tcp(s.get("port")) else ("usb" if s.get("port") else "")    # 1.8.240
+    s["parked"] = sorted(port_name(p) for p in list(_PARKED))                         # USB-Companion ruht (Bot über den HAT)
+    s["hat"] = bool(_HAT[0]())                                                        # Bot soll über den HAT laufen
     s["port"] = port_name(s.get("port"))
     s["candidates"] = [{"id": port_id(p), "name": port_name(p), "vendor": VENDOR_NAMES.get(v, "")} for p, _, v in cands]
     s["unused"] = [port_id(p) for p in unused]
@@ -2597,8 +2788,9 @@ def _ident(p):
 
 
 def _worker(p, log, notice, stop, failed):
+    tcp = is_tcp(p)
     try:
-        link = Link(p)
+        link = open_link(p)
     except NoAccess as e:
         failed[p] = (time.time(), _ident(p))
         STATUS.update(state="error", error="no_access", port=p)
@@ -2609,16 +2801,22 @@ def _worker(p, log, notice, stop, failed):
         return
     except OSError as e:
         failed[p] = (time.time(), _ident(p))
-        log("DEBUG", "mesh", "mesh_open_failed", port=port_name(p), error=_MAC_RX.sub("…", str(e)))
+        if not (tcp and p in _TCP_DOWN):
+            log("DEBUG", "mesh", "mesh_open_failed", port=port_name(p), error=_MAC_RX.sub("…", str(e)))
+        if tcp:
+            _TCP_DOWN.add(p)
         _ACTIVE.pop(p, None)
         return
     kind = None
     try:
-        time.sleep(1.5)                                      # ESP32 startet beim Öffnen manchmal neu
-        if "companion" not in _ACTIVE.values():
+        if not tcp:
+            time.sleep(1.5)                                  # ESP32 startet beim Öffnen manchmal neu
+        hat = _HAT[0]()
+        if tcp or (not hat and "companion" not in _ACTIVE.values()):
             s = Session(link, log)
             if s.start():
                 s.drain()
+                _TCP_DOWN.discard(p)
                 kind = _ACTIVE[p] = "companion"
                 me, dev = STATUS["self"], STATUS["device"]
                 STATUS.update(state="connected", port=p, error="", since=_iso())
@@ -2627,9 +2825,19 @@ def _worker(p, log, notice, stop, failed):
                     version=dev.get("version"), freq_mhz=me.get("freq_mhz"), sf=me.get("sf"), bw_khz=me.get("bw_khz"))
                 if notice:
                     notice("ok", p)
-                s.loop(lambda: stop(p))
+                # 1.8.240: Bot über den HAT – der USB-Companion hört auf, sobald das eingeschaltet wird, der HAT-Companion,
+                # sobald es aus ist
+                s.loop(lambda: stop(p) or (_HAT[0]() != p if tcp else _HAT[0]() is not None))
                 log("INFO", "mesh", "mesh_stopped", port=port_name(p))
                 return
+            if tcp:
+                failed[p] = (time.time(), None)
+                log("INFO", "mesh", "mesh_no_answer", port=port_name(p), hint="openHop-Companion antwortet nicht")
+                return
+        elif hat and Session(link, log).probe():           # USB-Companion, Bot läuft über den HAT: ruht (1.8.240)
+            _PARKED[p] = _ident(p)
+            log("INFO", "mesh", "mesh_usb_parked", port=port_name(p))
+            return
         cli = CliSession(link, log, p)
         if cli.start():
             kind = _ACTIVE[p] = "server"
@@ -2645,53 +2853,72 @@ def _worker(p, log, notice, stop, failed):
         log("INFO", "mesh", "mesh_no_answer", port=port_name(p), hint="keine MeshCore-Firmware mit Companion (USB) oder Text-Konsole?")
     except (OSError, EOFError) as e:
         log("WARN", "mesh", "mesh_lost", port=port_name(p), error=_MAC_RX.sub("…", f"{type(e).__name__}: {e}"))
-        if kind == "companion":
+        if kind == "companion" and STATUS.get("port") == p:
             STATUS.update(error=_MAC_RX.sub("…", str(e)))
     finally:
         link.close()
         _ACTIVE.pop(p, None)
         SERVERS.pop(p, None)
         _SCMDS.pop(p, None)
-        if kind == "companion":
+        if kind == "companion" and STATUS.get("port") == p:   # beim Wechsel USB ↔ HAT ist der andere evtl. schon da
             STATUS.update(state="searching")
 
 
 def run(get_port, log, notice=None, stop=lambda: False, rescan=30):
     """Dauerschleife (eigener Faden im Dashboard): Geräte suchen und je Gerät einen Faden starten – ein Companion
     (Nachrichten, Nodes, Einstellungen) und beliebig viele Repeater/Room-Server (Zustand, Uhr). Ein Gerät, das gar
-    nicht antwortet, wird erst nach dem Abziehen wieder versucht. get_port() → "auto" | "off" | Pfad."""
+    nicht antwortet, wird erst nach dem Abziehen wieder versucht. get_port() → "auto" | "off" | Pfad.
+    1.8.240: Läuft der Bot über den HAT (_HAT[0]() liefert die Adresse), ist der Companion der von openHop (TCP); ein
+    Companion am USB ruht dann, Repeater/Room-Server am USB bleiben wie bisher."""
     failed, last_prune = _FAILED, 0
     failed.clear()
     while not stop():
         port = (get_port() or "auto").strip()
+        hat = _HAT[0]()
         if time.time() - last_prune > 86400:
             try:
                 prune()
             except Exception:
                 pass
             last_prune = time.time()
-        if port == "off":
+        if not hat:
+            _PARKED.clear()
+        # Wechsel USB ↔ HAT: erst den bisherigen Companion aufhören lassen (höchstens ein paar Sekunden), sonst
+        # bedienten zwei Companions dieselbe Auftragsschlange
+        if any(v == "companion" and is_tcp(q) != bool(hat) for q, v in list(_ACTIVE.items())):
+            time.sleep(1)
+            continue
+        if port == "off" and not hat:
             if not _ACTIVE:
                 STATUS.update(state="off", port="", error="")
             time.sleep(min(rescan, 5))
             continue
-        cands = [(port, os.path.realpath(port), "")] if port != "auto" else candidates()
+        cands = [] if port == "off" else [(port, os.path.realpath(port), "")] if port != "auto" else candidates()
+        if hat:
+            cands = cands + [(hat, hat, "")]
         present = {p for p, _, _ in cands}
         for p in list(failed):
             # abgezogen: beim nächsten Anstecken wieder versuchen; sonst nach 15 min (Node war beim ersten Mal noch
             # nicht bereit, z. B. nach einem Neustart des Pi beide Boards gleichzeitig). Hat sich das Gerät am USB
-            # neu gemeldet (Reset-Knopf, kurz abgezogen – schneller als diese Schleife schaut): sofort (1.8.197)
+            # neu gemeldet (Reset-Knopf, kurz abgezogen – schneller als diese Schleife schaut): sofort (1.8.197).
+            # openHop (HAT) nach 15 s wieder (startet gerade neu)
             t0, idn = failed[p]
-            if p not in present or time.time() - t0 > 900:
+            if p not in present or time.time() - t0 > (HAT_RETRY_S if is_tcp(p) else 900):
                 failed.pop(p)
             elif _ident(p) != idn:
                 failed.pop(p)
                 log("INFO", "mesh", "mesh_port_back", port=port_name(p))
+        for p in list(_PARKED):                              # ruhender USB-Companion: abgezogen oder neu gemeldet
+            if p not in present or _ident(p) != _PARKED[p]:
+                _PARKED.pop(p, None)
         for p, _r, _v in cands:
-            if p in failed or p in _ACTIVE:
+            if p in failed or p in _ACTIVE or p in _PARKED:
                 continue
             _ACTIVE[p] = "probing"
-            keep = lambda q, port_now=port: (stop() or (get_port() or "auto").strip() not in ("auto", q))
+            if is_tcp(p):
+                keep = lambda q: stop() or _HAT[0]() != q
+            else:
+                keep = lambda q, port_now=port: (stop() or (get_port() or "auto").strip() not in ("auto", q))
             threading.Thread(target=_worker, args=(p, log, notice, keep, failed), daemon=True, name="mesh-" + p[-12:]).start()
         if "companion" not in _ACTIVE.values() and "probing" not in _ACTIVE.values() and STATUS.get("state") != "error":
             STATUS.update(state="searching", port="")
@@ -2710,10 +2937,13 @@ def server_command(key, cmd, timeout=15, **kw):
     return box
 
 
-def command(cmd, timeout=15, **kw):
-    """Auftrag ans verbundene Gerät (aus dem Dashboard): wartet auf das Ergebnis. dict(ok, error?, …)."""
+def command(cmd, timeout=None, **kw):
+    """Auftrag ans verbundene Gerät (aus dem Dashboard): wartet auf das Ergebnis. dict(ok, error?, …). Über den HAT
+    länger (1.8.240): openHop antwortet aufs Senden erst, wenn es gesendet hat."""
     if STATUS.get("state") != "connected":
         return {"ok": False, "error": "Kein Node verbunden"}
+    if timeout is None:
+        timeout = 30 if is_tcp(STATUS.get("port")) else 15
     box, done = {}, threading.Event()
     _CMDS.put((cmd, kw, box, done))
     if not done.wait(timeout):
@@ -2721,8 +2951,10 @@ def command(cmd, timeout=15, **kw):
     return box
 
 
-def start(get_port, log, notice=None):
+def start(get_port, log, notice=None, get_hat=None):
     if _started[0]:
         return
     _started[0] = True
+    if get_hat:
+        _HAT[0] = get_hat
     threading.Thread(target=run, args=(get_port, log, notice), daemon=True, name="mesh").start()

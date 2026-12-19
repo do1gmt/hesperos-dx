@@ -686,6 +686,19 @@
     'Gilt überall: Dashboard, Hinweise, Mail, Telegram, Webseite. Jede Zeit trägt ihre Kennung. Die Uhr oben rechts zeigt immer beides.':
       'Applies everywhere: dashboard, notices, mail, Telegram, website. Every time carries its label. The clock top right always shows both.',
     'Eingespielt wird, sobald kein Scan und kein Überflug läuft. Der bisherige Stand von Einstellungen und Datenbeständen wird vorher nach': 'It is restored as soon as no scan and no pass is running. The previous state of settings and data is first moved to',
+    // 1.8.240 – Bot über den HAT, vom USB-Node übernehmen
+    'Bot über den HAT': 'Bot on the HAT', 'Vom USB-Node übernehmen': 'Take over from the USB node',
+    'Nachrichten und Antwortbot können statt über den USB-Node über den HAT laufen – openHop bringt dafür einen eigenen Companion mit. „Vom USB-Node übernehmen“ holt Identität, Kanäle (auch private, samt Schlüssel) und Kontakte vom USB-Node auf den HAT; der USB-Node bekommt danach einen neuen Schlüssel und ruht. Senden kann der Bot über den HAT nur mit „Senden erlauben“.':
+      'Messages and the reply bot can run on the HAT instead of the USB node – openHop brings a companion of its own for that. “Take over from the USB node” copies identity, channels (private ones too, with their keys) and contacts from the USB node to the HAT; the USB node then gets a new key and rests. The bot on the HAT can only transmit with “Allow transmitting”.',
+    'Mesh: USB-Companion ruht (Bot über den HAT)': 'Mesh: USB companion rests (bot on the HAT)', 'Mesh: Node hat einen neuen Schlüssel': 'Mesh: node has a new key',
+    'Bot: Weg geändert (HAT oder USB-Node)': 'Bot: route changed (HAT or USB node)', 'Bot: Übernehmen vom USB-Node gestartet': 'Bot: taking over from the USB node started',
+    'Bot vom USB-Node auf den HAT übernommen': 'Bot taken over from the USB node to the HAT', 'Bot: Übernehmen fehlgeschlagen': 'Bot: taking over failed',
+    'Identität': 'Identity', 'USB-Node': 'USB node', 'Schlüssel': 'Key', 'davon privat': 'of which private', 'Kontakte': 'Contacts', 'nicht angenommen': 'not accepted',
+    'USB-Node meldet': 'USB node reports', 'fortgesetzt': 'continued', 'über den HAT': 'on the HAT', 'Schritt': 'Step',
+    'übernommen': 'taken over', 'unverändert': 'unchanged', 'neue Identität': 'new identity', 'herausgegeben': 'handed out', 'von der Firmware gesperrt': 'blocked by the firmware',
+    'Schon übernommen – der Bot hat seine Identität auf dem HAT': 'Already taken over – the bot has its identity on the HAT',
+    'Dafür muss der Companion-Node am USB verbunden sein': 'For this the companion node on USB must be connected',
+    'Das Übernehmen läuft schon': 'Taking over is already running', 'Das Übernehmen läuft gerade': 'Taking over is running right now',
     // 1.8.239 – Advert des HAT-Repeaters
     'Advert senden': 'Send advert', 'openHop: Advert': 'openHop: advert', 'openHop: Advert nach dem Start fehlgeschlagen': 'openHop: advert after the start failed',
     // 1.8.238 – Chip-Prüfung am Pi 5, Ergebnis an openHop

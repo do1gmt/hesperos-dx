@@ -4128,7 +4128,7 @@ src = Path(sys.argv[1]); html = (src / "web" / "index.html").read_text(); js = (
 assert 'id="panel-mesh" hidden' in html and 'data-mm="mesh"' in html and "loadMesh();" in js and "'/api/mesh/port'" in js
 assert "'mesh_connected': 'Mesh: verbunden'" in js and "'Mesh: verbunden': 'Mesh: connected'" in i18 and "'Gehörte Nodes': 'Heard nodes'" in i18
 wa = (src / "bin" / "webapp.py").read_text()
-assert 'if path == "/api/mesh":' in wa and 'if path == "/api/mesh/port":' in wa and "MESH.start(mesh_port, APPLOG.log, mesh_notice)" in wa
+assert 'if path == "/api/mesh":' in wa and 'if path == "/api/mesh/port":' in wa and "MESH.start(mesh_port, APPLOG.log, mesh_notice, get_hat=mesh_hat)" in wa
 PY
 pkill -f "mesh_fake.py $MF" 2>/dev/null; rm -rf "$MF"
 
@@ -4331,7 +4331,7 @@ s = M.status(); stop[0] = True
 heltec = glob.glob(sys.argv[2] + "/by-id/*heltec*")[0]                    # 1.8.207: Kennung statt Pfad
 assert s["servers"] and s["state"] != "connected" and s["unused"] == [M.port_id(heltec)], s["unused"]
 src = Path(sys.argv[1]); m = (src / "bin" / "mesh.py").read_text(); js = (src / "web" / "app.js").read_text()
-assert "time.time() - t0 > 900" in m and "(st.unused || []).length" in js and "automatisch erkennen (alle Geräte)" in js
+assert "time.time() - t0 > (HAT_RETRY_S if is_tcp(p) else 900)" in m and "(st.unused || []).length" in js and "automatisch erkennen (alle Geräte)" in js
 assert "Kann dieser Stick Kurzwelle empfangen (Direktabtastung, bis 28,8 MHz)?" in js and "Kurzwelle bleibt der PMSDR" not in js and "'an (Direktabtastung)'" in js
 assert '<span>Kurzwelle <button type="button" class="info-btn" data-info="Kann dieser Stick' in js
 PY
@@ -15700,7 +15700,7 @@ assert c0["repeater"]["mode"] == "no_tx" and len(c0["repeater"]["identity_key"])
 sec0 = dict(c0["repeater"]["security"]); key0 = c0["repeater"]["identity_key"]; comp0 = c0["identities"]["companions"][0]["identity_key"]
 rc, out = cfgrun({"name": "DO1GMT Repeater", "companion_name": "DO1GMT Bot", "freq_hz": 869618000, "bw_hz": 62500, "sf": 8, "cr": 8,
                   "tx_dbm": 20, "tx": True, "cs": "gpio21", "tcxo": 1.8, "lat": 12.34567, "lon": -1.75})
-assert rc == 0 and json.loads(out.splitlines()[-1]) == {"ok": True, "mode": "forward", "cs": "gpio21", "tcxo": 1.8, "gpio_chip": 0}, out
+assert rc == 0 and json.loads(out.splitlines()[-1]) == {"ok": True, "mode": "forward", "cs": "gpio21", "tcxo": 1.8, "gpio_chip": 0, "companion": "unverändert"}, out
 c = load(); R = c["repeater"]
 assert R["mode"] == "forward" and R["node_name"] == "DO1GMT Repeater" and (R["latitude"], R["longitude"]) == (12.34567, -1.75)
 assert R["security"] == sec0 and R["identity_key"] == key0 and c["identities"]["companions"][0]["identity_key"] == comp0      # bleiben gleich
@@ -16359,5 +16359,429 @@ console.log('ok');
 JS
 fi
 rm -f /tmp/hsp_set291.json
+echo "== 292 Bot über den HAT: Companion von openHop über TCP, USB-Companion ruht; vom USB-Node übernehmen – Identität, Kanäle, Kontakte, Einstellungen, danach neuer Schlüssel am USB (1.8.240)"
+F292=$(mktemp -d)
+cat > "$F292/fakecomp.py" <<'PYF'
+# Attrappe eines MeshCore-Companions über TCP (Selbsttest 1.8.240)
+import socket, threading, time, struct, hashlib
+
+class FakeCompanion:
+    def __init__(self, name="Bot", key=None, export=True, importable=True, max_ch=8, channels=None, contacts=None, adv_delay=0.0,
+                 model="openHop-Repeater-Companion", bad_channel=None):
+        self.name, self.export, self.importable, self.max_ch = name, export, importable, max_ch
+        self.prv = key or bytes(range(64))
+        self.pub = hashlib.sha256(self.prv).digest()
+        self.channels, self.contacts = dict(channels or {}), dict(contacts or {})
+        self.lat, self.lon, self.other, self.scope = 0, 0, bytes(4), (b"", bytes(16))
+        self.adv_delay, self.model, self.bad_channel = adv_delay, model, bad_channel
+        self.got, self.import_tries, self.path_hash = [], 0, None
+        self.srv = socket.socket(); self.srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        self.srv.bind(("127.0.0.1", 0)); self.srv.listen(2)
+        self.addr = "tcp:127.0.0.1:%d" % self.srv.getsockname()[1]
+        threading.Thread(target=self._accept, daemon=True).start()
+    def _accept(self):
+        while True:
+            try:
+                c, _ = self.srv.accept()
+            except OSError:
+                return
+            threading.Thread(target=self._client, args=(c,), daemon=True).start()
+    def close(self):
+        self.srv.close()
+    def self_info(self):
+        return (bytes([5, 1, 22, 22]) + self.pub + struct.pack("<ii", self.lat, self.lon) + self.other + struct.pack("<II", 869618, 62500)
+                + bytes([8, 8]) + self.name.encode())
+    def _client(self, c):
+        buf = b""
+        try:
+            while True:
+                d = c.recv(4096)
+                if not d:
+                    return
+                buf += d
+                while len(buf) >= 3 and buf[:1] == b"<":
+                    n = int.from_bytes(buf[1:3], "little")
+                    if len(buf) < 3 + n:
+                        break
+                    p, buf = buf[3:3 + n], buf[3 + n:]
+                    self.got.append(p[0])
+                    for r in self.handle(p):
+                        c.sendall(b">" + len(r).to_bytes(2, "little") + r)
+        except OSError:
+            return
+    def handle(self, p):
+        c = p[0]
+        if c == 1:
+            return [self.self_info()]
+        if c == 0x16:
+            return [bytes([13, 8, 0, self.max_ch]) + bytes(4) + b"13 Feb 2026".ljust(12, b"\0") + self.model.encode().ljust(40, b"\0") + b"1.14.0".ljust(20, b"\0")]
+        if c == 0x1f:
+            if p[1] >= self.max_ch:
+                return [bytes([1, 2])]
+            nm, sec = self.channels.get(p[1], ("", bytes(16)))
+            return [bytes([18, p[1]]) + nm.encode().ljust(32, b"\0") + sec]
+        if c == 0x20:
+            if p[1] >= self.max_ch or p[1] == self.bad_channel:
+                return [bytes([1, 2])]
+            nm = p[2:34].split(b"\0", 1)[0].decode()
+            if nm:
+                self.channels[p[1]] = (nm, bytes(p[34:50]))
+            else:
+                self.channels.pop(p[1], None)
+            return [b"\x00"]
+        if c == 5:
+            return [bytes([9]) + int(time.time()).to_bytes(4, "little")]
+        if c == 4:
+            return ([bytes([2]) + len(self.contacts).to_bytes(4, "little")] + [bytes([3]) + bytes.fromhex(f) + bytes(4) for f in self.contacts.values()]
+                    + [bytes([4]) + int(time.time()).to_bytes(4, "little")])
+        if c == 9:
+            self.contacts[p[1:33].hex()] = bytes(p[1:144]).hex()
+            return [b"\x00"]
+        if c == 0x0a:
+            return [bytes([10])]
+        if c == 0x17:
+            return [bytes([14]) + self.prv] if self.export else [bytes([15])]
+        if c == 0x18:
+            if not self.importable:
+                return [bytes([15])]
+            self.import_tries += 1
+            if self.import_tries == 1:                   # erster Zufall: öffentlicher Schlüssel beginnt mit 00/FF → Fehler 6
+                return [bytes([1, 6])]
+            self.prv = bytes(p[1:65]); self.pub = hashlib.sha256(self.prv).digest()
+            return [b"\x00"]
+        if c == 8:
+            self.name = p[1:].decode(); return [b"\x00"]
+        if c == 0x0e:
+            self.lat, self.lon = struct.unpack("<ii", p[1:9]); return [b"\x00"]
+        if c == 0x26:
+            self.other = bytes([p[4], p[3], p[2], p[1]]); return [b"\x00"]
+        if c == 64:
+            return [bytes([28]) + self.scope[0].ljust(31, b"\0") + self.scope[1]]
+        if c == 63:
+            self.scope = (p[1:32].split(b"\0", 1)[0], bytes(p[32:48])) if len(p) > 1 else (b"", bytes(16)); return [b"\x00"]
+        if c == 61:
+            self.path_hash = p[2]; return [b"\x00"]
+        if c in (3, 7):
+            time.sleep(self.adv_delay); return [b"\x00"]
+        return [bytes([1, 1])]
+PYF
+(cd bin && timeout 150 python3 - "$F292" <<'PY') && ok "Übernehmen: Schlüssel nur an den Helfer, Kanäle samt privater Schlüssel auf dieselben Plätze (Überzähliges geleert), Kontakte mit Weg, Name, Position, Verhalten, Region, Kennung im Weg; USB-Node bekommt einen gültigen Zufallsschlüssel (Fehler 6: neuer Versuch); Firmware ohne Export: HAT behält eigene Identität; ohne Import: HAT bekommt eine neue; Abbruch beim Schreiben: fortsetzen ohne erneutes Lesen; nichts Geheimes im Protokoll" || bad "Bot über den HAT: Übernehmen"
+import hashlib, sys, tempfile
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import mesh as M, hat as H
+from fakecomp import FakeCompanion
+M.DB = Path(tempfile.mkdtemp()) / "t.db"
+priv = bytes(range(16, 32))
+def cframe(i, name):
+    return (bytes([i]) * 32 + bytes([1, 0, 2, 0xAB, 0xCD]) + bytes(62) + name.encode().ljust(32, b"\0") + (1700000000 + i).to_bytes(4, "little") + bytes(8)).hex()
+class UsbLink(M.TcpLink):
+    def __init__(s, a):
+        super().__init__(a); s.path = "/dev/serial/by-id/usb-Espressif_x"
+EMPTY = dict(M.STATUS)
+def setup(**usbkw):
+    usb = FakeCompanion(name="N0CALL Bot", max_ch=8, contacts={(bytes([i]) * 32).hex(): cframe(i, f"N{i}") for i in range(1, 4)},
+                        channels={0: ("Public", M.PUBLIC_KEY), 1: ("#test", hashlib.sha256(b"#test").digest()[:16]), 2: ("Familie", priv)}, **usbkw)
+    usb.other, usb.lat, usb.lon, usb.scope = bytes([1, 1, 0b010101, 1]), 12345670, -1750000, (b"de-by", bytes(range(16)))
+    hat = FakeCompanion(name="Hesperos-Bot", max_ch=40, channels={0: ("Public", M.PUBLIC_KEY), 3: ("Alt", bytes(16))})
+    M.STATUS.clear(); M.STATUS.update(EMPTY, self={}, device={}, channels={}, stats={}, clock={})
+    us = M.Session(UsbLink(usb.addr), log); assert us.start()
+    return usb, hat, us
+logs = []
+log = lambda *a, **k: logs.append((a, k))
+def run(usb, hat, us, st, fail_write=False):
+    state = {"hat": False, "hs": None}
+    class FM:
+        def command(self, name, timeout=None, **kw):
+            if name == "clone_write" and fail_write:
+                return {"ok": False, "error": "Companion auf dem HAT antwortet nicht"}
+            return (state["hs"] if state["hat"] else us).run_command(name, kw)
+        def status(self):
+            return {"state": "connected", "via": "hat" if state["hat"] else "usb"}
+    def save_lora(**kw):
+        st["hat"]["lora"].update(kw)
+        if kw.get("bot") and not state["hat"]:
+            state["hat"] = True
+            M.STATUS.update(self={}, device={}, channels={})
+            state["hs"] = M.Session(M.TcpLink(hat.addr), log); assert state["hs"].start()
+    applied, runs = [], []
+    H.lora_status = lambda force=False, runner=None: {"installed": True, "active": True}
+    H.lora_run = lambda on, runner=None: runs.append(on)
+    H.lora_apply = lambda spec, runner=None: applied.append(dict(spec))
+    H.clone_run(lambda: st, save_lora, FM(), log, sleep=lambda s: None, wait_s=5)
+    return applied, runs
+mkst = lambda: {"my_call": "N0CALL", "hat": {"model": "waveshare_sx1262_gnss", "lora": {"tx": True}}, "mesh_path_hash": 1}
+# 1) alles geht
+usb, hat, us = setup(); old = usb.prv; st = mkst()
+applied, runs = run(usb, hat, us, st)
+assert H.CLONE["state"] == "done", H.CLONE
+assert applied[0]["companion_key"] == old.hex() and applied[0]["companion_name"] == "N0CALL Bot" and len(applied) == 1, applied
+assert applied[0]["freq_hz"] == 869618000 and applied[0]["sf"] == 8                     # Funk vom USB-Node
+assert usb.prv != old and usb.import_tries == 2 and len(usb.prv) == 64 and usb.prv[0] & 7 == 0 and usb.prv[31] & 0xC0 == 0x40
+assert runs == [False, True], runs
+r = H.CLONE["result"]
+assert r == {"identity": "übernommen", "usb": "neue Identität", "key_state": "herausgegeben", "channels": 3, "private": 1, "contacts": 3, "failed": 0}, r
+assert hat.channels == {0: ("Public", M.PUBLIC_KEY), 1: ("#test", hashlib.sha256(b"#test").digest()[:16]), 2: ("Familie", priv)}, hat.channels
+assert hat.name == "N0CALL Bot" and (hat.lat, hat.lon) == (12345670, -1750000) and hat.other == usb.other and hat.scope == (b"de-by", bytes(range(16)))
+assert hat.path_hash == 1 and sorted(hat.contacts) == sorted(usb.contacts)
+assert all(bytes.fromhex(v)[34:37] == bytes([2, 0xAB, 0xCD]) and bytes.fromhex(v)[99:100] == b"N" for v in hat.contacts.values())
+assert st["hat"]["lora"]["bot"] is True and st["hat"]["lora"]["cloned"] > 0 and not H._clone_data
+txt = repr(logs)
+assert old.hex() not in txt and usb.prv.hex() not in txt and priv.hex() not in txt and "Familie" not in txt and "de-by" not in txt
+assert [a[2] for a, k in logs if a[1] == "hat"] == ["hat_clone"] and "mesh_identity_new" in [a[2] for a, k in logs]
+# Über TCP nicht lesen, am USB nicht schreiben
+assert "nur mit dem Node am USB" in M.Session(M.TcpLink(hat.addr), log).run_command("clone_read", {})["error"]
+assert "nur mit dem Companion auf dem HAT" in us.run_command("clone_write", {"data": {}})["error"]
+# 2) Firmware gibt den Schlüssel nicht heraus: HAT behält seine Identität, USB-Node bleibt unberührt, Rest wird übernommen
+usb, hat, us = setup(export=False); old = usb.prv; logs.clear(); st = mkst()
+applied, runs = run(usb, hat, us, st)
+r = H.CLONE["result"]
+assert H.CLONE["state"] == "done" and r["identity"] == "neu" and r["usb"] == "unverändert" and r["key_state"] == "von der Firmware gesperrt", r
+assert "companion_key" not in applied[0] and "companion_key_new" not in applied[0] and len(applied) == 1
+assert usb.prv == old and 0x18 not in usb.got and r["channels"] == 3 and r["contacts"] == 3
+# 3) Export ja, Import gesperrt: HAT bekommt eine neue Identität (nie zwei Geräte mit derselben)
+usb, hat, us = setup(importable=False); logs.clear(); st = mkst()
+applied, runs = run(usb, hat, us, st)
+r = H.CLONE["result"]
+assert H.CLONE["state"] == "done" and r["identity"] == "neu" and "keinen neuen Schlüssel" in r["usb_error"], r
+assert applied[0].get("companion_key") and applied[1].get("companion_key_new") is True and "companion_key" not in applied[1], applied
+# 4) Schreiben bricht ab: Gelesenes bleibt im Speicher, Fortsetzen liest nicht neu und ändert den USB-Node nicht noch einmal
+usb, hat, us = setup(); logs.clear(); st = mkst()
+applied, runs = run(usb, hat, us, st, fail_write=True)
+assert H.CLONE["state"] == "failed" and H.CLONE["resume"] and H.CLONE["step"] == "write" and H._clone_data.get("d"), H.CLONE
+assert "key" not in H._clone_data["d"] and "cloned" not in st["hat"]["lora"]                      # Schlüssel schon nicht mehr im Speicher
+n_imp, n_got = usb.import_tries, len(usb.got)
+applied2, runs2 = run(usb, hat, us, st)
+assert H.CLONE["state"] == "done" and not applied2 and usb.import_tries == n_imp and len(usb.got) == n_got, (H.CLONE, applied2)
+assert H.CLONE["result"]["channels"] == 3 and st["hat"]["lora"]["cloned"]
+# 5) Kanal lässt sich nicht schreiben: gezählt, Rest geht trotzdem
+usb, hat, us = setup(); st = mkst(); hat.bad_channel = 2
+applied, runs = run(usb, hat, us, st)
+assert H.CLONE["state"] == "done" and H.CLONE["result"]["failed"] == 1 and H.CLONE["result"]["channels"] == 2, H.CLONE
+# 6) USB-Node antwortet beim Lesen nicht: nichts geändert, openHop bleibt, wie es war
+class Dead:
+    def command(self, *a, **k): return {"ok": False, "error": "Node antwortet nicht"}
+    def status(self): return {}
+calls = []
+H.lora_run = lambda on, runner=None: calls.append(on); H.lora_apply = lambda spec, runner=None: calls.append("apply")
+H.clone_run(lambda: mkst(), lambda **kw: calls.append(kw), Dead(), log, sleep=lambda s: None, wait_s=1)
+assert H.CLONE["state"] == "failed" and H.CLONE["step"] == "read" and calls == [] and not H.CLONE["resume"], (H.CLONE, calls)
+print("ok")
+PY
+(cd bin && timeout 120 python3 - "$F292" <<'PY') && ok "Wechsel USB ↔ HAT: Companion von openHop über TCP, USB-Companion hört auf und ruht (wird nicht mehr angesprochen), Anzeige „HAT“ ohne Adresse; Advert über den HAT wartet aufs Senden (länger als 4 s); zurück auf USB: ruhender Node wieder Companion; openHop nicht erreichbar: neuer Versuch nach 15 s" || bad "Bot über den HAT: Wechsel"
+import sys, tempfile, threading, time
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import mesh as M
+from fakecomp import FakeCompanion
+M.DB = Path(tempfile.mkdtemp()) / "t.db"
+usb = FakeCompanion(name="USB-Bot", max_ch=4)
+hat = FakeCompanion(name="HAT-Bot", max_ch=4, adv_delay=6)
+class UsbLink(M.TcpLink):
+    def __init__(s, a):
+        super().__init__(a); s.path = "/dev/fake-usb"
+real = M.open_link
+M.open_link = lambda p: UsbLink(usb.addr) if p == "/dev/fake-usb" else real(p)
+M.candidates = lambda: [("/dev/fake-usb", "/dev/fake-usb", "303a")]
+flag = {"hat": None, "stop": False}
+M._HAT[0] = lambda: flag["hat"]
+logs = []
+threading.Thread(target=M.run, args=(lambda: "auto", lambda *a, **k: logs.append((a[2], k))), kwargs={"stop": lambda: flag["stop"], "rescan": 1}, daemon=True).start()
+def wait(cond, t=20):
+    end = time.time() + t
+    while time.time() < end:
+        if cond():
+            return True
+        time.sleep(0.2)
+    return False
+assert wait(lambda: M.STATUS["state"] == "connected" and M.STATUS["port"] == "/dev/fake-usb"), M.STATUS
+s = M.status(); assert s["via"] == "usb" and not s["hat"] and not s["parked"], s
+flag["hat"] = hat.addr
+assert wait(lambda: M.STATUS["state"] == "connected" and M.is_tcp(M.STATUS["port"]) and M._PARKED), (M.STATUS, logs[-5:])
+s = M.status()
+assert s["via"] == "hat" and s["port"] == "HAT" and s["hat"] and s["parked"] == ["fake-usb"] and s["self"]["name"] == "HAT-Bot", s
+assert "127.0.0.1" not in repr({k: v for k, v in s.items() if k != "self"})
+n = len(usb.got); time.sleep(3); assert len(usb.got) == n, "USB-Companion ruht nicht"
+t0 = time.time(); r = M.command("advert", flood=True); dt = time.time() - t0
+assert r["ok"] and 5.5 < dt < 12, (r, dt)
+ev = [e for e, k in logs]
+assert ev.count("mesh_usb_parked") == 1 and ev.index("mesh_stopped") < ev.index("mesh_usb_parked"), ev
+flag["hat"] = None
+assert wait(lambda: M.STATUS["state"] == "connected" and M.STATUS["port"] == "/dev/fake-usb"), (M.STATUS, logs[-6:])
+assert not M._PARKED and M.status()["via"] == "usb"
+hat.close(); flag["hat"] = "tcp:127.0.0.1:1"
+assert wait(lambda: "tcp:127.0.0.1:1" in M._FAILED, 15), (M._FAILED, logs[-4:])
+t1 = M._FAILED["tcp:127.0.0.1:1"][0]
+assert wait(lambda: M._FAILED.get("tcp:127.0.0.1:1", (t1,))[0] > t1, 25), "kein neuer Versuch nach 15 s"
+flag["stop"] = True
+assert M.port_name("tcp:127.0.0.1:5000") == "HAT" and M.is_tcp(M.HAT_ADDR) and not M.is_tcp("/dev/ttyACM0")
+print("ok")
+PY
+(cd bin && timeout 120 python3 - "$SRC/share/root/hesperosdx-hat" <<'PY') && ok "Helfer: übernommene Identität (128 Hexzeichen) nur über stdin, landet im Companion, wird nie ausgegeben; „neu“ würfelt eine; falscher Schlüssel abgelehnt ohne ihn zu zeigen; Datei bleibt 0600" || bad "Bot über den HAT: Helfer"
+import json, os, subprocess, sys, tempfile
+import yaml
+H = sys.argv[1]
+L = tempfile.mkdtemp(); os.makedirs(f"{L}/etc")
+env = dict(os.environ, HSP_LORA_STATE=f"{L}/st.json", HSP_LORA_LOG=f"{L}/log", HSP_LORA_OPT=f"{L}/opt", HSP_LORA_ETC=f"{L}/etc",
+           HSP_LORA_VAR=f"{L}/var", HSP_LORA_JWT=f"{L}/jwt", HSP_HAT_DRY="1")
+run = lambda spec: subprocess.run(["bash", H, "lora-config"], input=json.dumps(spec), capture_output=True, text=True, env=env, timeout=60)
+load = lambda: yaml.safe_load(open(f"{L}/etc/config.yaml"))
+r = run({"companion_name": "N0CALL Bot"}); assert r.returncode == 0 and json.loads(r.stdout)["companion"] == "unverändert", r.stderr
+k0 = load()["identities"]["companions"][0]["identity_key"]
+key = bytes(range(64)).hex().upper()
+r = run({"companion_key": key, "companion_name": "N0CALL Bot"})
+assert r.returncode == 0 and json.loads(r.stdout)["companion"] == "übernommen" and key.lower() not in (r.stdout + r.stderr).lower(), r.stdout
+c = load()["identities"]["companions"][0]
+assert c["identity_key"] == key.lower() and c["settings"]["node_name"] == "N0CALL Bot" and c["settings"]["bind_address"] == "127.0.0.1"
+assert oct(os.stat(f"{L}/etc/config.yaml").st_mode & 0o777) == "0o600"
+r = run({}); assert load()["identities"]["companions"][0]["identity_key"] == key.lower()          # bleibt bei weiteren Änderungen
+r = run({"companion_key_new": True}); kn = load()["identities"]["companions"][0]["identity_key"]
+assert json.loads(r.stdout)["companion"] == "neu" and len(kn) == 64 and kn not in (key.lower(), k0) and kn not in r.stdout
+for bad in ("12" * 63, "zz" * 64, 123, "12" * 96):
+    r = run({"companion_key": bad})
+    assert r.returncode != 0 and "Companion-Schlüssel" in r.stderr and (not isinstance(bad, str) or bad not in r.stderr), (bad, r.stderr)
+assert load()["identities"]["companions"][0]["identity_key"] == kn
+print("ok")
+PY
+(cd bin && timeout 120 python3 - <<'PY') && ok "Pi-Seite: mit Bot über den HAT bleiben Funk und Companion-Name in openHop (Funkprofil der Mesh-Karte geht an openHop statt an den Node); Routen: Schalter nur mit installiertem openHop und protokolliert, Übernehmen nur mit Companion am USB und nur einmal, Zustand ohne Schlüssel" || bad "Bot über den HAT: Pi-Seite und Routen"
+import json, threading, time, urllib.request, urllib.error
+import hat as HAT, webapp as W, mesh as M
+st = {"my_call": "n0call", "hat": {"model": "waveshare_sx1262_gnss", "chip": {"cs": "gpio21", "tcxo": None}, "lora": {"tx": True, "bot": True}}}
+sp = HAT.lora_spec(st, {"name": "USB", "freq_mhz": 869.525, "bw_khz": 250, "sf": 11, "cr": 5, "tx_power": 20})
+assert (sp["freq_hz"], sp["bw_hz"], sp["sf"], sp["cr"], sp["tx_dbm"], sp["companion_name"]) == (None,) * 6 and sp["name"] == "N0CALL Repeater", sp
+sp = HAT.lora_spec(st, None, radio={"freq_hz": 869618000, "bw_hz": 62500, "sf": 8, "cr": 8})
+assert (sp["freq_hz"], sp["bw_hz"], sp["sf"], sp["cr"], sp["tx_dbm"]) == (869618000, 62500, 8, 8, None), sp
+st["hat"]["lora"]["bot"] = False
+assert HAT.lora_spec(st, {"name": "USB", "freq_mhz": 869.525, "bw_khz": 250, "sf": 11, "cr": 5})["freq_hz"] == 869525000
+logs, applied, cmds, started = [], [], [], []
+orig = W.APPLOG.log
+W.APPLOG.log = lambda lv, comp, ev, **kw: (logs.append((ev, kw)), orig(lv, comp, ev, **kw))[1]
+lo = {"installed": False}
+HAT.lora_status = lambda force=False, runner=None: dict(lo)
+HAT.lora_apply = lambda spec, runner=None: applied.append(spec)
+HAT.helper_ok = lambda: True
+M.command = lambda name, timeout=None, **kw: (cmds.append(name), {"ok": True})[1]
+HAT.clone_run = lambda *a, **k: started.append(a)
+s0 = W.read_json(W.SETTINGS, {}); s0["hat"] = {"model": "waveshare_sx1262_gnss", "lora": {"tx": True}}; W.write_json(W.SETTINGS, s0)
+srv = W._Server(("127.0.0.1", 0), W.Handler); threading.Thread(target=srv.serve_forever, daemon=True).start()
+op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+def post(path, body):
+    r = urllib.request.Request(f"http://127.0.0.1:{srv.server_address[1]}{path}", data=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
+    try:
+        return json.load(op.open(r, timeout=30))
+    except urllib.error.HTTPError as e:
+        return json.load(e)
+assert "nicht installiert" in post("/api/hat", {"action": "lora_bot", "on": True})["error"]
+lo.update(installed=True, active=True)
+r = post("/api/hat", {"action": "lora_bot", "on": True})
+assert r["ok"] and W.read_json(W.SETTINGS, {})["hat"]["lora"]["bot"] is True and r["hat"]["bot"]["bot"] is True, r
+assert logs[-1] == ("lora_bot", {"hat": True, "ip": "127.0.0.1"}) and W.mesh_hat() == M.HAT_ADDR, logs[-1]
+# Funkprofil: mit Bot über den HAT geht es an openHop, nicht an den Node (Passwort fürs Dashboard nötig)
+W.AUTH.enabled = lambda: True; W.AUTH.allowed = lambda ip, cookie: True
+r = post("/api/mesh/cmd", {"cmd": "radio_profile", "profile": "eu_narrow"})
+assert r["ok"] and not cmds and applied[-1]["freq_hz"] == 869618000 and applied[-1]["sf"] == 8 and applied[-1]["companion_name"] is None, (r, applied[-1:])
+# Übernehmen: nur mit Companion am USB, nur einmal
+M.STATUS.update(state="connected", port=M.HAT_ADDR)
+assert "am USB verbunden" in post("/api/hat", {"action": "lora_clone"})["error"] and not started
+M.STATUS.update(state="connected", port="/dev/serial/by-id/usb-x")
+assert W.mesh_info_for_hat() == {"connected": True, "via": "usb", "parked": []}
+r = post("/api/hat", {"action": "lora_clone"}); time.sleep(0.2)
+assert r["ok"] and len(started) == 1 and logs[-1][0] == "hat_clone_started" and logs[-1][1]["resume"] is False, (r, logs[-1:])
+W.hat_save_lora(cloned=123)
+assert "Schon übernommen" in post("/api/hat", {"action": "lora_clone"})["error"] and len(started) == 1
+HAT._clone_data["d"] = {"channels": []}                     # abgebrochen: fortsetzen geht auch ohne USB-Node
+M.STATUS.update(state="searching", port="")
+r = post("/api/hat", {"action": "lora_clone"}); time.sleep(0.2)
+assert r["ok"] and len(started) == 2 and logs[-1][1]["resume"] is True
+HAT._clone_data.clear()
+HAT.CLONE.update(state="running")
+assert "läuft" in post("/api/hat", {"action": "lora_bot", "on": False})["error"]
+HAT.CLONE.clear(); HAT.CLONE["state"] = "idle"
+r = post("/api/hat", {"action": "lora_bot", "on": False}); assert r["ok"] and W.mesh_hat() is None and logs[-1][1]["hat"] is False
+srv.shutdown()
+print("ok")
+PY
+(cd bin && python3 -c "import json, webapp as W; json.dump({'settings': W.load_settings(), 'bandplan': {'bands': W.bandplan(), 'modes': W.MODE_LABELS}}, open('/tmp/hsp_set292.json', 'w'))")
+if command -v node >/dev/null && node -e "require('jsdom')" 2>/dev/null; then
+    timeout 120 node - "$SRC" /tmp/hsp_set292.json <<'JS' | grep -q '^ok$' && ok "jsdom: Zeile „Bot“ (USB-Node / HAT verbunden / Übernehmen läuft mit Schritt / übernommen mit Zahlen / fehlgeschlagen mit Fortsetzen), ruhender USB-Node; Schalter mit Rückfrage; Knopf „Vom USB-Node übernehmen“ nur mit Companion am USB und noch nicht übernommen – deutsch und englisch" || bad "Bot über den HAT: Anzeige"
+const { JSDOM } = require('jsdom'); process.on('unhandledRejection', () => {});
+const fs = require('fs');
+const src = process.argv[2], all = JSON.parse(fs.readFileSync(process.argv[3], 'utf8'));
+const html = fs.readFileSync(src + '/web/index.html', 'utf8').replace(/<script[^>]*src=[^>]*><\/script>/g, '');
+const run = async lang => {
+  const dom = new JSDOM(html, { runScripts: 'outside-only', url: 'http://localhost/', pretendToBeVisual: true });
+  const w = dom.window, d = w.document, posts = [], asks = [];
+  const resp = o => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(o), text: () => Promise.resolve(JSON.stringify(o)), headers: { get: () => 'application/json' } });
+  const hat = { cfg: { model: 'waveshare_sx1262_gnss', pos_src: 'gps', has_own: false, advert_pos: false },
+    models: [{ id: 'waveshare_sx1262_gnss', de: 'Waveshare SX1262 LoRaWAN/GNSS HAT (868 MHz, GPS)', en: 'x', gps: true }], eeprom: null,
+    boot: { configured: true, spi: true, uart: true, console_on_serial: false }, helper: true, run: {}, log: '', reboot_pending: false,
+    probe: null, chip: { cs: 'gpio21', tcxo: null, gpio_chip: 0 }, gps: null, clock: null, pos: { src: 'none' },
+    lora: { installed: true, active: true, install: { state: 'done' }, uptime_s: 600, stats: { rx_count: 4, uptime_seconds: 600 },
+      config: { mode: 'forward', name: 'N0CALL Repeater', freq_hz: 869618000, bw_hz: 62500, sf: 8, cr: 8, tx_dbm: 22 } },
+    lora_advert: {}, bot: { name: '', tx: true, bot: false, cloned: null, clone: { state: 'idle' }, mesh: { connected: true, via: 'usb', parked: [] } } };
+  w.fetch = (u, o) => { const url = String(u);
+    if (o && o.method === 'POST') { posts.push(JSON.parse(o.body || '{}')); return resp({ ok: true, hat }); }
+    if (url.startsWith('/api/hat')) return resp(hat);
+    if (url.startsWith('/api/settings')) return resp(all.settings);
+    if (url.startsWith('/api/bandplan')) return resp(all.bandplan);
+    if (url.startsWith('/api/status')) return resp({ state: 'idle', hardware: {} });
+    return resp({}); };
+  let answer = true;
+  w.confirm = m => { asks.push(m); return answer; }; w.scrollTo = () => {}; w.Element.prototype.scrollIntoView = () => {};
+  w.matchMedia = q => ({ matches: false, addEventListener() {}, addListener() {} });
+  w.localStorage.setItem('lang', lang);
+  w.eval(fs.readFileSync(src + '/web/i18n.js', 'utf8'));
+  w.eval(fs.readFileSync(src + '/web/app.js', 'utf8'));
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const $ = id => d.getElementById(id);
+  const bot = () => { const x = [...$('hatLoraChecks').children].at(-1); return x.className.replace('hc-', '') + ':' + x.textContent; };
+  const refresh = async () => { $('hatProbe').hidden = false; $('hatProbe').click(); await sleep(150); };
+  await sleep(600); await refresh();
+  const de = lang === 'de';
+  if (bot() !== (de ? 'pending:…Botläuft über den USB-Node' : 'pending:…Botruns on the USB node')) throw new Error(lang + ' usb ' + bot());
+  if ($('hatBotBox').hidden || $('hatLoraBot').checked || $('hatLoraClone').hidden) throw new Error('Box/Schalter/Knopf');
+  if ($('hatLoraClone').textContent !== (de ? 'Vom USB-Node übernehmen' : 'Take over from the USB node')) throw new Error('Knopftext ' + $('hatLoraClone').textContent);
+  const p0 = posts.length; answer = false; $('hatLoraClone').click(); await sleep(100);
+  if (posts.length !== p0 || !asks.at(-1).includes(de ? 'neuen Zufallsschlüssel' : 'new random key')) throw new Error('Rückfrage Übernehmen');
+  answer = true; $('hatLoraClone').click(); await sleep(150);
+  if (JSON.stringify(posts.at(-1)) !== '{"action":"lora_clone"}') throw new Error('post clone');
+  hat.bot.clone = { state: 'running', step: 'write' }; await refresh();
+  if (bot() !== (de ? 'pending:…BotÜbernehmen: Kanäle und Kontakte schreiben' : 'pending:…Bottaking over: writing channels and contacts')) throw new Error('läuft ' + bot());
+  if (!$('hatLoraClone').hidden || !$('hatLoraBot').disabled) throw new Error('während des Laufs');
+  hat.bot = { bot: true, cloned: 1, clone: { state: 'done', result: { identity: 'übernommen', usb: 'neue Identität', channels: 4, private: 1, contacts: 120, failed: 0 } },
+    mesh: { connected: true, via: 'hat', parked: ['ttyACM0'] } };
+  await refresh();
+  const want = de ? 'ok:✓Botläuft über den HAT · verbunden · übernommen: Identität übernommen, 4 Kanäle (1 privat), 120 Kontakte · ttyACM0 am USB ruht – kannst du abziehen'
+    : 'ok:✓Botruns on the HAT · connected · taken over: identity kept, 4 channels (1 private), 120 contacts · ttyACM0 on USB is resting – you can unplug it';
+  if (bot() !== want) throw new Error('fertig ' + bot());
+  if (!$('hatLoraBot').checked || !$('hatLoraClone').hidden) throw new Error('nach dem Übernehmen');
+  hat.bot.clone = { state: 'failed', step: 'write', error: 'Companion auf dem HAT antwortet nicht', resume: true }; await refresh();
+  if (!bot().startsWith(de ? 'bad:✕BotÜbernehmen fehlgeschlagen: Companion auf dem HAT antwortet nicht – „Übernehmen fortsetzen“' : 'bad:✕Bottaking over failed: ')) throw new Error('Fehler ' + bot());
+  if ($('hatLoraClone').hidden || $('hatLoraClone').textContent !== (de ? 'Übernehmen fortsetzen' : 'Continue taking over')) throw new Error('fortsetzen');
+  const n = asks.length; $('hatLoraClone').click(); await sleep(150);
+  if (asks.length !== n || JSON.stringify(posts.at(-1)) !== '{"action":"lora_clone"}') throw new Error('fortsetzen ohne Rückfrage');
+  hat.bot.clone = { state: 'idle' }; hat.bot.mesh = { connected: false, via: '', parked: [] }; hat.lora.active = false; await refresh();
+  if (bot() !== (de ? 'pending:…Botläuft über den HAT · openHop ist gestoppt' : 'pending:…Botruns on the HAT · openHop is stopped')) throw new Error('gestoppt ' + bot());
+  $('hatLoraBot').checked = false; $('hatLoraBot').dispatchEvent(new w.Event('change')); await sleep(150);
+  if (JSON.stringify(posts.at(-1)) !== '{"action":"lora_bot","on":false}' || !asks.at(-1).includes(de ? 'neue Identität' : 'new identity')) throw new Error('Schalter');
+};
+(async () => { await run('de'); await run('en'); console.log('ok'); process.exit(0); })().catch(e => { console.log('FEHLER ' + e.message); process.exit(1); });
+JS
+    timeout 60 node - "$SRC" <<'JS' | grep -q '^ok$' && ok "Protokolltexte und Mesh-Karte 1.8.240: englisch, „über den HAT“ und ruhender USB-Node in der Zustandszeile, Warten auf den HAT statt „kein Node am USB“" || bad "englische Texte 1.8.240"
+const fs = require('fs'), { JSDOM } = require('jsdom');
+const d = new JSDOM('<body></body>', { runScripts: 'outside-only', url: 'http://x/' });
+d.window.localStorage.setItem('lang', 'en'); d.window.fetch = () => Promise.reject(new Error('aus'));
+d.window.eval(fs.readFileSync(process.argv[2] + '/web/i18n.js', 'utf8'));
+const t = d.window.I18N.t, bad = [], app = fs.readFileSync(process.argv[2] + '/web/app.js', 'utf8');
+for (const [k, v] of [['Bot über den HAT', 'Bot on the HAT'], ['Vom USB-Node übernehmen', 'Take over from the USB node'], ['Bot vom USB-Node auf den HAT übernommen', 'Bot taken over from the USB node to the HAT'],
+  ['Mesh: USB-Companion ruht (Bot über den HAT)', 'Mesh: USB companion rests (bot on the HAT)'], ['Schon übernommen – der Bot hat seine Identität auf dem HAT', 'Already taken over – the bot has its identity on the HAT']])
+  if (t(k) !== v) bad.push(k + ' → ' + t(k));
+for (const s of ["'hat_clone': 'Bot vom USB-Node auf den HAT übernommen'", "'mesh_usb_parked':", "st.via === 'hat' ? (EN ? 'on the HAT' : 'über den HAT')",
+  "searching: st.hat ? (EN ? 'Waiting for the companion on the HAT", "am USB ruht (der Bot läuft über den HAT)"]) if (!app.includes(s)) bad.push('fehlt ' + s);
+if (bad.length) { console.log(bad.join('\n')); process.exit(1); }
+console.log('ok');
+JS
+fi
+rm -rf "$F292" /tmp/hsp_set292.json
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

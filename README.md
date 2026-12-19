@@ -488,7 +488,7 @@ by that service; data in `/var/lib/hesperosdx-lora`. Hesperos passes values only
 from the USB node – otherwise EU narrow 869.618 MHz, 62.5 kHz, SF8, CR8 – at most 22 dBm), transmit yes/no and the
 position for the advert (only with *Send position in the advert*). Admin and guest password, JWT secret and the
 identities are created randomly by the root helper the first time and are never shown. Web interface and API listen
-on 127.0.0.1 only, so does the companion port 5000 (for Hesperos later); no RRD files, no sensors, no MQTT, no
+on 127.0.0.1 only, so does the companion port 5000 (used by *Bot on the HAT* since 1.8.240); no RRD files, no sensors, no MQTT, no
 plugins; GPS and clock stay with gpsd/chrony. openHop starts **receive-only** (`no_tx`); it transmits only after
 *Allow transmitting* is ticked (question about the antenna – without an antenna the transmitter can be damaged); the
 airtime is limited per sub-band (869.40–869.65 MHz 10 %, otherwise 1 %). The card shows service, RAM, write rate,
@@ -502,6 +502,23 @@ start* of openHop (it counts in memory only – every restart begins at 0; neigh
 errors. openHop sends its first own advert only a full interval (10 h) after its start, and every restart begins anew;
 so Hesperos sends one itself within 30 min after a start with transmitting allowed (at most once per hour, log
 `lora_advert`), and *Send advert* does it by hand (at most every 5 min). The *Transmit* line shows the last advert. Log: `lora_install_started`, `lora_set`, `lora_started`, `lora_stopped`.
+
+**Bot on the HAT** (since 1.8.240): openHop brings a companion of its own (TCP on 127.0.0.1:5000, the same frames as
+on USB). With *Bot on the HAT* ticked, messages, heard nodes and the answer bot run through it instead of the companion
+node on USB; a companion node on USB then rests (Hesperos no longer talks to it, the card says it can be unplugged),
+repeaters and room servers on USB stay as they are. The mesh card shows *on the HAT*; sending waits until openHop has
+actually transmitted (its random delay, up to 5 s for floods), so Hesperos waits up to 15 s for the answer. Radio
+profiles from the mesh card go to openHop (it restarts). The bot can only transmit with *Allow transmitting*.
+*Take over from the USB node* (once, with a question) copies what the USB node knows into the companion on the HAT:
+its identity (private key – only if the node firmware hands it out; the usual builds do), all channels on the same
+slots including private ones with their keys, all contacts exactly as they are (with their path), name, position,
+behaviour settings, region and the path ID size. The key goes to the root helper on stdin only and into the openHop
+configuration (readable by the service only); nothing secret goes into the log, the dashboard or a backup – the log
+gets counts only (`hat_clone`). Afterwards the USB node gets a new random key, so two devices never share one
+identity; if its firmware refuses that, the HAT gets a new identity instead. If the firmware does not hand out the key,
+the bot on the HAT keeps its own identity and the rest is still copied. If writing breaks off, *Continue taking over*
+carries on without reading the USB node again. Log: `lora_bot`, `hat_clone_started`, `hat_clone`, `hat_clone_failed`,
+`mesh_usb_parked`, `mesh_identity_new`.
 
 **USB Wi-Fi stick** (since 1.8.101), e.g. one with a better antenna: *System → Devices & network → Wi-Fi* lists
 the internal Wi-Fi and the stick (model, driver, network, signal – no MAC address) and offers *Which adapter to

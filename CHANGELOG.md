@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.8.240 – 2026-12-19
+
+- **Bot on the HAT:** Hesperos talks to the companion of openHop over TCP (127.0.0.1:5000) when *Bot on the HAT* is
+  ticked – messages, heard nodes and the answer bot then run through the HAT. A companion node on USB rests; repeaters
+  and room servers on USB stay. Sending waits for openHop to transmit (up to 15 s); radio profiles from the mesh card
+  go to openHop.
+- **Take over from the USB node:** identity (if the firmware hands out the key), channels with their keys, contacts
+  with their paths, name, position, behaviour, region and path ID size go into the companion on the HAT; the USB node
+  then gets a new random key (if its firmware refuses, the HAT gets a new one). Keys only via stdin to the root helper,
+  counts only in the log; *Continue taking over* after a broken write.
+- Self-test 292.
+
 ## 1.8.239 – 2026-12-19
 
 - **HAT repeater visible at once:** openHop sends its first own advert only 10 h after its start (every restart begins

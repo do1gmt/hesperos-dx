@@ -368,6 +368,8 @@ def status(settings, do_probe=True):
     out["probe"] = _probe["d"]
     out["chip"] = chip(settings)
     out["lora_advert"] = advert_info() if lo and lo.get("installed") else None
+    if lo and lo.get("installed"):                       # Bot über den HAT (1.8.240) – ohne Schlüssel, ohne Namen
+        out["bot"] = dict(lora_cfg(settings), clone=clone_info(), mesh=MESH_INFO[0]())
     g = gps_info() if c["model"] and MODELS[c["model"]].get("gps") else None
     out["gps"] = None if g is None else {k: g.get(k) for k in ("source", "data", "fix", "used", "seen")}
     if g and g.get("fix") and g.get("lat") is not None:
@@ -417,7 +419,8 @@ def lora_cfg(settings):
     c = (settings or {}).get("hat")
     lc = (c or {}).get("lora") if isinstance(c, dict) else None
     lc = lc if isinstance(lc, dict) else {}
-    return {"name": str(lc.get("name") or ""), "tx": bool(lc.get("tx", False))}
+    return {"name": str(lc.get("name") or ""), "tx": bool(lc.get("tx", False)), "bot": bool(lc.get("bot", False)),
+            "cloned": lc.get("cloned")}
 
 
 def chip(settings):
@@ -455,12 +458,18 @@ def radio_from_node(me):
     return r
 
 
-def lora_spec(settings, me=None):
-    """Was an den Helfer geht (lora-config). Standort nur mit „Position im Advert senden“."""
+def lora_spec(settings, me=None, radio=None):
+    """Was an den Helfer geht (lora-config). Standort nur mit „Position im Advert senden“.
+    1.8.240: Läuft der Bot über den HAT, ist der Companion von openHop der Node – Funkwerte und Name bleiben dann, wie
+    sie in openHop stehen (None = unverändert), außer radio kommt mit (Funkprofil aus der Mesh-Karte)."""
     lc = lora_cfg(settings)
-    r = radio_from_node(me)
-    spec = {"name": lc["name"] or default_name(settings), "companion_name": str((me or {}).get("name") or "")[:32]
-            or default_name(settings, "Bot"), "tx": lc["tx"],
+    if lc["bot"]:
+        r = dict({"freq_hz": None, "bw_hz": None, "sf": None, "cr": None}, **(radio or {}), tx_dbm=None)
+        cname = None
+    else:
+        r = radio_from_node(me)
+        cname = str((me or {}).get("name") or "")[:32] or default_name(settings, "Bot")
+    spec = {"name": lc["name"] or default_name(settings), "companion_name": cname, "tx": lc["tx"],
             "freq_hz": r["freq_hz"], "bw_hz": r["bw_hz"], "sf": r["sf"], "cr": r["cr"], "tx_dbm": r["tx_dbm"],
             "lat": None, "lon": None}
     ch = chip(settings)
@@ -572,3 +581,91 @@ def advert_due(settings, lo, now):
         return False
     a = advert_info()
     return now - float(a.get("t") or 0) >= ADVERT_AUTO_GAP_S and now - float(a.get("t_try") or 0) >= ADVERT_RETRY_S
+
+
+# ---------- Bot über den HAT, vom USB-Node übernehmen (1.8.240, K3/K4) ----------
+# Der Companion von openHop (TCP 127.0.0.1:5000) übernimmt, was der USB-Node weiß: Identität (wenn dessen Firmware den
+# Schlüssel herausgibt), Kanäle samt Schlüsseln, Kontakte, Name, Position, Verhalten, Region. Danach bekommt der USB-Node
+# einen neuen Zufallsschlüssel, damit nicht zwei Geräte dieselbe Identität haben; geht das nicht, bekommt stattdessen
+# der HAT eine neue. Übernommenes liegt nur im Speicher, bis es im HAT steht; ins Protokoll kommen nur Zahlen.
+MESH_INFO = [lambda: None]                      # vom Webserver: Weg des Companions (usb/hat), ruhende USB-Nodes
+CLONE = {"state": "idle"}
+_clone_data = {}
+CLONE_WAIT_S = 120
+
+
+def clone_info():
+    return {k: v for k, v in CLONE.items()}
+
+
+def clone_run(get_settings, save_lora, mesh, log, runner=None, sleep=time.sleep, wait_s=None):
+    """Der ganze Ablauf (eigener Faden). save_lora(**werte) schreibt hat.lora in die Einstellungen; mesh ist das Modul
+    mesh (command, status). Bricht das Schreiben ab, bleibt das Gelesene im Speicher – noch einmal drücken macht dort
+    weiter (der USB-Node hat dann schon seinen neuen Schlüssel)."""
+    wait_s = CLONE_WAIT_S if wait_s is None else wait_s
+    resume = bool(_clone_data.get("d"))
+    CLONE.clear()
+    CLONE.update(state="running", step="read", t=time.time(), resume=resume)
+    was_on = False
+    try:
+        if not resume:
+            st = get_settings()
+            r = mesh.command("clone_read", timeout=120)
+            if not r.get("ok"):
+                raise RuntimeError(r.get("error") or "USB-Node antwortet nicht")
+            key = r.pop("key", None)
+            res = {"identity": "neu", "usb": "unverändert",
+                   "key_state": {"ok": "herausgegeben", "disabled": "von der Firmware gesperrt"}.get(r.get("key_state"), "keine Antwort")}
+            CLONE["step"] = "config"
+            was_on = bool(lora_status(force=True, runner=runner).get("active"))
+            if was_on:
+                lora_run(False, runner=runner)
+            spec = lora_spec(st, r.get("self"))
+            if key:
+                spec["companion_key"] = key                  # nur über stdin an den Helfer, nie zurück
+            lora_apply(spec, runner=runner)
+            spec = None
+            if key:
+                CLONE["step"] = "usb"
+                ri = mesh.command("identity_new", timeout=60)
+                if ri.get("ok"):
+                    res.update(identity="übernommen", usb="neue Identität")
+                else:                                        # zwei Geräte mit derselben Identität vermeiden
+                    lora_apply(dict(lora_spec(st, r.get("self")), companion_key_new=True), runner=runner)
+                    res["usb_error"] = str(ri.get("error") or "?")[:120]
+            key = None
+            _clone_data.update(d=r, res=res)
+        r, res = _clone_data["d"], _clone_data["res"]
+        CLONE["step"] = "switch"
+        save_lora(bot=True)
+        lora_run(True, runner=runner)
+        CLONE["step"] = "wait"
+        t0 = time.time()
+        while True:
+            m = mesh.status() or {}
+            if m.get("state") == "connected" and m.get("via") == "hat":
+                break
+            if time.time() - t0 > wait_s:
+                raise RuntimeError("Der Companion auf dem HAT meldet sich nicht – läuft openHop?")
+            sleep(2)
+        CLONE["step"] = "write"
+        w = mesh.command("clone_write", timeout=600, data=r, path_hash=get_settings().get("mesh_path_hash"))
+        if not w.get("ok"):
+            raise RuntimeError(w.get("error") or "Companion auf dem HAT antwortet nicht")
+        res.update(channels=w.get("channels", 0), private=w.get("private", 0), contacts=w.get("contacts", 0),
+                   failed=w.get("failed", 0))
+        _clone_data.clear()
+        save_lora(cloned=int(time.time()))
+        CLONE.update(state="done", step=None, result=dict(res), t_end=time.time(), resume=False)
+        log("INFO", "hat", "hat_clone", **res)
+    except Exception as e:
+        CLONE.update(state="failed", error=f"{e}"[:200], resume=bool(_clone_data.get("d")))
+        if was_on and CLONE.get("step") == "config":         # nichts geändert: openHop wieder wie vorher
+            try:
+                lora_run(True, runner=runner)
+            except (OSError, RuntimeError, subprocess.SubprocessError):
+                pass
+        elif CLONE.get("step") == "usb":                     # beide hätten dieselbe Identität: openHop bleibt aus
+            CLONE["error"] = (CLONE["error"] + " – openHop bleibt aus, damit nicht zwei Geräte dieselbe Identität haben")[:240]
+        log("WARN", "hat", "hat_clone_failed", step=CLONE.get("step"), error=CLONE["error"])
+

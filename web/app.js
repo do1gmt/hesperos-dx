@@ -2051,6 +2051,10 @@
   const EVENT_TEXT = {
     // 1.8.237
     'live_usb_reset': 'Live: Stick am USB zurückgesetzt',
+    // 1.8.240
+    'mesh_usb_parked': 'Mesh: USB-Companion ruht (Bot über den HAT)', 'mesh_identity_new': 'Mesh: Node hat einen neuen Schlüssel',
+    'lora_bot': 'Bot: Weg geändert (HAT oder USB-Node)', 'hat_clone_started': 'Bot: Übernehmen vom USB-Node gestartet',
+    'hat_clone': 'Bot vom USB-Node auf den HAT übernommen', 'hat_clone_failed': 'Bot: Übernehmen fehlgeschlagen',
     // 1.8.239
     'lora_advert': 'openHop: Advert', 'lora_tick_failed': 'openHop: Advert nach dem Start fehlgeschlagen',
     // 1.8.236
@@ -2098,7 +2102,7 @@
     channel_watch_failed: 'Kanalbeobachtung fehlgeschlagen', voice_watch_failed: 'Sprachbeobachtung fehlgeschlagen',
     live_start: 'Live-Empfang gestartet', login: 'Anmeldung', login_failed: 'Anmeldung fehlgeschlagen', login_blocked: 'Anmeldung gesperrt', password_set: 'Passwort gesetzt', auth_disabled: 'Zugangsschutz ausgeschaltet', run_summary: 'Scan-Zusammenfassung', phase_start: 'Auswertung', decode_done: 'Dekodierung fertig', live_stop: 'Live-Empfang beendet', notify_sent: 'Mail verschickt', notify_failed: 'Mail fehlgeschlagen',
   };
-  const KEY_TEXT = { dist: 'Entfernung', cs: 'Chip-Auswahl', gpio_chip: 'GPIO-Baustein', sync_ce0: 'Antwort über CE0', sync_gpio21: 'Antwort über GPIO21', lora: 'openHop', ok: 'geklappt', node: 'Gerät', resets: 'USB-Resets', attempt: 'Versuch', changes: 'Änderungen', chip: 'Chip', spi_error: 'SPI-Fehler', fix: 'GPS-Fix', sats: 'Satelliten', line_ms: 'Zeilentakt (ms)', cqs: 'CQ-Rufe', qsos: 'QSOs', fsk: 'FSK-ID', base_db: 'ruhiger Pegel (dB)', level_db: 'Pegel (dB)', sstv: 'SSTV erkannt', repeat: 'Wiederholung', repeats: 'Wiederholungen', cq_gap: 'CQ-Pause (s)', watchdog: 'Watchdog (min)', confirm_s: 'Bestätigen binnen (s)', auto: 'Automatik', tx_db: 'Sendepegel (dB)', rx_pct: 'Empfangspegel (%)', by: 'gefunden von', n_on: 'davon an', score: 'Sicherheit', event_title: 'Termin', images: 'Bilder', minutes: 'Minuten', park_min: 'Lauerzeit (min)', dwell_s: 'Hörzeit (s)', complete: 'vollständig', why: 'Grund', events: 'Termine', push: 'Push', call: 'Rufzeichen', rsv: 'RSV', image: 'Bild', secs: 'Dauer (s)', max_w: 'Leistung (W)', ptt_off: 'Sendetaste los', tx_mode: 'Betriebsart beim Senden', model: 'Funkgerät', running: 'lief', kb: 'Größe (KB)', ask: 'Rückfrage', mb: 'Größe (MB)', clip_pct: 'am Anschlag (%)', direct: 'Direktabtastung', cmd: 'Befehl', sender: 'Absender', via: 'Antwort über', skew_min: 'Abweichung (min)', names: 'Nodes', way: 'Weg', n: 'Anzahl', host: 'Name im Browser', path: 'Pfad', from_mhz: 'von (MHz)', to_mhz: 'auf (MHz)', sysload: 'Systemlast (1 min, Prozesse)', attempts: 'Versuche', retry_s: 'nächster Versuch in s', files: 'Dateien', took_s: 'Dauer s', calls: 'Stationen', farthest_km: 'weiteste (km)', width_hz: 'Breite (Hz)', raster_hz: 'Trägerabstand (Hz)', snr_db: 'Abstand zum Rauschen (dB)', mode: 'Betriebsart', kind: 'Art', port: 'Anschluss', rss_mb: 'im RAM (MB)', swap_mb: 'ausgelagert (MB)', from_mb: 'vorher zusammen (MB)', schedule: 'Zeitplan', name: 'Name', bands: 'Bänder', until: 'bis', run_id: 'Lauf', peaks: 'Treffer', rejected: 'verworfen', duration_s: 'Dauer s', band: 'Band', sat: 'Satellit', error: 'Fehler',
+  const KEY_TEXT = { dist: 'Entfernung', identity: 'Identität', usb: 'USB-Node', key_state: 'Schlüssel', private: 'davon privat', contacts: 'Kontakte', failed: 'nicht angenommen', usb_error: 'USB-Node meldet', resume: 'fortgesetzt', hat: 'über den HAT', step: 'Schritt', cs: 'Chip-Auswahl', gpio_chip: 'GPIO-Baustein', sync_ce0: 'Antwort über CE0', sync_gpio21: 'Antwort über GPIO21', lora: 'openHop', ok: 'geklappt', node: 'Gerät', resets: 'USB-Resets', attempt: 'Versuch', changes: 'Änderungen', chip: 'Chip', spi_error: 'SPI-Fehler', fix: 'GPS-Fix', sats: 'Satelliten', line_ms: 'Zeilentakt (ms)', cqs: 'CQ-Rufe', qsos: 'QSOs', fsk: 'FSK-ID', base_db: 'ruhiger Pegel (dB)', level_db: 'Pegel (dB)', sstv: 'SSTV erkannt', repeat: 'Wiederholung', repeats: 'Wiederholungen', cq_gap: 'CQ-Pause (s)', watchdog: 'Watchdog (min)', confirm_s: 'Bestätigen binnen (s)', auto: 'Automatik', tx_db: 'Sendepegel (dB)', rx_pct: 'Empfangspegel (%)', by: 'gefunden von', n_on: 'davon an', score: 'Sicherheit', event_title: 'Termin', images: 'Bilder', minutes: 'Minuten', park_min: 'Lauerzeit (min)', dwell_s: 'Hörzeit (s)', complete: 'vollständig', why: 'Grund', events: 'Termine', push: 'Push', call: 'Rufzeichen', rsv: 'RSV', image: 'Bild', secs: 'Dauer (s)', max_w: 'Leistung (W)', ptt_off: 'Sendetaste los', tx_mode: 'Betriebsart beim Senden', model: 'Funkgerät', running: 'lief', kb: 'Größe (KB)', ask: 'Rückfrage', mb: 'Größe (MB)', clip_pct: 'am Anschlag (%)', direct: 'Direktabtastung', cmd: 'Befehl', sender: 'Absender', via: 'Antwort über', skew_min: 'Abweichung (min)', names: 'Nodes', way: 'Weg', n: 'Anzahl', host: 'Name im Browser', path: 'Pfad', from_mhz: 'von (MHz)', to_mhz: 'auf (MHz)', sysload: 'Systemlast (1 min, Prozesse)', attempts: 'Versuche', retry_s: 'nächster Versuch in s', files: 'Dateien', took_s: 'Dauer s', calls: 'Stationen', farthest_km: 'weiteste (km)', width_hz: 'Breite (Hz)', raster_hz: 'Trägerabstand (Hz)', snr_db: 'Abstand zum Rauschen (dB)', mode: 'Betriebsart', kind: 'Art', port: 'Anschluss', rss_mb: 'im RAM (MB)', swap_mb: 'ausgelagert (MB)', from_mb: 'vorher zusammen (MB)', schedule: 'Zeitplan', name: 'Name', bands: 'Bänder', until: 'bis', run_id: 'Lauf', peaks: 'Treffer', rejected: 'verworfen', duration_s: 'Dauer s', band: 'Band', sat: 'Satellit', error: 'Fehler',
     reason: 'Grund', hits: 'Treffer', channels: 'Kanäle', max_el: 'max. Höhe°', freq_hz: 'Frequenz', rf_hz: 'Frequenz', device: 'Gerät',
     problem: 'Problem', interval_min: 'Intervall min', rule: 'Regel', detail: 'Was', coverage: 'abgehört (MHz)', windows: 'Fenstermitten (MHz)', segments: 'Segmente', channels_n: 'Kanäle', digital: 'Digital (MHz)', freq_mhz: 'Frequenzen (MHz)', seconds_band: 'Dauer s', seconds: 'Sekunden', stack: 'Stelle', target: 'für', old: 'vorher', new: 'jetzt', where: 'Stand', silent_min: 'still seit min', tune_hz: 'Mitte', until: 'bis', per_channel: 'je Kanal', plan: 'Plan' };
   function fmtVal(k, v) {
@@ -5722,9 +5726,12 @@
     const pk = `${st.packets_hour} ${EN ? (st.packets_hour === 1 ? 'packet' : 'packets') : (st.packets_hour === 1 ? 'Paket' : 'Pakete')} ${EN ? 'in the last hour' : 'in der letzten Stunde'}`
       + (rx ? ` (${EN ? 'last' : 'letztes'} ${fmtRel(rx.time)}: SNR ${dn(rx.snr)} dB, RSSI ${rx.rssi} dBm)` : '');
     const S = {
-      connected: (EN ? 'Connected: ' : 'Verbunden: ') + [me.name, me.key ? 'ID ' + String(me.key).slice(0, 12) : '', [dev.model, dev.version].filter(Boolean).join(' '), radio].filter(Boolean).join(' · ') + ' · ' + pk,
+      connected: (EN ? 'Connected: ' : 'Verbunden: ') + [me.name, me.key ? 'ID ' + String(me.key).slice(0, 12) : '', [dev.model, dev.version].filter(Boolean).join(' '), radio,
+        st.via === 'hat' ? (EN ? 'on the HAT' : 'über den HAT') : ''].filter(Boolean).join(' · ') + ' · ' + pk
+        + ((st.parked || []).length ? ' · ' + (EN ? `${st.parked.join(', ')} on USB is resting (the bot runs on the HAT)` : `${st.parked.join(', ')} am USB ruht (der Bot läuft über den HAT)`) : ''),
       connecting: EN ? 'Connecting …' : 'Verbinde …',
-      searching: servers.length ? (EN ? 'No companion node on USB – messages and heard nodes come only through a node with "Companion Radio (USB)" firmware.' : 'Kein Companion-Node am USB – Nachrichten und gehörte Nodes kommen nur über einen Node mit der Firmware „Companion Radio (USB)“.')
+      searching: st.hat ? (EN ? 'Waiting for the companion on the HAT (openHop) – is openHop running? (HAT card)' : 'Warte auf den Companion auf dem HAT (openHop) – läuft openHop? (Karte HAT)')
+        : servers.length ? (EN ? 'No companion node on USB – messages and heard nodes come only through a node with "Companion Radio (USB)" firmware.' : 'Kein Companion-Node am USB – Nachrichten und gehörte Nodes kommen nur über einen Node mit der Firmware „Companion Radio (USB)“.')
         : st.error ? (EN ? `Connection lost (${st.error}) – searching again …` : `Verbindung weg (${st.error}) – suche erneut …`)
         : (EN ? 'No MeshCore node found on USB – plug in a node with "Companion Radio (USB)" firmware.' : 'Kein MeshCore-Node am USB gefunden – Node mit der Firmware „Companion Radio (USB)“ anstecken.'),
       error: st.error === 'no_access' ? (EN ? `No access to ${st.port} – see notices (group dialout).` : `Kein Zugriff auf ${st.port} – siehe Hinweise (Gruppe dialout).`) : String(st.error || ''),
@@ -7581,7 +7588,7 @@
     else cs = [d.probe && d.probe.ok ? d.probe.chip : '', d.gps && d.gps.fix ? (EN ? 'GPS fix' : 'GPS-Fix') : d.gps ? (EN ? 'GPS without fix' : 'GPS ohne Fix') : ''].filter(Boolean).join(' · ');
     cardStatus('panel-hat', cs, attn);
     clearTimeout(hatPoll);
-    const lbusy = ['queued', 'running'].includes(((d.lora || {}).install || {}).state);
+    const lbusy = ['queued', 'running'].includes(((d.lora || {}).install || {}).state) || ((d.bot || {}).clone || {}).state === 'running';
     if (busy || lbusy) hatPoll = setTimeout(loadHat, 3000);
   }
   // openHop (1.8.236): installieren, Zustand, Name, Senden erlauben – Schlüssel und Passwörter sieht das Dashboard nie
@@ -7633,6 +7640,7 @@
       if (conf.freq_hz) ul.append(hatLine(conf.mode === 'forward' ? true : null, EN ? 'Transmit' : 'Senden',
         (conf.mode === 'forward' ? (EN ? `allowed · ${conf.tx_dbm} dBm` : `erlaubt · ${conf.tx_dbm} dBm`) + advText : (EN ? 'off – receive only' : 'aus – nur Empfang'))
         + ` · ${mhz(conf.freq_hz)} MHz · ${khz(conf.bw_hz)} kHz · SF${conf.sf} · CR${conf.cr}`));
+      if (d.bot) ul.append(botLine(d.bot, lo));
     }
     ul.hidden = !ul.children.length;
     $('hatLoraSet').hidden = !lo.installed || busy;
@@ -7640,6 +7648,34 @@
     if (document.activeElement !== $('hatLoraTx')) $('hatLoraTx').checked = conf.mode === 'forward';
     $('hatLoraTx').disabled = !d.chip && conf.mode !== 'forward';
     $('hatLoraAdvert').hidden = !(lo.active && conf.mode === 'forward');
+    // Bot über den HAT (1.8.240): Schalter und „Vom USB-Node übernehmen“ – nur, solange der Companion-Node am USB verbunden ist
+    const bot = d.bot || {}, cl = bot.clone || {}, bm = bot.mesh || {};
+    $('hatBotBox').hidden = !lo.installed || busy || !d.bot;
+    if (document.activeElement !== $('hatLoraBot')) $('hatLoraBot').checked = !!bot.bot;
+    $('hatLoraBot').disabled = cl.state === 'running';
+    $('hatLoraClone').hidden = cl.state === 'running' || !(cl.resume || (!bot.cloned && bm.connected && bm.via === 'usb'));
+    $('hatLoraClone').textContent = cl.resume ? (EN ? 'Continue taking over' : 'Übernehmen fortsetzen') : (EN ? 'Take over from the USB node' : 'Vom USB-Node übernehmen');
+  }
+  // Zeile „Bot“ in der HAT-Karte (1.8.240): über welchen Weg, Fortschritt und Ergebnis des Übernehmens – nur Zahlen, keine Namen
+  function botLine(bot, lo) {
+    const cl = bot.clone || {}, bm = bot.mesh || {};
+    const stepT = { read: EN ? 'reading the USB node' : 'USB-Node lesen', config: EN ? 'handing it to openHop' : 'an openHop geben',
+      usb: EN ? 'new key for the USB node' : 'neuer Schlüssel für den USB-Node', switch: EN ? 'switching the bot to the HAT' : 'Bot auf den HAT umstellen',
+      wait: EN ? 'waiting for the companion on the HAT' : 'auf den Companion auf dem HAT warten', write: EN ? 'writing channels and contacts' : 'Kanäle und Kontakte schreiben' }[cl.step] || '';
+    if (cl.state === 'running') return hatLine(null, 'Bot', (EN ? 'taking over: ' : 'Übernehmen: ') + stepT);
+    if (cl.state === 'failed') return hatLine(false, 'Bot', (EN ? 'taking over failed: ' : 'Übernehmen fehlgeschlagen: ') + (cl.error || '?')
+      + (cl.resume ? (EN ? ' – "Continue taking over" tries the rest again' : ' – „Übernehmen fortsetzen“ versucht den Rest noch einmal') : ''));
+    const here = bm.connected && bm.via === 'hat';
+    let t = !bot.bot ? (EN ? 'runs on the USB node' : 'läuft über den USB-Node')
+      : here ? (EN ? 'runs on the HAT · connected' : 'läuft über den HAT · verbunden')
+      : lo.active ? (EN ? 'runs on the HAT · connecting …' : 'läuft über den HAT · verbindet …') : (EN ? 'runs on the HAT · openHop is stopped' : 'läuft über den HAT · openHop ist gestoppt');
+    const r = cl.state === 'done' ? (cl.result || {}) : null;
+    if (r) t += ' · ' + (EN ? `taken over: identity ${r.identity === 'übernommen' ? 'kept' : 'new'}, ${r.channels} channels${r.private ? ` (${r.private} private)` : ''}, ${r.contacts} contacts`
+      : `übernommen: Identität ${r.identity}, ${r.channels} Kanäle${r.private ? ` (${r.private} privat)` : ''}, ${r.contacts} Kontakte`)
+      + (r.failed ? (EN ? `, ${r.failed} not accepted` : `, ${r.failed} nicht angenommen`) : '')
+      + (r.usb_error ? (EN ? ` · the USB node kept its key (${r.usb_error}), so the HAT got a new one` : ` · der USB-Node behielt seinen Schlüssel (${r.usb_error}), darum bekam der HAT einen neuen`) : '');
+    if (bot.bot && (bm.parked || []).length) t += ' · ' + (EN ? `${bm.parked.join(', ')} on USB is resting – you can unplug it` : `${bm.parked.join(', ')} am USB ruht – kannst du abziehen`);
+    return hatLine(bot.bot ? (here ? true : null) : null, 'Bot', t);
   }
   const loraPost = async (body, ok) => {
     try { const r = await post('/api/hat', body); if (r.hat) renderHat(r.hat); if (ok) note($('hatLoraNote'), ok); return r; }
@@ -7661,6 +7697,21 @@
       : 'Senden erlauben? Der HAT leitet dann Pakete weiter und schickt eigene Adverts auf 868 MHz. Ist die Antenne angeschlossen? Ohne Antenne kann der Sender Schaden nehmen.')) { e.target.checked = false; return; }
     const r = await loraPost({ action: 'lora_set', tx: on }, on ? (EN ? '✓ transmitting allowed' : '✓ Senden erlaubt') : (EN ? '✓ receive only' : '✓ nur noch Empfang'));
     if (!r) e.target.checked = !on;
+  });
+  $('hatLoraBot').addEventListener('change', async e => {
+    const on = e.target.checked;
+    if (!confirm(on ? (EN ? 'Let the bot run on the HAT? Messages and the reply bot then go through the companion of openHop; a companion node on USB rests. Without "Take over from the USB node" first, the bot on the HAT has its own identity, its own channels and no contacts.'
+      : 'Bot über den HAT laufen lassen? Nachrichten und Antwortbot gehen dann über den Companion von openHop; ein Companion-Node am USB ruht. Ohne vorheriges „Vom USB-Node übernehmen“ hat der Bot auf dem HAT eine eigene Identität, eigene Kanäle und keine Kontakte.')
+      : (EN ? 'Let the bot run on the USB node again? After taking over, the USB node has a new identity – your contacts do not know it.'
+        : 'Bot wieder über den USB-Node laufen lassen? Nach dem Übernehmen hat der USB-Node eine neue Identität – deine Kontakte kennen ihn nicht.'))) { e.target.checked = !on; return; }
+    const r = await loraPost({ action: 'lora_bot', on }, on ? (EN ? '✓ bot runs on the HAT' : '✓ Bot läuft über den HAT') : (EN ? '✓ bot runs on the USB node' : '✓ Bot läuft über den USB-Node'));
+    if (!r) e.target.checked = !on;
+  });
+  $('hatLoraClone').addEventListener('click', () => {
+    const resume = $('hatLoraClone').textContent !== (EN ? 'Take over from the USB node' : 'Vom USB-Node übernehmen');
+    if (!resume && !confirm(EN ? 'Take over from the USB node? Hesperos DX copies identity, channels (private ones too, with their keys) and contacts from the USB node into the companion on the HAT and lets the bot run on the HAT. The USB node then gets a new random key and rests – do not use it as the bot any more, reflash it later. openHop restarts on the way. This cannot be undone.'
+      : 'Vom USB-Node übernehmen? Hesperos DX holt Identität, Kanäle (auch private, samt Schlüssel) und Kontakte vom USB-Node in den Companion auf dem HAT und lässt den Bot über den HAT laufen. Der USB-Node bekommt danach einen neuen Zufallsschlüssel und ruht – nicht mehr als Bot verwenden, später neu flashen. openHop startet dabei neu. Das lässt sich nicht rückgängig machen.')) return;
+    loraPost({ action: 'lora_clone' }, EN ? 'Taking over started' : 'Übernehmen gestartet');
   });
   async function loadHat() {
     try { renderHat(await api('/api/hat')); } catch (e) { /* nächste Runde */ }

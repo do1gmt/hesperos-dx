@@ -1646,6 +1646,39 @@ def mesh_port():
     return _MESH_PORT["v"]
 
 
+_MESH_HAT = {"t": 0, "v": None}
+
+
+def mesh_hat():
+    """1.8.240 (K3): Adresse des Companions von openHop, wenn der Bot über den HAT laufen soll – sonst None (höchstens
+    alle 10 s aus der Datei gelesen; nach einer Änderung im Dashboard sofort)."""
+    if time.time() - _MESH_HAT["t"] > 10:
+        import hat as HAT
+        _MESH_HAT.update(t=time.time(), v=MESH.HAT_ADDR if HAT.lora_cfg(read_json(SETTINGS, {}))["bot"] else None)
+    return _MESH_HAT["v"]
+
+
+def hat_save_lora(**kw):
+    """hat.lora in den Einstellungen ändern (Bot über den HAT, übernommen am …) – für den Ablauf in hat.clone_run."""
+    def f(st):
+        c = dict(st["hat"]) if isinstance(st.get("hat"), dict) else {}
+        lc = dict(c["lora"]) if isinstance(c.get("lora"), dict) else {}
+        lc.update(kw)
+        c["lora"] = lc
+        st["hat"] = c
+    SIO.update(SETTINGS, f)
+    _MESH_HAT["t"] = 0
+
+
+def mesh_info_for_hat():
+    """Für die HAT-Karte (1.8.240): über welchen Weg der Companion verbunden ist, ob ein USB-Companion ruht – ohne
+    Namen, Schlüssel oder Pfade."""
+    s = MESH.STATUS
+    on = s.get("state") == "connected"
+    return {"connected": on, "via": ("hat" if MESH.is_tcp(s.get("port")) else "usb") if on else "",
+            "parked": sorted(MESH.port_name(p) for p in list(MESH._PARKED))}
+
+
 def mesh_notice(kind, port):
     try:
         import notices as NT
@@ -7230,7 +7263,18 @@ class Handler(BaseHTTPRequestHandler):
                 elif cmd == "radio_profile":                     # Funk: nur mit Dashboard-Passwort (kritisch)
                     if not AUTH.enabled():
                         return self.send_json({"ok": False, "error": "Funkprofil nur mit Passwort fürs Dashboard (Einstellungen → Zugang & Ansicht)"}, 403)
-                    res = MESH.command("radio_profile", profile=str(data.get("profile", "")))
+                    import hat as HAT
+                    stx, pid = read_json(SETTINGS, {}), str(data.get("profile", ""))
+                    if HAT.lora_cfg(stx)["bot"]:                 # Bot über den HAT: die Funkwerte stellt openHop (1.8.240)
+                        if pid not in MESH.RADIO_PROFILES:
+                            res = {"ok": False, "error": "unbekanntes Profil"}
+                        else:
+                            f_, b_, sf_, cr_ = MESH.RADIO_PROFILES[pid]
+                            HAT.lora_apply(HAT.lora_spec(stx, radio={"freq_hz": int(round(float(f_) * 1e6)), "bw_hz": int(round(float(b_) * 1000)),
+                                                                    "sf": int(sf_), "cr": int(cr_)}))
+                            res = {"ok": True, "hat": True}
+                    else:
+                        res = MESH.command("radio_profile", profile=pid)
                     data = {"profile": data.get("profile")}
                 elif cmd == "reboot":
                     res = MESH.command("reboot")
@@ -7860,6 +7904,33 @@ class Handler(BaseHTTPRequestHandler):
                     if not r["ok"]:
                         raise ValueError(f"Advert nicht gesendet: {r['error']}")
                     return self.send_json({"ok": True, "hat": HAT.status(st, do_probe=False)})
+                if act == "lora_bot":                            # 1.8.240 (K3): Bot über den HAT oder über den USB-Node
+                    on = bool(data.get("on"))
+                    if HAT.CLONE.get("state") == "running":
+                        raise ValueError("Das Übernehmen läuft gerade")
+                    if on and not HAT.lora_status(force=True).get("installed"):
+                        raise ValueError("openHop ist nicht installiert")
+                    if on != HAT.lora_cfg(st)["bot"]:
+                        hat_save_lora(bot=on)
+                        APPLOG.log("INFO", "webapp", "lora_bot", hat=on, ip=self.client_ip())
+                    return self.send_json({"ok": True, "hat": HAT.status(read_json(SETTINGS, {}), do_probe=False)})
+                if act == "lora_clone":                          # 1.8.240 (K4): vom USB-Node übernehmen
+                    if HAT.CLONE.get("state") == "running":
+                        raise ValueError("Das Übernehmen läuft schon")
+                    if not HAT.lora_status(force=True).get("installed"):
+                        raise ValueError("openHop ist nicht installiert")
+                    resume = bool(HAT._clone_data.get("d"))
+                    if not resume:
+                        if HAT.lora_cfg(st)["cloned"]:
+                            raise ValueError("Schon übernommen – der Bot hat seine Identität auf dem HAT")
+                        m = mesh_info_for_hat()
+                        if not (m["connected"] and m["via"] == "usb"):
+                            raise ValueError("Dafür muss der Companion-Node am USB verbunden sein")
+                    threading.Thread(target=HAT.clone_run, args=(lambda: read_json(SETTINGS, {}), hat_save_lora, MESH, APPLOG.log),
+                                     daemon=True, name="hat-clone").start()
+                    APPLOG.log("WARN", "webapp", "hat_clone_started", resume=resume, ip=self.client_ip())
+                    time.sleep(0.3)
+                    return self.send_json({"ok": True, "hat": HAT.status(read_json(SETTINGS, {}), do_probe=False)})
                 if act in ("lora_start", "lora_stop"):
                     on = act == "lora_start"
                     if on:                                       # mit den aktuellen Werten starten
@@ -7872,7 +7943,7 @@ class Handler(BaseHTTPRequestHandler):
                     APPLOG.log("WARN", "webapp", "reboot_requested", ip=self.client_ip(), via="HAT")
                     threading.Thread(target=SV.reboot, args=(APPLOG.log,), kwargs={"via": "HAT einrichten"}, daemon=True).start()
                     return self.send_json({"ok": True, "reboot": True})
-                raise ValueError("Aktion: settings, setup, probe, reboot, lora_install, lora_set, lora_start, lora_stop oder lora_advert")
+                raise ValueError("Aktion: settings, setup, probe, reboot, lora_install, lora_set, lora_start, lora_stop, lora_advert, lora_bot oder lora_clone")
             if path == "/api/sysupdate":
                 import sysupdate as SU
                 act = str(data.get("action") or "")
@@ -8449,7 +8520,9 @@ def main():
     try:                                                     # MeshCore-Node am USB (nur empfangen)
         MESH.SHOW_PRIVATE[0] = AUTH.enabled                    # private Kanäle nur mit Dashboard-Passwort (1.8.124)
         MESH.ON_EVENT[0] = mesh_alert                         # Beobachtungsliste: Node, Stichwort, Direktnachricht
-        MESH.start(mesh_port, APPLOG.log, mesh_notice)
+        import hat as _HATM
+        _HATM.MESH_INFO[0] = mesh_info_for_hat                 # Bot über den HAT (1.8.240)
+        MESH.start(mesh_port, APPLOG.log, mesh_notice, get_hat=mesh_hat)
         bot_reboot_notice()                                   # nach !reboot: „wieder da“ an den Absender (1.8.226)
         trx_start_safe()                                      # Funkgerät: Sendetaste los, falls sie hing (1.8.226)
     except Exception as e:

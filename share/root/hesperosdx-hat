@@ -175,6 +175,16 @@ comps = ids.get("companions") or []
 if not comps:
     comps = [{"name": "hesperos", "identity_key": secrets.token_bytes(32).hex(), "settings": {}}]
 c0 = comps[0]
+# 1.8.240 (K4): Identität vom USB-Node übernommen (64-Byte-Schlüssel der Firmware, 128 Hexzeichen) oder neu – kommt nur
+# über stdin, wird nie ausgegeben
+ck, cstate = spec.get("companion_key"), "unverändert"
+if ck is not None:
+    if not isinstance(ck, str) or not re.fullmatch(r"(?:[0-9a-fA-F]{64}){1,2}", ck):
+        fail("Companion-Schlüssel: 64 oder 128 Hexzeichen")
+    c0["identity_key"], cstate = ck.lower(), "übernommen"
+elif spec.get("companion_key_new") is True:
+    c0["identity_key"], cstate = secrets.token_bytes(32).hex(), "neu"
+ck = spec["companion_key"] = None
 st0 = c0.setdefault("settings", {})
 st0.update(node_name=name(spec.get("companion_name"), st0.get("node_name") or "Hesperos-Bot"),
            tcp_port=comp_port, bind_address="127.0.0.1", tcp_timeout=0)
@@ -213,7 +223,7 @@ if not dry:
     u = pwd.getpwnam("hesperosdx-lora")
     os.chown(tmp, u.pw_uid, u.pw_gid)
 os.replace(tmp, path)
-print(json.dumps({"ok": True, "mode": R["mode"], "cs": cs, "tcxo": tcxo, "gpio_chip": gchip}))
+print(json.dumps({"ok": True, "mode": R["mode"], "cs": cs, "tcxo": tcxo, "gpio_chip": gchip, "companion": cstate}))
 PYCFG_END
 read -r -d '' LADVERT_PY <<'PYADVERT_END'
 import json, os, sys, urllib.error, urllib.request
