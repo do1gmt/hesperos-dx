@@ -25,6 +25,10 @@ from scipy.signal import butter, ellip, sosfilt, sosfilt_zi
 BASE = Path(__file__).resolve().parent.parent
 LIVE_LOCK = BASE / "data" / "live.lock"
 _OVERLOAD = {"said": 0.0, "active": False, "last": 0.0}   # Hinweis „massiv übersteuert“ über alle Sitzungen (1.8.224)
+# Wache gegen hängenden Empfang (1.8.235): liefert der Empfänger so lange nichts, wird sein Programm (rtl_sdr bzw.
+# arecord) neu gestartet; ab dem dritten Versuch hintereinander mit Pause und Hinweis; so lange wieder Daten: vorbei
+STALL_S, STALL_WAIT_S, STALL_NOTICE_N, STALL_OK_S, STALL_LOG_GAP_S = 5.0, 30.0, 3, 30.0, 600.0
+STALL_NAME = {"rtlsdr": "Stick", "trx": "Soundkarte des Funkgeräts"}        # sonst „PMSDR“
 OUT_RATE = 24000          # Audio zum Browser (s16le mono)
 
 
@@ -90,6 +94,11 @@ class LiveSession:
         self._wf_tuned = 0
         self.status_text = "bereit"
         self.thread = None
+        # Wache (1.8.235): _data_wait = es sollen gerade Daten kommen; _data_t = letzte Daten; beat_t = letzter Block
+        # an Dekoder und Browser (für die Dauerwache im Webserver)
+        self._data_wait, self._data_t, self._flow_since = False, 0.0, None
+        self._stall = {"n": 0, "since": None, "logged": 0.0, "killed": False, "noticed": False}
+        self.beat_t = self.t_started = time.time()
         self.pmsdr = None
         self._pm_center = None                 # Mitte des aktuellen PMSDR-Fensters (für schnelles Abstimmen)
         self.restart_wanted = threading.Event()
@@ -117,6 +126,7 @@ class LiveSession:
                 self.subscribers.remove(q)
 
     def _publish(self, pcm_bytes):
+        self.beat_t = time.time()
         self._beat = getattr(self, "_beat", 0) + 1
         if self._beat % 200 == 0:          # Heartbeat fuer scheduler/scan-now
             try:
@@ -172,6 +182,7 @@ class LiveSession:
     # ---------------- Steuerung
     def start(self):
         self.running = True
+        self.beat_t = self.t_started = time.time()
         self.lock_path.write_text(str(os.getpid()))
         self.thread = threading.Thread(target=self._run, daemon=True)
         self.thread.start()
@@ -185,6 +196,10 @@ class LiveSession:
         seen = None
         while self.running:
             time.sleep(0.1)
+            try:
+                self._stall_check(time.time())
+            except Exception:
+                pass
             tr = getattr(self, "_t_read", None)
             if not getattr(self, "_reading", False) or tr is None or tr == seen or time.time() - tr < 0.25:
                 continue
@@ -194,10 +209,99 @@ class LiveSession:
             except Exception:
                 pass
 
+    # ---------------- Wache gegen hängenden Empfang (1.8.235)
+    # Der Stick hörte manchmal mitten im Betrieb auf zu liefern (rtl_sdr lief weiter, gab aber nichts aus) – bis zu
+    # Stunden, bis er kurz vom USB verschwand oder jemand Live neu startete. Solange stand alles: kein Dekodieren,
+    # der Frequenzpool schaltete nicht weiter (das Umstimmen wartet auf den nächsten Block). Jetzt: 5 s ohne Daten →
+    # Programm des Empfängers beenden, die Hauptschleife startet es neu; ab dem 3. Versuch hintereinander 30 s Pause
+    # dazwischen und ein Hinweis; 30 s lang wieder Daten → vorbei (Hinweis weg, Protokoll).
+    def _data_begin(self):
+        """Programm des Empfängers läuft an: ab jetzt sollen Daten kommen."""
+        self._data_t, self._flow_since, self._data_wait = time.time(), None, True
+
+    def _data_in(self):
+        now = self._data_t = time.time()
+        if self._flow_since is None:
+            self._flow_since = now
+
+    def _stall_name(self):
+        return STALL_NAME.get(self.device, "PMSDR")
+
+    def _stall_check(self, now):
+        st = self._stall
+        if self._data_wait and now - self._data_t > STALL_S:
+            p = self.proc
+            self._data_wait = False
+            st["n"] += 1
+            st["since"] = st["since"] or self._data_t
+            st["killed"] = True
+            secs = now - self._data_t
+            self.status_text = f"{self._stall_name()} liefert seit {secs:.0f} s keine Daten – starte neu ({st['n']}. Versuch)"
+            if st["n"] == 1 or now - st["logged"] >= STALL_LOG_GAP_S:
+                st["logged"] = now
+                self._stall_log("WARN", "live_stall", device=self.device, freq_hz=int(self.freq_hz), seconds=round(secs, 1),
+                                attempt=st["n"])
+            if st["n"] >= STALL_NOTICE_N and not st["noticed"]:
+                st["noticed"] = True
+                try:
+                    import notices as NT
+                    NT.raise_("live_stall", "warn", "live", f"{self._stall_name()} liefert keine Daten ({self.freq_hz / 1e6:.4f} MHz)",
+                              f"Live startet den Empfang alle {STALL_WAIT_S:.0f} s neu. Solange wird nichts dekodiert, "
+                              "und der Frequenzpool steht.",
+                              fix=("Meist hängt der Stick am USB: direkt am Pi statt am Hub anstecken, kurzes Kabel mit "
+                                   "Ferrit, Netzteil prüfen. Hilft das nicht, den Stick einmal kurz abziehen."
+                                   if self.device == "rtlsdr" else
+                                   "Kabel und Hub prüfen, das Gerät einmal kurz abziehen."), notify=False)
+                except Exception:
+                    pass
+            if p is not None and p.poll() is None:
+                try:
+                    p.kill()                                # das Lesen kehrt zurück, die Hauptschleife startet neu
+                except Exception:
+                    pass
+            return
+        if st["n"] and self._data_wait and self._flow_since and now - self._flow_since >= STALL_OK_S:
+            self._stall_log("INFO", "live_stall_end", device=self.device, freq_hz=int(self.freq_hz), attempts=st["n"],
+                            seconds=round(self._flow_since - st["since"]) if st["since"] else None)
+            if st["noticed"]:
+                try:
+                    import notices as NT
+                    NT.clear("live_stall", "liefert wieder Daten")
+                except Exception:
+                    pass
+            self._stall.update(n=0, since=None, logged=0.0, noticed=False)
+
+    @staticmethod
+    def _stall_log(level, event, **kw):
+        try:
+            from applog import log as _alog
+            _alog(level, "live", event, **kw)
+        except Exception:
+            pass
+
+    def _stall_pause(self):
+        """Nach einem Neustart wegen fehlender Daten: ab dem 3. Versuch 30 s warten (Umstimmen bricht ab)."""
+        st = self._stall
+        st["killed"] = False
+        if st["n"] < STALL_NOTICE_N:
+            return
+        end = time.time() + STALL_WAIT_S
+        while self.running and not self.restart_wanted.is_set() and time.time() < end:
+            self.status_text = (f"{self._stall_name()} liefert keine Daten – nächster Versuch in "
+                                f"{max(1, round(end - time.time()))} s ({st['n']} Versuche)")
+            time.sleep(0.25)
+
     def stop(self):
         self.running = False
         self.restart_wanted.set()
         self._kill()
+        if self._stall["noticed"]:
+            self._stall["noticed"] = False
+            try:
+                import notices as NT
+                NT.clear("live_stall", "Live beendet")
+            except Exception:
+                pass
         if self.thread:
             self.thread.join(timeout=5)
         if self.pmsdr:
@@ -264,6 +368,7 @@ class LiveSession:
         self.restart_wanted.set()
 
     def _kill(self):
+        self._data_wait = False
         p = self.proc
         if p and p.poll() is None:
             try:
@@ -288,6 +393,7 @@ class LiveSession:
             "text": self.status_text, "listeners": len(self.subscribers), "rate": OUT_RATE,
             "decode": self.dec.status(since, sid) if getattr(self, "dec", None) else None,   # nur Neues (1.8.214)
             "watch": {"on": bool(self.keep_alive), "until": self.watch_until} if self.keep_alive else None,
+            "stall": self._stall["n"] or None,           # Wache: so viele Neustarts ohne Daten hintereinander (1.8.235)
         }
 
     # ---------------- Hauptschleife
@@ -318,6 +424,10 @@ class LiveSession:
                         self._rtl_listen(self.freq_hz)
                 else:
                     self._pmsdr_listen()
+                if self._stall["killed"]:                # von der Wache beendet: neu starten (ab dem 3. Mal mit Pause)
+                    self._stall_pause()
+                    failures = 0
+                    continue
                 # Prozess sofort wieder weg? Nicht endlos neu starten.
                 if not self.restart_wanted.is_set() and time.time() - t0 < 2.0:
                     failures += 1
@@ -483,6 +593,7 @@ class LiveSession:
             cmd.append("-")
             return subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
         self.proc = spawn(gain)
+        self._data_begin()
         demod = DSP.RtlDemod(self.mode)
         rds = None
         if self.mode == "wfm":
@@ -512,6 +623,8 @@ class LiveSession:
         base = f"{freq_hz/1e6:.4f} MHz ({self.mode})"
         agc_clip, agc_peak, agc_n = 0.0, 0.0, 0
         self.status_text = f"Empfang {base}"
+        if self._stall["n"]:                             # Wache: neuer Versuch nach Neustart ohne Daten (1.8.235)
+            self.status_text = f"{self._stall_name()} liefert keine Daten – neuer Versuch ({self._stall['n'] + 1}.)"
         while self.running and not self.restart_wanted.is_set():
             if max_s is not None and time.time() - t_start > max_s:
                 break
@@ -526,7 +639,8 @@ class LiveSession:
             raw = self.proc.stdout.read(blk)
             if not raw:
                 if self.proc.poll() is not None:
-                    self.status_text = "rtl_sdr beendet – Stick frei? Läuft ein Scan?"
+                    if not self._stall["killed"]:              # von der Wache beendet: deren Text bleibt stehen
+                        self.status_text = "rtl_sdr beendet – Stick frei? Läuft ein Scan?"
                     try:                                       # Stick gar nicht da: das sagen (1.8.212)
                         import devices as _DV
                         if not _DV.detect_hardware(max_age=0)["rtlsdr"]["present"]:
@@ -536,6 +650,7 @@ class LiveSession:
                     break
                 time.sleep(0.02)
                 continue
+            self._data_in()
             now_r = time.time()
             if now_r - t_read > 0.3 and nblk > 1 / blk_s:   # nach 1 s Anlauf: 0,3 s ohne Daten = hörbare Lücke
                 self.gaps += 1
@@ -593,6 +708,7 @@ class LiveSession:
                         except Exception:
                             self.proc.kill()
                         self.proc = spawn(gain)
+                        self._data_begin()
                         last_signal = time.time()
                         continue
             self.snr_db = round(demod.snr_db, 1)
@@ -900,6 +1016,7 @@ class LiveSession:
         except OSError as e:
             self.status_text = f"Fehler: Soundkarte des Funkgeräts – {e}"
             return
+        self._data_begin()
         cat = None
         t_last = 0.0
         while self.running and not self.restart_wanted.is_set():
@@ -912,9 +1029,11 @@ class LiveSession:
             raw = self.proc.stdout.read(rate // 10 * 2)
             if not raw:
                 if self.proc.poll() is not None:
-                    self.status_text = "Fehler: Soundkarte des Funkgeräts liefert nichts (belegt oder abgezogen?)"
+                    if not self._stall["killed"]:
+                        self.status_text = "Fehler: Soundkarte des Funkgeräts liefert nichts (belegt oder abgezogen?)"
                     break
                 continue
+            self._data_in()
             x = np.frombuffer(raw[: len(raw) // 4 * 4], dtype="<i2").astype(np.float64)
             if len(x):
                 self.trx_peaks.append((time.time(), int(np.abs(x).max())))
@@ -952,6 +1071,7 @@ class LiveSession:
         self._pmsdr_init_dsp(rate)
         cmd = ["arecord", "-D", f"plughw:{dev.card},{dev.dev}", "-f", "S16_LE", "-r", str(rate), "-c", "2", "-t", "raw"]
         self.proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        self._data_begin()
         self.overruns = 0
 
         def watch_err(pr):                      # arecord meldet verlorene Daten als „overrun“
@@ -967,9 +1087,11 @@ class LiveSession:
             raw = self.proc.stdout.read(chunk_frames * 4)
             if not raw:
                 if self.proc.poll() is not None:
-                    self.status_text = "arecord beendet"
+                    if not self._stall["killed"]:
+                        self.status_text = "arecord beendet"
                     break
                 continue
+            self._data_in()
             s = np.frombuffer(raw, dtype="<i2")
             s = s[: len(s) // 2 * 2].reshape(-1, 2).astype(np.float64) / 32768.0
             i, q = s[:, 0], s[:, 1]

@@ -686,6 +686,9 @@
     'Gilt überall: Dashboard, Hinweise, Mail, Telegram, Webseite. Jede Zeit trägt ihre Kennung. Die Uhr oben rechts zeigt immer beides.':
       'Applies everywhere: dashboard, notices, mail, Telegram, website. Every time carries its label. The clock top right always shows both.',
     'Eingespielt wird, sobald kein Scan und kein Überflug läuft. Der bisherige Stand von Einstellungen und Datenbeständen wird vorher nach': 'It is restored as soon as no scan and no pass is running. The previous state of settings and data is first moved to',
+    // 1.8.235 – Wache gegen hängenden Empfang
+    'Live: Empfänger liefert keine Daten – neu gestartet': 'Live: receiver delivers no data – restarted', 'Live: Empfänger liefert wieder Daten': 'Live: receiver delivers data again',
+    'Dauerwache hing – neu gestartet': 'Continuous watch was stuck – restarted', 'Versuch': 'Attempt',
     // 1.8.234 – HAT an der Stiftleiste
     'HAT an der Stiftleiste': 'HAT on the pin header', 'HAT: Einstellungen geändert': 'HAT: settings changed', 'HAT: Einrichten gestartet': 'HAT: setup started',
     'HAT geprüft (nur lesend)': 'HAT checked (read only)', 'Änderungen': 'Changes', 'SPI-Fehler': 'SPI error', 'GPS-Fix': 'GPS fix', 'keiner': 'none',
@@ -877,6 +880,9 @@
     [/^Frequenz unklar: /, 'Frequency unclear: '], [/^Frequenz außerhalb 1–470 MHz: /, 'Frequency outside 1–470 MHz: '], [/^Frequenzpool: lauscht auf ([\d.]+) MHz$/, 'Frequency pool: listening on $1 MHz'],
     [/^Empfang über das Funkgerät /, 'Receiving via the radio '], [/ · CAT: Funkgerät gerade belegt \(CAT\)/, ' · CAT: radio busy right now'], [/^Fehler: Soundkarte des Funkgeräts – /, 'Error: the radio’s sound card – '], [/ · FSK-ID /g, ' · FSK-ID '],
     [/^Empfang (.+?) · (\d+) dB über Rauschen/, 'Receiving $1 · $2 dB above noise'], [/ · ÜBERSTEUERT \(([\d.,]+) %\) – Verstärkung senken/, ' · OVERLOAD ($1 %) – reduce gain'], [/ · ÜBERSTEUERT \(([\d.,]+) %\) – bei Kurzwelle mit dem Stick lässt sich nichts herunterregeln: Dämpfungsglied davor oder mehr Abstand zum Sender/, ' · OVERLOAD ($1 %) – shortwave with the stick has no gain to lower: attenuator in front or more distance to the transmitter'],
+    [/^(Stick|PMSDR|Soundkarte des Funkgeräts) liefert seit (\d+) s keine Daten – starte neu \((\d+)\. Versuch\)$/, (m, d, a, n) => `${d === 'Stick' ? 'The stick' : d === 'PMSDR' ? 'The PMSDR' : 'The radio’s sound card'} has delivered no data for ${a} s – restarting (attempt ${n})`],
+    [/^(Stick|PMSDR|Soundkarte des Funkgeräts) liefert keine Daten – neuer Versuch \((\d+)\.\)$/, (m, d, n) => `${d === 'Stick' ? 'The stick' : d === 'PMSDR' ? 'The PMSDR' : 'The radio’s sound card'} delivers no data – new attempt (${n})`],
+    [/^(Stick|PMSDR|Soundkarte des Funkgeräts) liefert keine Daten – nächster Versuch in (\d+) s \((\d+) Versuche\)$/, (m, d, a, n) => `${d === 'Stick' ? 'The stick' : d === 'PMSDR' ? 'The PMSDR' : 'The radio’s sound card'} delivers no data – next attempt in ${a} s (${n} attempts)`],
     [/^Empfang (.+)$/, 'Receiving $1'], [/^(.+) scannt (\d+)\/(\d+)$/, '$1 scanning $2/$3'], [/^Grund: /, 'Reason: '], [/(\d+) Pakete\b/g, '$1 packets'],
     [/^Fehler: Gerade läuft ein Scan – bitte warten oder abbrechen lassen$/, 'Error: a scan is running – please wait or stop it'],
     [/^kein Signal \(höchstens (-?\d+) dB über Rauschen\)$/, 'no signal (at most $1 dB above noise)'],

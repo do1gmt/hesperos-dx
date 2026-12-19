@@ -15438,5 +15438,230 @@ console.log('ok');
 JS
 fi
 rm -f /tmp/hsp_set286.json
+echo "== 287 Wache gegen hängenden Empfang: Neustart nach 5 s ohne Daten, Pause ab dem 3. Versuch, Hinweis, zweites Netz; Pool-Stopp mit vollem Stand (1.8.235)"
+F287=$(mktemp -d)
+cat > "$F287/fake_rtl.py" <<'FAKE'
+#!/usr/bin/env python3
+# Attrappe für rtl_sdr: Verhalten je Start aus einer Liste (data N s dann hängen / gleich hängen / dauernd liefern)
+import os, sys, time
+d = os.environ.get("FAKE_RTL_DIR") or os.path.dirname(os.path.abspath(__file__))
+plan = open(os.path.join(d, "plan")).read().split()
+cnt_f = os.path.join(d, "count")
+n = int(open(cnt_f).read()) if os.path.exists(cnt_f) else 0
+open(cnt_f, "w").write(str(n + 1))
+open(os.path.join(d, f"argv.{n + 1}"), "w").write(" ".join(sys.argv[1:]))
+step = plan[min(n, len(plan) - 1)]
+out = sys.stdout.buffer
+blk = bytes([127, 128]) * 96000            # 0,1 s bei 960 kS/s
+t0 = time.time()
+kind, _, arg = step.partition(":")
+try:
+    while True:
+        if kind == "hang" or (kind == "data" and time.time() - t0 > float(arg)):
+            time.sleep(3600)
+        out.write(blk); out.flush(); time.sleep(0.1)
+except (BrokenPipeError, KeyboardInterrupt):
+    pass
+FAKE
+chmod +x "$F287/fake_rtl.py"
+mkdir -p "$F287/bin"
+printf '#!/bin/sh\nexec sleep 3600\n' > "$F287/bin/arecord"; chmod +x "$F287/bin/arecord"
+(cd bin && FAKE_RTL_DIR="$F287" timeout 150 python3 - "$F287" <<'PY') && ok "Stick liefert, hängt dreimal, liefert wieder: Neustart je 5 s (hier 1 s), ab dem 3. Versuch Pause mit Restzeit, Hinweis ab dem 3. Versuch, einmal ins Protokoll, nach 30 s (hier 2 s) Daten vorbei; Umstimmen bricht die Pause ab; Funkgerät ebenso; Stopp nimmt den Hinweis weg" || bad "Wache gegen hängenden Empfang"
+import json, os, re, sys, time
+from pathlib import Path
+import live as LIVE, webapp as W, notices as NT, applog, devices as DV
+D = Path(sys.argv[1])
+LIVE.STALL_S, LIVE.STALL_WAIT_S, LIVE.STALL_OK_S = 1.0, 1.5, 2.0
+DV.detect_hardware = lambda *a, **k: {"rtlsdr": {"present": True}, "pmsdr": {"present": False}}   # Stick steckt (hängt nur)
+logs, raised, cleared = [], [], []
+orig_log, orig_raise, orig_clear = applog.log, NT.raise_, NT.clear
+applog.log = lambda lv, comp, ev, **kw: (logs.append((ev, kw)), orig_log(lv, comp, ev, **kw))[1]
+NT.raise_ = lambda nid, *a, **kw: (raised.append((nid, a[2] if len(a) > 2 else None, a[3] if len(a) > 3 else None)), orig_raise(nid, *a, **kw))[1]
+NT.clear = lambda nid, note="": (cleared.append((nid, note)), orig_clear(nid, note))[1]
+def starts():
+    try:
+        return int((D / "count").read_text())
+    except (OSError, ValueError):
+        return 0
+def plan(p):
+    (D / "plan").write_text(p); (D / "count").unlink(missing_ok=True)
+cfg = W.scanner_config(); cfg.setdefault("rtlsdr", {}).update(binary=str(D / "fake_rtl.py"), gain=30)
+(Path(W.BASE) / "data").mkdir(exist_ok=True)
+plan("data:1.5 hang hang hang data:999")
+s = LIVE.LiveSession(cfg, "rtlsdr", 33_730_000, "usb", 0.0, None); s.keep_alive = True; s.gain = 30
+s.start()
+texts, t0, wf_before = [], time.time(), None
+while time.time() - t0 < 30:
+    st = s.status()
+    if not texts or texts[-1] != (st["text"], st["stall"]):
+        texts.append((st["text"], st["stall"]))
+    if st["stall"] == 4 and wf_before is None:
+        wf_before = s.wf["seq"]
+    if starts() >= 5 and st["stall"] is None:
+        break
+    time.sleep(0.1)
+T = [t for t, _ in texts]
+assert s.running and starts() == 5, (starts(), T)
+assert any(t == "Stick liefert keine Daten – neuer Versuch (2.)" for t in T) and any(t == "Stick liefert keine Daten – neuer Versuch (3.)" for t in T), T
+assert any(t.startswith("Stick liefert keine Daten – nächster Versuch in ") and t.endswith(" s (3 Versuche)") for t in T), T
+assert any(t == "Stick liefert keine Daten – neuer Versuch (5.)" for t in T), T
+assert not any(t.startswith("Fehler") or t.startswith("rtl_sdr beendet") for t in T), T
+assert max(n for _, n in texts if n) == 4 and texts[-1][1] is None, texts          # 1× nach Daten, 3× gleich hängend
+assert s.wf["seq"] > (wf_before or 0) + 5                        # Wasserfall läuft wieder
+st_logs = [k for e, k in logs if e == "live_stall"]
+assert len(st_logs) == 1 and st_logs[0]["attempt"] == 1 and st_logs[0]["device"] == "rtlsdr" and st_logs[0]["freq_hz"] == 33_730_000, logs
+end = [k for e, k in logs if e == "live_stall_end"]
+assert len(end) == 1 and end[0]["attempts"] == 4 and end[0]["seconds"] >= 3, end
+assert [r[0] for r in raised] == ["live_stall"] and raised[0][1] == "Stick liefert keine Daten (33.7300 MHz)", raised
+assert ("live_stall", "liefert wieder Daten") in cleared and not NT.is_active("live_stall")
+assert s.status()["stall"] is None
+s.stop()
+# Text beim Auslösen (im Lauf oben meist nur einen Augenblick zu sehen)
+u = LIVE.LiveSession(cfg, "rtlsdr", 33_730_000, "usb", 0.0, None)
+u._data_wait, u._data_t = True, time.time() - 2.2
+u._stall_check(time.time())
+assert u.status_text == "Stick liefert seit 2 s keine Daten – starte neu (1. Versuch)" and u._stall["killed"] and not u._data_wait and u.status()["stall"] == 1, u.status_text
+u._stall_check(time.time() + 60); assert u._stall["n"] == 1                # nur einmal je Ausfall
+# Umstimmen (Frequenzpool) während der Pause: sofort neu auf der neuen Frequenz; Stopp nimmt den Hinweis weg
+LIVE.STALL_WAIT_S, LIVE.STALL_NOTICE_N = 20.0, 1
+plan("hang hang hang")
+logs.clear(); raised.clear(); cleared.clear()
+s = LIVE.LiveSession(cfg, "rtlsdr", 33_730_000, "usb", 0.0, None); s.keep_alive = True; s.gain = 30
+s.start()
+for _ in range(60):
+    if "nächster Versuch" in s.status()["text"]:
+        break
+    time.sleep(0.1)
+assert "nächster Versuch" in s.status()["text"] and starts() == 1 and NT.is_active("live_stall"), (s.status()["text"], starts())
+t1 = time.time(); s.tune(33_733_000, "usb")
+for _ in range(40):
+    if starts() == 2:
+        break
+    time.sleep(0.1)
+assert starts() == 2 and time.time() - t1 < 3, starts()
+argv = (D / "argv.2").read_text().split()
+assert argv[argv.index("-f") + 1] == str(33_733_000 + 200_000), argv
+s.stop()
+assert ("live_stall", "Live beendet") in cleared and not NT.is_active("live_stall") and not s.running
+# Funkgerät: arecord liefert nichts → gleiche Wache, eigener Name
+LIVE.STALL_NOTICE_N = 3
+os.environ["PATH"] = str(D / "bin") + os.pathsep + os.environ["PATH"]
+t = LIVE.LiveSession({}, "trx", 14_230_000, "usb"); t.trx_cfg = {"enabled": True, "audio": "plughw:9,0"}
+t._trx_cat = lambda want: None
+t.start()
+for _ in range(40):
+    if t.status()["stall"]:
+        break
+    time.sleep(0.1)
+assert t.status()["stall"] == 1 and t.status()["text"].startswith("Soundkarte des Funkgeräts liefert seit 1 s keine Daten – starte neu (1. Versuch)"), t.status()
+t.stop()
+# alle drei Empfangsschleifen hängen an der Wache
+src = Path(LIVE.__file__).read_text()
+for fn in ("def _rtl_listen", "def _trx_listen", "def _pmsdr_listen"):
+    body = src[src.index(fn):][:9000].split("\n    def ", 1)[0]
+    assert "self._data_begin()" in body and "self._data_in()" in body and 'if not self._stall["killed"]' in body, fn
+print("ok")
+PY
+(cd bin && timeout 120 python3 - <<'PY') && ok "Zweites Netz: Dauerwache ohne Block seit 60 s und ohne laufende Wache → Live neu (Protokoll); Pool-Stopp antwortet mit vollem Stand (Liste, aus)" || bad "Zweites Netz, Pool-Stopp"
+import json, threading, time, urllib.request
+import webapp as W
+now = time.time()
+class L:
+    running, device, freq_hz, active_hz = True, "rtlsdr", 3_733_000, 3_733_000
+    def __init__(self, beat, started, n=0):
+        self.beat_t, self.t_started, self._stall, self.stopped = beat, started, {"n": n}, False
+    def stop(self):
+        self.stopped = True
+for live, want in ((L(now - 61, now - 300), True), (L(now - 61, now - 300, n=2), False), (L(now - 10, now - 300), False),
+                   (L(now - 61, now - 30), False)):
+    W._live = live
+    assert W._live_hung(now) is want, (live.__dict__, want)
+logs = []
+orig = W.APPLOG.log
+W.APPLOG.log = lambda lv, comp, ev, **kw: (logs.append((ev, kw)), orig(lv, comp, ev, **kw))[1]
+hung = L(time.time() - 90, time.time() - 600); W._live = hung
+ow = W._watch_cfg
+W._watch_cfg = lambda: {"freq_hz": 3_733_000, "mode": "lsb", "pool": True}
+W.LIVE_YIELD.unlink(missing_ok=True)
+W.watch_tick()
+W._watch_cfg = ow
+assert hung.stopped and W._live is None and logs[-1][0] == "watch_hung" and logs[-1][1]["seconds"] >= 89 and logs[-1][1]["freq_hz"] == 3_733_000, logs[-1:]
+# Pool-Stopp: ganzer Stand (vorher nur {"active": false} – das Dashboard meldete „c.entries“)
+srv = W._Server(("127.0.0.1", 0), W.Handler); threading.Thread(target=srv.serve_forever, daemon=True).start()
+op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+r = json.load(op.open(urllib.request.Request(f"http://127.0.0.1:{srv.server_address[1]}/api/live/pool/stop", data=b'{"stop_live": true}',
+                                             headers={"Content-Type": "application/json"}), timeout=30))
+assert r["ok"] and r["active"] is False and isinstance(r["config"]["entries"], list) and "cands" in r and "tx_ok" in r, sorted(r)
+srv.shutdown()
+print("ok")
+PY
+rm -rf "$F287"
+(cd bin && python3 -c "import json, webapp as W; json.dump({'settings': W.load_settings(), 'bandplan': {'bands': W.bandplan(), 'modes': W.MODE_LABELS}}, open('/tmp/hsp_set287.json', 'w'))")
+if command -v node >/dev/null && node -e "require('jsdom')" 2>/dev/null; then
+    timeout 120 node - "$SRC" /tmp/hsp_set287.json <<'JS' | grep -q '^ok$' && ok "jsdom: Empfänger liefert nichts – Wasserfall ausgegraut, Statuszeile als Warnung (deutsch und englisch), danach wieder normal" || bad "Wache: Anzeige im Dashboard"
+const { JSDOM } = require('jsdom'); process.on('unhandledRejection', () => {});
+const fs = require('fs');
+const src = process.argv[2], all = JSON.parse(fs.readFileSync(process.argv[3], 'utf8'));
+const html = fs.readFileSync(src + '/web/index.html', 'utf8').replace(/<script[^>]*src=[^>]*><\/script>/g, '');
+const run = async (lang) => {
+  const dom = new JSDOM(html, { runScripts: 'outside-only', url: 'http://localhost/', pretendToBeVisual: true });
+  const w = dom.window, d = w.document;
+  const resp = o => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(o), text: () => Promise.resolve(JSON.stringify(o)), headers: { get: () => 'application/json' } });
+  let st = { active: true, running: true, device: 'rtlsdr', freq_hz: 3733000, active_hz: 3733000, mode: 'lsb', text: 'Stick liefert seit 5 s keine Daten – starte neu (1. Versuch)', stall: 1, level_db: -120 };
+  w.fetch = (u, o) => { const url = String(u);
+    if (url.startsWith('/api/live/status')) return resp(st);
+    if (url.startsWith('/api/settings')) return resp(all.settings);
+    if (url.startsWith('/api/bandplan')) return resp(all.bandplan);
+    if (url.startsWith('/api/status')) return resp({ state: 'idle', hardware: {} });
+    return resp({}); };
+  w.scrollTo = () => {}; w.Element.prototype.scrollIntoView = () => {}; w.matchMedia = q => ({ matches: false, addEventListener() {}, addListener() {} });
+  w.HTMLMediaElement.prototype.pause = () => {}; w.HTMLMediaElement.prototype.play = () => Promise.resolve();
+  w.localStorage.setItem('lang', lang);
+  w.eval(fs.readFileSync(src + '/web/i18n.js', 'utf8'));
+  w.eval(fs.readFileSync(src + '/web/app.js', 'utf8'));
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  await sleep(2600);
+  const txt = () => d.getElementById('liveText').textContent;
+  const want = lang === 'de' ? 'Stick liefert seit 5 s keine Daten – starte neu (1. Versuch)' : 'The stick has delivered no data for 5 s – restarting (attempt 1)';
+  if (!d.getElementById('wfWrap').classList.contains('wf-stalled') || !d.getElementById('liveText').classList.contains('warn') || txt() !== want) throw new Error(lang + ' Hänger: ' + txt());
+  st = Object.assign({}, st, { text: 'Stick liefert keine Daten – nächster Versuch in 12 s (3 Versuche)', stall: 3 });
+  await sleep(1300);
+  const want2 = lang === 'de' ? st.text : 'The stick delivers no data – next attempt in 12 s (3 attempts)';
+  if (txt() !== want2) throw new Error(lang + ' Pause: ' + txt());
+  st = Object.assign({}, st, { text: 'Stick liefert keine Daten – neuer Versuch (4.)', stall: 3 });
+  await sleep(1300);
+  if (txt() !== (lang === 'de' ? st.text : 'The stick delivers no data – new attempt (4)')) throw new Error(lang + ' Versuch: ' + txt());
+  st = Object.assign({}, st, { text: 'Empfang 3.7330 MHz (lsb) · SNR 12 dB', stall: null });
+  await sleep(1300);
+  if (d.getElementById('wfWrap').classList.contains('wf-stalled') || d.getElementById('liveText').classList.contains('warn')) throw new Error(lang + ' wieder normal');
+};
+(async () => { await run('de'); await run('en'); console.log('ok'); process.exit(0); })().catch(e => { console.log('FEHLER ' + e.message); process.exit(1); });
+JS
+    timeout 60 node - "$SRC" <<'JS' | grep -q '^ok$' && ok "Protokoll und Hinweis der Wache deutsch und englisch" || bad "Texte der Wache"
+const fs = require('fs'), { JSDOM } = require('jsdom');
+const d = new JSDOM('<body></body>', { runScripts: 'outside-only', url: 'http://x/' });
+d.window.localStorage.setItem('lang', 'en'); d.window.fetch = () => Promise.reject(new Error('aus'));
+d.window.eval(fs.readFileSync(process.argv[2] + '/web/i18n.js', 'utf8'));
+const t = d.window.I18N.t, app = fs.readFileSync(process.argv[2] + '/web/app.js', 'utf8'), bad = [];
+for (const [k, v] of [['Live: Empfänger liefert keine Daten – neu gestartet', 'Live: receiver delivers no data – restarted'], ['Live: Empfänger liefert wieder Daten', 'Live: receiver delivers data again'],
+                      ['Dauerwache hing – neu gestartet', 'Continuous watch was stuck – restarted'], ['Versuch', 'Attempt'],
+                      ['Soundkarte des Funkgeräts liefert seit 7 s keine Daten – starte neu (2. Versuch)', 'The radio’s sound card has delivered no data for 7 s – restarting (attempt 2)'],
+                      ['PMSDR liefert keine Daten – nächster Versuch in 30 s (5 Versuche)', 'The PMSDR delivers no data – next attempt in 30 s (5 attempts)']])
+  if (t(k) !== v) bad.push(k + ' → ' + t(k));
+for (const s of ["'live_stall': 'Live: Empfänger liefert keine Daten – neu gestartet'", "'live_stall_end': 'Live: Empfänger liefert wieder Daten'", "'watch_hung': 'Dauerwache hing – neu gestartet'", "attempt: 'Versuch'"])
+  if (!app.includes(s)) bad.push('app.js: ' + s);
+if (bad.length) { console.log(bad.join('\n')); process.exit(1); }
+console.log('ok');
+JS
+fi
+(cd bin && python3 - <<'PY') && ok "Hinweis der Wache auf Englisch" || bad "Hinweis der Wache englisch"
+import notices as NT
+assert NT.english("Stick liefert keine Daten (3.7330 MHz)") == "The stick delivers no data (3.7330 MHz)"
+assert NT.english("Soundkarte des Funkgeräts liefert keine Daten (14.2300 MHz)") == "The radio’s sound card delivers no data (14.2300 MHz)"
+assert NT.english("Live startet den Empfang alle 30 s neu. Solange wird nichts dekodiert, und der Frequenzpool steht.").startswith("Live restarts reception every 30 s.")
+assert NT.english("Meist hängt der Stick am USB: direkt am Pi statt am Hub anstecken, kurzes Kabel mit Ferrit, Netzteil prüfen. Hilft das nicht, den Stick einmal kurz abziehen.").startswith("Usually the stick")
+assert NT.english("Kabel und Hub prüfen, das Gerät einmal kurz abziehen.") == "Check cable and hub, unplug the device briefly."
+PY
+rm -f /tmp/hsp_set287.json
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

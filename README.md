@@ -1176,6 +1176,17 @@ of the web server it carries on. Tuning by hand (dashboard, favourite, `!live`) 
 continuous watch; *■ End pool*, Live → Stop or `!stop` end everything. Log: `pool_on`, `pool_park`, `pool_image`,
 `pool_resume`, `pool_off`.
 
+**Watch against stuck reception** (since 1.8.235): sometimes the stick stops delivering data while rtl_sdr keeps
+running. Before, Live simply waited – for minutes up to hours: nothing was decoded, the waterfall stood still and the
+frequency pool did not switch on (retuning waits for the next block). Now Live restarts the receiver's program (rtl_sdr;
+arecord for the PMSDR and the radio) after 5 s without data. From the third attempt in a row it waits 30 s between
+attempts and shows the notice *The stick delivers no data*; retuning (for example by the pool) ends the wait at once.
+Once data has been flowing again for 30 s the notice goes away. The status line under the waterfall says what is
+happening, and the waterfall is greyed out meanwhile. Second net: a continuous watch whose Live has passed nothing to
+the decoders for 60 s is restarted. Log: `live_stall` (first attempt, then at most every 10 min), `live_stall_end`
+(attempts, duration), `watch_hung`. If it happens often, the stick usually hangs on USB: plug it into the Pi directly
+instead of the hub, use a short cable with a ferrite, check the power supply.
+
 **Receivers occupied one by one, background search** (since 1.8.229): Live through the radio no longer holds a stick or
 the PMSDR (it has its own lock, `data/live_trx.lock`): scheduled scans, *Scan now* and satellite passes run alongside,
 Live through the radio also starts while a scan is running, and a continuous watch through the radio is not

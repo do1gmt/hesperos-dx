@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.8.235 – 2026-12-19
+
+- **Watch against stuck reception:** when the stick stops delivering data while rtl_sdr keeps running, Live used to
+  wait for it – up to hours, without decoding, with a frozen waterfall and a frequency pool that did not switch on.
+  Now Live restarts the receiver's program after 5 s without data; from the third attempt in a row with 30 s between
+  attempts and the notice *The stick delivers no data* (retuning ends the wait at once). 30 s of data again end it.
+  The same for the PMSDR and the radio's sound card. The status line under the waterfall says what is happening and
+  the waterfall is greyed out meanwhile.
+- **Second net:** a continuous watch whose Live has passed nothing to the decoders for 60 s is restarted.
+- Log: `live_stall`, `live_stall_end`, `watch_hung`.
+- **Fix:** ending the frequency pool showed the error “c.entries” – the answer now carries the whole pool state.
+- Self-test 287.
+
 ## 1.8.234 – 2026-12-18
 
 - **HAT on the pin header** (*System → Devices*): choose the board – first the *Waveshare SX1262 LoRaWAN/GNSS HAT

@@ -193,6 +193,13 @@ EN_EXACT = {
         "By MeshCore command !pause. Passes, Live and the continuous watch go on.",
     "Früher weiter: !pause aus – oder diese Datei löschen: data/scan_pause.json":
         "Resume earlier: !pause aus – or delete this file: data/scan_pause.json",
+    # 1.8.235
+    "Live startet den Empfang alle 30 s neu. Solange wird nichts dekodiert, und der Frequenzpool steht.":
+        "Live restarts reception every 30 s. Meanwhile nothing is decoded and the frequency pool stands still.",
+    "Meist hängt der Stick am USB: direkt am Pi statt am Hub anstecken, kurzes Kabel mit Ferrit, Netzteil prüfen. Hilft das nicht, den Stick einmal kurz abziehen.":
+        "Usually the stick is stuck on USB: plug it into the Pi directly instead of the hub, short cable with ferrite, check "
+        "the power supply. If that does not help, unplug the stick briefly.",
+    "Kabel und Hub prüfen, das Gerät einmal kurz abziehen.": "Check cable and hub, unplug the device briefly.",
     # 1.8.224
     "Meist steht ein eigener Sender zu nah. Die Verzerrung entsteht schon im Wandler – Software kann sie nicht mehr entfernen. Ein so starkes Signal kann den Eingang des Sticks beschädigen.":
         "Usually an own transmitter is too close. The distortion arises in the converter already – software cannot remove it any more. A signal this strong can damage the stick's input.",
@@ -434,6 +441,8 @@ EN_RX = [
     (r"^Scans ausgesetzt bis (.+)$", lambda m: f"Scans paused until {m.group(1)}"),
     (r"^Frequenzpool: lauscht auf ([\d.]+) MHz$", lambda m: f"Frequency pool: listening on {m.group(1)} MHz"),
     (r"^SSTV-Automatik läuft auf ([\d.]+) MHz$", lambda m: f"SSTV automatic mode running on {m.group(1)} MHz"),
+    (r"^(Stick|PMSDR|Soundkarte des Funkgeräts) liefert keine Daten \(([\d.]+) MHz\)$",
+     lambda m: f"{ {'Stick': 'The stick', 'PMSDR': 'The PMSDR'}.get(m.group(1), 'The radio’s sound card')} delivers no data ({m.group(2)} MHz)"),
     (r"^Eingang des Sticks massiv übersteuert \((\d+) % am Anschlag, ([\d.]+) MHz\)$",
      lambda m: f"Stick input heavily overloaded ({m.group(1)} % at the limit, {m.group(2)} MHz)"),
     (r"^Dauerwache ([\d.]+) MHz (\S+)( bis (.+))?$", lambda m: f"Continuous watch {m.group(1)} MHz {m.group(2)}" + (f" until {m.group(4)}" if m.group(4) else "")),

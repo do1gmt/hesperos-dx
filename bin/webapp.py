@@ -4882,6 +4882,16 @@ def watch_tick():
                                 "gain": r.get("gain") if r.get("gain") not in (None, "") else ""})
                     APPLOG.log("INFO", "live", "live_resumed", reason=why, freq_hz=r["freq_hz"])
             return
+        if w and running and _live_hung(now):                           # hängt, ohne dass die Wache in Live es merkt
+            with _live_lock:
+                L = _live
+                if L:
+                    secs, f = round(now - L.beat_t), int(L.active_hz or L.freq_hz)
+                    L.stop()
+                    globals()["_live"] = None
+            if L:
+                APPLOG.log("WARN", "live", "watch_hung", seconds=secs, freq_hz=f, device=L.device)
+            return                                                    # nächster Takt startet die Dauerwache neu
         if w and not running and not scan_running() and not _held():  # nach Neustart des Webservers (nicht, wenn
                                                                        # nach Stromausfall angehalten)
             _watch_restart(w, now)
@@ -4889,6 +4899,18 @@ def watch_tick():
             _watch.update(fails=0, retry_at=0.0)
     except Exception as e:
         APPLOG.log("WARN", "live", "watch_loop_failed", error=f"{type(e).__name__}: {e}")
+
+
+LIVE_HUNG_S = 60
+
+
+def _live_hung(now):
+    """Zweites Netz (1.8.235): Live läuft, gibt aber seit 60 s keinen Block mehr an Dekoder und Browser weiter – und
+    die Wache in Live selbst ist nicht dran (die startet den Empfänger schon nach 5 s neu)."""
+    L = _live
+    if not (L and L.running) or getattr(L, "_stall", {}).get("n"):
+        return False
+    return now - float(getattr(L, "t_started", now)) > LIVE_HUNG_S and now - float(getattr(L, "beat_t", now)) > LIVE_HUNG_S
 
 
 def _watch_stick_missing(w):
@@ -7569,8 +7591,9 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/live/pool/start":
                 d = pool_start()
                 return self.send_json(dict(d, ok=True, live=_live.status() if (_live and _live.running) else None))
-            if path == "/api/live/pool/stop":
-                return self.send_json(dict(pool_stop(stop_live=bool(data.get("stop_live", True))), ok=True))
+            if path == "/api/live/pool/stop":                    # ganzer Stand wie beim Start (1.8.235: vorher nur
+                pool_stop(stop_live=bool(data.get("stop_live", True)))     # „aus“ – das Dashboard meldete „c.entries“)
+                return self.send_json(dict(pool_info(), ok=True))
             if path == "/api/antennas":
                 import antennas as AN
                 d = AN.set_profiles(data.get("profiles"))
