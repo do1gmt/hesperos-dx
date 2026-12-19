@@ -15163,7 +15163,8 @@ E286="HSP_HAT_STATE=$H286/st.json HSP_HAT_LOG=$H286/log HSP_HAT_ETC=$H286/etc HS
  HSP_HAT_SPIDEV="$H286/nope" bash "$SRC/share/root/hesperosdx-hat" probe | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is False and "SPI ist aus" in d["error"]'
  # nur lesend: ReadRegister (0x1D) – kein Schreibbefehl, kein Senden (SetTx 0x83, WriteRegister 0x0D, WriteBuffer 0x0E)
  P=$(sed -n '/^  probe)/,/^    ;;/p' "$SRC/share/root/hesperosdx-hat")
- echo "$P" | grep -q 'xfer2(\[0x1D, 0x07, 0x40' && ! echo "$P" | grep -qiE '0x83|0x0D,|0x0E,|pinctrl set 6 ' && ! echo "$P" | grep -q 'pinctrl set 21'
+ echo "$P" | grep -q '\[0x1D, 0x07, 0x40' && ! echo "$P" | grep -qiE '0x83|0x82|0x84|0x0D,|0x0E,|pinctrl set 6 |"6", "op"'
+ [ -z "$(echo "$P" | grep -oE '\[0x[0-9A-Fa-f]{2}' | sort -u | grep -vxE '\[0x(1D|80|07|89|17|97)')" ]   # nur Lesen, Standby, Fehler, Kalibrieren, TCXO
  grep -q 'share/root/hesperosdx-hat" /usr/local/sbin/hesperosdx-hat' "$SRC/bin/setup_system.sh" && grep -q '/usr/local/sbin/hesperosdx-sys, /usr/local/sbin/hesperosdx-hat\\n' "$SRC/bin/setup_system.sh"
  [ "$(git -C "$SRC" ls-files -s share/root/hesperosdx-hat 2>/dev/null | cut -c1-6)" = 100755 ] || [ -x "$SRC/share/root/hesperosdx-hat" ]
 ) && ok "Root-Helfer: SPI und serielle Schnittstelle an, Anmeldekonsole aus (vorher gesichert), gpsd und chrony; zweimal einrichten ändert nichts doppelt; Pi 5 über uart0; nur bekannte Modelle; Prüfung liest nur ein Register" || bad "HAT: Root-Helfer"
@@ -15386,7 +15387,7 @@ const head = () => (d.querySelector('#panel-hat > h2 .card-status') || {}).textC
     gps: { source: 'gpsd', data: true, fix: 3, used: 7, seen: 11, loc: 'AB12cd' }, clock: { gps: 'standby', other_selected: true, chrony: true }, pos: { src: 'gps', loc: 'AB12cd', own_loc: null } });
   $('hatProbe').hidden = false; $('hatProbe').click(); await sleep(150);
   const L = li();
-  if (L.length !== 4 || L[0] !== 'ok:✓StiftleisteSPI und serielle Schnittstelle an' || L[1] !== 'ok:✓LoRa-ChipSX1262 antwortet (nur gelesen, nichts gesendet)'
+  if (L.length !== 4 || L[0] !== 'ok:✓StiftleisteSPI und serielle Schnittstelle an' || L[1] !== 'ok:✓LoRa-ChipSX1262 antwortet (nichts gesendet)'
       || L[2] !== 'ok:✓GPSFix (3D) · 7 Satelliten · AB12cd' || L[3] !== 'ok:✓UhrGPS bereit, Internetzeit führt') throw new Error('Prüfliste ' + L.join(' | '));
   if (head() !== '· SX1262 · GPS-Fix' || p.classList.contains('attn') || $('hatSetup').textContent !== 'Erneut einrichten' || $('hatProbe').hidden || $('hatReboot').hidden !== true) throw new Error('fertig ' + head());
   if ($('hatPosState').textContent !== 'In Benutzung: GPS (AB12cd).' || !$('hatPosGps').checked || $('hatAdvPos').checked || !$('hatOwnClear').hidden) throw new Error('Standort ' + $('hatPosState').textContent);
@@ -15432,7 +15433,7 @@ const texts = [...card.matchAll(/>([^<>]*[A-Za-zÄÖÜäöüß][^<>]*)</g)].map(
 for (const k of texts.concat(['HAT: Einstellungen geändert', 'HAT: Einrichten gestartet', 'HAT geprüft (nur lesend)', 'Änderungen', 'SPI-Fehler', 'GPS-Fix'])) {
   const r = t(k); if ((r === k && /[äöüß]|\b(der|die|das|und|nicht|wird|Eigene|Standort)\b/.test(k)) || /[äöüß]/.test(r)) bad.push(k + ' → ' + r); }
 const app = fs.readFileSync(process.argv[2] + '/web/app.js', 'utf8');
-for (const s of ['responds (read only, nothing sent)', 'GPS ready, internet time leads', 'In use: your own coordinates', 'restart needed', 'Set up the HAT?', 'the first fix can take a few minutes']) if (!app.includes(s)) bad.push('app.js EN: ' + s);
+for (const s of ['responds (nothing sent)', 'GPS ready, internet time leads', 'In use: your own coordinates', 'restart needed', 'Set up the HAT?', 'the first fix can take a few minutes']) if (!app.includes(s)) bad.push('app.js EN: ' + s);
 if (bad.length) { console.log(bad.join('\n')); process.exit(1); }
 console.log('ok');
 JS
@@ -15663,5 +15664,263 @@ assert NT.english("Meist hängt der Stick am USB: direkt am Pi statt am Hub anst
 assert NT.english("Kabel und Hub prüfen, das Gerät einmal kurz abziehen.") == "Check cable and hub, unplug the device briefly."
 PY
 rm -f /tmp/hsp_set287.json
+echo "== 288 openHop auf dem HAT: feste Version, eigener Dienst, nur lokal, zufällige Geheimnisse, Senden erst mit Haken; Helfer laden kein Python aus dem Arbeitsordner (1.8.236)"
+L288=$(mktemp -d)
+mkdir -p "$L288/cwd"
+printf 'import pathlib\npathlib.Path("%s/geladen").write_text("ja")\n' "$L288" > "$L288/cwd/json.py"
+cp "$L288/cwd/json.py" "$L288/cwd/yaml.py"
+E288="HSP_LORA_STATE=$L288/st.json HSP_LORA_LOG=$L288/log HSP_LORA_OPT=$L288/opt HSP_LORA_ETC=$L288/etc HSP_LORA_VAR=$L288/var HSP_LORA_JWT=$L288/jwt HSP_HAT_DRY=1 HSP_HAT_NOSYSTEMD=1"
+H="$SRC/share/root/hesperosdx-hat"
+(set -e
+ cd "$L288/cwd"
+ env $E288 bash "$H" lora-install >/dev/null
+ [ ! -e "$L288/geladen" ]                                                   # json.py/yaml.py im Arbeitsordner: nicht geladen
+ grep -q '"state": "done"' "$L288/st.json"
+ grep -qx 'openhop_core==1.1.4' "$L288/opt/constraints.txt" && grep -qx 'CherryPy==18.10.0' "$L288/opt/constraints.txt"
+ grep -q '^OPENHOP_REPEATER="openhop_repeater @ git+https://github.com/openhop-dev/openhop_repeater.git@[0-9a-f]\{40\}"$' "$H"
+ grep -q '^OPENHOP_CORE="openhop_core\[hardware\]==1.1.4"$' "$H"
+ [ "$(stat -c %a "$L288/etc/config.yaml")" = 600 ]
+ for f in "$H" "$SRC/share/root/hesperosdx-sys"; do
+   head -40 "$f" | grep -q '^cd / || exit 1' && ! grep -nE 'python3 - |PYBIN" -c ' "$f" >/dev/null
+ done
+) && ok "Installation (Testmodus): Zustand, feste Versionen (Kern 1.1.4, Repeater auf einen Commit), Konfiguration nur für den Dienst lesbar; beide Helfer wechseln nach / und starten Python isoliert – ein json.py im Ordner des Aufrufers wird nicht geladen" || bad "openHop: Installation im Helfer"
+(cd bin && timeout 120 python3 - "$L288" "$SRC/share/root/hesperosdx-hat" <<'PY') && ok "Konfiguration: Werte geprüft und übernommen, Geheimnisse und Identität beim ersten Mal zufällig und danach gleich, Senden nur mit Haken, Standort nur auf Wunsch, Weboberfläche und Companion nur auf 127.0.0.1, keine RRD/Sensoren/GPS in openHop, Sendezeit je Teilband; Zustand ohne Geheimnisse" || bad "openHop: Konfiguration und Zustand"
+import json, os, subprocess, sys
+import yaml
+L, H = sys.argv[1], sys.argv[2]
+env = dict(os.environ, HSP_LORA_STATE=f"{L}/st.json", HSP_LORA_LOG=f"{L}/log", HSP_LORA_OPT=f"{L}/opt", HSP_LORA_ETC=f"{L}/etc",
+           HSP_LORA_VAR=f"{L}/var", HSP_LORA_JWT=f"{L}/jwt", HSP_HAT_DRY="1")
+def cfgrun(spec):
+    r = subprocess.run(["bash", H, "lora-config"], input=json.dumps(spec) if not isinstance(spec, str) else spec, capture_output=True,
+                       text=True, env=env, cwd=f"{L}/cwd", timeout=60)
+    return r.returncode, (r.stdout + r.stderr).strip()
+load = lambda: yaml.safe_load(open(f"{L}/etc/config.yaml"))
+c0 = load()
+assert c0["repeater"]["mode"] == "no_tx" and len(c0["repeater"]["identity_key"]) == 32 and len(c0["repeater"]["security"]["admin_password"]) >= 20
+sec0 = dict(c0["repeater"]["security"]); key0 = c0["repeater"]["identity_key"]; comp0 = c0["identities"]["companions"][0]["identity_key"]
+rc, out = cfgrun({"name": "DO1GMT Repeater", "companion_name": "DO1GMT Bot", "freq_hz": 869618000, "bw_hz": 62500, "sf": 8, "cr": 8,
+                  "tx_dbm": 20, "tx": True, "cs": "gpio21", "tcxo": 1.8, "lat": 12.34567, "lon": -1.75})
+assert rc == 0 and json.loads(out.splitlines()[-1]) == {"ok": True, "mode": "forward", "cs": "gpio21", "tcxo": 1.8}, out
+c = load(); R = c["repeater"]
+assert R["mode"] == "forward" and R["node_name"] == "DO1GMT Repeater" and (R["latitude"], R["longitude"]) == (12.34567, -1.75)
+assert R["security"] == sec0 and R["identity_key"] == key0 and c["identities"]["companions"][0]["identity_key"] == comp0      # bleiben gleich
+assert c["radio_type"] == "sx1262" and c["radio"] == {"frequency": 869618000, "bandwidth": 62500, "spreading_factor": 8, "coding_rate": 8,
+       "tx_power": 20, "preamble_length": 16, "implicit_header": False, "sync_word": 0x12}, c["radio"]
+sx = c["sx1262"]
+assert (sx["cs_pin"], sx["reset_pin"], sx["busy_pin"], sx["irq_pin"], sx["txen_pin"], sx["rxen_pin"], sx["use_dio2_rf"], sx["use_dio3_tcxo"],
+        sx["dio3_tcxo_voltage"]) == (21, 18, 20, 16, 6, -1, True, True, 1.8), sx
+assert c["http"]["host"] == "127.0.0.1" and c["http"]["port"] == 8000
+cs0 = c["identities"]["companions"][0]["settings"]
+assert cs0 == {"node_name": "DO1GMT Bot", "tcp_port": 5000, "bind_address": "127.0.0.1", "tcp_timeout": 0}, cs0
+assert c["metrics"]["rrd_enabled"] is False and c["sensors"]["enabled"] is False and c["sensors"]["auto_install_packages"] is False
+assert c["gps"]["enabled"] is False and c["gps"]["time_sync_enabled"] is False and c["plugins"]["enabled"] is False
+assert c["duty_cycle"] == {"enforcement_enabled": True, "max_airtime_per_minute": 6000} and c["mqtt_brokers"]["brokers"] == []
+# ohne Angaben: Senden wieder aus, kein Standort, Chip und TCXO bleiben, Funk bleibt
+rc, out = cfgrun({"freq_hz": 868100000})
+c = load()
+assert rc == 0 and c["repeater"]["mode"] == "no_tx" and (c["repeater"]["latitude"], c["repeater"]["longitude"]) == (0.0, 0.0)
+assert c["sx1262"]["cs_pin"] == 21 and c["sx1262"]["use_dio3_tcxo"] is True and c["radio"]["tx_power"] == 20
+assert c["duty_cycle"]["max_airtime_per_minute"] == 600                                   # 868,0–868,6 MHz: 1 %
+rc, out = cfgrun({"tcxo": None, "cs": "ce0"}); c = load()
+assert c["sx1262"]["cs_pin"] == -1 and c["sx1262"]["use_dio3_tcxo"] is False
+for bad, msg in (({"name": "x\u0001y"}, "Name"), ({"name": "x" * 33}, "Name"), ({"freq_hz": 915000000}, "außerhalb"), ({"cs": "gpio7"}, "Chip-Auswahl"),
+                 ({"tx_dbm": 30}, "außerhalb"), ({"sf": True}, "Zahl"), ({"tcxo": 2.5}, "TCXO"), ("[1]", "Objekt"), ("kaputt", "JSON")):
+    rc, out = cfgrun(bad)
+    assert rc != 0 and msg in out, (bad, out)
+assert load()["sx1262"]["cs_pin"] == -1                                                   # Abgelehntes ändert nichts
+# Zustand: Werte ja, Geheimnisse nein
+r = subprocess.run(["bash", H, "lora-status"], capture_output=True, text=True, env=env, cwd=f"{L}/cwd", timeout=60)
+st = json.loads(r.stdout.splitlines()[-1])
+assert st["installed"] and not st["active"] and st["config"]["name"] == "DO1GMT Repeater" and st["config"]["mode"] == "no_tx" and st["config"]["cs"] == "ce0"
+txt = r.stdout
+for secret in (sec0["admin_password"], sec0["guest_password"], sec0["jwt_secret"], key0.hex(), comp0):
+    assert secret not in txt
+assert "identity_key" not in txt and "password" not in txt
+print("ok")
+PY
+rm -rf "$L288"
+(cd bin && timeout 120 python3 - <<'PY') && ok "Pi-Seite: Funkwerte vom USB-Node (sonst EU schmal, höchstens 22 dBm), Namen aus Rufzeichen und Node, Standort nur mit Haken; Routen: installieren erst nach dem Einrichten, Senden erst mit gefundenem Chip, abgelehnte Werte ändern nichts, Senden erlauben ins Protokoll, Standortwechsel geht an openHop" || bad "openHop: Pi-Seite und Routen"
+import json, threading, urllib.request, urllib.error
+import hat as HAT, webapp as W
+assert HAT.radio_from_node({"freq_mhz": 869.618, "bw_khz": 62.5, "sf": 8, "cr": 8, "tx_power": 30}) == \
+    {"freq_hz": 869618000, "bw_hz": 62500, "sf": 8, "cr": 8, "tx_dbm": 22, "src": "node"}
+assert HAT.radio_from_node({"freq_mhz": 915.0, "bw_khz": 250, "sf": 10, "cr": 5}) == dict(HAT.EU_NARROW, tx_dbm=22, src="default")
+assert HAT.radio_from_node(None)["src"] == "default" and HAT.radio_from_node({"tx_power": 14})["tx_dbm"] == 14
+HAT._probe["d"] = None
+st = {"my_call": "n0call", "hat": {"model": "waveshare_sx1262_gnss", "chip": {"cs": "gpio21", "tcxo": 1.8}, "own_lat": 12.5, "own_lon": -1.75,
+                                   "pos_src": "own"}}
+sp = HAT.lora_spec(st, {"name": "N0CALL Bot", "freq_mhz": 869.618, "bw_khz": 62.5, "sf": 8, "cr": 8, "tx_power": 20})
+assert sp == {"name": "N0CALL Repeater", "companion_name": "N0CALL Bot", "tx": False, "freq_hz": 869618000, "bw_hz": 62500, "sf": 8, "cr": 8,
+              "tx_dbm": 20, "lat": None, "lon": None, "cs": "gpio21", "tcxo": 1.8}, sp
+st["hat"]["advert_pos"] = True; st["hat"]["lora"] = {"name": "Mein Rpt", "tx": True}
+sp = HAT.lora_spec(st, None)
+assert (sp["lat"], sp["lon"], sp["name"], sp["tx"], sp["companion_name"]) == (12.5, -1.75, "Mein Rpt", True, "N0CALL Bot"), sp
+assert HAT.chip({"hat": {"chip": {"cs": "x"}}}) is None
+class R:
+    def __init__(self, rc=0, out="", err=""):
+        self.returncode, self.stdout, self.stderr = rc, out, err
+n = []
+assert HAT.lora_status(force=True, runner=lambda: (n.append(1), R(0, '{"installed": true, "active": false}'))[1]) == {"installed": True, "active": False}
+assert HAT.lora_status(runner=lambda: (n.append(1), R(0, "{}"))[1]) == {"installed": True, "active": False} and len(n) == 1     # 15 s gemerkt
+assert HAT.lora_status(force=True, runner=lambda: R(1, "", "sudo: kaputt"))["installed"] is False
+try:
+    HAT.lora_apply({}, runner=lambda: R(1, "", "Einstellungen: Name: 1–32 Zeichen ohne Steuerzeichen")); raise SystemExit("angenommen")
+except ValueError as e:
+    assert "Name" in str(e)
+# Routen mit nachgebautem Helfer
+calls, LO = [], {"installed": True, "active": True, "config": {"mode": "no_tx"}}
+HAT.lora_status = lambda force=False, runner=None: dict(LO)
+fail_apply = [None]
+def apply(spec, runner=None):
+    if fail_apply[0]:
+        raise ValueError(fail_apply[0])
+    calls.append(("apply", spec)); return {"ok": True}
+HAT.lora_apply = apply
+HAT.lora_install = lambda runner=None: calls.append(("install",))
+HAT.lora_run = lambda on, runner=None: calls.append(("run", on))
+HAT.helper_ok = lambda: True
+boot = {"configured": True, "spi": False, "uart": True, "console_on_serial": False}
+HAT.boot_state = lambda: dict(boot)
+HAT.probe = lambda runner=None: {"ok": True, "chip": "SX1262", "cs": "ce0", "tcxo": None, "t": 0}
+W.MESH.status = lambda: {"self": {"name": "N0CALL Bot", "freq_mhz": 869.618, "bw_khz": 62.5, "sf": 8, "cr": 8, "tx_power": 20}}
+logs = []
+orig = W.APPLOG.log
+W.APPLOG.log = lambda lv, comp, ev, **kw: (logs.append((lv, ev, kw)), orig(lv, comp, ev, **kw))[1]
+s0 = W.read_json(W.SETTINGS, {}); s0["hat"] = {}; W.write_json(W.SETTINGS, s0)
+srv = W._Server(("127.0.0.1", 0), W.Handler); threading.Thread(target=srv.serve_forever, daemon=True).start()
+op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+def post(body):
+    r = urllib.request.Request(f"http://127.0.0.1:{srv.server_address[1]}/api/hat", data=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
+    try:
+        return json.load(op.open(r, timeout=30))
+    except urllib.error.HTTPError as e:
+        return json.load(e)
+assert "Erst den HAT einrichten" in post({"action": "lora_install"})["error"]
+s0 = W.read_json(W.SETTINGS, {}); s0["hat"] = {"model": "waveshare_sx1262_gnss"}; W.write_json(W.SETTINGS, s0)
+assert "SPI ist noch aus" in post({"action": "lora_install"})["error"] and not calls
+boot["spi"] = True
+assert post({"action": "lora_install"})["ok"] and calls[-1] == ("install",) and logs[-1][1] == "lora_install_started"
+HAT._probe["d"] = None
+assert "Funkchip gefunden" in post({"action": "lora_set", "tx": True})["error"] and not any(c[0] == "apply" for c in calls)
+LO["active"] = False
+r = post({"action": "probe"})                                   # Prüfung findet den Chip und merkt ihn sich
+assert r["ok"] and W.read_json(W.SETTINGS, {})["hat"]["chip"] == {"cs": "ce0", "tcxo": None}
+LO["active"] = True
+fail_apply[0] = "Einstellungen: 915000000 liegt außerhalb 863000000–870000000"
+r = post({"action": "lora_set", "tx": True})
+assert "außerhalb" in r["error"] and not W.read_json(W.SETTINGS, {})["hat"].get("lora")     # abgelehnt: nichts gespeichert
+fail_apply[0] = None
+r = post({"action": "lora_set", "tx": True, "name": "N0CALL Rpt"})
+assert r["ok"] and r["changed"] == ["Name", "Senden erlaubt"] and W.read_json(W.SETTINGS, {})["hat"]["lora"] == {"name": "N0CALL Rpt", "tx": True}
+sp = calls[-1][1]
+assert calls[-1][0] == "apply" and sp["tx"] is True and sp["name"] == "N0CALL Rpt" and sp["cs"] == "ce0" and sp["freq_hz"] == 869618000 and sp["lat"] is None
+assert logs[-1][0] == "WARN" and logs[-1][1] == "lora_set" and logs[-1][2]["changes"] == "Name; Senden erlaubt"
+assert "32 Zeichen" in post({"action": "lora_set", "name": "x" * 33})["error"]
+n0 = len(calls); assert post({"action": "lora_set", "tx": True})["changed"] == [] and len(calls) == n0                 # nichts geändert: nichts gesendet
+r = post({"action": "settings", "advert_pos": True, "own_pos": "12.5, -1.75", "pos_src": "own"})
+assert r["ok"] and calls[-1][0] == "apply" and (calls[-1][1]["lat"], calls[-1][1]["lon"]) == (12.5, -1.75)
+assert "12.5" not in json.dumps(r)
+assert post({"action": "lora_stop"})["ok"] and calls[-1] == ("run", False)
+assert post({"action": "lora_start"})["ok"] and calls[-1] == ("run", True) and calls[-2][0] == "apply"
+srv.shutdown()
+print("ok")
+PY
+(cd bin && python3 -c "import json, webapp as W; json.dump({'settings': W.load_settings(), 'bandplan': {'bands': W.bandplan(), 'modes': W.MODE_LABELS}}, open('/tmp/hsp_set288.json', 'w'))")
+if command -v node >/dev/null && node -e "require('jsdom')" 2>/dev/null; then
+    timeout 120 node - "$SRC" /tmp/hsp_set288.json <<'JS' | grep -q '^ok$' && ok "jsdom: openHop in der HAT-Karte – installieren mit Rückfrage, Fortschritt, Fehlschlag mit Protokoll, Zustand (Dienst, Funk, Senden), Name, Senden erlauben nur mit Rückfrage, Fehler setzt den Haken zurück, Chip-Zeile und Kopfzeile" || bad "openHop: Anzeige im Dashboard"
+const { JSDOM } = require('jsdom'); process.on('unhandledRejection', () => {});
+const fs = require('fs');
+const src = process.argv[2], all = JSON.parse(fs.readFileSync(process.argv[3], 'utf8'));
+const html = fs.readFileSync(src + '/web/index.html', 'utf8').replace(/<script[^>]*src=[^>]*><\/script>/g, '');
+const dom = new JSDOM(html, { runScripts: 'outside-only', url: 'http://localhost/', pretendToBeVisual: true });
+const w = dom.window, d = w.document, posts = []; let confirmAns = true, confirms = 0, failTx = null;
+const resp = o => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(o), text: () => Promise.resolve(JSON.stringify(o)), headers: { get: () => 'application/json' } });
+const fail = e => Promise.resolve({ ok: false, status: 400, json: () => Promise.resolve({ ok: false, error: e }), text: () => Promise.resolve(''), headers: { get: () => 'application/json' } });
+const models = [{ id: 'waveshare_sx1262_gnss', de: 'Waveshare SX1262 LoRaWAN/GNSS HAT (868 MHz, GPS)', en: 'x', gps: true }];
+let hat = { cfg: { model: 'waveshare_sx1262_gnss', pos_src: 'gps', has_own: false, advert_pos: false }, models, eeprom: null,
+  boot: { configured: true, spi: true, uart: true, console_on_serial: false }, helper: true, run: {}, log: '', reboot_pending: false,
+  probe: { ok: true, chip: 'SX1262', sync: '1424', cs: 'gpio21', tcxo: 1.8 }, chip: { cs: 'gpio21', tcxo: 1.8 },
+  gps: { source: 'gpsd', data: true, fix: 3, used: 7, seen: 9, loc: 'AB12cd' }, clock: { gps: 'standby', other_selected: true, chrony: true },
+  pos: { src: 'gps', loc: 'AB12cd', own_loc: null }, lora: { installed: false, active: false, install: {} } };
+w.fetch = (u, o) => { const url = String(u);
+  if (o && o.method === 'POST') { const b = JSON.parse(o.body || '{}'); posts.push(b);
+    if (b.action === 'lora_set' && 'tx' in b && failTx) return fail(failTx);
+    return resp({ ok: true, hat }); }
+  if (url.startsWith('/api/hat')) return resp(hat);
+  if (url.startsWith('/api/settings')) return resp(all.settings);
+  if (url.startsWith('/api/bandplan')) return resp(all.bandplan);
+  if (url.startsWith('/api/status')) return resp({ state: 'idle', hardware: {} });
+  return resp({}); };
+w.confirm = m => { confirms++; w._last = m; return confirmAns; }; w.scrollTo = () => {}; w.Element.prototype.scrollIntoView = () => {};
+w.matchMedia = q => ({ matches: false, addEventListener() {}, addListener() {} });
+w.localStorage.setItem('lang', 'de');
+w.eval(fs.readFileSync(src + '/web/i18n.js', 'utf8'));
+w.eval(fs.readFileSync(src + '/web/app.js', 'utf8'));
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const $ = id => d.getElementById(id);
+const head = () => (d.querySelector('#panel-hat > h2 .card-status') || {}).textContent || '';
+const li = id => [...$(id).children].map(x => x.className.replace('hc-', '') + ':' + x.textContent);
+const refresh = async () => { $('hatProbe').hidden = false; $('hatProbe').click(); await sleep(150); };
+(async () => {
+  await sleep(600);
+  await refresh();
+  if ($('hatLoraBox').hidden || $('hatLoraInstall').hidden || $('hatLoraInstall').textContent !== 'openHop installieren' || !$('hatLoraSet').hidden || !$('hatLoraStart').hidden) throw new Error('nicht installiert');
+  if (li('hatChecks')[1] !== 'ok:✓LoRa-ChipSX1262 antwortet (nichts gesendet) · Chip-Auswahl GPIO21, TCXO 1,8 V') throw new Error('Chip ' + li('hatChecks')[1]);
+  $('hatLoraInstall').click(); await sleep(150);
+  if (confirms !== 1 || !/nur mit Empfang – gesendet wird nichts\.$/.test(w._last) || posts.at(-1).action !== 'lora_install') throw new Error('Installieren');
+  hat.lora = { installed: false, active: false, install: { state: 'running', step: 'openhop' } }; await refresh();
+  if (!$('hatLoraInstall').disabled || $('hatLoraInstall').textContent !== 'Wird installiert …' || li('hatLoraChecks')[0] !== 'pending:…Installierenläuft: openHop laden und installieren (einige Minuten)') throw new Error('läuft ' + li('hatLoraChecks'));
+  hat.lora = { installed: false, active: false, install: { state: 'failed', error: 'openHop ließ sich nicht installieren (Protokoll unten)' }, install_log: 'ERROR: No matching distribution' }; await refresh();
+  if ($('hatLoraLog').hidden || $('hatLoraLog').textContent !== 'ERROR: No matching distribution' || $('hatLoraInstall').textContent !== 'Noch einmal versuchen' || li('hatLoraChecks')[0] !== 'bad:✕Installierenopenhop ließ sich nicht installieren (Protokoll unten)'.replace('openhop', 'openHop')) throw new Error('Fehlschlag ' + li('hatLoraChecks'));
+  hat.lora = { installed: true, active: true, install: { state: 'done' }, rss_mb: 64.7, write_mb_h: 0.35, stats: { rx_count: 12, rx_per_hour: 3, neighbors: 2, noise_floor: -118.4 },
+    config: { mode: 'no_tx', name: 'N0CALL Repeater', freq_hz: 869618000, bw_hz: 62500, sf: 8, cr: 8, tx_dbm: 20, cs: 'gpio21', tcxo: 1.8 } };
+  await refresh();
+  const L = li('hatLoraChecks');
+  if (L.join('|') !== ['ok:✓DienstLäuft · Speicher 65 MB · schreibt 0,35 MB/h'.replace('Läuft', 'läuft'), 'ok:✓Funkempfängt · 12 Pakete (3/h) · 2 Nachbarn · Rauschen -118 dBm',
+      'pending:…Sendenaus – nur Empfang · 869,618 MHz · 62,5 kHz · SF8 · CR8'].join('|')) throw new Error('Zustand ' + L.join(' | '));
+  if (!$('hatLoraInstall').hidden || !$('hatLoraStart').hidden || $('hatLoraStop').hidden || $('hatLoraSet').hidden || $('hatLoraName').value !== 'N0CALL Repeater' || $('hatLoraTx').checked || $('hatLoraTx').disabled) throw new Error('Bedienung');
+  if (li('hatChecks')[1] !== 'ok:✓LoRa-Chipin Benutzung durch openHop' || head() !== '· Repeater hört nur · GPS-Fix') throw new Error('Kopf ' + head() + li('hatChecks')[1]);
+  confirmAns = false; $('hatLoraTx').checked = true; $('hatLoraTx').dispatchEvent(new w.Event('change')); await sleep(150);
+  if ($('hatLoraTx').checked || posts.some(p => p.action === 'lora_set')) throw new Error('abgelehnt');
+  if (!/Ist die Antenne angeschlossen\?/.test(w._last)) throw new Error('Rückfrage ' + w._last);
+  confirmAns = true; failTx = 'Senden erst, wenn die Prüfung den Funkchip gefunden hat';
+  $('hatLoraTx').checked = true; $('hatLoraTx').dispatchEvent(new w.Event('change')); await sleep(150);
+  if ($('hatLoraTx').checked || $('hatLoraNote').textContent !== 'Fehler: ' + failTx) throw new Error('Fehler zurück');
+  failTx = null; hat.lora.config.mode = 'forward';
+  $('hatLoraTx').checked = true; $('hatLoraTx').dispatchEvent(new w.Event('change')); await sleep(150);
+  if (JSON.stringify(posts.at(-1)) !== JSON.stringify({ action: 'lora_set', tx: true }) || !$('hatLoraTx').checked || $('hatLoraNote').textContent !== '✓ Senden erlaubt') throw new Error('erlaubt');
+  if (li('hatLoraChecks')[2] !== 'ok:✓Sendenerlaubt · 20 dBm · 869,618 MHz · 62,5 kHz · SF8 · CR8' || head() !== '· Repeater sendet · GPS-Fix') throw new Error('sendet ' + head());
+  $('hatLoraName').value = ' Mein Rpt '; $('hatLoraName').dispatchEvent(new w.Event('change')); await sleep(150);
+  if (JSON.stringify(posts.at(-1)) !== JSON.stringify({ action: 'lora_set', name: 'Mein Rpt' })) throw new Error('Name');
+  if ([...$('panel-hat').querySelectorAll('button')].some(b => b.textContent === 'Speichern' && !b.hidden)) throw new Error('Speichern-Knopf');
+  hat.lora.error_line = 'ERROR - SX1262 - Radio init failed: BUSY timeout'; await refresh();
+  if (li('hatLoraChecks')[1] !== 'bad:✕FunkERROR - SX1262 - Radio init failed: BUSY timeout' || head() !== '· openHop: Funkfehler' || !$('panel-hat').classList.contains('attn')) throw new Error('Funkfehler ' + head());
+  $('hatLoraStop').click(); await sleep(150);
+  if (posts.at(-1).action !== 'lora_stop') throw new Error('Stopp');
+  hat.lora = { installed: true, active: false, install: { state: 'done' }, config: hat.lora.config }; await refresh();
+  if ($('hatLoraStart').hidden || !$('hatLoraStop').hidden || li('hatLoraChecks')[0] !== 'bad:✕Dienstgestoppt') throw new Error('gestoppt ' + li('hatLoraChecks'));
+  console.log('ok'); process.exit(0);
+})().catch(e => { console.log('FEHLER ' + e.message); process.exit(1); });
+JS
+    timeout 60 node - "$SRC" <<'JS' | grep -q '^ok$' && ok "openHop-Texte auf Englisch" || bad "englische Texte 1.8.236"
+const fs = require('fs'), { JSDOM } = require('jsdom');
+const d = new JSDOM('<body></body>', { runScripts: 'outside-only', url: 'http://x/' });
+d.window.localStorage.setItem('lang', 'en'); d.window.fetch = () => Promise.reject(new Error('aus'));
+d.window.eval(fs.readFileSync(process.argv[2] + '/web/i18n.js', 'utf8'));
+const t = d.window.I18N.t, bad = [];
+const html = fs.readFileSync(process.argv[2] + '/web/index.html', 'utf8');
+const box = html.slice(html.indexOf('<div id="hatLoraBox"'), html.indexOf('<div id="hatPosBox"'));
+const texts = [...box.matchAll(/>([^<>]*[A-Za-zÄÖÜäöüß][^<>]*)</g)].map(m => m[1].trim()).filter(Boolean);
+for (const k of texts.concat(['openHop: Installation gestartet', 'openHop: Einstellungen geändert', 'openHop gestartet', 'openHop gestoppt'])) {
+  const r = t(k); if ((r === k && /[äöüß]|\b(der|die|das|und|nicht|wird|Name|Senden|Starten|Stoppen)\b/.test(k)) || /[äöüß]/.test(r)) bad.push(k + ' → ' + r); }
+const app = fs.readFileSync(process.argv[2] + '/web/app.js', 'utf8');
+for (const s of ['in use by openHop', 'Install openHop?', 'Allow transmitting? The HAT', 'off – receive only', 'repeater listening only', 'openHop: radio error'])
+  if (!app.includes(s)) bad.push('app.js EN: ' + s);
+for (const s of ["'lora_install_started': 'openHop: Installation gestartet'", "'lora_set': 'openHop: Einstellungen geändert'"]) if (!app.includes(s)) bad.push('EVENT_TEXT ' + s);
+if (bad.length) { console.log(bad.join('\n')); process.exit(1); }
+console.log('ok');
+JS
+fi
+rm -f /tmp/hsp_set288.json
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

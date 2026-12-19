@@ -2049,6 +2049,8 @@
 
   // ---------- Protokoll ----------
   const EVENT_TEXT = {
+    // 1.8.236
+    'lora_install_started': 'openHop: Installation gestartet', 'lora_set': 'openHop: Einstellungen geändert', 'lora_started': 'openHop gestartet', 'lora_stopped': 'openHop gestoppt',
     // 1.8.235
     'live_stall': 'Live: Empfänger liefert keine Daten – neu gestartet', 'live_stall_end': 'Live: Empfänger liefert wieder Daten', 'watch_hung': 'Dauerwache hing – neu gestartet',
     // 1.8.234
@@ -7521,9 +7523,12 @@
         pins ? (EN ? 'SPI and serial port on' : 'SPI und serielle Schnittstelle an')
           : b.configured ? (EN ? 'set up – takes effect after the restart' : 'eingerichtet – gilt nach dem Neustart')
           : (EN ? 'SPI or serial port off – press “Set up”' : 'SPI oder serielle Schnittstelle aus – „Einrichten“ drücken')));
-      const pr = d.probe;
-      if (b.spi) ul.append(hatLine(pr ? pr.ok : null, EN ? 'LoRa chip' : 'LoRa-Chip',
-        !pr ? (EN ? 'not checked yet' : 'noch nicht geprüft') : pr.ok ? (EN ? `${pr.chip} responds (read only, nothing sent)` : `${pr.chip} antwortet (nur gelesen, nichts gesendet)`) : (pr.error || (EN ? 'no answer' : 'keine Antwort'))));
+      const pr = d.probe, lo = d.lora || {};
+      const how = pr && pr.ok && pr.cs ? ' · ' + (pr.cs === 'gpio21' ? (EN ? 'chip select GPIO21' : 'Chip-Auswahl GPIO21') : (EN ? 'chip select CE0' : 'Chip-Auswahl CE0'))
+        + (pr.tcxo ? (EN ? `, TCXO ${String(pr.tcxo).replace('.', DS)} V` : `, TCXO ${String(pr.tcxo).replace('.', DS)} V`) : '') : '';
+      if (b.spi && lo.active) ul.append(hatLine(true, EN ? 'LoRa chip' : 'LoRa-Chip', EN ? 'in use by openHop' : 'in Benutzung durch openHop'));
+      else if (b.spi) ul.append(hatLine(pr ? pr.ok : null, EN ? 'LoRa chip' : 'LoRa-Chip',
+        !pr ? (EN ? 'not checked yet' : 'noch nicht geprüft') : pr.ok ? (EN ? `${pr.chip} responds (nothing sent)${how}` : `${pr.chip} antwortet (nichts gesendet)${how}`) : (pr.error || (EN ? 'no answer' : 'keine Antwort'))));
       const g = d.gps;
       if (g !== null && g !== undefined && (b.uart || g.data)) {
         let gt, gok;
@@ -7542,6 +7547,7 @@
       }
     }
     ul.hidden = !ul.children.length;
+    renderLora(d);
     const hasGps = !!(c.model && ((d.models || []).find(m => m.id === c.model) || {}).gps);
     $('hatPosBox').hidden = !hasGps;
     if (hasGps) {
@@ -7563,12 +7569,78 @@
     else if (run.state === 'failed') { cs = EN ? 'setup failed' : 'Einrichten fehlgeschlagen'; attn = true; }
     else if (d.reboot_pending) { cs = EN ? 'restart needed' : 'Neustart nötig'; attn = true; }
     else if (!b.spi) cs = EN ? 'not set up' : 'nicht eingerichtet';
+    else if (d.lora && d.lora.active && d.lora.error_line) { cs = EN ? 'openHop: radio error' : 'openHop: Funkfehler'; attn = true; }
+    else if (d.lora && d.lora.active) cs = [d.lora.config && d.lora.config.mode === 'forward' ? (EN ? 'repeater on air' : 'Repeater sendet') : (EN ? 'repeater listening only' : 'Repeater hört nur'),
+      d.gps && d.gps.fix ? (EN ? 'GPS fix' : 'GPS-Fix') : d.gps ? (EN ? 'GPS without fix' : 'GPS ohne Fix') : ''].filter(Boolean).join(' · ');
     else if (d.probe && !d.probe.ok) { cs = EN ? 'LoRa chip not answering' : 'LoRa-Chip antwortet nicht'; attn = true; }
     else cs = [d.probe && d.probe.ok ? d.probe.chip : '', d.gps && d.gps.fix ? (EN ? 'GPS fix' : 'GPS-Fix') : d.gps ? (EN ? 'GPS without fix' : 'GPS ohne Fix') : ''].filter(Boolean).join(' · ');
     cardStatus('panel-hat', cs, attn);
     clearTimeout(hatPoll);
-    if (busy) hatPoll = setTimeout(loadHat, 3000);
+    const lbusy = ['queued', 'running'].includes(((d.lora || {}).install || {}).state);
+    if (busy || lbusy) hatPoll = setTimeout(loadHat, 3000);
   }
+  // openHop (1.8.236): installieren, Zustand, Name, Senden erlauben – Schlüssel und Passwörter sieht das Dashboard nie
+  const mhz = v => (v / 1e6).toFixed(3).replace('.', DS), khz = v => String(v / 1000).replace('.', DS);
+  function renderLora(d) {
+    const c = d.cfg || {}, b = d.boot || {}, lo = d.lora, box = $('hatLoraBox');
+    box.hidden = !(c.model && b.spi && lo);
+    if (box.hidden) return;
+    const inst = lo.install || {}, busy = ['queued', 'running'].includes(inst.state), conf = lo.config || {};
+    $('hatLoraInstall').hidden = !!lo.installed && !busy && inst.state !== 'failed';
+    $('hatLoraInstall').disabled = busy;
+    $('hatLoraInstall').textContent = busy ? (EN ? 'Installing …' : 'Wird installiert …') : inst.state === 'failed' ? (EN ? 'Try again' : 'Noch einmal versuchen') : (EN ? 'Install openHop' : 'openHop installieren');
+    $('hatLoraStart').hidden = !lo.installed || lo.active || busy;
+    $('hatLoraStop').hidden = !lo.installed || !lo.active || busy;
+    $('hatLoraLog').hidden = !(inst.state === 'failed' && lo.install_log);
+    $('hatLoraLog').textContent = inst.state === 'failed' ? (lo.install_log || '') : '';
+    const ul = $('hatLoraChecks'); ul.textContent = '';
+    const step = { packages: EN ? 'packages' : 'Pakete', openhop: EN ? 'downloading and installing openHop (a few minutes)' : 'openHop laden und installieren (einige Minuten)', service: EN ? 'service' : 'Dienst' }[inst.step] || '';
+    if (busy) ul.append(hatLine(null, EN ? 'Install' : 'Installieren', step ? (EN ? `running: ${step}` : `läuft: ${step}`) : (EN ? 'running' : 'läuft')));
+    else if (inst.state === 'failed') ul.append(hatLine(false, EN ? 'Install' : 'Installieren', inst.error || (EN ? 'failed' : 'fehlgeschlagen')));
+    if (lo.installed && !busy) {
+      const n = v => String(v).replace('.', DS);
+      const svc = lo.active ? [EN ? 'running' : 'läuft', lo.rss_mb != null ? `${EN ? 'RAM' : 'Speicher'} ${n(Math.round(lo.rss_mb))} MB` : '',
+        lo.write_mb_h != null ? (EN ? `writes ${n(lo.write_mb_h)} MB/h` : `schreibt ${n(lo.write_mb_h)} MB/h`) : ''].filter(Boolean).join(' · ') : (EN ? 'stopped' : 'gestoppt');
+      ul.append(hatLine(lo.active ? true : false, EN ? 'Service' : 'Dienst', svc));
+      if (lo.active) {
+        const st = lo.stats;
+        let rt, rok;
+        if (lo.error_line) { rok = false; rt = lo.error_line; }
+        else if (!st) { rok = null; rt = EN ? 'starting …' : 'startet …'; }
+        else { rok = true; rt = (EN ? `receives · ${st.rx_count || 0} packets` : `empfängt · ${st.rx_count || 0} Pakete`) + (st.rx_per_hour != null ? (EN ? ` (${st.rx_per_hour}/h)` : ` (${st.rx_per_hour}/h)`) : '')
+          + (st.neighbors ? (EN ? ` · ${st.neighbors} neighbours` : ` · ${st.neighbors} Nachbarn`) : '') + (st.noise_floor != null ? (EN ? ` · noise ${Math.round(st.noise_floor)} dBm` : ` · Rauschen ${Math.round(st.noise_floor)} dBm`) : ''); }
+        ul.append(hatLine(rok, EN ? 'Radio' : 'Funk', rt));
+      }
+      if (conf.freq_hz) ul.append(hatLine(conf.mode === 'forward' ? true : null, EN ? 'Transmit' : 'Senden',
+        (conf.mode === 'forward' ? (EN ? `allowed · ${conf.tx_dbm} dBm` : `erlaubt · ${conf.tx_dbm} dBm`) : (EN ? 'off – receive only' : 'aus – nur Empfang'))
+        + ` · ${mhz(conf.freq_hz)} MHz · ${khz(conf.bw_hz)} kHz · SF${conf.sf} · CR${conf.cr}`));
+    }
+    ul.hidden = !ul.children.length;
+    $('hatLoraSet').hidden = !lo.installed || busy;
+    if (document.activeElement !== $('hatLoraName')) $('hatLoraName').value = conf.name || '';
+    if (document.activeElement !== $('hatLoraTx')) $('hatLoraTx').checked = conf.mode === 'forward';
+    $('hatLoraTx').disabled = !d.chip && conf.mode !== 'forward';
+  }
+  const loraPost = async (body, ok) => {
+    try { const r = await post('/api/hat', body); if (r.hat) renderHat(r.hat); if (ok) note($('hatLoraNote'), ok); return r; }
+    catch (err) { note($('hatLoraNote'), (EN ? 'Error: ' : 'Fehler: ') + err.message, true); return null; }
+  };
+  $('hatLoraInstall').addEventListener('click', () => {
+    if (!confirm(EN ? 'Install openHop? Hesperos DX downloads a fixed version (about 50 MB, a few minutes) and sets it up as its own service. It starts receive-only – nothing is transmitted.'
+      : 'openHop installieren? Hesperos DX lädt eine feste Version (etwa 50 MB, einige Minuten) und richtet sie als eigenen Dienst ein. Sie startet nur mit Empfang – gesendet wird nichts.')) return;
+    loraPost({ action: 'lora_install' }, EN ? 'Installation started' : 'Installation gestartet');
+  });
+  $('hatLoraStart').addEventListener('click', () => loraPost({ action: 'lora_start' }, EN ? '✓ started' : '✓ gestartet'));
+  $('hatLoraStop').addEventListener('click', () => loraPost({ action: 'lora_stop' }, EN ? '✓ stopped' : '✓ gestoppt'));
+  $('hatLoraName').addEventListener('change', e => loraPost({ action: 'lora_set', name: e.target.value.trim() }, EN ? '✓ saved' : '✓ gespeichert'));
+  $('hatLoraName').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); e.target.blur(); } });
+  $('hatLoraTx').addEventListener('change', async e => {
+    const on = e.target.checked;
+    if (on && !confirm(EN ? 'Allow transmitting? The HAT then repeats packets and sends its own adverts on 868 MHz. Is the antenna connected? Without an antenna the transmitter can be damaged.'
+      : 'Senden erlauben? Der HAT leitet dann Pakete weiter und schickt eigene Adverts auf 868 MHz. Ist die Antenne angeschlossen? Ohne Antenne kann der Sender Schaden nehmen.')) { e.target.checked = false; return; }
+    const r = await loraPost({ action: 'lora_set', tx: on }, on ? (EN ? '✓ transmitting allowed' : '✓ Senden erlaubt') : (EN ? '✓ receive only' : '✓ nur noch Empfang'));
+    if (!r) e.target.checked = !on;
+  });
   async function loadHat() {
     try { renderHat(await api('/api/hat')); } catch (e) { /* nächste Runde */ }
   }

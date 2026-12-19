@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.8.236 – 2026-12-19
+
+- **Repeater on the HAT (openHop):** *Install openHop* in the HAT card installs a fixed version (core 1.1.4, repeater
+  pinned to one commit, all packages pinned) as its own service with its own user. Web interface, API and companion
+  listen on 127.0.0.1 only; passwords and identities are random, created by the root helper and never shown.
+- **Receive-only until you allow it:** openHop starts in `no_tx`; *Allow transmitting* (with a question about the
+  antenna) switches it to forwarding. Airtime limited per sub-band.
+- Radio settings from the USB node (otherwise EU narrow), at most 22 dBm; repeater name editable; position in the
+  advert only with *Send position in the advert*.
+- Card: service, RAM, write rate, received packets, neighbours, noise, radio settings; start/stop.
+- **Chip check** also finds the chip select (CE0 or GPIO21) and whether a TCXO is needed – still without
+  transmitting.
+- **Security fix:** the root helpers for system updates and the HAT now change to `/` and start Python isolated – before,
+  a Python module placed in the folder of the caller could have been loaded with root rights.
+- Self-test 288.
+
 ## 1.8.235 – 2026-12-19
 
 - **Watch against stuck reception:** when the stick stops delivering data while rtl_sdr keeps running, Live used to

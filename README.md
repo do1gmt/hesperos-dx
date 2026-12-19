@@ -480,6 +480,23 @@ locator, the log and the diagnostics package never get it, the backup only in it
 take a few minutes and needs the GPS antenna with a view of the sky; the *STANDBY* switch on the Waveshare board must
 be off.
 
+**Repeater on the HAT (openHop)** (since 1.8.236): with the HAT set up, the card offers *Install openHop*. Hesperos DX
+installs a fixed version – openhop_core 1.1.4 from PyPI and openhop_repeater pinned to one commit (1.1.5) from GitHub,
+the other packages pinned too – into `/opt/hesperosdx-lora` and runs it as its own service `hesperosdx-lora` under its
+own user (groups spi and gpio, at most 256 MB RAM). Configuration in `/etc/hesperosdx-lora/config.yaml`, readable only
+by that service; data in `/var/lib/hesperosdx-lora`. Hesperos passes values only: repeater name, radio settings (taken
+from the USB node – otherwise EU narrow 869.618 MHz, 62.5 kHz, SF8, CR8 – at most 22 dBm), transmit yes/no and the
+position for the advert (only with *Send position in the advert*). Admin and guest password, JWT secret and the
+identities are created randomly by the root helper the first time and are never shown. Web interface and API listen
+on 127.0.0.1 only, so does the companion port 5000 (for Hesperos later); no RRD files, no sensors, no MQTT, no
+plugins; GPS and clock stay with gpsd/chrony. openHop starts **receive-only** (`no_tx`); it transmits only after
+*Allow transmitting* is ticked (question about the antenna – without an antenna the transmitter can be damaged); the
+airtime is limited per sub-band (869.40–869.65 MHz 10 %, otherwise 1 %). The card shows service, RAM, write rate,
+received packets, neighbours and noise, and the radio settings. The chip check now also finds out whether the chip is
+selected via CE0 or GPIO21 and whether its clock needs a TCXO on DIO3 – the result goes into the configuration; it
+still transmits nothing (read register, standby, read/clear errors, calibrate, TCXO voltage), and while openHop uses
+the chip it is not checked. Log: `lora_install_started`, `lora_set`, `lora_started`, `lora_stopped`.
+
 **USB Wi-Fi stick** (since 1.8.101), e.g. one with a better antenna: *System → Devices & network → Wi-Fi* lists
 the internal Wi-Fi and the stick (model, driver, network, signal – no MAC address) and offers *Which adapter to
 use*: **both** (as before, NetworkManager decides), **prefer the Wi-Fi stick** (internal without stick) or **internal

@@ -13,6 +13,7 @@
 # Nie automatisch: gestartet wird nur auf Knopfdruck im Dashboard. Konfigurationsdateien, die man selbst geändert
 # hat, bleiben (--force-confold), es wird nie nachgefragt (noninteractive).
 set -u
+cd / || exit 1                    # nie Python-Module aus dem Ordner des Aufrufers laden (1.8.236)
 # (HSP_SYS_* nur für den Selbsttest – sudo gibt keine Umgebungsvariablen weiter)
 STATE="${HSP_SYS_STATE:-/run/hesperosdx-sysupgrade.json}"
 LOG="${HSP_SYS_LOG:-/var/log/hesperosdx-sysupgrade.log}"
@@ -24,7 +25,7 @@ APT_OPTS=(-y -q -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-co
 REBOOT_RE='^(linux-image|raspberrypi-kernel|raspberrypi-bootloader|raspi-firmware|rpi-eeprom|libc6|systemd|firmware-)'
 
 state() {   # state <zustand> [schlüssel=wert …] – JSON über python3 (sicher maskiert)
-    python3 - "$STATE" "$@" <<'PY'
+    python3 -I - "$STATE" "$@" <<'PY'
 import json, os, sys, time
 path, st, *kv = sys.argv[1:]
 try:
@@ -104,7 +105,7 @@ case "${1:-}" in
     # Benutzer nicht sehen darf: geschriebene Bytes je Prozess über N Sekunden und seit Prozessstart (≈ je Tag).
     # Ausgegeben werden nur PID und Programmname, keine Befehlszeilen (könnten Pfade oder Namen enthalten).
     SECS="${2:-20}"; case "$SECS" in ''|*[!0-9]*) SECS=20;; esac; [ "$SECS" -gt 60 ] && SECS=60
-    python3 - "$SECS" <<'PY'
+    python3 -I - "$SECS" <<'PY'
 import os, sys, time
 secs = int(sys.argv[1])
 hz = os.sysconf("SC_CLK_TCK")
@@ -154,7 +155,7 @@ PY
   journaltop)
     # Wer schreibt wie viel ins Systemprotokoll? (1.8.162, nur lesen) – Zeilen und Bytes je Dienst in der letzten
     # Stunde. Inhalte nur von systemd/sudo/logind/cron, und dort Ziffern und Kennungen unkenntlich (Muster, keine Daten).
-    python3 - <<'PY'
+    python3 -I - <<'PY'
 import collections, json, re, subprocess
 r = subprocess.run(["journalctl", "--since", "-1h", "-o", "json", "--no-pager",
                     "--output-fields=_SYSTEMD_UNIT,SYSLOG_IDENTIFIER,_COMM,MESSAGE"], capture_output=True, text=True, timeout=60)

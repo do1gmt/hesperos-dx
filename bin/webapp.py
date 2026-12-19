@@ -7719,11 +7719,19 @@ class Handler(BaseHTTPRequestHandler):
                         if v != bool(c.get("advert_pos", False)):
                             c["advert_pos"] = v
                             changed.append("Position im Advert " + ("an" if v else "aus"))
+                    note = None
                     if changed:
                         st["hat"] = c
                         write_json(SETTINGS, st)
                         APPLOG.log("INFO", "webapp", "hat_set", changes="; ".join(changed))
-                    return self.send_json({"ok": True, "changed": changed, "hat": HAT.status(st, do_probe=False)})
+                        lo = HAT.lora_status()
+                        if lo.get("installed") and any(x.startswith(("Position im Advert", "eigene Koordinaten", "Standort vom GPS"))
+                                                       for x in changed):
+                            try:                                 # Standort fürs Advert an openHop (1.8.236)
+                                HAT.lora_apply(HAT.lora_spec(st, (MESH.status() or {}).get("self")))
+                            except (ValueError, RuntimeError) as e:
+                                note = f"openHop: {e}"
+                    return self.send_json({"ok": True, "changed": changed, "note": note, "hat": HAT.status(st, do_probe=False)})
                 if act == "setup":
                     model = str(data.get("model") or "")
                     rs = HAT.setup(model)
@@ -7732,20 +7740,68 @@ class Handler(BaseHTTPRequestHandler):
                     write_json(SETTINGS, st)
                     APPLOG.log("WARN", "webapp", "hat_setup_started", model=model, ip=self.client_ip())
                     return self.send_json({"ok": True, "run": rs})
-                if act == "probe":                               # nur lesend: SPI-Register, GPS, Uhr
-                    d = HAT.probe() if HAT.boot_state()["spi"] and HAT.helper_ok() else None
+                if act == "probe":                               # ohne Funk: SPI, Chip-Auswahl, TCXO, GPS, Uhr
+                    lo = HAT.lora_status(force=True)
+                    d = (HAT.probe() if HAT.boot_state()["spi"] and HAT.helper_ok() and not lo.get("active") else None)
+                    if d and d.get("ok") and d.get("cs") and c.get("chip") != {"cs": d["cs"], "tcxo": d.get("tcxo")}:
+                        c["chip"] = {"cs": d["cs"], "tcxo": d.get("tcxo")}          # für openHop gemerkt (1.8.236)
+                        st["hat"] = c
+                        write_json(SETTINGS, st)
                     HAT.gps_info(force=True)
                     out = HAT.status(st, do_probe=False)
                     g = out.get("gps") or {}
                     APPLOG.log("INFO", "webapp", "hat_probe", chip=(d or {}).get("chip"), spi_error=(d or {}).get("error"),
                                fix=g.get("fix"), sats=g.get("used"))
                     return self.send_json({"ok": True, "hat": out})
+                if act == "lora_install":                        # openHop installieren (1.8.236) – ohne Senden
+                    if not c.get("model"):
+                        raise ValueError("Erst den HAT einrichten")
+                    if not HAT.boot_state()["spi"]:
+                        raise ValueError("Erst einrichten und neu starten – SPI ist noch aus")
+                    HAT.lora_install()
+                    APPLOG.log("WARN", "webapp", "lora_install_started", ip=self.client_ip())
+                    return self.send_json({"ok": True, "hat": HAT.status(st, do_probe=False)})
+                if act == "lora_set":                            # Name, Senden erlauben – geht sofort an openHop
+                    lc = dict(c.get("lora") or {}) if isinstance(c.get("lora"), dict) else {}
+                    changed = []
+                    if "name" in data:
+                        v = str(data.get("name") or "").strip()
+                        if len(v) > 32 or any(ord(ch) < 32 or ord(ch) == 127 for ch in v):
+                            raise ValueError("Name: höchstens 32 Zeichen ohne Steuerzeichen")
+                        if v != lc.get("name", ""):
+                            lc["name"] = v
+                            changed.append("Name")
+                    if "tx" in data:
+                        v = bool(data.get("tx"))
+                        if v and not HAT.chip(st):
+                            raise ValueError("Senden erst, wenn die Prüfung den Funkchip gefunden hat")
+                        if v != bool(lc.get("tx", False)):
+                            lc["tx"] = v
+                            changed.append("Senden erlaubt" if v else "Senden aus")
+                    if changed:
+                        lo = HAT.lora_status(force=True)
+                        if not lo.get("installed"):
+                            raise ValueError("openHop ist nicht installiert")
+                        c["lora"] = lc
+                        st["hat"] = c
+                        HAT.lora_apply(HAT.lora_spec(st, (MESH.status() or {}).get("self")))
+                        write_json(SETTINGS, st)                 # erst nach dem Übernehmen: sonst stünde „Senden“ falsch da
+                        APPLOG.log("WARN" if "Senden erlaubt" in changed else "INFO", "webapp", "lora_set",
+                                   changes="; ".join(changed), ip=self.client_ip())
+                    return self.send_json({"ok": True, "changed": changed, "hat": HAT.status(st, do_probe=False)})
+                if act in ("lora_start", "lora_stop"):
+                    on = act == "lora_start"
+                    if on:                                       # mit den aktuellen Werten starten
+                        HAT.lora_apply(HAT.lora_spec(st, (MESH.status() or {}).get("self")))
+                    HAT.lora_run(on)
+                    APPLOG.log("INFO", "webapp", "lora_started" if on else "lora_stopped", ip=self.client_ip())
+                    return self.send_json({"ok": True, "hat": HAT.status(st, do_probe=False)})
                 if act == "reboot":
                     import services as SV
                     APPLOG.log("WARN", "webapp", "reboot_requested", ip=self.client_ip(), via="HAT")
                     threading.Thread(target=SV.reboot, args=(APPLOG.log,), kwargs={"via": "HAT einrichten"}, daemon=True).start()
                     return self.send_json({"ok": True, "reboot": True})
-                raise ValueError("Aktion: settings, setup, probe oder reboot")
+                raise ValueError("Aktion: settings, setup, probe, reboot, lora_install, lora_set, lora_start oder lora_stop")
             if path == "/api/sysupdate":
                 import sysupdate as SU
                 act = str(data.get("action") or "")

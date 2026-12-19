@@ -686,6 +686,13 @@
     'Gilt überall: Dashboard, Hinweise, Mail, Telegram, Webseite. Jede Zeit trägt ihre Kennung. Die Uhr oben rechts zeigt immer beides.':
       'Applies everywhere: dashboard, notices, mail, Telegram, website. Every time carries its label. The clock top right always shows both.',
     'Eingespielt wird, sobald kein Scan und kein Überflug läuft. Der bisherige Stand von Einstellungen und Datenbeständen wird vorher nach': 'It is restored as soon as no scan and no pass is running. The previous state of settings and data is first moved to',
+    // 1.8.236 – openHop auf dem HAT
+    'Repeater (openHop)': 'Repeater (openHop)', 'openHop installieren': 'Install openHop', 'Starten': 'Start', 'Stoppen': 'Stop', 'Name des Repeaters': 'Repeater name', 'Senden erlauben': 'Allow transmitting',
+    'openHop macht den HAT zum MeshCore-Repeater. Hesperos installiert eine feste Version als eigenen Dienst; Weboberfläche und Zugang bleiben auf dem Pi. Gesendet wird erst, wenn du „Senden erlauben“ anhakst.':
+      'openHop turns the HAT into a MeshCore repeater. Hesperos installs a fixed version as a service of its own; web interface and access stay on the Pi. Nothing is transmitted until you tick “Allow transmitting”.',
+    'Vorher die 868-MHz-Antenne anschließen – ohne Antenne kann der Sender Schaden nehmen. Der Repeater leitet dann weiter und schickt eigene Adverts; die Sendezeit hält openHop unter der Grenze des Bandes.':
+      'Connect the 868 MHz antenna first – without an antenna the transmitter can be damaged. The repeater then forwards packets and sends its own adverts; openHop keeps the airtime below the limit of the band.',
+    'openHop: Installation gestartet': 'openHop: installation started', 'openHop: Einstellungen geändert': 'openHop: settings changed', 'openHop gestartet': 'openHop started', 'openHop gestoppt': 'openHop stopped',
     // 1.8.235 – Wache gegen hängenden Empfang
     'Live: Empfänger liefert keine Daten – neu gestartet': 'Live: receiver delivers no data – restarted', 'Live: Empfänger liefert wieder Daten': 'Live: receiver delivers data again',
     'Dauerwache hing – neu gestartet': 'Continuous watch was stuck – restarted', 'Versuch': 'Attempt',

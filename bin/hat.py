@@ -326,7 +326,7 @@ def probe(runner=None):
         d = json.loads(out[-1]) if out else {"ok": False, "error": (r.stderr or "keine Antwort").strip()[-200:]}
     except (OSError, ValueError, subprocess.SubprocessError) as e:
         d = {"ok": False, "error": f"{type(e).__name__}: {e}"}
-    d = {k: d.get(k) for k in ("ok", "chip", "sync", "error") if d.get(k) is not None}
+    d = {k: d.get(k) for k in ("ok", "chip", "sync", "error", "cs", "tcxo") if k in d and (d.get(k) is not None or k == "tcxo")}
     d["ok"] = bool(d.get("ok"))
     d["t"] = time.time()
     _probe["d"] = d
@@ -358,9 +358,13 @@ def status(settings, do_probe=True):
            "log": log_tail() if rs.get("state") == "failed" else "",
            "reboot_pending": rs.get("state") == "done" and bool(rs.get("reboot")),
            "gps_dev": gps_device()}
-    if c["model"] and b["spi"] and do_probe and out["helper"] and _probe["d"] is None and not running():
+    lo = lora_status() if c["model"] and out["helper"] else None
+    out["lora"] = lo
+    lora_on = bool(lo and lo.get("active"))
+    if c["model"] and b["spi"] and do_probe and out["helper"] and _probe["d"] is None and not running() and not lora_on:
         probe()
     out["probe"] = _probe["d"]
+    out["chip"] = chip(settings)
     g = gps_info() if c["model"] and MODELS[c["model"]].get("gps") else None
     out["gps"] = None if g is None else {k: g.get(k) for k in ("source", "data", "fix", "used", "seen")}
     if g and g.get("fix") and g.get("lat") is not None:
@@ -395,3 +399,119 @@ def diag_info(settings):
                 d[k][f] = "gesetzt"
     d.pop("models", None)
     return d
+
+
+# ---------- openHop auf dem HAT (1.8.236, K2) ----------
+# Hesperos gibt nur Werte weiter (Name, Funk, Senden ja/nein, Standort fürs Advert); Schlüssel und Passwörter erzeugt der
+# Root-Helfer selbst und gibt sie nie heraus. Gesendet wird erst mit dem Haken „Senden erlauben“.
+LORA_TTL = 15
+_lora = {"t": 0, "d": None}
+EU_NARROW = {"freq_hz": 869_618_000, "bw_hz": 62_500, "sf": 8, "cr": 8}
+TX_MAX_DBM = 22                                 # SX1262 des HAT
+
+
+def lora_cfg(settings):
+    c = (settings or {}).get("hat")
+    lc = (c or {}).get("lora") if isinstance(c, dict) else None
+    lc = lc if isinstance(lc, dict) else {}
+    return {"name": str(lc.get("name") or ""), "tx": bool(lc.get("tx", False))}
+
+
+def chip(settings):
+    """Wie der Chip angeschlossen ist (aus der letzten erfolgreichen Prüfung, gemerkt in den Einstellungen)."""
+    d = _probe["d"]
+    if d and d.get("ok") and d.get("cs"):
+        return {"cs": d["cs"], "tcxo": d.get("tcxo")}
+    c = (settings or {}).get("hat")
+    ch = (c or {}).get("chip") if isinstance(c, dict) else None
+    return {"cs": ch.get("cs"), "tcxo": ch.get("tcxo")} if isinstance(ch, dict) and ch.get("cs") in ("ce0", "gpio21") else None
+
+
+def default_name(settings, kind="Repeater"):
+    call = str((settings or {}).get("my_call") or "").strip().upper()
+    return f"{call} {kind}"[:32] if call else f"Hesperos {kind}"
+
+
+def radio_from_node(me):
+    """Funkwerte des USB-Nodes (Companion), sonst „EU schmal“ (869,618 MHz, 62,5 kHz, SF8, CR8)."""
+    me = me or {}
+    try:
+        r = {"freq_hz": int(round(float(me["freq_mhz"]) * 1e6)), "bw_hz": int(round(float(me["bw_khz"]) * 1000)),
+             "sf": int(me["sf"]), "cr": int(me["cr"])}
+        if not (863_000_000 <= r["freq_hz"] <= 870_000_000 and 5 <= r["sf"] <= 12 and 5 <= r["cr"] <= 8):
+            raise ValueError
+        src = "node"
+    except (KeyError, TypeError, ValueError):
+        r, src = dict(EU_NARROW), "default"
+    try:
+        r["tx_dbm"] = max(-9, min(TX_MAX_DBM, int(me["tx_power"])))
+    except (KeyError, TypeError, ValueError):
+        r["tx_dbm"] = TX_MAX_DBM
+    r["src"] = src
+    return r
+
+
+def lora_spec(settings, me=None):
+    """Was an den Helfer geht (lora-config). Standort nur mit „Position im Advert senden“."""
+    lc = lora_cfg(settings)
+    r = radio_from_node(me)
+    spec = {"name": lc["name"] or default_name(settings), "companion_name": str((me or {}).get("name") or "")[:32]
+            or default_name(settings, "Bot"), "tx": lc["tx"],
+            "freq_hz": r["freq_hz"], "bw_hz": r["bw_hz"], "sf": r["sf"], "cr": r["cr"], "tx_dbm": r["tx_dbm"],
+            "lat": None, "lon": None}
+    ch = chip(settings)
+    if ch:
+        spec.update(cs=ch["cs"], tcxo=ch["tcxo"])
+    if cfg(settings)["advert_pos"]:
+        pos = position(settings)
+        if pos["latlon"]:
+            spec["lat"], spec["lon"] = pos["latlon"]
+    return spec
+
+
+def _helper(args, data=None, timeout=30, runner=None):
+    run = runner or (lambda: subprocess.run(["sudo", "-n", HELPER] + args, input=data, capture_output=True, text=True,
+                                            timeout=timeout))
+    return run()
+
+
+def lora_status(force=False, runner=None):
+    with _lock:
+        if not force and _lora["d"] is not None and time.time() - _lora["t"] < LORA_TTL:
+            return _lora["d"]
+    try:
+        r = _helper(["lora-status"], timeout=20, runner=runner)
+        out = (r.stdout or "").strip().splitlines()
+        d = json.loads(out[-1]) if r.returncode == 0 and out else {"installed": False, "error": (r.stderr or "").strip()[-200:]}
+    except (OSError, ValueError, subprocess.SubprocessError) as e:
+        d = {"installed": False, "error": f"{type(e).__name__}: {e}"}
+    with _lock:
+        _lora.update(t=time.time(), d=d)
+    return d
+
+
+def lora_install(runner=None):
+    st = lora_status(force=True, runner=runner)
+    if (st.get("install") or {}).get("state") in ("queued", "running"):
+        raise ValueError("openHop wird schon installiert")
+    r = _helper(["lora-install"], timeout=60, runner=runner)
+    if r.returncode != 0:
+        raise RuntimeError(((r.stderr or r.stdout or "").strip().splitlines() or ["Installieren fehlgeschlagen"])[-1][:200])
+    _lora["t"] = 0
+
+
+def lora_apply(spec, runner=None):
+    """Werte an openHop geben (der Helfer prüft sie noch einmal und startet den Dienst neu, wenn er läuft)."""
+    r = _helper(["lora-config"], data=json.dumps(spec), timeout=60, runner=runner)
+    if r.returncode != 0:
+        raise ValueError(((r.stderr or r.stdout or "").strip().splitlines() or ["openHop: Einstellungen abgelehnt"])[-1][:200])
+    _lora["t"] = 0
+    out = (r.stdout or "").strip().splitlines()
+    return json.loads(out[-1]) if out else {}
+
+
+def lora_run(on, runner=None):
+    r = _helper(["lora-start" if on else "lora-stop"], timeout=60, runner=runner)
+    if r.returncode != 0:
+        raise RuntimeError("openHop ließ sich nicht " + ("starten" if on else "stoppen"))
+    _lora["t"] = 0

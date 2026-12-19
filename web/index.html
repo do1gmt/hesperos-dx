@@ -1012,6 +1012,25 @@ window.addEventListener('load', function () { setTimeout(function () { try { ses
         </div>
         <ul class="hat-checks" id="hatChecks" hidden></ul>
         <pre class="update-log" id="hatLog" hidden></pre>
+        <div id="hatLoraBox" hidden>
+          <h3>Repeater (openHop)</h3>
+          <p class="hint">openHop macht den HAT zum MeshCore-Repeater. Hesperos installiert eine feste Version als eigenen Dienst; Weboberfläche und Zugang bleiben auf dem Pi. Gesendet wird erst, wenn du „Senden erlauben“ anhakst.</p>
+          <div class="row">
+            <button type="button" class="btn btn-primary" id="hatLoraInstall" hidden>openHop installieren</button>
+            <button type="button" class="btn" id="hatLoraStart" hidden>Starten</button>
+            <button type="button" class="btn" id="hatLoraStop" hidden>Stoppen</button>
+          </div>
+          <ul class="hat-checks" id="hatLoraChecks" hidden></ul>
+          <pre class="update-log" id="hatLoraLog" hidden></pre>
+          <div id="hatLoraSet" hidden>
+            <div class="row">
+              <label class="field"><span>Name des Repeaters</span><input type="text" id="hatLoraName" maxlength="32" autocomplete="off" spellcheck="false"></label>
+            </div>
+            <label class="check"><input type="checkbox" id="hatLoraTx"> Senden erlauben</label>
+            <p class="hint">Vorher die 868-MHz-Antenne anschließen – ohne Antenne kann der Sender Schaden nehmen. Der Repeater leitet dann weiter und schickt eigene Adverts; die Sendezeit hält openHop unter der Grenze des Bandes.</p>
+          </div>
+          <div class="save-note" id="hatLoraNote" aria-live="polite"></div>
+        </div>
         <div id="hatPosBox" hidden>
           <h3>Standort</h3>
           <label class="check"><input type="checkbox" id="hatPosGps"> Standort vom GPS</label>

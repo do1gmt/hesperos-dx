@@ -6,14 +6,19 @@
 #   hesperosdx-hat setup <modell>   Einrichten als eigener systemd-Lauf starten (übersteht einen Neustart des Dashboards)
 #   hesperosdx-hat run <modell>     (vom systemd-Lauf) SPI und serielle Schnittstelle einschalten, Anmeldekonsole auf der
 #                                   Schnittstelle aus, gpsd (GPS) und chrony (Uhr vom GPS) einrichten – danach Neustart
-#   hesperosdx-hat probe            nur lesen: antwortet der LoRa-Chip über SPI? Liest sein Sync-Wort-Register, sendet nichts
+#   hesperosdx-hat probe            ohne Funk: antwortet der LoRa-Chip über SPI, über welche Chip-Auswahl, braucht er einen TCXO?
+#   hesperosdx-hat lora-install     openHop (Repeater) installieren – feste Version, eigener Benutzer, eigener Dienst (1.8.236)
+#   hesperosdx-hat lora-config      Einstellungen (JSON auf stdin) in die openHop-Konfiguration übernehmen, Dienst neu starten
+#   hesperosdx-hat lora-start|lora-stop   Dienst starten/stoppen (und beim Systemstart an/aus)
+#   hesperosdx-hat lora-status      Zustand als JSON: Dienst, Speicher, Schreiblast, Funkzähler – ohne Schlüssel und Passwörter
 #
-# Modelle: waveshare_sx1262_gnss (Waveshare SX1262 LoRaWAN/GNSS HAT: SX1262 an SPI0 CE0, RESET GPIO18, BUSY GPIO20,
+# Modelle: waveshare_sx1262_gnss (Waveshare SX1262 LoRaWAN/GNSS HAT: SX1262 an SPI0 CE0 oder GPIO21, RESET GPIO18, BUSY GPIO20,
 #          DIO1 GPIO16, TXEN GPIO6, RXEN über DIO2 – wie im Beispielcode von Waveshare; GPS L76K an GPIO14/15, 9600 Bd)
 # Zustand für das Dashboard (für alle lesbar): /run/hesperosdx-hat.json, Ablauf: /var/log/hesperosdx-hat.log
 # Nie automatisch: gestartet wird nur auf Knopfdruck im Dashboard. Vorher werden config.txt und cmdline.txt einmal gesichert
 # (*.hesperos-vorher); bestehende Zeilen bleiben, ergänzt wird ein eigener Abschnitt am Ende.
 set -u
+cd / || exit 1                    # nie Python-Module aus dem Ordner des Aufrufers laden (1.8.236)
 # (HSP_HAT_* nur für den Selbsttest – sudo gibt keine Umgebungsvariablen weiter)
 STATE="${HSP_HAT_STATE:-/run/hesperosdx-hat.json}"
 LOG="${HSP_HAT_LOG:-/var/log/hesperosdx-hat.log}"
@@ -26,12 +31,26 @@ if [ -z "$BOOT" ]; then
     if [ -f /boot/firmware/config.txt ]; then BOOT=/boot/firmware; else BOOT=/boot; fi
 fi
 UNIT=hesperosdx-hatsetup
+# openHop (1.8.236): feste Version – Kern von PyPI, Repeater von GitHub auf einen Commit festgelegt (Stand 1.1.5)
+LSTATE="${HSP_LORA_STATE:-/run/hesperosdx-lora.json}"
+LLOG="${HSP_LORA_LOG:-/var/log/hesperosdx-lora-install.log}"
+LUSER=hesperosdx-lora
+LOPT="${HSP_LORA_OPT:-/opt/hesperosdx-lora}"
+LETC="${HSP_LORA_ETC:-/etc/hesperosdx-lora}"
+LVAR="${HSP_LORA_VAR:-/var/lib/hesperosdx-lora}"
+LUNIT=hesperosdx-lora
+LJWT="${HSP_LORA_JWT:-/run/hesperosdx-lora.jwt}"
+LPORT=8000                                  # Weboberfläche/API von openHop – nur 127.0.0.1
+LCOMP_PORT=5000                             # Companion (für Hesperos, ab K3) – nur 127.0.0.1
+OPENHOP_REPEATER="openhop_repeater @ git+https://github.com/openhop-dev/openhop_repeater.git@633bced4a9971b69a43ac5b9efe680b8426abf99"
+OPENHOP_CORE="openhop_core[hardware]==1.1.4"
+LCONSTRAINTS="annotated-doc==0.0.7 annotated-types==0.8.0 cffi==2.1.1 cheroot==11.1.2 CherryPy==18.10.0 cherrypy-cors==1.7.0 httpagentparser==1.9.9 jaraco.collections==5.2.1 jaraco.context==6.1.2 jaraco.functools==4.6.0 jaraco.text==4.3.0 markdown-it-py==4.4.0 mdurl==0.1.2 more-itertools==11.2.1 openhop_core==1.1.4 paho-mqtt==2.2.0 portend==3.2.1 psutil==7.2.2 pycparser==3.12 pycryptodome==4.8.0 pydantic==2.14.4 pydantic_core==2.50.5 Pygments==2.21.0 PyJWT==2.15.1 PyNaCl==1.6.2 pyserial==3.5 python-dateutil==4.0.0 python-periphery==2.5.0 pyusb==1.3.1 PyYAML==6.0.5 rich==15.0.0 shellingham==1.5.4 tempora==5.13.0 typer==0.29.4 typer-slim==0.24.0 typing-inspection==0.4.5 typing_extensions==4.16.0 tzdata==2026.6 ws4py==0.6.0 zc.lockfile==4.1"
 MARK="# Hesperos DX: HAT an der Stiftleiste"
 PKGS=(gpsd chrony python3-spidev)
 export DEBIAN_FRONTEND=noninteractive LC_ALL=C
 
 state() {   # state <zustand> [schlüssel=wert …] – JSON über python3 (sicher maskiert)
-    python3 - "$STATE" "$@" <<'PY'
+    python3 -I - "${STATE_FILE:-$STATE}" "$@" <<'PY'
 import json, sys, time
 path, st, *kv = sys.argv[1:]
 try:
@@ -56,6 +75,236 @@ PY
 log() { echo "$(date '+%F %T') $*" >> "$LOG"; }
 fail() { log "FEHLER: $1"; state failed "error=$1"; exit 1; }
 model_ok() { case "${1:-}" in waveshare_sx1262_gnss) return 0 ;; *) return 1 ;; esac; }
+
+# Python für lora-config und lora-status (in diesem root-eigenen Helfer, nie aus dem Hesperos-Ordner)
+read -r -d '' LCONFIG_PY <<'PYCFG_END'
+import json, os, re, secrets, sys, tempfile
+import yaml
+path, var, comp_port, http_port, dry = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4]), sys.argv[5] == "dry"
+try:
+    spec = json.loads(sys.stdin.read() or "{}")
+except ValueError:
+    sys.exit("Einstellungen: kein gültiges JSON")
+if not isinstance(spec, dict):
+    sys.exit("Einstellungen: Objekt erwartet")
+def fail(msg):
+    sys.exit("Einstellungen: " + msg)
+def name(v, default):
+    v = default if v in (None, "") else str(v)
+    if not re.fullmatch(r"[^\x00-\x1f\x7f]{1,32}", v):
+        fail("Name: 1–32 Zeichen ohne Steuerzeichen")
+    return v
+def num(v, lo, hi, default, kind=float):
+    v = default if v is None else v
+    if isinstance(v, bool):
+        fail(f"Zahl erwartet ({v!r})")
+    try:
+        v = kind(v)
+    except (TypeError, ValueError):
+        fail(f"Zahl erwartet ({v!r})")
+    if not lo <= v <= hi:
+        fail(f"{v} liegt außerhalb {lo}–{hi}")
+    return v
+try:
+    cfg = yaml.safe_load(open(path)) if os.path.exists(path) and os.path.getsize(path) else {}
+except Exception as e:
+    fail(f"bestehende Konfiguration unlesbar: {e}")
+cfg = cfg if isinstance(cfg, dict) else {}
+R = cfg.setdefault("repeater", {})
+sec = R.setdefault("security", {})
+# Geheimnisse: nur beim ersten Mal, zufällig – nie zurückgegeben
+if not sec.get("admin_password"):
+    sec["admin_password"] = secrets.token_urlsafe(18)
+if not sec.get("guest_password"):
+    sec["guest_password"] = secrets.token_urlsafe(18)
+if not sec.get("jwt_secret"):
+    sec["jwt_secret"] = secrets.token_hex(32)
+sec.setdefault("max_clients", 32)
+sec.setdefault("allow_read_only", False)
+sec.setdefault("jwt_expiry_minutes", 60)
+if not R.get("identity_key"):
+    R["identity_key"] = secrets.token_bytes(32)              # neue Identität (K4: vom USB-Node übernommen)
+R.pop("identity_file", None)
+R["node_name"] = name(spec.get("name"), R.get("node_name") or "Hesperos-Repeater")
+R["mode"] = "forward" if spec.get("tx") is True else "no_tx"        # gesendet wird nur mit Haken in Hesperos
+lat, lon = spec.get("lat"), spec.get("lon")
+if lat is None or lon is None:
+    R["latitude"], R["longitude"] = 0.0, 0.0                       # 0/0 = kein Standort im Advert
+else:
+    R["latitude"], R["longitude"] = round(num(lat, -90, 90, 0.0), 5), round(num(lon, -180, 180, 0.0), 5)
+R["send_advert_interval_hours"] = int(num(spec.get("advert_h"), 0, 48, R.get("send_advert_interval_hours", 10), int))
+for k, v in {"owner_info": "", "cache_ttl": 3600, "max_flood_hops": 64, "use_score_for_tx": False, "multi_acks": 0,
+             "score_threshold": 0.3, "neighbour_link_metrics_enabled": True, "neighbour_link_ewma_alpha": 0.2,
+             "neighbour_link_ttl_seconds": 86400, "neighbour_link_max_entries": 512, "direct_advert_interval_hours": 0,
+             "allow_discovery": True}.items():
+    R.setdefault(k, v)
+R.setdefault("advert_rate_limit", {"enabled": False, "bucket_capacity": 2, "refill_tokens": 1,
+                                   "refill_interval_seconds": 36000, "min_interval_seconds": 0})
+R.setdefault("advert_penalty_box", {"enabled": False, "violation_threshold": 2, "violation_decay_seconds": 43200,
+                                    "base_penalty_seconds": 21600, "penalty_multiplier": 2.0, "max_penalty_seconds": 86400})
+R.setdefault("advert_adaptive", {"enabled": False, "ewma_alpha": 0.1, "hysteresis_seconds": 300,
+                                 "thresholds": {"quiet_max": 0.05, "normal_max": 0.2, "busy_max": 0.5}})
+# Funk: SX1262 des Waveshare-HAT – RESET 18, BUSY 20, DIO1 16, TXEN 6, RXEN über DIO2 (Beispielcode von Waveshare);
+# Chip-Auswahl und TCXO aus der Prüfung in Hesperos
+cfg["radio_type"] = "sx1262"
+old_sx = cfg.get("sx1262") or {}
+cs = spec.get("cs") or old_sx.get("_hesperos_cs") or "ce0"
+if cs not in ("ce0", "gpio21"):
+    fail("Chip-Auswahl: ce0 oder gpio21")
+tcxo = spec["tcxo"] if "tcxo" in spec else (old_sx.get("dio3_tcxo_voltage") if old_sx.get("use_dio3_tcxo") else None)
+if tcxo not in (None, 1.8, 3.3):
+    fail("TCXO: 1.8 oder 3.3 V")
+cfg["sx1262"] = {"bus_id": 0, "cs_id": 0, "cs_pin": 21 if cs == "gpio21" else -1, "reset_pin": 18, "busy_pin": 20,
+                 "irq_pin": 16, "txen_pin": 6, "rxen_pin": -1, "txled_pin": -1, "rxled_pin": -1, "en_pin": -1,
+                 "gpio_chip": 0, "use_dio2_rf": True, "use_dio3_tcxo": tcxo is not None,
+                 "dio3_tcxo_voltage": float(tcxo or 1.8), "is_waveshare": False, "_hesperos_cs": cs}
+old = cfg.get("radio") or {}
+cfg["radio"] = {"frequency": int(num(spec.get("freq_hz"), 863_000_000, 870_000_000, old.get("frequency", 869_618_000), int)),
+                "bandwidth": int(num(spec.get("bw_hz"), 7800, 500_000, old.get("bandwidth", 62_500), int)),
+                "spreading_factor": int(num(spec.get("sf"), 5, 12, old.get("spreading_factor", 8), int)),
+                "coding_rate": int(num(spec.get("cr"), 5, 8, old.get("coding_rate", 8), int)),
+                "tx_power": int(num(spec.get("tx_dbm"), -9, 22, old.get("tx_power", 22), int)),
+                "preamble_length": 16, "implicit_header": False, "sync_word": 0x12}
+# Companion für Hesperos (ab K3) – nur auf 127.0.0.1
+ids = cfg.get("identities") if isinstance(cfg.get("identities"), dict) else {}
+cfg["identities"] = ids
+comps = ids.get("companions") or []
+if not comps:
+    comps = [{"name": "hesperos", "identity_key": secrets.token_bytes(32).hex(), "settings": {}}]
+c0 = comps[0]
+st0 = c0.setdefault("settings", {})
+st0.update(node_name=name(spec.get("companion_name"), st0.get("node_name") or "Hesperos-Bot"),
+           tcp_port=comp_port, bind_address="127.0.0.1", tcp_timeout=0)
+ids["companions"] = comps
+ids.setdefault("room_servers", None)
+# Rest: sparsam, still, nur lokal
+cfg["http"] = {"enabled": True, "host": "127.0.0.1", "port": http_port, "thread_pool": 2, "thread_pool_max": 4,
+               "socket_timeout": 65, "socket_queue_size": 10}
+cfg["web"] = {"cors_enabled": False, "carto_api_key": ""}
+cfg["metrics"] = {"rrd_enabled": False}                            # keine RRD-Dateien (Schreiblast)
+cfg["sensors"] = {"enabled": False, "poll_interval_seconds": 30.0, "auto_install_packages": False, "definitions": []}
+cfg["gps"] = {"enabled": False, "advertise_gps_location": False, "api_fallback_to_config_location": False,
+              "persist_gps_fix_to_config": False, "time_sync_enabled": False, "source": "serial",
+              "device": "/dev/null", "baud_rate": 9600}             # GPS und Uhr macht Hesperos (gpsd, chrony)
+cfg["glass"] = {"enabled": False, "base_url": "http://localhost:8080", "inform_interval_seconds": 30,
+                "request_timeout_seconds": 10, "verify_tls": True, "api_token": None,
+                "cert_store_dir": os.path.join(os.path.dirname(path), "glass")}
+cfg["mqtt_brokers"] = {"brokers": [], "iata_code": "", "owner": "", "email": "", "status_interval": 300}
+cfg.setdefault("mesh", {"unscoped_flood_allow": True, "global_flood_allow": True, "path_hash_mode": 0,
+                        "loop_detect": "minimal", "default_region": None})
+cfg.setdefault("delays", {"tx_delay_factor": 1.0, "direct_tx_delay_factor": 0.5})
+# Sendezeit: 869,40–869,65 MHz erlaubt 10 % (6 s je Minute), sonst im 868-MHz-Band vorsichtshalber 1 %
+f = cfg["radio"]["frequency"]
+cfg["duty_cycle"] = {"enforcement_enabled": True, "max_airtime_per_minute": 6000 if 869_400_000 <= f <= 869_650_000 else 600}
+cfg["storage"] = {"storage_dir": var, "retention": {"sqlite_cleanup_days": 7, "companion_events_days": 7}}
+cfg["logging"] = {"level": "WARNING", "format": "%(asctime)s - %(name)s - %(levelname)s - %(message)s"}
+cfg["plugins"] = {"enabled": False}
+cfg.setdefault("policy", {"policy_file": "policy.yaml"})
+d = os.path.dirname(path)
+fd, tmp = tempfile.mkstemp(dir=d, prefix=".config.")
+with os.fdopen(fd, "w") as f:
+    yaml.safe_dump(cfg, f, sort_keys=True, allow_unicode=True)
+os.chmod(tmp, 0o600)
+if not dry:
+    import pwd
+    u = pwd.getpwnam("hesperosdx-lora")
+    os.chown(tmp, u.pw_uid, u.pw_gid)
+os.replace(tmp, path)
+print(json.dumps({"ok": True, "mode": R["mode"], "cs": cs, "tcxo": tcxo}))
+PYCFG_END
+read -r -d '' LSTATUS_PY <<'PYSTATUS_END'
+import json, os, sys, time, urllib.error, urllib.request
+cfgp, statep, jwtp, port, opt, active, enabled, pid, since, err, logp = sys.argv[1:12]
+out = {"installed": os.path.exists(os.path.join(opt, "venv", "bin", "python")) and os.path.exists(cfgp),
+       "active": active == "active", "enabled": enabled == "enabled", "state": active}
+try:
+    out["install"] = json.load(open(statep))
+except Exception:
+    out["install"] = {}
+if out["install"].get("state") == "failed":
+    try:
+        out["install_log"] = "".join(open(logp, errors="replace").readlines()[-25:])
+    except OSError:
+        pass
+cfg = {}
+try:
+    import yaml
+    cfg = yaml.safe_load(open(cfgp)) or {}
+except Exception:
+    pass
+R = cfg.get("repeater") or {}
+rad = cfg.get("radio") or {}
+sx = cfg.get("sx1262") or {}
+comp = ((((cfg.get("identities") or {}).get("companions") or [{}])[0]) or {}).get("settings") or {}
+out["config"] = {"mode": R.get("mode"), "name": R.get("node_name"), "freq_hz": rad.get("frequency"),
+                 "bw_hz": rad.get("bandwidth"), "sf": rad.get("spreading_factor"), "cr": rad.get("coding_rate"),
+                 "tx_dbm": rad.get("tx_power"), "cs": sx.get("_hesperos_cs"),
+                 "tcxo": sx.get("dio3_tcxo_voltage") if sx.get("use_dio3_tcxo") else None,
+                 "position": bool(R.get("latitude") or R.get("longitude")),
+                 "companion": comp.get("node_name")} if cfg else None
+if err:
+    out["error_line"] = err[:200]
+p = int(pid or 0)
+if out["active"] and p > 0:
+    try:
+        rss = [l for l in open(f"/proc/{p}/status") if l.startswith("VmRSS:")]
+        out["rss_mb"] = round(int(rss[0].split()[1]) / 1024, 1) if rss else None
+        io = dict(l.split(":", 1) for l in open(f"/proc/{p}/io"))
+        out["write_mb"] = round(int(io["write_bytes"]) / 1048576, 2)
+        up = time.clock_gettime(time.CLOCK_MONOTONIC) - int(since or 0) / 1e6
+        out["uptime_s"] = int(up)
+        if up > 300:
+            out["write_mb_h"] = round(out["write_mb"] * 3600 / up, 2)
+    except Exception:
+        pass
+if out["active"]:
+    # Funkzähler über die eigene Schnittstelle (nur 127.0.0.1); Anmeldung mit dem Passwort aus der Konfiguration,
+    # das Zugangszeichen bleibt in einer Datei nur für root
+    def call(path, data=None, tok=None):
+        h = {"Content-Type": "application/json"}
+        if tok:
+            h["Authorization"] = "Bearer " + tok
+        rq = urllib.request.Request(f"http://127.0.0.1:{port}{path}",
+                                    data=json.dumps(data).encode() if data is not None else None, headers=h)
+        op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        return json.loads(op.open(rq, timeout=4).read())
+    tok = None
+    try:
+        tok = open(jwtp).read().strip() or None
+    except OSError:
+        pass
+    st = None
+    for attempt in (0, 1):
+        try:
+            if not tok:
+                pw = (R.get("security") or {}).get("admin_password")
+                r = call("/auth/login", {"username": "admin", "password": pw, "client_id": "hesperos"})
+                tok = r.get("token")
+                if tok:
+                    fd = os.open(jwtp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+                    os.write(fd, tok.encode())
+                    os.close(fd)
+            st = call("/api/stats", tok=tok) if tok else None
+            break
+        except urllib.error.HTTPError as e:
+            if e.code == 401 and attempt == 0:
+                tok = None
+                continue
+            out["api_error"] = f"HTTP {e.code}"
+            break
+        except Exception as e:
+            out["api_error"] = type(e).__name__
+            break
+    if isinstance(st, dict) and not st.get("error"):
+        keep = ("rx_count", "rx_per_hour", "forwarded_count", "forwarded_per_hour", "dropped_count", "sent_flood_count",
+                "sent_direct_count", "recv_flood_count", "recv_direct_count", "noise_floor", "version", "core_version")
+        out["stats"] = {k: st.get(k) for k in keep
+                        if isinstance(st.get(k), (int, float, str)) and not isinstance(st.get(k), bool)}
+        nb = st.get("neighbors")
+        if isinstance(nb, (list, dict)):
+            out["stats"]["neighbors"] = len(nb)
+print(json.dumps(out))
+PYSTATUS_END
 
 case "${1:-}" in
   setup)
@@ -86,7 +335,7 @@ case "${1:-}" in
     GPSDEV=/dev/serial0
     tr -d '\0' < "$DTMODEL" 2>/dev/null | grep -q "Raspberry Pi 5" && GPSDEV=/dev/ttyAMA0
     # Anmeldekonsole von der seriellen Schnittstelle nehmen – dort spricht jetzt das GPS
-    python3 - "$CMD" >> "$LOG" 2>&1 <<'PY' || fail "cmdline.txt nicht beschreibbar"
+    python3 -I - "$CMD" >> "$LOG" 2>&1 <<'PY' || fail "cmdline.txt nicht beschreibbar"
 import re, sys
 p = sys.argv[1]
 old = open(p).read()
@@ -124,45 +373,213 @@ EOF
     state done "model=$2" "reboot=true"
     ;;
   probe)
+    # 1.8.236: findet heraus, wie der Chip angeschlossen ist – Chip-Auswahl über CE0 (GPIO8) oder GPIO21 – und ob sein
+    # Takt einen TCXO an DIO3 braucht (Kalibrieren ohne TCXO meldet dann XOSC_START_ERR). Nur Befehle ohne Funk:
+    # Register lesen, Standby, Fehler löschen/lesen, Kalibrieren, TCXO-Spannung. Am Ende wird der Chip zurückgesetzt.
     out() { echo "$1"; exit 0; }
     [ -e "$SPIDEV" ] || out '{"ok": false, "error": "SPI ist aus – erst einrichten und neu starten"}'
     command -v pinctrl >/dev/null 2>&1 || out '{"ok": false, "error": "pinctrl fehlt – Raspberry Pi OS Bookworm nötig"}'
     if systemctl is-active --quiet hesperosdx-lora 2>/dev/null; then
         out '{"ok": false, "error": "Der Chip ist gerade in Benutzung (openHop)"}'
     fi
-    pinctrl set 18 op dh                       # RESET hoch = Betrieb (nur lesen, der Chip sendet nichts)
-    BUSY=1
-    for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do   # BUSY (GPIO20) muss frei sein
-        pinctrl get 20 | grep -q '| hi' || { BUSY=0; break; }
-        sleep 0.02
-    done
-    [ "$BUSY" = 0 ] || out '{"ok": false, "error": "Der Chip meldet dauerhaft „beschäftigt“ (BUSY) – sitzt der HAT richtig?"}'
-    python3 - "$SPIDEV" <<'PY'
-import json, re, sys
+    python3 -I - "$SPIDEV" <<'PY'
+import json, re, subprocess, sys, time
 try:
     import spidev
 except ImportError:
     print(json.dumps({"ok": False, "error": "python3-spidev fehlt – erst einrichten"})); sys.exit(0)
+RESET, BUSY, CS21 = 18, 20, 21
+def pin(n, v):
+    subprocess.run(["pinctrl", "set", str(n), "op", "dh" if v else "dl"], check=False)
+def busy():
+    return "| hi" in subprocess.run(["pinctrl", "get", str(BUSY)], capture_output=True, text=True).stdout
+def wait_free(t=0.5):
+    end = time.time() + t
+    while busy():
+        if time.time() > end:
+            return False
+        time.sleep(0.005)
+    return True
+def reset():
+    pin(RESET, 0); time.sleep(0.002); pin(RESET, 1); time.sleep(0.02)
+    return wait_free(0.5)
 bus, dev = (int(x) for x in re.findall(r"(\d+)\.(\d+)$", sys.argv[1])[0])
 s = spidev.SpiDev()
 try:
     s.open(bus, dev)
-    s.max_speed_hz = 1000000
-    s.mode = 0
-    r = s.xfer2([0x1D, 0x07, 0x40, 0x00, 0x00, 0x00])        # ReadRegister 0x0740: LoRa-Sync-Wort (Vorgabe 0x1424)
+    s.max_speed_hz, s.mode = 1000000, 0
 except OSError as e:
     print(json.dumps({"ok": False, "error": f"SPI: {e}"})); sys.exit(0)
+def x(cs, data):
+    if cs == "gpio21":
+        s.no_cs = True
+        pin(CS21, 0)
+        try:
+            return s.xfer2(list(data))
+        finally:
+            pin(CS21, 1)
+    s.no_cs = False
+    return s.xfer2(list(data))
+def cmd(cs, data):
+    wait_free(); r = x(cs, data); wait_free(); return r
+out = {"ok": False}
+try:
+    pin(CS21, 1)
+    if not reset():
+        out["error"] = "Der Chip meldet dauerhaft „beschäftigt“ (BUSY) – sitzt der HAT richtig?"
+    else:
+        for cs in ("ce0", "gpio21"):
+            r = cmd(cs, [0x1D, 0x07, 0x40, 0, 0, 0])            # ReadRegister 0x0740: LoRa-Sync-Wort (Vorgabe 0x1424)
+            sync = "%02x%02x" % (r[4], r[5])
+            out.setdefault("sync", sync)
+            if sync in ("1424", "3444"):
+                out.update(ok=True, chip="SX1262", cs=cs, sync=sync)
+                break
+        if not out["ok"]:
+            out["error"] = ("Keine Antwort über SPI – sitzt der HAT richtig?" if out.get("sync") in ("0000", "ffff")
+                            else "Antwort, aber nicht die eines SX1262")
+        else:
+            cs = out["cs"]
+            def errors():
+                r = cmd(cs, [0x17, 0, 0, 0])
+                return (r[2] << 8) | r[3]
+            def calibrate():
+                cmd(cs, [0x80, 0x00])                             # Standby (RC)
+                cmd(cs, [0x07, 0x00, 0x00])                       # Fehler löschen
+                cmd(cs, [0x89, 0x7F]); time.sleep(0.01); wait_free(0.5)
+                return errors()
+            e = calibrate()
+            out["tcxo"] = None
+            if e & 0x20:                                          # XOSC_START_ERR: Takt läuft ohne TCXO nicht an
+                for code, volt in ((0x02, 1.8), (0x07, 3.3)):
+                    reset()
+                    cmd(cs, [0x80, 0x00])
+                    cmd(cs, [0x97, code, 0x00, 0x01, 0x40])       # SetDIO3AsTcxoCtrl, 5 ms Anlauf
+                    if not calibrate() & 0x20:
+                        out["tcxo"] = volt
+                        break
+                else:
+                    out.update(ok=False, error="Der Takt des Chips läuft nicht an (weder Quarz noch TCXO)")
+            out["errors"] = "%04x" % (errors() if out["ok"] else e)
 finally:
+    try:
+        reset()
+    except Exception:
+        pass
     s.close()
-sync = "%02x%02x" % (r[4], r[5])
-if sync in ("1424", "3444"):
-    print(json.dumps({"ok": True, "sync": sync, "chip": "SX1262"}))
-elif sync in ("0000", "ffff"):
-    print(json.dumps({"ok": False, "sync": sync, "error": "Keine Antwort über SPI – sitzt der HAT richtig?"}))
-else:
-    print(json.dumps({"ok": False, "sync": sync, "error": "Antwort, aber nicht die eines SX1262"}))
+print(json.dumps(out))
 PY
     ;;
+  lora-install)
+    STATE_FILE="$LSTATE" state queued
+    if [ -n "${HSP_HAT_NOSYSTEMD:-}" ]; then exec bash "$0" lora-run-install; fi
+    systemctl reset-failed hesperosdx-lorainstall 2>/dev/null
+    systemd-run --unit=hesperosdx-lorainstall --collect --quiet /usr/local/sbin/hesperosdx-hat lora-run-install \
+      || { STATE_FILE="$LSTATE" state failed "error=systemd-run fehlgeschlagen"; exit 1; }
+    ;;
+  lora-run-install)
+    lfail() { echo "$(date '+%F %T') FEHLER: $1" >> "$LLOG"; STATE_FILE="$LSTATE" state failed "error=$1"; exit 1; }
+    : > "$LLOG" 2>/dev/null || true
+    echo "$(date '+%F %T') openHop installieren" >> "$LLOG"
+    STATE_FILE="$LSTATE" state running "step=packages"
+    if [ -z "$DRY" ]; then
+        dpkg -s python3-venv python3-spidev git >/dev/null 2>&1 || {
+            apt-get update -q >> "$LLOG" 2>&1 || lfail "Paketlisten nicht abrufbar – Internet?"
+            apt-get install -y -q python3-venv python3-spidev git >> "$LLOG" 2>&1 || lfail "python3-venv/git ließen sich nicht installieren"
+        }
+        id "$LUSER" >/dev/null 2>&1 || useradd --system --user-group --home-dir "$LVAR" --shell /usr/sbin/nologin "$LUSER" \
+            || lfail "Benutzer $LUSER ließ sich nicht anlegen"
+        for g in spi gpio; do getent group "$g" >/dev/null && usermod -aG "$g" "$LUSER"; done
+    fi
+    mkdir -p "$LOPT" "$LETC" "$LVAR"
+    [ -n "$DRY" ] || { chown root:root "$LOPT"; chown "$LUSER:$LUSER" "$LETC" "$LVAR"; chmod 750 "$LETC" "$LVAR"; }
+    STATE_FILE="$LSTATE" state running "step=openhop"
+    if [ ! -x "$LOPT/venv/bin/python" ]; then
+        python3 -m venv --system-site-packages "$LOPT/venv" >> "$LLOG" 2>&1 || lfail "Python-Umgebung ließ sich nicht anlegen"
+    fi
+    printf '%s\n' $LCONSTRAINTS > "$LOPT/constraints.txt"
+    if [ -z "$DRY" ]; then
+        "$LOPT/venv/bin/pip" install --no-cache-dir -q -c "$LOPT/constraints.txt" "$OPENHOP_CORE" "$OPENHOP_REPEATER" >> "$LLOG" 2>&1 \
+          || lfail "openHop ließ sich nicht installieren (Protokoll unten)"
+    fi
+    STATE_FILE="$LSTATE" state running "step=service"
+    if [ ! -s "$LETC/config.yaml" ]; then
+        echo '{}' | bash "$0" lora-config --no-restart >> "$LLOG" 2>&1 || lfail "Konfiguration ließ sich nicht anlegen"
+    fi
+    if [ -z "$DRY" ]; then
+        {
+            echo "# Hesperos DX: openHop auf dem HAT an der Stiftleiste (1.8.236) – Repeater, später Room-Server und Companion"
+            echo "[Unit]"
+            echo "Description=Hesperos DX – openHop (LoRa-HAT)"
+            echo "After=network-online.target"
+            echo "Wants=network-online.target"
+            echo ""
+            echo "[Service]"
+            echo "Type=simple"
+            echo "User=$LUSER"
+            echo "Group=$LUSER"
+            echo "SupplementaryGroups=spi gpio"
+            echo "WorkingDirectory=$LVAR"
+            echo "ExecStart=$LOPT/venv/bin/python -m repeater.main --config $LETC/config.yaml"
+            echo "Restart=on-failure"
+            echo "RestartSec=10"
+            echo "TimeoutStopSec=10"
+            echo "MemoryHigh=192M"
+            echo "MemoryMax=256M"
+            echo "Nice=5"
+            echo "NoNewPrivileges=yes"
+            echo "ProtectSystem=strict"
+            echo "ProtectHome=yes"
+            echo "PrivateTmp=yes"
+            echo "ReadWritePaths=$LETC $LVAR"
+            echo "StandardOutput=journal"
+            echo "StandardError=journal"
+            echo "SyslogIdentifier=hesperosdx-lora"
+            echo ""
+            echo "[Install]"
+            echo "WantedBy=multi-user.target"
+        } > "/etc/systemd/system/$LUNIT.service"
+        systemctl daemon-reload
+        systemctl enable --now "$LUNIT" >> "$LLOG" 2>&1 || lfail "Dienst ließ sich nicht starten"
+    fi
+    echo "$(date '+%F %T') fertig – openHop läuft ohne Senden (no_tx)" >> "$LLOG"
+    STATE_FILE="$LSTATE" state done
+    ;;
+  lora-config)
+    # Einstellungen aus Hesperos (JSON auf stdin) – nur die Werte, die Hesperos verwaltet; Schlüssel und Passwörter
+    # erzeugt dieser Helfer selbst beim ersten Mal (zufällig) und gibt sie nie heraus. openHop schreibt die Datei auch
+    # selbst (Einstellungen per Mesh), deshalb wird zusammengeführt statt ersetzt.
+    PYBIN="$LOPT/venv/bin/python"; [ -x "$PYBIN" ] || PYBIN=python3
+    [ -d "$LETC" ] || { echo "openHop ist nicht installiert" >&2; exit 1; }
+    "$PYBIN" -I -c "$LCONFIG_PY" "$LETC/config.yaml" "$LVAR" "$LCOMP_PORT" "$LPORT" "${DRY:+dry}" || exit 1
+    if [ "${2:-}" != "--no-restart" ] && [ -z "$DRY" ] && systemctl is-active --quiet "$LUNIT"; then
+        systemctl restart "$LUNIT"
+        rm -f "$LJWT"
+    fi
+    ;;
+  lora-start)
+    [ -n "$DRY" ] || { systemctl enable --now "$LUNIT" >/dev/null 2>&1 || exit 1; }
+    rm -f "$LJWT"
+    ;;
+  lora-stop)
+    [ -n "$DRY" ] || systemctl disable --now "$LUNIT" >/dev/null 2>&1
+    rm -f "$LJWT"
+    ;;
+  lora-status)
+    # Nur Zahlen und Zustände – keine Schlüssel, Passwörter, Pakete oder Kanalinhalte
+    PYBIN="$LOPT/venv/bin/python"; [ -x "$PYBIN" ] || PYBIN=python3
+    if [ -n "$DRY" ]; then
+        ACTIVE="${HSP_LORA_ACTIVE:-inactive}"; ENABLED=disabled; PID=0; SINCE=0; ERR=""
+    else
+        ACTIVE=$(systemctl is-active "$LUNIT" 2>/dev/null); ENABLED=$(systemctl is-enabled "$LUNIT" 2>/dev/null)
+        PID=$(systemctl show -p MainPID --value "$LUNIT" 2>/dev/null)
+        SINCE=$(systemctl show -p ActiveEnterTimestampMonotonic --value "$LUNIT" 2>/dev/null)
+        ERR=$(journalctl -u "$LUNIT" -n 300 --no-pager -o cat 2>/dev/null | grep -E "ERROR|CRITICAL" \
+              | grep -iE "radio|sx126|spi|gpio|busy|tcxo|calibrat|config" | tail -n 1 | cut -c1-200)
+    fi
+    "$PYBIN" -I -c "$LSTATUS_PY" "$LETC/config.yaml" "$LSTATE" "$LJWT" "$LPORT" "$LOPT" "${ACTIVE:-unknown}" "${ENABLED:-unknown}" \
+        "${PID:-0}" "${SINCE:-0}" "$ERR" "$LLOG"
+    ;;
   *)
-    echo "Aufruf: hesperosdx-hat setup <modell> | run <modell> | probe"; exit 2 ;;
+    echo "Aufruf: hesperosdx-hat setup <modell> | run <modell> | probe | lora-install | lora-config | lora-start | lora-stop | lora-status"; exit 2 ;;
 esac
