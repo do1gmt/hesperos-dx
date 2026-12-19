@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.8.239 – 2026-12-19
+
+- **HAT repeater visible at once:** openHop sends its first own advert only 10 h after its start (every restart begins
+  anew). Hesperos now sends one after a start with transmitting allowed – at most once per hour – and *Send advert*
+  does it by hand (at most every 5 min). The *Transmit* line shows the last advert or why it failed.
+- **Radio line:** packets counted *since the start* (openHop begins at 0 on every restart), neighbours, noise and CRC
+  errors – the noise was never shown before because openHop calls the field `noise_floor_dbm`.
+- Self-test 291.
+
 ## 1.8.238 – 2026-12-19
 
 - **Chip check on the Pi 5:** the check crashed with “Invalid argument” – it switched off the chip select of the SPI

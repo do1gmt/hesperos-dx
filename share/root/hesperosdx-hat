@@ -11,6 +11,7 @@
 #   hesperosdx-hat lora-config      Einstellungen (JSON auf stdin) in die openHop-Konfiguration übernehmen, Dienst neu starten
 #   hesperosdx-hat lora-start|lora-stop   Dienst starten/stoppen (und beim Systemstart an/aus)
 #   hesperosdx-hat lora-status      Zustand als JSON: Dienst, Speicher, Schreiblast, Funkzähler – ohne Schlüssel und Passwörter
+#   hesperosdx-hat lora-advert      ein Advert des Repeaters senden (nur mit erlaubtem Senden; 1.8.239)
 #
 # Modelle: waveshare_sx1262_gnss (Waveshare SX1262 LoRaWAN/GNSS HAT: SX1262 an SPI0 CE0 oder GPIO21, RESET GPIO18, BUSY GPIO20,
 #          DIO1 GPIO16, TXEN GPIO6, RXEN über DIO2 – wie im Beispielcode von Waveshare; GPS L76K an GPIO14/15, 9600 Bd)
@@ -40,7 +41,7 @@ LETC="${HSP_LORA_ETC:-/etc/hesperosdx-lora}"
 LVAR="${HSP_LORA_VAR:-/var/lib/hesperosdx-lora}"
 LUNIT=hesperosdx-lora
 LJWT="${HSP_LORA_JWT:-/run/hesperosdx-lora.jwt}"
-LPORT=8000                                  # Weboberfläche/API von openHop – nur 127.0.0.1
+LPORT="${HSP_LORA_PORT:-8000}"              # Weboberfläche/API von openHop – nur 127.0.0.1 (HSP_LORA_PORT: Selbsttest)
 LCOMP_PORT=5000                             # Companion (für Hesperos, ab K3) – nur 127.0.0.1
 OPENHOP_REPEATER="openhop_repeater @ git+https://github.com/openhop-dev/openhop_repeater.git@633bced4a9971b69a43ac5b9efe680b8426abf99"
 OPENHOP_CORE="openhop_core[hardware]==1.1.4"
@@ -214,6 +215,57 @@ if not dry:
 os.replace(tmp, path)
 print(json.dumps({"ok": True, "mode": R["mode"], "cs": cs, "tcxo": tcxo, "gpio_chip": gchip}))
 PYCFG_END
+read -r -d '' LADVERT_PY <<'PYADVERT_END'
+import json, os, sys, urllib.error, urllib.request
+cfgp, jwtp, port = sys.argv[1:4]
+try:
+    import yaml
+    cfg = yaml.safe_load(open(cfgp)) or {}
+except Exception as e:
+    print(json.dumps({"ok": False, "error": f"Konfiguration unlesbar: {type(e).__name__}"})); sys.exit(0)
+R = cfg.get("repeater") or {}
+if R.get("mode") != "forward":
+    print(json.dumps({"ok": False, "error": "Senden ist aus"})); sys.exit(0)
+def call(path, data=None, tok=None, timeout=4):
+    h = {"Content-Type": "application/json"}
+    if tok:
+        h["Authorization"] = "Bearer " + tok
+    rq = urllib.request.Request(f"http://127.0.0.1:{port}{path}", data=json.dumps(data).encode() if data is not None else None, headers=h)
+    op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    return json.loads(op.open(rq, timeout=timeout).read())
+tok = None
+try:
+    tok = open(jwtp).read().strip() or None
+except OSError:
+    pass
+out = {"ok": False}
+for attempt in (0, 1):
+    try:
+        if not tok:
+            r = call("/auth/login", {"username": "admin", "password": (R.get("security") or {}).get("admin_password"), "client_id": "hesperos"})
+            tok = r.get("token")
+            if not tok:
+                out["error"] = "Anmeldung an openHop fehlgeschlagen"
+                break
+            fd = os.open(jwtp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            os.write(fd, tok.encode())
+            os.close(fd)
+        r = call("/api/send_advert", {"mode": "flood"}, tok, timeout=15)
+        out = {"ok": bool(r.get("success"))}
+        if not out["ok"]:
+            out["error"] = str(r.get("error") or "openHop hat abgelehnt")[:160]
+        break
+    except urllib.error.HTTPError as e:
+        if e.code == 401 and attempt == 0:
+            tok = None
+            continue
+        out["error"] = f"HTTP {e.code}"
+        break
+    except Exception as e:
+        out["error"] = f"openHop nicht erreichbar ({type(e).__name__})"
+        break
+print(json.dumps(out))
+PYADVERT_END
 read -r -d '' LSTATUS_PY <<'PYSTATUS_END'
 import json, os, sys, time, urllib.error, urllib.request
 cfgp, statep, jwtp, port, opt, active, enabled, pid, since, err, logp = sys.argv[1:12]
@@ -299,7 +351,8 @@ if out["active"]:
             break
     if isinstance(st, dict) and not st.get("error"):
         keep = ("rx_count", "rx_per_hour", "forwarded_count", "forwarded_per_hour", "dropped_count", "sent_flood_count",
-                "sent_direct_count", "recv_flood_count", "recv_direct_count", "noise_floor", "version", "core_version")
+                "sent_direct_count", "recv_flood_count", "recv_direct_count", "noise_floor_dbm", "crc_error_count",
+                "uptime_seconds", "version", "core_version")
         out["stats"] = {k: st.get(k) for k in keep
                         if isinstance(st.get(k), (int, float, str)) and not isinstance(st.get(k), bool)}
         nb = st.get("neighbors")
@@ -608,6 +661,11 @@ PY
     [ -n "$DRY" ] || systemctl disable --now "$LUNIT" >/dev/null 2>&1
     rm -f "$LJWT"
     ;;
+  lora-advert)
+    PYBIN="$LOPT/venv/bin/python"; [ -x "$PYBIN" ] || PYBIN=python3
+    [ -n "$DRY" ] || systemctl is-active --quiet "$LUNIT" || { echo '{"ok": false, "error": "openHop läuft nicht"}'; exit 0; }
+    "$PYBIN" -I -c "$LADVERT_PY" "$LETC/config.yaml" "$LJWT" "$LPORT"
+    ;;
   lora-status)
     # Nur Zahlen und Zustände – keine Schlüssel, Passwörter, Pakete oder Kanalinhalte
     PYBIN="$LOPT/venv/bin/python"; [ -x "$PYBIN" ] || PYBIN=python3
@@ -624,5 +682,5 @@ PY
         "${PID:-0}" "${SINCE:-0}" "$ERR" "$LLOG"
     ;;
   *)
-    echo "Aufruf: hesperosdx-hat setup <modell> | run <modell> | probe | lora-install | lora-config | lora-start | lora-stop | lora-status"; exit 2 ;;
+    echo "Aufruf: hesperosdx-hat setup <modell> | run <modell> | probe | lora-install | lora-config | lora-start | lora-stop | lora-status | lora-advert"; exit 2 ;;
 esac

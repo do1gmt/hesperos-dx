@@ -2051,6 +2051,8 @@
   const EVENT_TEXT = {
     // 1.8.237
     'live_usb_reset': 'Live: Stick am USB zurückgesetzt',
+    // 1.8.239
+    'lora_advert': 'openHop: Advert', 'lora_tick_failed': 'openHop: Advert nach dem Start fehlgeschlagen',
     // 1.8.236
     'lora_install_started': 'openHop: Installation gestartet', 'lora_set': 'openHop: Einstellungen geändert', 'lora_started': 'openHop gestartet', 'lora_stopped': 'openHop gestoppt',
     // 1.8.235
@@ -7610,12 +7612,26 @@
         let rt, rok;
         if (lo.error_line) { rok = false; rt = lo.error_line; }
         else if (!st) { rok = null; rt = EN ? 'starting …' : 'startet …'; }
-        else { rok = true; rt = (EN ? `receives · ${st.rx_count || 0} packets` : `empfängt · ${st.rx_count || 0} Pakete`) + (st.rx_per_hour != null ? (EN ? ` (${st.rx_per_hour}/h)` : ` (${st.rx_per_hour}/h)`) : '')
-          + (st.neighbors ? (EN ? ` · ${st.neighbors} neighbours` : ` · ${st.neighbors} Nachbarn`) : '') + (st.noise_floor != null ? (EN ? ` · noise ${Math.round(st.noise_floor)} dBm` : ` · Rauschen ${Math.round(st.noise_floor)} dBm`) : ''); }
+        else {
+          // 1.8.239: openHop zählt Pakete nur seit seinem Start (jeder Neustart fängt bei 0 an) – das steht jetzt dabei
+          const up = st.uptime_seconds != null ? st.uptime_seconds : lo.uptime_s;
+          const dur = v => v < 3600 ? `${Math.max(1, Math.round(v / 60))} min` : v < 172800 ? `${Math.round(v / 3600)} h` : (EN ? `${Math.round(v / 86400)} days` : `${Math.round(v / 86400)} Tagen`);
+          rok = true;
+          rt = (EN ? `receives · ${st.rx_count || 0} packets` : `empfängt · ${st.rx_count || 0} Pakete`)
+            + (up != null ? (EN ? ` since the start ${dur(up)} ago` : ` seit dem Start vor ${dur(up)}`) : '')
+            + (st.neighbors ? (EN ? ` · ${st.neighbors} neighbours` : ` · ${st.neighbors} Nachbarn`) : '')
+            + (st.noise_floor_dbm != null ? (EN ? ` · noise ${Math.round(st.noise_floor_dbm)} dBm` : ` · Rauschen ${Math.round(st.noise_floor_dbm)} dBm`) : '')
+            + (st.crc_error_count ? (EN ? ` · ${st.crc_error_count} CRC errors` : ` · ${st.crc_error_count} CRC-Fehler`) : '');
+        }
         ul.append(hatLine(rok, EN ? 'Radio' : 'Funk', rt));
       }
+      const adv = d.lora_advert || {}, agoMin = t => Math.max(1, Math.round((Date.now() / 1000 - t) / 60));
+      const advText = conf.mode !== 'forward' ? '' : adv.t_try && adv.ok === false && (!adv.t || adv.t_try > adv.t)
+        ? (EN ? ` · advert failed: ${adv.error || '?'}` : ` · Advert fehlgeschlagen: ${adv.error || '?'}`)
+        : adv.t ? (EN ? ` · advert ${agoMin(adv.t) < 120 ? agoMin(adv.t) + ' min' : Math.round(agoMin(adv.t) / 60) + ' h'} ago` : ` · Advert vor ${agoMin(adv.t) < 120 ? agoMin(adv.t) + ' min' : Math.round(agoMin(adv.t) / 60) + ' h'}`)
+        : (EN ? ' · no advert yet' : ' · noch kein Advert');
       if (conf.freq_hz) ul.append(hatLine(conf.mode === 'forward' ? true : null, EN ? 'Transmit' : 'Senden',
-        (conf.mode === 'forward' ? (EN ? `allowed · ${conf.tx_dbm} dBm` : `erlaubt · ${conf.tx_dbm} dBm`) : (EN ? 'off – receive only' : 'aus – nur Empfang'))
+        (conf.mode === 'forward' ? (EN ? `allowed · ${conf.tx_dbm} dBm` : `erlaubt · ${conf.tx_dbm} dBm`) + advText : (EN ? 'off – receive only' : 'aus – nur Empfang'))
         + ` · ${mhz(conf.freq_hz)} MHz · ${khz(conf.bw_hz)} kHz · SF${conf.sf} · CR${conf.cr}`));
     }
     ul.hidden = !ul.children.length;
@@ -7623,6 +7639,7 @@
     if (document.activeElement !== $('hatLoraName')) $('hatLoraName').value = conf.name || '';
     if (document.activeElement !== $('hatLoraTx')) $('hatLoraTx').checked = conf.mode === 'forward';
     $('hatLoraTx').disabled = !d.chip && conf.mode !== 'forward';
+    $('hatLoraAdvert').hidden = !(lo.active && conf.mode === 'forward');
   }
   const loraPost = async (body, ok) => {
     try { const r = await post('/api/hat', body); if (r.hat) renderHat(r.hat); if (ok) note($('hatLoraNote'), ok); return r; }
@@ -7634,6 +7651,7 @@
     loraPost({ action: 'lora_install' }, EN ? 'Installation started' : 'Installation gestartet');
   });
   $('hatLoraStart').addEventListener('click', () => loraPost({ action: 'lora_start' }, EN ? '✓ started' : '✓ gestartet'));
+  $('hatLoraAdvert').addEventListener('click', () => loraPost({ action: 'lora_advert' }, EN ? '✓ advert sent' : '✓ Advert gesendet'));
   $('hatLoraStop').addEventListener('click', () => loraPost({ action: 'lora_stop' }, EN ? '✓ stopped' : '✓ gestoppt'));
   $('hatLoraName').addEventListener('change', e => loraPost({ action: 'lora_set', name: e.target.value.trim() }, EN ? '✓ saved' : '✓ gespeichert'));
   $('hatLoraName').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); e.target.blur(); } });

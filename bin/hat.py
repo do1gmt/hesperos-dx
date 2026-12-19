@@ -28,6 +28,7 @@ RUN_LOG = Path("/var/log/hesperosdx-hat.log")
 SPIDEV = "/dev/spidev0.0"
 DT_MODEL = Path("/proc/device-tree/model")
 DT_HAT = Path("/proc/device-tree/hat")
+ADVERT_STATE = Path(__file__).resolve().parent.parent / "data" / "lora_advert.json"   # letztes Advert des Repeaters (1.8.239)
 CMDLINE = Path("/proc/cmdline")
 GPSD = ("127.0.0.1", 2947)
 MARK = "# Hesperos DX: HAT an der Stiftleiste"
@@ -366,6 +367,7 @@ def status(settings, do_probe=True):
         probe()
     out["probe"] = _probe["d"]
     out["chip"] = chip(settings)
+    out["lora_advert"] = advert_info() if lo and lo.get("installed") else None
     g = gps_info() if c["model"] and MODELS[c["model"]].get("gps") else None
     out["gps"] = None if g is None else {k: g.get(k) for k in ("source", "data", "fix", "used", "seen")}
     if g and g.get("fix") and g.get("lat") is not None:
@@ -519,3 +521,54 @@ def lora_run(on, runner=None):
     if r.returncode != 0:
         raise RuntimeError("openHop ließ sich nicht " + ("starten" if on else "stoppen"))
     _lora["t"] = 0
+
+
+# ---------- Advert des Repeaters (1.8.239) ----------
+# openHop schickt sein erstes eigenes Advert erst eine volle Spanne (10 h) nach dem Start – jeder Neustart fängt von vorn
+# an. Darum schickt Hesperos nach einem Start mit erlaubtem Senden selbst eines (höchstens einmal pro Stunde), dazu der
+# Knopf „Advert senden“ (frühestens 5 min nach dem letzten).
+ADVERT_AUTO_GAP_S, ADVERT_MANUAL_GAP_S, ADVERT_AFTER_START_S, ADVERT_RETRY_S = 3600, 300, 1800, 60
+
+
+def advert_info():
+    try:
+        d = json.loads(ADVERT_STATE.read_text(encoding="utf-8"))
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def lora_advert(runner=None):
+    """Ein Advert über openHop senden; Ergebnis gemerkt (Zeit des letzten gelungenen, letzter Versuch)."""
+    try:
+        r = _helper(["lora-advert"], timeout=40, runner=runner)
+        out = (r.stdout or "").strip().splitlines()
+        d = json.loads(out[-1]) if out else {"ok": False, "error": (r.stderr or "keine Antwort").strip()[-160:]}
+    except (OSError, ValueError, subprocess.SubprocessError) as e:
+        d = {"ok": False, "error": f"{type(e).__name__}: {e}"[:160]}
+    info = advert_info()
+    now = time.time()
+    info.update(t_try=now, ok=bool(d.get("ok")), error=None if d.get("ok") else str(d.get("error") or "")[:160])
+    if d.get("ok"):
+        info["t"] = now
+    try:
+        ADVERT_STATE.parent.mkdir(parents=True, exist_ok=True)
+        tmp = ADVERT_STATE.with_suffix(".tmp")
+        tmp.write_text(json.dumps(info), encoding="utf-8")
+        tmp.replace(ADVERT_STATE)
+    except OSError:
+        pass
+    return {"ok": bool(d.get("ok")), "error": info["error"]}
+
+
+def advert_due(settings, lo, now):
+    """Soll Hesperos jetzt von selbst ein Advert schicken? Nur mit erlaubtem Senden, kurz nach dem Start von openHop,
+    höchstens einmal pro Stunde, nach einem Fehlversuch frühestens nach einer Minute wieder."""
+    if not (cfg(settings)["model"] and lora_cfg(settings)["tx"]):
+        return False
+    if not (lo and lo.get("active") and (lo.get("config") or {}).get("mode") == "forward"):
+        return False
+    if lo.get("uptime_s") is None or lo["uptime_s"] > ADVERT_AFTER_START_S:
+        return False
+    a = advert_info()
+    return now - float(a.get("t") or 0) >= ADVERT_AUTO_GAP_S and now - float(a.get("t_try") or 0) >= ADVERT_RETRY_S

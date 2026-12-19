@@ -15872,11 +15872,11 @@ const refresh = async () => { $('hatProbe').hidden = false; $('hatProbe').click(
   if (!$('hatLoraInstall').disabled || $('hatLoraInstall').textContent !== 'Wird installiert …' || li('hatLoraChecks')[0] !== 'pending:…Installierenläuft: openHop laden und installieren (einige Minuten)') throw new Error('läuft ' + li('hatLoraChecks'));
   hat.lora = { installed: false, active: false, install: { state: 'failed', error: 'openHop ließ sich nicht installieren (Protokoll unten)' }, install_log: 'ERROR: No matching distribution' }; await refresh();
   if ($('hatLoraLog').hidden || $('hatLoraLog').textContent !== 'ERROR: No matching distribution' || $('hatLoraInstall').textContent !== 'Noch einmal versuchen' || li('hatLoraChecks')[0] !== 'bad:✕Installierenopenhop ließ sich nicht installieren (Protokoll unten)'.replace('openhop', 'openHop')) throw new Error('Fehlschlag ' + li('hatLoraChecks'));
-  hat.lora = { installed: true, active: true, install: { state: 'done' }, rss_mb: 64.7, write_mb_h: 0.35, stats: { rx_count: 12, rx_per_hour: 3, neighbors: 2, noise_floor: -118.4 },
+  hat.lora = { installed: true, active: true, install: { state: 'done' }, rss_mb: 64.7, write_mb_h: 0.35, stats: { rx_count: 12, rx_per_hour: 3, neighbors: 2, noise_floor_dbm: -118.4, uptime_seconds: 1500 },
     config: { mode: 'no_tx', name: 'N0CALL Repeater', freq_hz: 869618000, bw_hz: 62500, sf: 8, cr: 8, tx_dbm: 20, cs: 'gpio21', tcxo: 1.8 } };
   await refresh();
   const L = li('hatLoraChecks');
-  if (L.join('|') !== ['ok:✓DienstLäuft · Speicher 65 MB · schreibt 0,35 MB/h'.replace('Läuft', 'läuft'), 'ok:✓Funkempfängt · 12 Pakete (3/h) · 2 Nachbarn · Rauschen -118 dBm',
+  if (L.join('|') !== ['ok:✓DienstLäuft · Speicher 65 MB · schreibt 0,35 MB/h'.replace('Läuft', 'läuft'), 'ok:✓Funkempfängt · 12 Pakete seit dem Start vor 25 min · 2 Nachbarn · Rauschen -118 dBm',
       'pending:…Sendenaus – nur Empfang · 869,618 MHz · 62,5 kHz · SF8 · CR8'].join('|')) throw new Error('Zustand ' + L.join(' | '));
   if (!$('hatLoraInstall').hidden || !$('hatLoraStart').hidden || $('hatLoraStop').hidden || $('hatLoraSet').hidden || $('hatLoraName').value !== 'N0CALL Repeater' || $('hatLoraTx').checked || $('hatLoraTx').disabled) throw new Error('Bedienung');
   if (li('hatChecks')[1] !== 'ok:✓LoRa-Chipin Benutzung durch openHop · Chip-Auswahl GPIO21, TCXO 1,8 V' || head() !== '· Repeater hört nur · GPS-Fix') throw new Error('Kopf ' + head() + li('hatChecks')[1]);
@@ -15889,7 +15889,7 @@ const refresh = async () => { $('hatProbe').hidden = false; $('hatProbe').click(
   failTx = null; hat.lora.config.mode = 'forward';
   $('hatLoraTx').checked = true; $('hatLoraTx').dispatchEvent(new w.Event('change')); await sleep(150);
   if (JSON.stringify(posts.at(-1)) !== JSON.stringify({ action: 'lora_set', tx: true }) || !$('hatLoraTx').checked || $('hatLoraNote').textContent !== '✓ Senden erlaubt') throw new Error('erlaubt');
-  if (li('hatLoraChecks')[2] !== 'ok:✓Sendenerlaubt · 20 dBm · 869,618 MHz · 62,5 kHz · SF8 · CR8' || head() !== '· Repeater sendet · GPS-Fix') throw new Error('sendet ' + head());
+  if (li('hatLoraChecks')[2] !== 'ok:✓Sendenerlaubt · 20 dBm · noch kein Advert · 869,618 MHz · 62,5 kHz · SF8 · CR8' || head() !== '· Repeater sendet · GPS-Fix') throw new Error('sendet ' + head() + li('hatLoraChecks')[2]);
   $('hatLoraName').value = ' Mein Rpt '; $('hatLoraName').dispatchEvent(new w.Event('change')); await sleep(150);
   if (JSON.stringify(posts.at(-1)) !== JSON.stringify({ action: 'lora_set', name: 'Mein Rpt' })) throw new Error('Name');
   if ([...$('panel-hat').querySelectorAll('button')].some(b => b.textContent === 'Speichern' && !b.hidden)) throw new Error('Speichern-Knopf');
@@ -16160,5 +16160,204 @@ import yaml
 assert yaml.safe_load(open(f"{L}/etc/config.yaml"))["sx1262"]["gpio_chip"] == 4
 print("ok")
 PY
+echo "== 291 HAT-Repeater: Advert gleich nach dem Start mit erlaubtem Senden (höchstens 1× pro Stunde) und von Hand (frühestens nach 5 min); Rauschen, CRC-Fehler, Pakete seit dem Start (1.8.239)"
+(cd bin && timeout 150 python3 - "$SRC/share/root/hesperosdx-hat" <<'PY') && ok "Helfer: Advert nur mit erlaubtem Senden, Anmeldung an openHop mit gemerktem Zugang (abgelaufen: neu anmelden), Fehler lesbar; Zustand mit Rauschen, CRC-Fehlern und Laufzeit, ohne Geheimnisse" || bad "HAT-Repeater: Advert im Helfer"
+import json, os, subprocess, sys, tempfile, threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
+import yaml
+H = sys.argv[1]
+L = tempfile.mkdtemp()
+hits = {"login": 0, "advert": 0, "stats": 0, "expire": False}
+class F(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+    def _send(self, code, obj):
+        b = json.dumps(obj).encode(); self.send_response(code); self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
+    def _auth(self):
+        if hits["expire"]:
+            hits["expire"] = False
+            return False
+        return self.headers.get("Authorization") == "Bearer tok-1"
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
+        if self.path == "/auth/login":
+            hits["login"] += 1
+            ok = body.get("password") == PW and body.get("username") == "admin"
+            return self._send(200, {"success": ok, "token": "tok-1"} if ok else {"success": False, "error": "falsch"})
+        if self.path == "/api/send_advert":
+            if not self._auth():
+                return self._send(401, {"error": "abgelaufen"})
+            hits["advert"] += 1
+            return self._send(200, {"success": body.get("mode") == "flood"})
+        self._send(404, {})
+    def do_GET(self):
+        if self.path == "/api/stats":
+            if not self._auth():
+                return self._send(401, {})
+            hits["stats"] += 1
+            return self._send(200, {"rx_count": 7, "noise_floor_dbm": -117.6, "crc_error_count": 2, "uptime_seconds": 900, "neighbors": {"a": 1},
+                                    "recent_packets": [{"payload": "GEHEIM"}], "config": {"repeater": {"security": {"admin_password": "x"}}}})
+        self._send(404, {})
+srv = HTTPServer(("127.0.0.1", 0), F); threading.Thread(target=srv.serve_forever, daemon=True).start()
+env = dict(os.environ, HSP_LORA_STATE=f"{L}/st.json", HSP_LORA_LOG=f"{L}/log", HSP_LORA_OPT=f"{L}/opt", HSP_LORA_ETC=f"{L}/etc",
+           HSP_LORA_VAR=f"{L}/var", HSP_LORA_JWT=f"{L}/jwt", HSP_HAT_DRY="1", HSP_LORA_PORT=str(srv.server_address[1]))
+os.makedirs(f"{L}/etc")
+run = lambda *a, inp=None: subprocess.run(["bash", H, *a], input=inp, capture_output=True, text=True, env=env, timeout=60)
+assert run("lora-config", inp=json.dumps({"tx": False})).returncode == 0
+PW = yaml.safe_load(open(f"{L}/etc/config.yaml"))["repeater"]["security"]["admin_password"]
+r = run("lora-advert"); assert json.loads(r.stdout) == {"ok": False, "error": "Senden ist aus"} and hits["login"] == 0, r.stdout
+assert run("lora-config", inp=json.dumps({"tx": True})).returncode == 0
+r = run("lora-advert"); assert json.loads(r.stdout) == {"ok": True} and hits == {"login": 1, "advert": 1, "stats": 0, "expire": False}, (r.stdout, hits)
+assert oct(os.stat(f"{L}/jwt").st_mode & 0o777) == "0o600"
+r = run("lora-advert"); assert json.loads(r.stdout) == {"ok": True} and hits["login"] == 1 and hits["advert"] == 2     # Zugang gemerkt
+hits["expire"] = True
+r = run("lora-advert"); assert json.loads(r.stdout) == {"ok": True} and hits["login"] == 2 and hits["advert"] == 3     # abgelaufen: neu
+env2 = dict(env, HSP_LORA_ACTIVE="active")
+r = subprocess.run(["bash", H, "lora-status"], capture_output=True, text=True, env=env2, timeout=60)
+st = json.loads(r.stdout.splitlines()[-1])["stats"]
+assert st == {"rx_count": 7, "noise_floor_dbm": -117.6, "crc_error_count": 2, "uptime_seconds": 900, "neighbors": 1}, st
+assert "GEHEIM" not in r.stdout and PW not in r.stdout and "admin_password" not in r.stdout
+srv.shutdown()
+env3 = dict(env, HSP_LORA_PORT="1")                                   # openHop antwortet nicht
+r = run("lora-advert") if False else subprocess.run(["bash", H, "lora-advert"], capture_output=True, text=True, env=env3, timeout=60)
+d = json.loads(r.stdout); assert d["ok"] is False and "nicht erreichbar" in d["error"], d
+print("ok")
+PY
+(cd bin && timeout 120 python3 - <<'PY') && ok "Pi-Seite: Advert nach dem Start nur mit erlaubtem Senden, laufendem openHop im Sendebetrieb, innerhalb 30 min nach dem Start, höchstens 1× pro Stunde, nach Fehlschlag frühestens nach 1 min; Ergebnis gemerkt; Takt ruft den Helfer ohne HAT/Senden gar nicht; Knopf: Bedingungen, 5-min-Sperre, Protokoll" || bad "HAT-Repeater: Advert auf der Pi-Seite"
+import json, tempfile, threading, time, urllib.request, urllib.error
+from pathlib import Path
+import hat as HAT, webapp as W
+HAT.ADVERT_STATE = Path(tempfile.mkdtemp()) / "lora_advert.json"
+st = {"hat": {"model": "waveshare_sx1262_gnss", "lora": {"tx": True}}}
+lo = {"installed": True, "active": True, "config": {"mode": "forward"}, "uptime_s": 120}
+now = time.time()
+assert HAT.advert_due(st, lo, now)
+assert not HAT.advert_due({"hat": {"model": "waveshare_sx1262_gnss", "lora": {"tx": False}}}, lo, now)
+assert not HAT.advert_due(st, dict(lo, config={"mode": "no_tx"}), now) and not HAT.advert_due(st, dict(lo, active=False), now)
+assert not HAT.advert_due(st, dict(lo, uptime_s=1900), now) and not HAT.advert_due(st, dict(lo, uptime_s=None), now)
+class R:
+    def __init__(self, rc=0, out="", err=""):
+        self.returncode, self.stdout, self.stderr = rc, out, err
+assert HAT.lora_advert(runner=lambda: R(0, '{"ok": false, "error": "openHop nicht erreichbar (URLError)"}')) == {"ok": False, "error": "openHop nicht erreichbar (URLError)"}
+a = HAT.advert_info(); assert a["ok"] is False and "t" not in a and a["t_try"] > now - 5
+assert not HAT.advert_due(st, lo, time.time()) and HAT.advert_due(st, lo, time.time() + 61)          # nach Fehlschlag: 1 min Pause
+assert HAT.lora_advert(runner=lambda: R(0, '{"ok": true}')) == {"ok": True, "error": None}
+a = HAT.advert_info(); assert a["ok"] is True and a["t"] > now - 5 and a["error"] is None
+assert not HAT.advert_due(st, lo, time.time() + 1800) and HAT.advert_due(st, lo, time.time() + 3601)   # höchstens 1× pro Stunde
+# Takt der Webapp: ohne HAT/Senden kein Helferaufruf; sonst Advert im eigenen Faden, Protokoll
+calls, logs = [], []
+HAT.lora_status = lambda force=False, runner=None: (calls.append("status"), dict(lo))[1]
+HAT.helper_ok = lambda: True
+def adv(runner=None):
+    calls.append("advert"); return {"ok": True, "error": None}
+HAT.lora_advert = adv
+orig = W.APPLOG.log
+W.APPLOG.log = lambda lv, comp, ev, **kw: (logs.append((ev, kw)), orig(lv, comp, ev, **kw))[1]
+HAT.ADVERT_STATE.unlink()
+s0 = W.read_json(W.SETTINGS, {}); s0["hat"] = {"model": "waveshare_sx1262_gnss", "lora": {"tx": False}}; W.write_json(W.SETTINGS, s0)
+W._LORA_TICK.update(t=0, busy=False); W.lora_tick(time.time())
+assert calls == []
+s0["hat"]["lora"]["tx"] = True; W.write_json(W.SETTINGS, s0)
+W._LORA_TICK.update(t=0, busy=False); W.lora_tick(time.time())
+for _ in range(50):
+    if not W._LORA_TICK["busy"]:
+        break
+    time.sleep(0.05)
+assert calls == ["status", "advert"] and logs[-1][0] == "lora_advert" and logs[-1][1]["why"] == "nach dem Start" and logs[-1][1]["ok"] is True, (calls, logs[-1:])
+W.lora_tick(time.time()); assert calls == ["status", "advert"]                                      # höchstens jede Minute
+# Knopf
+HAT.lora_advert = lambda runner=None: (calls.append("advert-hand"), HAT.ADVERT_STATE.write_text(json.dumps({"t": time.time(), "ok": True})), {"ok": True, "error": None})[2]
+srv = W._Server(("127.0.0.1", 0), W.Handler); threading.Thread(target=srv.serve_forever, daemon=True).start()
+op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+def post(body):
+    r = urllib.request.Request(f"http://127.0.0.1:{srv.server_address[1]}/api/hat", data=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
+    try:
+        return json.load(op.open(r, timeout=30))
+    except urllib.error.HTTPError as e:
+        return json.load(e)
+HAT.ADVERT_STATE.write_text(json.dumps({"t": time.time() - 120, "ok": True}))
+r = post({"action": "lora_advert"}); assert "erst 2 min her" in r["error"] and "nach 5 min" in r["error"], r
+HAT.ADVERT_STATE.write_text(json.dumps({"t": time.time() - 400, "ok": True}))
+r = post({"action": "lora_advert"}); assert r["ok"] and calls.count("advert-hand") == 1 and logs[-1][1]["why"] == "Hand" and r["hat"]["lora_advert"]["ok"] is True, r
+lo["config"] = {"mode": "no_tx"}
+HAT.ADVERT_STATE.write_text(json.dumps({"t": time.time() - 4000, "ok": True}))
+assert "erlaubtem Senden" in post({"action": "lora_advert"})["error"]
+lo["config"] = {"mode": "forward"}
+HAT.lora_advert = lambda runner=None: {"ok": False, "error": "openHop nicht erreichbar (URLError)"}
+r = post({"action": "lora_advert"}); assert "nicht gesendet: openHop nicht erreichbar" in r["error"]
+assert [k for e, k in logs if e == "lora_advert"][-1]["ok"] is False
+srv.shutdown()
+print("ok")
+PY
+(cd bin && python3 -c "import json, webapp as W; json.dump({'settings': W.load_settings(), 'bandplan': {'bands': W.bandplan(), 'modes': W.MODE_LABELS}}, open('/tmp/hsp_set291.json', 'w'))")
+if command -v node >/dev/null && node -e "require('jsdom')" 2>/dev/null; then
+    timeout 120 node - "$SRC" /tmp/hsp_set291.json <<'JS' | grep -q '^ok$' && ok "jsdom: Funk mit Paketen seit dem Start, Nachbarn, Rauschen, CRC-Fehlern; Senden mit letztem Advert (vor N min / fehlgeschlagen); Knopf „Advert senden“ nur mit erlaubtem Senden, deutsch und englisch" || bad "HAT-Repeater: Anzeige 1.8.239"
+const { JSDOM } = require('jsdom'); process.on('unhandledRejection', () => {});
+const fs = require('fs');
+const src = process.argv[2], all = JSON.parse(fs.readFileSync(process.argv[3], 'utf8'));
+const html = fs.readFileSync(src + '/web/index.html', 'utf8').replace(/<script[^>]*src=[^>]*><\/script>/g, '');
+const run = async lang => {
+  const dom = new JSDOM(html, { runScripts: 'outside-only', url: 'http://localhost/', pretendToBeVisual: true });
+  const w = dom.window, d = w.document, posts = [];
+  const resp = o => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(o), text: () => Promise.resolve(JSON.stringify(o)), headers: { get: () => 'application/json' } });
+  const now = Date.now() / 1000;
+  const hat = { cfg: { model: 'waveshare_sx1262_gnss', pos_src: 'gps', has_own: false, advert_pos: false },
+    models: [{ id: 'waveshare_sx1262_gnss', de: 'Waveshare SX1262 LoRaWAN/GNSS HAT (868 MHz, GPS)', en: 'x', gps: true }], eeprom: null,
+    boot: { configured: true, spi: true, uart: true, console_on_serial: false }, helper: true, run: {}, log: '', reboot_pending: false,
+    probe: null, chip: { cs: 'gpio21', tcxo: null, gpio_chip: 0 }, gps: null, clock: null, pos: { src: 'none' },
+    lora: { installed: true, active: true, install: { state: 'done' }, rss_mb: 59, uptime_s: 7300,
+      stats: { rx_count: 42, neighbors: 3, noise_floor_dbm: -117.6, crc_error_count: 5, uptime_seconds: 7300 },
+      config: { mode: 'no_tx', name: 'N0CALL Repeater', freq_hz: 869618000, bw_hz: 62500, sf: 8, cr: 8, tx_dbm: 10 } },
+    lora_advert: {} };
+  w.fetch = (u, o) => { const url = String(u);
+    if (o && o.method === 'POST') { posts.push(JSON.parse(o.body || '{}')); return resp({ ok: true, hat }); }
+    if (url.startsWith('/api/hat')) return resp(hat);
+    if (url.startsWith('/api/settings')) return resp(all.settings);
+    if (url.startsWith('/api/bandplan')) return resp(all.bandplan);
+    if (url.startsWith('/api/status')) return resp({ state: 'idle', hardware: {} });
+    return resp({}); };
+  w.confirm = () => true; w.scrollTo = () => {}; w.Element.prototype.scrollIntoView = () => {};
+  w.matchMedia = q => ({ matches: false, addEventListener() {}, addListener() {} });
+  w.localStorage.setItem('lang', lang);
+  w.eval(fs.readFileSync(src + '/web/i18n.js', 'utf8'));
+  w.eval(fs.readFileSync(src + '/web/app.js', 'utf8'));
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const $ = id => d.getElementById(id);
+  const li = () => [...$('hatLoraChecks').children].map(x => x.className.replace('hc-', '') + ':' + x.textContent);
+  const refresh = async () => { $('hatProbe').hidden = false; $('hatProbe').click(); await sleep(150); };
+  await sleep(600); await refresh();
+  const de = lang === 'de';
+  const funk = de ? 'ok:✓Funkempfängt · 42 Pakete seit dem Start vor 2 h · 3 Nachbarn · Rauschen -118 dBm · 5 CRC-Fehler'
+                  : 'ok:✓Radioreceives · 42 packets since the start 2 h ago · 3 neighbours · noise -118 dBm · 5 CRC errors';
+  if (li()[1] !== funk) throw new Error(lang + ' Funk ' + li()[1]);
+  if (!$('hatLoraAdvert').hidden) throw new Error('Knopf ohne Senden');
+  hat.lora.config.mode = 'forward'; hat.lora.stats.uptime_seconds = 600; await refresh();
+  if (!li()[1].includes(de ? 'seit dem Start vor 10 min' : 'since the start 10 min ago')) throw new Error('10 min ' + li()[1]);
+  if (li()[2] !== (de ? 'ok:✓Sendenerlaubt · 10 dBm · noch kein Advert · 869,618 MHz · 62,5 kHz · SF8 · CR8' : 'ok:✓Transmitallowed · 10 dBm · no advert yet · 869.618 MHz · 62.5 kHz · SF8 · CR8')) throw new Error('Senden ' + li()[2]);
+  if ($('hatLoraAdvert').hidden || $('hatLoraAdvert').textContent !== (de ? 'Advert senden' : 'Send advert')) throw new Error('Knopf ' + $('hatLoraAdvert').textContent);
+  hat.lora_advert = { t: now - 180, t_try: now - 180, ok: true }; await refresh();
+  if (!li()[2].includes(de ? ' · Advert vor 3 min · ' : ' · advert 3 min ago · ')) throw new Error('vor 3 min ' + li()[2]);
+  hat.lora_advert = { t: now - 7200, t_try: now - 60, ok: false, error: 'openHop nicht erreichbar (URLError)' }; await refresh();
+  if (!li()[2].includes(de ? ' · Advert fehlgeschlagen: openHop nicht erreichbar (URLError)' : ' · advert failed: openHop nicht erreichbar (URLError)')) throw new Error('fehlgeschlagen ' + li()[2]);
+  $('hatLoraAdvert').click(); await sleep(150);
+  if (JSON.stringify(posts.at(-1)) !== JSON.stringify({ action: 'lora_advert' }) || $('hatLoraNote').textContent !== (de ? '✓ Advert gesendet' : '✓ advert sent')) throw new Error('Knopf geklickt');
+};
+(async () => { await run('de'); await run('en'); console.log('ok'); process.exit(0); })().catch(e => { console.log('FEHLER ' + e.message); process.exit(1); });
+JS
+    timeout 60 node - "$SRC" <<'JS' | grep -q '^ok$' && ok "Protokolltexte 1.8.239 auf Englisch" || bad "englische Texte 1.8.239"
+const fs = require('fs'), { JSDOM } = require('jsdom');
+const d = new JSDOM('<body></body>', { runScripts: 'outside-only', url: 'http://x/' });
+d.window.localStorage.setItem('lang', 'en'); d.window.fetch = () => Promise.reject(new Error('aus'));
+d.window.eval(fs.readFileSync(process.argv[2] + '/web/i18n.js', 'utf8'));
+const t = d.window.I18N.t, bad = [], app = fs.readFileSync(process.argv[2] + '/web/app.js', 'utf8');
+for (const [k, v] of [['Advert senden', 'Send advert'], ['openHop: Advert', 'openHop: advert'], ['openHop: Advert nach dem Start fehlgeschlagen', 'openHop: advert after the start failed']])
+  if (t(k) !== v) bad.push(k + ' → ' + t(k));
+if (!app.includes("'lora_advert': 'openHop: Advert'")) bad.push('EVENT_TEXT');
+if (bad.length) { console.log(bad.join('\n')); process.exit(1); }
+console.log('ok');
+JS
+fi
+rm -f /tmp/hsp_set291.json
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

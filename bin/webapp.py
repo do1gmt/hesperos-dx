@@ -4229,6 +4229,32 @@ def pool_tick(now=None):
     _bg_tick(c, now, live)
 
 
+_LORA_TICK = {"t": 0.0, "busy": False}
+
+
+def lora_tick(now):
+    """Jede Minute (1.8.239): kurz nach dem Start von openHop mit erlaubtem Senden ein Advert schicken – sonst wäre der
+    Repeater 10 h unsichtbar. Ohne HAT oder ohne erlaubtes Senden kostet das nichts (kein Aufruf des Helfers)."""
+    if now - _LORA_TICK["t"] < 60 or _LORA_TICK["busy"]:
+        return
+    _LORA_TICK["t"] = now
+    st = read_json(SETTINGS, {})
+    import hat as HAT
+    if not (HAT.cfg(st)["model"] and HAT.lora_cfg(st)["tx"]):
+        return
+    lo = HAT.lora_status()
+    if not HAT.advert_due(st, lo, now):
+        return
+    def go():
+        try:
+            r = HAT.lora_advert()
+            APPLOG.log("INFO" if r["ok"] else "WARN", "webapp", "lora_advert", why="nach dem Start", ok=r["ok"], error=r["error"])
+        finally:
+            _LORA_TICK["busy"] = False
+    _LORA_TICK["busy"] = True
+    threading.Thread(target=go, daemon=True, name="lora-advert").start()
+
+
 def pool_loop():
     while True:
         time.sleep(1)
@@ -4247,6 +4273,11 @@ def pool_loop():
                 auto_stop(f"Fehler: {type(e).__name__}", kill_tx=False)
             except Exception:
                 pass
+        try:                                                 # 1.8.239: Advert des HAT-Repeaters nach dem Start
+            lora_tick(time.time())
+        except Exception as e:
+            APPLOG.log("WARN", "webapp", "lora_tick_failed", error=f"{type(e).__name__}: {e}"[:200])
+            _LORA_TICK["busy"] = False
 
 
 # ---------------------------------------------------------------- SSTV-Automatikbetrieb (1.8.231)
@@ -7814,6 +7845,21 @@ class Handler(BaseHTTPRequestHandler):
                         APPLOG.log("WARN" if "Senden erlaubt" in changed else "INFO", "webapp", "lora_set",
                                    changes="; ".join(changed), ip=self.client_ip())
                     return self.send_json({"ok": True, "changed": changed, "hat": HAT.status(st, do_probe=False)})
+                if act == "lora_advert":                         # 1.8.239: ein Advert von Hand
+                    lc = c.get("lora") if isinstance(c.get("lora"), dict) else {}
+                    lo = HAT.lora_status(force=True)
+                    if not (lc.get("tx") and lo.get("active") and (lo.get("config") or {}).get("mode") == "forward"):
+                        raise ValueError("Advert nur mit laufendem openHop und erlaubtem Senden")
+                    last = float(HAT.advert_info().get("t") or 0)
+                    if time.time() - last < HAT.ADVERT_MANUAL_GAP_S:
+                        raise ValueError(f"Das letzte Advert ist erst {max(1, round((time.time() - last) / 60))} min her – "
+                                         f"frühestens nach {HAT.ADVERT_MANUAL_GAP_S // 60} min wieder")
+                    r = HAT.lora_advert()
+                    APPLOG.log("INFO" if r["ok"] else "WARN", "webapp", "lora_advert", why="Hand", ok=r["ok"], error=r["error"],
+                               ip=self.client_ip())
+                    if not r["ok"]:
+                        raise ValueError(f"Advert nicht gesendet: {r['error']}")
+                    return self.send_json({"ok": True, "hat": HAT.status(st, do_probe=False)})
                 if act in ("lora_start", "lora_stop"):
                     on = act == "lora_start"
                     if on:                                       # mit den aktuellen Werten starten
@@ -7826,7 +7872,7 @@ class Handler(BaseHTTPRequestHandler):
                     APPLOG.log("WARN", "webapp", "reboot_requested", ip=self.client_ip(), via="HAT")
                     threading.Thread(target=SV.reboot, args=(APPLOG.log,), kwargs={"via": "HAT einrichten"}, daemon=True).start()
                     return self.send_json({"ok": True, "reboot": True})
-                raise ValueError("Aktion: settings, setup, probe, reboot, lora_install, lora_set, lora_start oder lora_stop")
+                raise ValueError("Aktion: settings, setup, probe, reboot, lora_install, lora_set, lora_start, lora_stop oder lora_advert")
             if path == "/api/sysupdate":
                 import sysupdate as SU
                 act = str(data.get("action") or "")

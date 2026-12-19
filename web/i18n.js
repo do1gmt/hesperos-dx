@@ -686,6 +686,8 @@
     'Gilt überall: Dashboard, Hinweise, Mail, Telegram, Webseite. Jede Zeit trägt ihre Kennung. Die Uhr oben rechts zeigt immer beides.':
       'Applies everywhere: dashboard, notices, mail, Telegram, website. Every time carries its label. The clock top right always shows both.',
     'Eingespielt wird, sobald kein Scan und kein Überflug läuft. Der bisherige Stand von Einstellungen und Datenbeständen wird vorher nach': 'It is restored as soon as no scan and no pass is running. The previous state of settings and data is first moved to',
+    // 1.8.239 – Advert des HAT-Repeaters
+    'Advert senden': 'Send advert', 'openHop: Advert': 'openHop: advert', 'openHop: Advert nach dem Start fehlgeschlagen': 'openHop: advert after the start failed',
     // 1.8.238 – Chip-Prüfung am Pi 5, Ergebnis an openHop
     'Chip-Auswahl': 'Chip select', 'GPIO-Baustein': 'GPIO chip', 'Antwort über CE0': 'Answer via CE0', 'Antwort über GPIO21': 'Answer via GPIO21',
     // 1.8.237 – USB-Reset des Sticks, Pool wartet

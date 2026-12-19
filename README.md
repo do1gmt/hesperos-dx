@@ -497,7 +497,11 @@ selected via CE0 or GPIO21 and whether its clock needs a TCXO on DIO3 – the re
 still transmits nothing (read register, standby, read/clear errors, calibrate, TCXO voltage). Since 1.8.238 the check
 drives GPIO21 itself (the SPI driver of the Pi 5 cannot switch off its own chip select), also finds the gpiochip of the
 pin header (Pi 5: `pinctrl-rp1`) and shows a readable message instead of a traceback; *Check* with openHop running
-stops it briefly, checks, hands the result to openHop and starts it again. Log: `lora_install_started`, `lora_set`, `lora_started`, `lora_stopped`.
+stops it briefly, checks, hands the result to openHop and starts it again. Since 1.8.239 the card shows the packets *since the
+start* of openHop (it counts in memory only – every restart begins at 0; neighbours are kept), the noise and the CRC
+errors. openHop sends its first own advert only a full interval (10 h) after its start, and every restart begins anew;
+so Hesperos sends one itself within 30 min after a start with transmitting allowed (at most once per hour, log
+`lora_advert`), and *Send advert* does it by hand (at most every 5 min). The *Transmit* line shows the last advert. Log: `lora_install_started`, `lora_set`, `lora_started`, `lora_stopped`.
 
 **USB Wi-Fi stick** (since 1.8.101), e.g. one with a better antenna: *System → Devices & network → Wi-Fi* lists
 the internal Wi-Fi and the stick (model, driver, network, signal – no MAC address) and offers *Which adapter to
