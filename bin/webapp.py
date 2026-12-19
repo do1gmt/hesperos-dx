@@ -7751,17 +7751,33 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send_json({"ok": True, "run": rs})
                 if act == "probe":                               # ohne Funk: SPI, Chip-Auswahl, TCXO, GPS, Uhr
                     lo = HAT.lora_status(force=True)
-                    d = (HAT.probe() if HAT.boot_state()["spi"] and HAT.helper_ok() and not lo.get("active") else None)
-                    if d and d.get("ok") and d.get("cs") and c.get("chip") != {"cs": d["cs"], "tcxo": d.get("tcxo")}:
-                        c["chip"] = {"cs": d["cs"], "tcxo": d.get("tcxo")}          # für openHop gemerkt (1.8.236)
-                        st["hat"] = c
-                        write_json(SETTINGS, st)
+                    d, lora_note = None, None
+                    if HAT.boot_state()["spi"] and HAT.helper_ok():
+                        was_on = bool(lo.get("active"))
+                        if was_on:                               # 1.8.238: openHop kurz anhalten, prüfen, Ergebnis an
+                            HAT.lora_run(False)                  # openHop geben, wieder starten
+                        try:
+                            d = HAT.probe()
+                            want = {"cs": d.get("cs"), "tcxo": d.get("tcxo"), "gpio_chip": d.get("gpio_chip")} if d and d.get("ok") else None
+                            if want and want["cs"] and c.get("chip") != want:
+                                c["chip"] = want                 # für openHop gemerkt (1.8.236)
+                                st["hat"] = c
+                                write_json(SETTINGS, st)
+                            if want and lo.get("installed"):
+                                HAT.lora_apply(HAT.lora_spec(st, (MESH.status() or {}).get("self")))
+                                lora_note = "applied"
+                        finally:
+                            if was_on:
+                                HAT.lora_run(True)
+                                lora_note = lora_note or "restarted"
                     HAT.gps_info(force=True)
                     out = HAT.status(st, do_probe=False)
                     g = out.get("gps") or {}
-                    APPLOG.log("INFO", "webapp", "hat_probe", chip=(d or {}).get("chip"), spi_error=(d or {}).get("error"),
-                               fix=g.get("fix"), sats=g.get("used"))
-                    return self.send_json({"ok": True, "hat": out})
+                    APPLOG.log("INFO", "webapp", "hat_probe", chip=(d or {}).get("chip"), cs=(d or {}).get("cs"),
+                               tcxo=(d or {}).get("tcxo"), gpio_chip=(d or {}).get("gpio_chip"),
+                               sync_ce0=(d or {}).get("sync_ce0"), sync_gpio21=(d or {}).get("sync_gpio21"),
+                               spi_error=(d or {}).get("error"), fix=g.get("fix"), sats=g.get("used"), lora=lora_note)
+                    return self.send_json({"ok": True, "lora": lora_note, "hat": out})
                 if act == "lora_install":                        # openHop installieren (1.8.236) – ohne Senden
                     if not c.get("model"):
                         raise ValueError("Erst den HAT einrichten")

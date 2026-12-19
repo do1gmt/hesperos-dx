@@ -154,9 +154,11 @@ if cs not in ("ce0", "gpio21"):
 tcxo = spec["tcxo"] if "tcxo" in spec else (old_sx.get("dio3_tcxo_voltage") if old_sx.get("use_dio3_tcxo") else None)
 if tcxo not in (None, 1.8, 3.3):
     fail("TCXO: 1.8 oder 3.3 V")
+gchip = spec["gpio_chip"] if spec.get("gpio_chip") is not None else old_sx.get("gpio_chip", 0)     # 1.8.238: Pi 5
+gchip = int(num(gchip, 0, 15, 0, int))
 cfg["sx1262"] = {"bus_id": 0, "cs_id": 0, "cs_pin": 21 if cs == "gpio21" else -1, "reset_pin": 18, "busy_pin": 20,
                  "irq_pin": 16, "txen_pin": 6, "rxen_pin": -1, "txled_pin": -1, "rxled_pin": -1, "en_pin": -1,
-                 "gpio_chip": 0, "use_dio2_rf": True, "use_dio3_tcxo": tcxo is not None,
+                 "gpio_chip": gchip, "use_dio2_rf": True, "use_dio3_tcxo": tcxo is not None,
                  "dio3_tcxo_voltage": float(tcxo or 1.8), "is_waveshare": False, "_hesperos_cs": cs}
 old = cfg.get("radio") or {}
 cfg["radio"] = {"frequency": int(num(spec.get("freq_hz"), 863_000_000, 870_000_000, old.get("frequency", 869_618_000), int)),
@@ -210,7 +212,7 @@ if not dry:
     u = pwd.getpwnam("hesperosdx-lora")
     os.chown(tmp, u.pw_uid, u.pw_gid)
 os.replace(tmp, path)
-print(json.dumps({"ok": True, "mode": R["mode"], "cs": cs, "tcxo": tcxo}))
+print(json.dumps({"ok": True, "mode": R["mode"], "cs": cs, "tcxo": tcxo, "gpio_chip": gchip}))
 PYCFG_END
 read -r -d '' LSTATUS_PY <<'PYSTATUS_END'
 import json, os, sys, time, urllib.error, urllib.request
@@ -239,7 +241,7 @@ comp = ((((cfg.get("identities") or {}).get("companions") or [{}])[0]) or {}).ge
 out["config"] = {"mode": R.get("mode"), "name": R.get("node_name"), "freq_hz": rad.get("frequency"),
                  "bw_hz": rad.get("bandwidth"), "sf": rad.get("spreading_factor"), "cr": rad.get("coding_rate"),
                  "tx_dbm": rad.get("tx_power"), "cs": sx.get("_hesperos_cs"),
-                 "tcxo": sx.get("dio3_tcxo_voltage") if sx.get("use_dio3_tcxo") else None,
+                 "tcxo": sx.get("dio3_tcxo_voltage") if sx.get("use_dio3_tcxo") else None, "gpio_chip": sx.get("gpio_chip"),
                  "position": bool(R.get("latitude") or R.get("longitude")),
                  "companion": comp.get("node_name")} if cfg else None
 if err:
@@ -376,6 +378,7 @@ EOF
     # 1.8.236: findet heraus, wie der Chip angeschlossen ist – Chip-Auswahl über CE0 (GPIO8) oder GPIO21 – und ob sein
     # Takt einen TCXO an DIO3 braucht (Kalibrieren ohne TCXO meldet dann XOSC_START_ERR). Nur Befehle ohne Funk:
     # Register lesen, Standby, Fehler löschen/lesen, Kalibrieren, TCXO-Spannung. Am Ende wird der Chip zurückgesetzt.
+    # 1.8.238: GPIO21 selbst ziehen statt no_cs (Pi 5), dazu der gpiochip der Stiftleiste; Fehler lesbar.
     out() { echo "$1"; exit 0; }
     [ -e "$SPIDEV" ] || out '{"ok": false, "error": "SPI ist aus – erst einrichten und neu starten"}'
     command -v pinctrl >/dev/null 2>&1 || out '{"ok": false, "error": "pinctrl fehlt – Raspberry Pi OS Bookworm nötig"}'
@@ -383,7 +386,7 @@ EOF
         out '{"ok": false, "error": "Der Chip ist gerade in Benutzung (openHop)"}'
     fi
     python3 -I - "$SPIDEV" <<'PY'
-import json, re, subprocess, sys, time
+import fcntl, glob, json, os, re, subprocess, sys, time
 try:
     import spidev
 except ImportError:
@@ -403,6 +406,29 @@ def wait_free(t=0.5):
 def reset():
     pin(RESET, 0); time.sleep(0.002); pin(RESET, 1); time.sleep(0.02)
     return wait_free(0.5)
+def header_chip():
+    """gpiochip der Stiftleiste: Pi 5 „pinctrl-rp1“, ältere Pis „pinctrl-bcm2711/2835/2837“ (nicht bcm2712 – das sind
+    beim Pi 5 die Pins des Hauptchips, nicht die Stiftleiste)."""
+    found = {}
+    for path in glob.glob("/dev/gpiochip*"):
+        m = re.search(r"(\d+)$", path)
+        if not m:
+            continue
+        try:
+            fd = os.open(path, os.O_RDONLY)
+            try:
+                buf = bytearray(68)
+                fcntl.ioctl(fd, 0x8044B401, buf)            # GPIO_GET_CHIPINFO_IOCTL
+            finally:
+                os.close(fd)
+            found[int(m.group(1))] = bytes(buf[32:64]).split(b"\0")[0].decode("ascii", "replace")
+        except OSError:
+            continue
+    for want in ("pinctrl-rp1", "pinctrl-bcm2711", "pinctrl-bcm2837", "pinctrl-bcm2835"):
+        for n, label in sorted(found.items()):
+            if label == want:
+                return n
+    return None
 bus, dev = (int(x) for x in re.findall(r"(\d+)\.(\d+)$", sys.argv[1])[0])
 s = spidev.SpiDev()
 try:
@@ -411,33 +437,47 @@ try:
 except OSError as e:
     print(json.dumps({"ok": False, "error": f"SPI: {e}"})); sys.exit(0)
 def x(cs, data):
+    # 1.8.238: Chip-Auswahl über GPIO21 ziehen wir selbst (wie openHop); CE0 schaltet dabei nebenher mit – das stört
+    # nicht. Vorher wurde dafür die Chip-Auswahl des SPI-Treibers abgeschaltet (no_cs) – das kann der Pi 5 nicht.
     if cs == "gpio21":
-        s.no_cs = True
         pin(CS21, 0)
         try:
             return s.xfer2(list(data))
         finally:
             pin(CS21, 1)
-    s.no_cs = False
     return s.xfer2(list(data))
 def cmd(cs, data):
     wait_free(); r = x(cs, data); wait_free(); return r
 out = {"ok": False}
 try:
+    out["gpio_chip"] = header_chip()
+except Exception:
+    out["gpio_chip"] = None
+try:
     pin(CS21, 1)
     if not reset():
         out["error"] = "Der Chip meldet dauerhaft „beschäftigt“ (BUSY) – sitzt der HAT richtig?"
     else:
+        errs = []
         for cs in ("ce0", "gpio21"):
-            r = cmd(cs, [0x1D, 0x07, 0x40, 0, 0, 0])            # ReadRegister 0x0740: LoRa-Sync-Wort (Vorgabe 0x1424)
+            try:
+                r = cmd(cs, [0x1D, 0x07, 0x40, 0, 0, 0])        # ReadRegister 0x0740: LoRa-Sync-Wort (Vorgabe 0x1424)
+            except OSError as e:
+                errs.append(f"{cs}: {e}")
+                continue
             sync = "%02x%02x" % (r[4], r[5])
-            out.setdefault("sync", sync)
+            out["sync_" + cs] = sync
             if sync in ("1424", "3444"):
                 out.update(ok=True, chip="SX1262", cs=cs, sync=sync)
                 break
         if not out["ok"]:
-            out["error"] = ("Keine Antwort über SPI – sitzt der HAT richtig?" if out.get("sync") in ("0000", "ffff")
-                            else "Antwort, aber nicht die eines SX1262")
+            syncs = [out.get("sync_ce0"), out.get("sync_gpio21")]
+            if errs and not any(syncs):
+                out["error"] = "SPI: " + "; ".join(errs)
+            elif all(v in (None, "0000", "ffff") for v in syncs):
+                out["error"] = "Keine Antwort über SPI (weder CE0 noch GPIO21) – sitzt der HAT richtig?"
+            else:
+                out["error"] = "Antwort, aber nicht die eines SX1262"
         else:
             cs = out["cs"]
             def errors():
@@ -461,8 +501,11 @@ try:
                 else:
                     out.update(ok=False, error="Der Takt des Chips läuft nicht an (weder Quarz noch TCXO)")
             out["errors"] = "%04x" % (errors() if out["ok"] else e)
+except Exception as e:                                            # lesbar statt Python-Traceback
+    out.update(ok=False, error=f"Prüfung abgebrochen: {type(e).__name__}: {e}"[:200])
 finally:
     try:
+        pin(CS21, 1)
         reset()
     except Exception:
         pass

@@ -15391,7 +15391,7 @@ const head = () => (d.querySelector('#panel-hat > h2 .card-status') || {}).textC
       || L[2] !== 'ok:✓GPSFix (3D) · 7 Satelliten · AB12cd' || L[3] !== 'ok:✓UhrGPS bereit, Internetzeit führt') throw new Error('Prüfliste ' + L.join(' | '));
   if (head() !== '· SX1262 · GPS-Fix' || p.classList.contains('attn') || $('hatSetup').textContent !== 'Erneut einrichten' || $('hatProbe').hidden || $('hatReboot').hidden !== true) throw new Error('fertig ' + head());
   if ($('hatPosState').textContent !== 'In Benutzung: GPS (AB12cd).' || !$('hatPosGps').checked || $('hatAdvPos').checked || !$('hatOwnClear').hidden) throw new Error('Standort ' + $('hatPosState').textContent);
-  if (!/^✓ geprüft \(nur gelesen\)/.test($('hatNote').textContent)) throw new Error('Prüfen-Meldung');
+  if (!/^✓ geprüft \(nichts gesendet\)/.test($('hatNote').textContent)) throw new Error('Prüfen-Meldung');
   // eigene Koordinaten: Fehler steht beim Feld, Erfolg leert das Feld; das Feld wird nicht im Browser gemerkt
   if ($('hatOwn').dataset.keep !== undefined) throw new Error('data-keep am Koordinatenfeld');
   if (p.querySelector('#hatOwnSave') || [...p.querySelectorAll('button')].some(b => b.textContent === 'Speichern')) throw new Error('Speichern-Knopf');
@@ -15700,7 +15700,7 @@ assert c0["repeater"]["mode"] == "no_tx" and len(c0["repeater"]["identity_key"])
 sec0 = dict(c0["repeater"]["security"]); key0 = c0["repeater"]["identity_key"]; comp0 = c0["identities"]["companions"][0]["identity_key"]
 rc, out = cfgrun({"name": "DO1GMT Repeater", "companion_name": "DO1GMT Bot", "freq_hz": 869618000, "bw_hz": 62500, "sf": 8, "cr": 8,
                   "tx_dbm": 20, "tx": True, "cs": "gpio21", "tcxo": 1.8, "lat": 12.34567, "lon": -1.75})
-assert rc == 0 and json.loads(out.splitlines()[-1]) == {"ok": True, "mode": "forward", "cs": "gpio21", "tcxo": 1.8}, out
+assert rc == 0 and json.loads(out.splitlines()[-1]) == {"ok": True, "mode": "forward", "cs": "gpio21", "tcxo": 1.8, "gpio_chip": 0}, out
 c = load(); R = c["repeater"]
 assert R["mode"] == "forward" and R["node_name"] == "DO1GMT Repeater" and (R["latitude"], R["longitude"]) == (12.34567, -1.75)
 assert R["security"] == sec0 and R["identity_key"] == key0 and c["identities"]["companions"][0]["identity_key"] == comp0      # bleiben gleich
@@ -15804,7 +15804,7 @@ HAT._probe["d"] = None
 assert "Funkchip gefunden" in post({"action": "lora_set", "tx": True})["error"] and not any(c[0] == "apply" for c in calls)
 LO["active"] = False
 r = post({"action": "probe"})                                   # Prüfung findet den Chip und merkt ihn sich
-assert r["ok"] and W.read_json(W.SETTINGS, {})["hat"]["chip"] == {"cs": "ce0", "tcxo": None}
+assert r["ok"] and W.read_json(W.SETTINGS, {})["hat"]["chip"] == {"cs": "ce0", "tcxo": None, "gpio_chip": None}
 LO["active"] = True
 fail_apply[0] = "Einstellungen: 915000000 liegt außerhalb 863000000–870000000"
 r = post({"action": "lora_set", "tx": True})
@@ -15879,7 +15879,7 @@ const refresh = async () => { $('hatProbe').hidden = false; $('hatProbe').click(
   if (L.join('|') !== ['ok:✓DienstLäuft · Speicher 65 MB · schreibt 0,35 MB/h'.replace('Läuft', 'läuft'), 'ok:✓Funkempfängt · 12 Pakete (3/h) · 2 Nachbarn · Rauschen -118 dBm',
       'pending:…Sendenaus – nur Empfang · 869,618 MHz · 62,5 kHz · SF8 · CR8'].join('|')) throw new Error('Zustand ' + L.join(' | '));
   if (!$('hatLoraInstall').hidden || !$('hatLoraStart').hidden || $('hatLoraStop').hidden || $('hatLoraSet').hidden || $('hatLoraName').value !== 'N0CALL Repeater' || $('hatLoraTx').checked || $('hatLoraTx').disabled) throw new Error('Bedienung');
-  if (li('hatChecks')[1] !== 'ok:✓LoRa-Chipin Benutzung durch openHop' || head() !== '· Repeater hört nur · GPS-Fix') throw new Error('Kopf ' + head() + li('hatChecks')[1]);
+  if (li('hatChecks')[1] !== 'ok:✓LoRa-Chipin Benutzung durch openHop · Chip-Auswahl GPIO21, TCXO 1,8 V' || head() !== '· Repeater hört nur · GPS-Fix') throw new Error('Kopf ' + head() + li('hatChecks')[1]);
   confirmAns = false; $('hatLoraTx').checked = true; $('hatLoraTx').dispatchEvent(new w.Event('change')); await sleep(150);
   if ($('hatLoraTx').checked || posts.some(p => p.action === 'lora_set')) throw new Error('abgelehnt');
   if (!/Ist die Antenne angeschlossen\?/.test(w._last)) throw new Error('Rückfrage ' + w._last);
@@ -16038,5 +16038,127 @@ if (bad.length) { console.log(bad.join('\n')); process.exit(1); }
 console.log('ok');
 JS
 fi
+echo "== 290 Chip-Prüfung am Pi 5: GPIO21 selbst ziehen (ohne no_cs), TCXO erkennen, lesbare Fehler, gpiochip an openHop; „Prüfen“ hält openHop kurz an und gibt ihm das Ergebnis (1.8.238)"
+P290=$(mktemp -d)
+mkdir -p "$P290/bin" "$P290/py"
+# pinctrl zum Schein: merkt sich die Pins in einer Datei; BUSY (20) immer frei
+cat > "$P290/bin/pinctrl" <<'SH'
+#!/bin/sh
+f="$PINSTATE"
+if [ "$1" = set ]; then echo "$2 $4" >> "$f"; exit 0; fi
+if [ "$1" = get ]; then echo "$2: ip    pd | lo // GPIO$2 = input"; exit 0; fi
+SH
+chmod +x "$P290/bin/pinctrl"
+# spidev zum Schein: SX1262 hängt an GPIO21 (antwortet nur, wenn 21 zuletzt auf „dl“ stand), braucht einen TCXO mit 1,8 V
+cat > "$P290/py/spidev.py" <<'PYMOD'
+import os
+STATE = {"tcxo": None}
+def _cs21_low():
+    try:
+        lines = [l.split() for l in open(os.environ["PINSTATE"]) if l.startswith("21 ")]
+    except OSError:
+        return False
+    return bool(lines) and lines[-1][1] == "dl"
+class SpiDev:
+    def __init__(self):
+        self.mode, self.max_speed_hz = 0, 0
+    def open(self, bus, dev):
+        pass
+    def close(self):
+        pass
+    @property
+    def no_cs(self):
+        return False
+    @no_cs.setter
+    def no_cs(self, v):
+        raise OSError(22, "Invalid argument")              # wie der SPI-Treiber des Pi 5
+    def xfer2(self, data):
+        if os.environ.get("SPI_MODE") == "dead" or not _cs21_low():
+            return [0] * len(data)
+        op = data[0]
+        if op == 0x1D:
+            return [0xA2, 0xA2, 0xA2, 0xA2, 0x14, 0x24]
+        if op == 0x97:
+            STATE["tcxo"] = data[1]
+        if op == 0x17:
+            err = 0x0020 if STATE["tcxo"] != 0x02 else 0x0000
+            return [0, 0xA2, err >> 8, err & 0xFF]
+        return [0xA2] * len(data)
+PYMOD
+sed -n '/^  probe)/,/^    ;;/p' "$SRC/share/root/hesperosdx-hat" | sed -n "/python3 -I - \"\$SPIDEV\" <<'PY'/,/^PY\$/p" | sed '1d;$d' > "$P290/probe.py"
+(set -e
+ ! grep -q 'no_cs = ' "$P290/probe.py"
+ out=$(PATH="$P290/bin:$PATH" PINSTATE="$P290/pins" PYTHONPATH="$P290/py" python3 "$P290/probe.py" /dev/spidev0.0)
+ echo "$out" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["ok"] and d["cs"]=="gpio21" and d["tcxo"]==1.8 and d["sync_ce0"]=="0000" and d["sync_gpio21"]=="1424" and d["errors"]=="0000" and "gpio_chip" in d, d'
+ tail -1 "$P290/pins" | grep -qx '18 dh'                    # zum Schluss Chip zurückgesetzt und in Betrieb
+ grep -qx '21 dh' "$P290/pins"
+ out=$(PATH="$P290/bin:$PATH" PINSTATE="$P290/pins2" PYTHONPATH="$P290/py" SPI_MODE=dead python3 "$P290/probe.py" /dev/spidev0.0)
+ echo "$out" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is False and "weder CE0 noch GPIO21" in d["error"] and "Traceback" not in d["error"], d'
+) && ok "Prüfung (nachgebaut, Pi 5 ohne no_cs): Chip nur über GPIO21 – gefunden, TCXO 1,8 V erkannt, Antworten über CE0 und GPIO21 im Ergebnis, Chip am Ende zurückgesetzt; ohne Antwort eine lesbare Meldung statt Traceback" || bad "Chip-Prüfung am Pi 5"
+rm -rf "$P290"
+(cd bin && timeout 120 python3 - <<'PY') && ok "„Prüfen“ bei laufendem openHop: anhalten, prüfen, Ergebnis (Chip-Auswahl, TCXO, gpiochip) merken und an openHop geben, wieder starten – auch wenn das Übernehmen scheitert; gpiochip in der Konfiguration" || bad "Prüfen mit openHop"
+import json, os, subprocess, tempfile, threading, urllib.request, urllib.error
+import hat as HAT, webapp as W
+calls, LO = [], {"installed": True, "active": True}
+HAT.lora_status = lambda force=False, runner=None: dict(LO)
+fail = [None]
+def apply(spec, runner=None):
+    calls.append(("apply", spec))
+    if fail[0]:
+        raise ValueError(fail[0])
+    return {"ok": True}
+HAT.lora_apply = apply
+HAT.lora_run = lambda on, runner=None: calls.append(("run", on))
+HAT.helper_ok = lambda: True
+HAT.boot_state = lambda: {"configured": True, "spi": True, "uart": True, "console_on_serial": False}
+def probe(runner=None):
+    calls.append(("probe",))
+    d = {"ok": True, "chip": "SX1262", "cs": "gpio21", "tcxo": 1.8, "gpio_chip": 0, "sync_ce0": "0000", "sync_gpio21": "1424", "t": 0}
+    HAT._probe["d"] = d
+    return d
+HAT.probe = probe
+W.MESH.status = lambda: {"self": {"name": "N0CALL Bot", "freq_mhz": 869.618, "bw_khz": 62.5, "sf": 8, "cr": 8, "tx_power": 10}}
+logs = []
+orig = W.APPLOG.log
+W.APPLOG.log = lambda lv, comp, ev, **kw: (logs.append((ev, kw)), orig(lv, comp, ev, **kw))[1]
+s0 = W.read_json(W.SETTINGS, {}); s0["hat"] = {"model": "waveshare_sx1262_gnss"}; W.write_json(W.SETTINGS, s0)
+srv = W._Server(("127.0.0.1", 0), W.Handler); threading.Thread(target=srv.serve_forever, daemon=True).start()
+op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+def post(body):
+    r = urllib.request.Request(f"http://127.0.0.1:{srv.server_address[1]}/api/hat", data=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
+    try:
+        return json.load(op.open(r, timeout=30))
+    except urllib.error.HTTPError as e:
+        return json.load(e)
+r = post({"action": "probe"})
+assert r["ok"] and r["lora"] == "applied", r
+assert [c[0] if c[0] != "run" else c for c in calls] == [("run", False), "probe", "apply", ("run", True)], calls
+sp = calls[2][1]
+assert (sp["cs"], sp["tcxo"], sp["gpio_chip"], sp["tx_dbm"]) == ("gpio21", 1.8, 0, 10), sp
+assert W.read_json(W.SETTINGS, {})["hat"]["chip"] == {"cs": "gpio21", "tcxo": 1.8, "gpio_chip": 0}
+ev = [k for e, k in logs if e == "hat_probe"][-1]
+assert (ev["cs"], ev["tcxo"], ev["gpio_chip"], ev["sync_ce0"], ev["sync_gpio21"], ev["lora"]) == ("gpio21", 1.8, 0, "0000", "1424", "applied"), ev
+# Übernehmen scheitert: openHop läuft trotzdem wieder, Fehler ans Dashboard
+calls.clear(); fail[0] = "Einstellungen: kaputt"
+r = post({"action": "probe"})
+assert "kaputt" in r["error"] and calls[-1] == ("run", True), calls
+# openHop aus: nicht anhalten, nicht starten, aber Ergebnis übernehmen (installiert)
+calls.clear(); fail[0] = None; LO["active"] = False
+r = post({"action": "probe"})
+assert r["lora"] == "applied" and [c[0] for c in calls] == ["probe", "apply"], calls
+srv.shutdown()
+# Konfiguration: gpiochip übernommen und behalten
+H = os.path.join(W.BASE, "share", "root", "hesperosdx-hat")
+L = tempfile.mkdtemp(); os.makedirs(f"{L}/etc")
+env = dict(os.environ, HSP_LORA_STATE=f"{L}/st.json", HSP_LORA_LOG=f"{L}/log", HSP_LORA_OPT=f"{L}/opt", HSP_LORA_ETC=f"{L}/etc",
+           HSP_LORA_VAR=f"{L}/var", HSP_LORA_JWT=f"{L}/jwt", HSP_HAT_DRY="1")
+run = lambda spec: subprocess.run(["bash", H, "lora-config"], input=json.dumps(spec), capture_output=True, text=True, env=env, timeout=60)
+r = run({"cs": "gpio21", "tcxo": 1.8, "gpio_chip": 4}); assert r.returncode == 0 and json.loads(r.stdout.splitlines()[-1])["gpio_chip"] == 4, r.stderr
+r = run({"name": "x"}); assert json.loads(r.stdout.splitlines()[-1])["gpio_chip"] == 4
+r = run({"gpio_chip": 99}); assert r.returncode != 0 and "außerhalb" in r.stderr
+import yaml
+assert yaml.safe_load(open(f"{L}/etc/config.yaml"))["sx1262"]["gpio_chip"] == 4
+print("ok")
+PY
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

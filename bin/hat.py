@@ -326,7 +326,8 @@ def probe(runner=None):
         d = json.loads(out[-1]) if out else {"ok": False, "error": (r.stderr or "keine Antwort").strip()[-200:]}
     except (OSError, ValueError, subprocess.SubprocessError) as e:
         d = {"ok": False, "error": f"{type(e).__name__}: {e}"}
-    d = {k: d.get(k) for k in ("ok", "chip", "sync", "error", "cs", "tcxo") if k in d and (d.get(k) is not None or k == "tcxo")}
+    d = {k: d.get(k) for k in ("ok", "chip", "sync", "error", "cs", "tcxo", "gpio_chip", "sync_ce0", "sync_gpio21")
+         if k in d and (d.get(k) is not None or k == "tcxo")}
     d["ok"] = bool(d.get("ok"))
     d["t"] = time.time()
     _probe["d"] = d
@@ -421,10 +422,11 @@ def chip(settings):
     """Wie der Chip angeschlossen ist (aus der letzten erfolgreichen Prüfung, gemerkt in den Einstellungen)."""
     d = _probe["d"]
     if d and d.get("ok") and d.get("cs"):
-        return {"cs": d["cs"], "tcxo": d.get("tcxo")}
+        return {"cs": d["cs"], "tcxo": d.get("tcxo"), "gpio_chip": d.get("gpio_chip")}
     c = (settings or {}).get("hat")
     ch = (c or {}).get("chip") if isinstance(c, dict) else None
-    return {"cs": ch.get("cs"), "tcxo": ch.get("tcxo")} if isinstance(ch, dict) and ch.get("cs") in ("ce0", "gpio21") else None
+    return ({"cs": ch.get("cs"), "tcxo": ch.get("tcxo"), "gpio_chip": ch.get("gpio_chip")}
+            if isinstance(ch, dict) and ch.get("cs") in ("ce0", "gpio21") else None)
 
 
 def default_name(settings, kind="Repeater"):
@@ -462,6 +464,8 @@ def lora_spec(settings, me=None):
     ch = chip(settings)
     if ch:
         spec.update(cs=ch["cs"], tcxo=ch["tcxo"])
+        if ch.get("gpio_chip") is not None:
+            spec["gpio_chip"] = ch["gpio_chip"]
     if cfg(settings)["advert_pos"]:
         pos = position(settings)
         if pos["latlon"]:

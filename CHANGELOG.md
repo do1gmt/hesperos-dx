@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.8.238 – 2026-12-19
+
+- **Chip check on the Pi 5:** the check crashed with “Invalid argument” – it switched off the chip select of the SPI
+  driver for the GPIO21 attempt, which the Pi 5 cannot do. Now it drives GPIO21 itself (like openHop), keeps the
+  answers via CE0 and GPIO21 in the result and reports errors readably. It also finds the gpiochip of the pin header.
+- **Check with openHop running:** *Check* stops openHop briefly, checks, hands chip select, TCXO and gpiochip to openHop
+  and starts it again – so openHop gets the right pins with one press. Still nothing is transmitted.
+- Self-test 290.
+
 ## 1.8.237 – 2026-12-19
 
 - **Stick hangs on USB:** if restarting rtl_sdr does not bring data back, Live resets the main stick on USB from the

@@ -494,8 +494,10 @@ plugins; GPS and clock stay with gpsd/chrony. openHop starts **receive-only** (`
 airtime is limited per sub-band (869.40–869.65 MHz 10 %, otherwise 1 %). The card shows service, RAM, write rate,
 received packets, neighbours and noise, and the radio settings. The chip check now also finds out whether the chip is
 selected via CE0 or GPIO21 and whether its clock needs a TCXO on DIO3 – the result goes into the configuration; it
-still transmits nothing (read register, standby, read/clear errors, calibrate, TCXO voltage), and while openHop uses
-the chip it is not checked. Log: `lora_install_started`, `lora_set`, `lora_started`, `lora_stopped`.
+still transmits nothing (read register, standby, read/clear errors, calibrate, TCXO voltage). Since 1.8.238 the check
+drives GPIO21 itself (the SPI driver of the Pi 5 cannot switch off its own chip select), also finds the gpiochip of the
+pin header (Pi 5: `pinctrl-rp1`) and shows a readable message instead of a traceback; *Check* with openHop running
+stops it briefly, checks, hands the result to openHop and starts it again. Log: `lora_install_started`, `lora_set`, `lora_started`, `lora_stopped`.
 
 **USB Wi-Fi stick** (since 1.8.101), e.g. one with a better antenna: *System → Devices & network → Wi-Fi* lists
 the internal Wi-Fi and the stick (model, driver, network, signal – no MAC address) and offers *Which adapter to
