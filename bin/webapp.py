@@ -5088,6 +5088,23 @@ def beacon_run(t0, c, items=None):
         if not failed:
             APPLOG.log("INFO", "beacons", "beacon_round_done", heard=len(heard), slots=len(acc),
                        bands=",".join(sorted({r["band"] for r in acc}, key=BC.band_rank)) or None, stopped=stopped or None)
+        if acc:                                                  # auf die Webseite (1.8.246), im Hintergrund
+            threading.Thread(target=_beacon_web_after, daemon=True, name="beacon-web").start()
+
+
+def _beacon_web_log(lv, ev, **kw):
+    APPLOG.log(lv, "beacons", ev, **kw)
+
+
+def _beacon_web_after():
+    """Nach der Runde: Monat(e) an das WordPress-Plugin „Hesperos DX Baken“, wenn eingeschaltet (bin/wpbeacons.py)."""
+    try:
+        import wpbeacons as WB
+        st = read_json(SETTINGS, {})
+        if WB.enabled(st):
+            WB.after_round(st, log=_beacon_web_log)
+    except Exception as e:
+        APPLOG.log("WARN", "beacons", "beacon_web_failed", error=str(e)[:200])
 
 
 # ---- Stick
@@ -5340,7 +5357,13 @@ def beacons_info(month):
             "beacons": BC.beacon_list(loc), "pool": BC.pool_list(c["entries"], loc), "has_loc": bool(loc),
             "bands": [{"name": b, "hz": hz} for b, hz in BC.BANDS], "months": ms, "month": m, "matrix": BC.matrix(m),
             "intervals": list(BC.INTERVALS), "dwells": list(BC.DWELL_CHOICES), "radii": list(BC.RADII),
-            "max_entries": BC.MAX_ENTRIES, "list_n": sum(1 for b in BC.iaru_list() if b["status"] == "O")}
+            "max_entries": BC.MAX_ENTRIES, "list_n": sum(1 for b in BC.iaru_list() if b["status"] == "O"),
+            "web": _beacon_web_info(st)}
+
+
+def _beacon_web_info(st):
+    import wpbeacons as WB
+    return dict(WB.state(), on=WB.enabled(st))
 
 
 def beacon_loop():
@@ -7075,19 +7098,21 @@ class Handler(BaseHTTPRequestHandler):
                                        "auto": BK.auto_cfg(read_json(SETTINGS, {})), "auto_state": BK.auto_state(),
                                        "verify": backup_verify_state(), "candidates": BK.candidates(),
                                        "free_gb": round(__import__("shutil").disk_usage(str(BASE)).free / 1e9, 1)})
-            if path == "/api/publish/plugin.zip":
-                # WordPress-Plugin aus share/wordpress als ZIP (in WordPress: Plugins → Installieren → Plugin hochladen)
+            if path in ("/api/publish/plugin.zip", "/api/publish/beacons-plugin.zip"):
+                # WordPress-Plugin aus share/wordpress als ZIP (in WordPress: Plugins → Installieren → Plugin hochladen);
+                # seit 1.8.246 auch das Baken-Plugin
                 import io as _io, zipfile as _zf
-                src = BASE / "share" / "wordpress" / "hesperosdx-sstv-galerie"
+                pname = "hesperosdx-baken" if path.endswith("beacons-plugin.zip") else "hesperosdx-sstv-galerie"
+                src = BASE / "share" / "wordpress" / pname
                 buf = _io.BytesIO()
                 with _zf.ZipFile(buf, "w", _zf.ZIP_DEFLATED) as z:
                     for f in sorted(src.rglob("*")):
                         if f.is_file():
-                            z.write(f, "hesperosdx-sstv-galerie/" + str(f.relative_to(src)))
+                            z.write(f, pname + "/" + str(f.relative_to(src)))
                 data_ = buf.getvalue()
                 self.send_response(200)
                 self.send_header("Content-Type", "application/zip")
-                self.send_header("Content-Disposition", 'attachment; filename="hesperosdx-sstv-galerie.zip"')
+                self.send_header("Content-Disposition", f'attachment; filename="{pname}.zip"')
                 self.send_header("Content-Length", str(len(data_)))
                 self.end_headers()
                 self.wfile.write(data_)
@@ -8340,6 +8365,16 @@ class Handler(BaseHTTPRequestHandler):
                         _beacon["stop"] = True
                         APPLOG.log("INFO", "webapp", "beacon_round_stopped", ip=self.client_ip())
                     return self.send_json(dict(beacons_info(""), ok=True))
+                if act == "web":                                 # Monat jetzt auf die Webseite (1.8.246)
+                    import wpbeacons as WB
+                    if not WB.enabled(st_b):
+                        raise ValueError("Erst unter Einstellungen → SSTV-Export „Baken auf die Webseite“ anhaken (mit Adresse, Benutzer und Anwendungspasswort)")
+                    m = _beacon_month(str(data.get("month") or ""))
+                    try:
+                        r = WB.send(m, st_b, log=_beacon_web_log)
+                    except (RuntimeError, ConnectionError) as e:
+                        raise ValueError(str(e))
+                    return self.send_json(dict(beacons_info(m), ok=True, web_result=r))
                 if act == "send":                                # ans Postfach: CSV per Mail/Telegram
                     m, call = _beacon_month(str(data.get("month") or "")), str(data.get("call") or "").upper()
                     if call and not _beacon_known(call, m):
@@ -8351,7 +8386,7 @@ class Handler(BaseHTTPRequestHandler):
                                          BC.csv_text(m, call or None))
                     APPLOG.log("INFO", "webapp", "beacon_sent", call=call or None, month=m, ip=self.client_ip())
                     return self.send_json({"ok": True})
-                raise ValueError("Aktion: settings, nearby, paste, run, stop oder send")
+                raise ValueError("Aktion: settings, nearby, paste, run, stop, web oder send")
             if path == "/api/hat":                               # HAT an der Stiftleiste (1.8.234)
                 import hat as HAT
                 act = str(data.get("action") or "")
@@ -8757,7 +8792,7 @@ class Handler(BaseHTTPRequestHandler):
                 import publish as PUB
                 st = read_json(SETTINGS, {})
                 c = PUB.cfg(st)
-                for k in ("enabled", "url", "user", "status", "min_complete"):
+                for k in ("enabled", "url", "user", "status", "min_complete", "beacons"):
                     if k in data:
                         c[k] = data[k]
                 pw = str(data.get("app_password") or "").strip()
@@ -8767,7 +8802,7 @@ class Handler(BaseHTTPRequestHandler):
                     c["app_password"] = ""
                 st["publish"] = PUB.validate(c)
                 write_json(SETTINGS, st)
-                APPLOG.log("INFO", "webapp", "publish_set", enabled=c["enabled"], url=c["url"], status=c["status"])
+                APPLOG.log("INFO", "webapp", "publish_set", enabled=c["enabled"], url=c["url"], status=c["status"], beacons=c["beacons"])
                 return self.send_json({"ok": True, "cfg": PUB.public_cfg(st)})
             if path == "/api/publish/hit":
                 # SSTV-Bild eines Treffers von Hand auf die Webseite (gleiche Kennung wie automatisch: nie doppelt)

@@ -951,6 +951,22 @@ with a lightbox. Older or rejected images can be sent by hand with *↑ Auf Webs
 `share/wordpress/` (download it in *Settings → Services & sharing → SSTV export*); set-up, what is sent and how to adapt the look:
 [docs/wordpress.md](docs/wordpress.md).
 
+**Beacons on your website (since 1.8.246):** a second plugin, **Hesperos DX Baken** (`share/wordpress/hesperosdx-baken/`,
+download it in the same place), shows the beacon monitor as a monthly matrix: the NCDXF/IARU beacons × bands and a
+table of the pool beacons, mean of the daily means in dB above the noise and how often heard, coloured by strength;
+tapping a beacon opens per band mean, best value, how often heard, when last heard, the hour profile (UTC) and the
+daily means (*▲ collapse* or tapping the beacon again closes them); a month selector and *↓ Month as CSV*. Shortcode
+`[hesperos_baken]` with `baken="alle|ncdxf|pool"`, `monat="YYYY-MM"`, `station="…"`. The look is taken from the
+theme (CSS variables `--hsp-bcn-…`, plugin CSS can be switched off, template can be copied into the theme); German
+on German sites, English otherwise. Tick *Beacons to the website* in *SSTV export*: after every beacon round the Pi
+sends the current month (on a new month also the last one) with the same user and application password as the
+gallery (role SSTV reporter, or a user with the role beacon reporter); without internet the month stays marked and
+goes along after the next round. *↑ Month to the website* on the Beacons page sends at once. What is sent: call,
+place, country, locator and frequency of the beacons, the monthly values, per beacon and band the daily means, hour
+profile and last heard, plus station name and call – **never** distance or bearing to the beacons (the location could
+be worked out from several distances), not your own locator, no single measurements, IP addresses or credentials.
+Log: `beacon_web_sent`, `beacon_web_failed`.
+
 ## Access protection
 
 By default the dashboard is open to everyone who can reach it – a quiet notice "Dashboard without password" says
@@ -1282,13 +1298,20 @@ background search cannot use the stick; during the radio part, Live, sending and
 
 Every measurement goes into `data/beacons.db` (kept 90 days, part of the backup; frequency, keyed/carrier and receiver
 since 1.8.243), the daily mean of the heard measurements per beacon and band is kept for good. The page shows what a
-round would hear now and how long it takes, and what is left out and why (radio not set up, stick not plugged in). The
+round would hear now and how long it takes, and what is left out and why (radio not set up, stick not plugged in).
+Since 1.8.246 the page has two cards: *Beacons* (round, NCDXF bands, pool) and *Beacon list* (month, CSV, mailbox,
+website and the two tables below; its header shows the month and how many of the listed beacons were heard). On a PC
+they stand side by side, on a phone one below the other; like every card they can be moved (⠿), set to full width (⤢)
+and folded (▾) – a folded beacon list fetches nothing from the Pi. The
 **matrix** shows the NCDXF beacons × bands for a chosen month (mean of the daily means, below it how often heard,
 coloured by strength, beacons that NCDXF lists as off the air greyed); a second table lists the pool beacons (and
 beacons with measurements that are no longer in the pool). Tapping a beacon opens below it distance and bearing from
 your locator, per band mean, best value, how often heard, when last heard, the hour profile (UTC), the daily means and
 the latest measurements (pool: keyed or carrier and the offset), with *↓ CSV* and *✉ to the mailbox* (mail and/or
-Telegram like the log). The CSV has the columns `zeit_utc;bake;band;mhz;snr_db;gehoert;stufen;ton_hz;ablage_hz;getastet;empfaenger`
+Telegram like the log); *▲ collapse* at the top of the details or tapping the beacon again closes them, and the beacon
+stays where it was on the screen. While a round runs, the page asks every 5 s but only the status line changes; the
+tables are redrawn when new values come in, and open details keep their content while they refresh (since 1.8.246).
+The CSV has the columns `zeit_utc;bake;band;mhz;snr_db;gehoert;stufen;ton_hz;ablage_hz;getastet;empfaenger`
 (time, beacon, band, MHz, dB, heard, steps, tone of the radio, offset from the nominal frequency, keyed, receiver).
 *Run a round now* starts at once, or at the next 3-minute step if it begins with an NCDXF band. Log:
 `beacon_round_started`, `beacon_round_done`, `beacon_round_failed`, `beacon_round_skipped`, `beacon_round_stopped`,

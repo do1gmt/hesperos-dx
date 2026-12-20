@@ -2065,6 +2065,7 @@
     'beacon_sent': 'Baken: CSV verschickt', 'beacon_loop_failed': 'Baken: Fehler im Zeitplan',
     'beacon_round_paused': 'Baken: Runde pausiert (Vorrang)', 'beacon_round_resumed': 'Baken: Runde geht weiter', 'beacon_item_failed': 'Baken: eine Bake ausgelassen (Empfänger)',
     'beacon_nearby': 'Baken: Baken im Umkreis eingetragen', 'beacon_paste': 'Baken: Liste eingefügt',
+    'beacon_web_sent': 'Baken: Monat auf die Webseite geschickt', 'beacon_web_failed': 'Baken: Webseite nicht erreicht',
     // 1.8.239
     'lora_advert': 'openHop: Advert', 'lora_tick_failed': 'openHop: Advert nach dem Start fehlgeschlagen',
     // 1.8.236
@@ -2112,7 +2113,7 @@
     channel_watch_failed: 'Kanalbeobachtung fehlgeschlagen', voice_watch_failed: 'Sprachbeobachtung fehlgeschlagen',
     live_start: 'Live-Empfang gestartet', login: 'Anmeldung', login_failed: 'Anmeldung fehlgeschlagen', login_blocked: 'Anmeldung gesperrt', password_set: 'Passwort gesetzt', auth_disabled: 'Zugangsschutz ausgeschaltet', run_summary: 'Scan-Zusammenfassung', phase_start: 'Auswertung', decode_done: 'Dekodierung fertig', live_stop: 'Live-Empfang beendet', notify_sent: 'Mail verschickt', notify_failed: 'Mail fehlgeschlagen',
   };
-  const KEY_TEXT = { dist: 'Entfernung', found: 'gefunden', added: 'eingetragen', full: 'kein Platz mehr', dup: 'schon da', errors: 'nicht verstanden', beacons: 'Baken aus dem Pool', skipped: 'ausgelassen', stopped: 'abgebrochen', ncdxf: 'NCDXF-Baken', radius_km: 'Umkreis (km)', heard: 'gehört', slots: 'Messungen', interval_h: 'Abstand in Stunden', month: 'Monat', enabled: 'eingeschaltet', identity: 'Identität', usb: 'USB-Node', key_state: 'Schlüssel', private: 'davon privat', contacts: 'Kontakte', failed: 'nicht angenommen', usb_error: 'USB-Node meldet', resume: 'fortgesetzt', hat: 'über den HAT', step: 'Schritt', guest: 'Gast-Passwort gesetzt', read_only: 'nur lesen ohne Passwort', login: 'Bot angemeldet als', repeater: 'Repeater', role: 'Rolle', cs: 'Chip-Auswahl', gpio_chip: 'GPIO-Baustein', sync_ce0: 'Antwort über CE0', sync_gpio21: 'Antwort über GPIO21', lora: 'openHop', ok: 'geklappt', node: 'Gerät', resets: 'USB-Resets', attempt: 'Versuch', changes: 'Änderungen', chip: 'Chip', spi_error: 'SPI-Fehler', fix: 'GPS-Fix', sats: 'Satelliten', line_ms: 'Zeilentakt (ms)', cqs: 'CQ-Rufe', qsos: 'QSOs', fsk: 'FSK-ID', base_db: 'ruhiger Pegel (dB)', level_db: 'Pegel (dB)', sstv: 'SSTV erkannt', repeat: 'Wiederholung', repeats: 'Wiederholungen', cq_gap: 'CQ-Pause (s)', watchdog: 'Watchdog (min)', confirm_s: 'Bestätigen binnen (s)', auto: 'Automatik', tx_db: 'Sendepegel (dB)', rx_pct: 'Empfangspegel (%)', by: 'gefunden von', n_on: 'davon an', score: 'Sicherheit', event_title: 'Termin', images: 'Bilder', minutes: 'Minuten', park_min: 'Lauerzeit (min)', dwell_s: 'Hörzeit (s)', complete: 'vollständig', why: 'Grund', events: 'Termine', push: 'Push', call: 'Rufzeichen', rsv: 'RSV', image: 'Bild', secs: 'Dauer (s)', max_w: 'Leistung (W)', ptt_off: 'Sendetaste los', tx_mode: 'Betriebsart beim Senden', model: 'Funkgerät', running: 'lief', kb: 'Größe (KB)', ask: 'Rückfrage', mb: 'Größe (MB)', clip_pct: 'am Anschlag (%)', direct: 'Direktabtastung', cmd: 'Befehl', sender: 'Absender', via: 'Antwort über', skew_min: 'Abweichung (min)', names: 'Nodes', way: 'Weg', n: 'Anzahl', host: 'Name im Browser', path: 'Pfad', from_mhz: 'von (MHz)', to_mhz: 'auf (MHz)', sysload: 'Systemlast (1 min, Prozesse)', attempts: 'Versuche', retry_s: 'nächster Versuch in s', files: 'Dateien', took_s: 'Dauer s', calls: 'Stationen', farthest_km: 'weiteste (km)', width_hz: 'Breite (Hz)', raster_hz: 'Trägerabstand (Hz)', snr_db: 'Abstand zum Rauschen (dB)', mode: 'Betriebsart', kind: 'Art', port: 'Anschluss', rss_mb: 'im RAM (MB)', swap_mb: 'ausgelagert (MB)', from_mb: 'vorher zusammen (MB)', schedule: 'Zeitplan', name: 'Name', bands: 'Bänder', until: 'bis', run_id: 'Lauf', peaks: 'Treffer', rejected: 'verworfen', duration_s: 'Dauer s', band: 'Band', sat: 'Satellit', error: 'Fehler',
+  const KEY_TEXT = { dist: 'Entfernung', kb: 'KB', found: 'gefunden', added: 'eingetragen', full: 'kein Platz mehr', dup: 'schon da', errors: 'nicht verstanden', beacons: 'Baken aus dem Pool', skipped: 'ausgelassen', stopped: 'abgebrochen', ncdxf: 'NCDXF-Baken', radius_km: 'Umkreis (km)', heard: 'gehört', slots: 'Messungen', interval_h: 'Abstand in Stunden', month: 'Monat', enabled: 'eingeschaltet', identity: 'Identität', usb: 'USB-Node', key_state: 'Schlüssel', private: 'davon privat', contacts: 'Kontakte', failed: 'nicht angenommen', usb_error: 'USB-Node meldet', resume: 'fortgesetzt', hat: 'über den HAT', step: 'Schritt', guest: 'Gast-Passwort gesetzt', read_only: 'nur lesen ohne Passwort', login: 'Bot angemeldet als', repeater: 'Repeater', role: 'Rolle', cs: 'Chip-Auswahl', gpio_chip: 'GPIO-Baustein', sync_ce0: 'Antwort über CE0', sync_gpio21: 'Antwort über GPIO21', lora: 'openHop', ok: 'geklappt', node: 'Gerät', resets: 'USB-Resets', attempt: 'Versuch', changes: 'Änderungen', chip: 'Chip', spi_error: 'SPI-Fehler', fix: 'GPS-Fix', sats: 'Satelliten', line_ms: 'Zeilentakt (ms)', cqs: 'CQ-Rufe', qsos: 'QSOs', fsk: 'FSK-ID', base_db: 'ruhiger Pegel (dB)', level_db: 'Pegel (dB)', sstv: 'SSTV erkannt', repeat: 'Wiederholung', repeats: 'Wiederholungen', cq_gap: 'CQ-Pause (s)', watchdog: 'Watchdog (min)', confirm_s: 'Bestätigen binnen (s)', auto: 'Automatik', tx_db: 'Sendepegel (dB)', rx_pct: 'Empfangspegel (%)', by: 'gefunden von', n_on: 'davon an', score: 'Sicherheit', event_title: 'Termin', images: 'Bilder', minutes: 'Minuten', park_min: 'Lauerzeit (min)', dwell_s: 'Hörzeit (s)', complete: 'vollständig', why: 'Grund', events: 'Termine', push: 'Push', call: 'Rufzeichen', rsv: 'RSV', image: 'Bild', secs: 'Dauer (s)', max_w: 'Leistung (W)', ptt_off: 'Sendetaste los', tx_mode: 'Betriebsart beim Senden', model: 'Funkgerät', running: 'lief', kb: 'Größe (KB)', ask: 'Rückfrage', mb: 'Größe (MB)', clip_pct: 'am Anschlag (%)', direct: 'Direktabtastung', cmd: 'Befehl', sender: 'Absender', via: 'Antwort über', skew_min: 'Abweichung (min)', names: 'Nodes', way: 'Weg', n: 'Anzahl', host: 'Name im Browser', path: 'Pfad', from_mhz: 'von (MHz)', to_mhz: 'auf (MHz)', sysload: 'Systemlast (1 min, Prozesse)', attempts: 'Versuche', retry_s: 'nächster Versuch in s', files: 'Dateien', took_s: 'Dauer s', calls: 'Stationen', farthest_km: 'weiteste (km)', width_hz: 'Breite (Hz)', raster_hz: 'Trägerabstand (Hz)', snr_db: 'Abstand zum Rauschen (dB)', mode: 'Betriebsart', kind: 'Art', port: 'Anschluss', rss_mb: 'im RAM (MB)', swap_mb: 'ausgelagert (MB)', from_mb: 'vorher zusammen (MB)', schedule: 'Zeitplan', name: 'Name', bands: 'Bänder', until: 'bis', run_id: 'Lauf', peaks: 'Treffer', rejected: 'verworfen', duration_s: 'Dauer s', band: 'Band', sat: 'Satellit', error: 'Fehler',
     reason: 'Grund', hits: 'Treffer', channels: 'Kanäle', max_el: 'max. Höhe°', freq_hz: 'Frequenz', rf_hz: 'Frequenz', device: 'Gerät',
     problem: 'Problem', interval_min: 'Intervall min', rule: 'Regel', detail: 'Was', coverage: 'abgehört (MHz)', windows: 'Fenstermitten (MHz)', segments: 'Segmente', channels_n: 'Kanäle', digital: 'Digital (MHz)', freq_mhz: 'Frequenzen (MHz)', seconds_band: 'Dauer s', seconds: 'Sekunden', stack: 'Stelle', target: 'für', old: 'vorher', new: 'jetzt', where: 'Stand', silent_min: 'still seit min', tune_hz: 'Mitte', until: 'bis', per_channel: 'je Kanal', plan: 'Plan' };
   function fmtVal(k, v) {
@@ -2496,7 +2497,7 @@
     [['panel-stations-1'], () => { fillStationBands(); loadStations(); }], [['panel-stations-4'], () => loadActivity()],
     [['panel-stations-3'], () => loadFm()], [['panel-stations-2'], () => loadInterf()],
     [['panel-logbook'], () => loadLogbook()], [['panel-prop'], () => loadProp()], [['panel-awards'], () => loadAwards()], [['panel-sat'], () => loadSatPasses()], [['panel-eibi'], () => eibiList(), 1], [['panel-liveimg'], () => loadLiveImgs(), 1],
-    [['panel-eibiscan'], () => loadEibiScan(), 1], [['panel-beacons'], () => loadBeacons(), 1]
+    [['panel-eibiscan'], () => loadEibiScan(), 1], [['panel-beacons', 'panel-bcnlist'], () => loadBeacons(), 1]
   ];   // 1 = Kopfzeile zeigt eine Zusammenfassung: einmal je Öffnen des Reiters laden, auch zugeklappt
   let lazyDone = new Set();
   function lazyRun(again) {
@@ -3008,7 +3009,7 @@
   // öffnet darunter alles zu einer Bake: Entfernung und Richtung, je Band Mittel, bestes, wie oft gehört, zuletzt gehört,
   // Stundenprofil (UTC), Tagesmittel, letzte Messungen, dazu CSV und „ans Postfach“. Der Pool wird wie der SSTV-Pool
   // gepflegt: Zeilen mit Haken, Rufzeichen, Frequenz, Locator, Hörzeit, Zeitfenster; dazu Umkreis und eingefügte Liste.
-  let bcn = null, bcnOpen = null, bcnPoll = null, bcnRowsKey = '';
+  let bcn = null, bcnOpen = null, bcnPoll = null, bcnRowsKey = '', bcnTabKey = '';
   // 1.8.244: Listen (Bakenpool, SSTV-Pool) nach dem Speichern sofort neu zeichnen und den Fokus ins gleiche Feld der
   // gleichen Zeile zurücklegen. Vorher blieb die Liste stehen, solange etwas darin den Fokus hatte – auch der gerade
   // gedrückte ✕-Knopf –, und der nächste Klick schickte die alte Liste samt gelöschter Zeile wieder zurück.
@@ -3028,6 +3029,7 @@
   const bcnCls = c => !c || !c.heard ? 'bcn-0' : c.mean >= 20 ? 'bcn-4' : c.mean >= 15 ? 'bcn-3' : c.mean >= 10 ? 'bcn-2' : 'bcn-1';
   const bcnBand = b => String(b || '').replace(/^(\d+)(c?m)$/, '$1 $2');
   const bcnMhz = f => (f / 1e6).toFixed(3).replace('.', DS);
+  const bcnMonLabel = m => `${EN ? MON[Number(m.slice(5)) - 1] : m.slice(5)}${EN ? ' ' : '/'}${m.slice(0, 4)}`;
   const bcnDev = dv => dv === 'rtlsdr' ? (EN ? 'stick' : 'Stick') : dv === 'trx' ? (EN ? 'radio' : 'Funkgerät') : dv;
   const bcnErr = e => (EN ? 'Error: ' : 'Fehler: ') + I18N.t(e.message);
   async function loadBeacons(month, force) {
@@ -3038,7 +3040,7 @@
       renderBeacons(force);
       bcnLoadKnown();
     } catch (e) { /* nächste Runde */ }
-    if (bcn && bcn.state && bcn.state.running && panelShown('panel-beacons')) bcnPoll = setTimeout(() => loadBeacons(), 5000);
+    if (bcn && bcn.state && bcn.state.running && (panelShown('panel-beacons') || panelShown('panel-bcnlist'))) bcnPoll = setTimeout(() => loadBeacons(), 5000);
   }
   function bcnStateText(d) {
     const s = d.state || {}, c = d.cfg || {};
@@ -3135,20 +3137,36 @@
     $('bcnSum').textContent = s.running ? (s.paused ? (EN ? '· paused' : '· pausiert') : (EN ? '· running' : '· läuft')) : c.enabled ? (EN ? `· every ${c.interval_h} h` : `· alle ${c.interval_h} h`) : '';
     const months = d.months && d.months.length ? d.months : [d.month];
     if (!months.includes(d.month)) months.unshift(d.month);
-    $('bcnMonth').innerHTML = months.map(m => `<option value="${m}"${m === d.month ? ' selected' : ''}>${EN ? MON[Number(m.slice(5)) - 1] : String(m.slice(5))}${EN ? ' ' : '/'}${m.slice(0, 4)}</option>`).join('');
+    $('bcnMonth').innerHTML = months.map(m => `<option value="${m}"${m === d.month ? ' selected' : ''}>${bcnMonLabel(m)}</option>`).join('');
     $('bcnCsv').href = '/api/beacons.csv?month=' + d.month;
+    const wb = d.web || {};
+    $('bcnWeb').hidden = !wb.on; $('bcnWebState').hidden = !wb.on || !wb.last;
+    if (wb.on && wb.last) {
+      const l = wb.last, mo = bcnMonLabel(l.month);
+      $('bcnWebState').textContent = l.ok ? (EN ? `Website: ${mo} sent ${tfmt(l.t)}` : `Webseite: ${mo} geschickt ${tfmt(l.t)}`)
+        : (EN ? `Website: ${mo} not sent (${I18N.t(l.error || '')}) – again after the next round` : `Webseite: ${mo} nicht geschickt (${l.error || ''}) – nach der nächsten Runde wieder`);
+    }
     // NCDXF-Matrix
     const bands = d.bands.map(b => b.name), mx = d.matrix || {};
     const ncData = d.beacons.some(b => mx[b.call]);
     $('bcnNcWrap').hidden = c.ncdxf === false && !ncData;
+    // Tabellen nur neu zeichnen, wenn sich ihr Inhalt ändert (1.8.246): während einer Runde fragt die Seite alle 5 s
+    // nach – vorher wurden dabei jedes Mal beide Tabellen neu gebaut, offene Details zeigten kurz „lade …“ und die
+    // Seite hüpfte. Jetzt ändern sich dann nur Statuszeile und Kopf; neue Messwerte bauen die Tabellen neu, offene
+    // Details behalten dabei ihren Inhalt und werden im Hintergrund aufgefrischt.
+    const tabKey = JSON.stringify([d.month, mx, d.beacons, d.pool, bands, c.ncdxf, bcnOpen, EN]);
+    const redraw = !!force || tabKey !== bcnTabKey;
+    const oldDet = redraw && bcnOpen ? [...$('panel-bcnlist').querySelectorAll('tr.bcn-detail')].find(r => r.dataset.bcd === bcnOpen) : null;
+    const keep = oldDet && !oldDet.querySelector('.bcn-loading') ? oldDet.firstElementChild.innerHTML : '';
+    bcnTabKey = tabKey;
     const head = `<thead><tr><th>${EN ? 'Beacon' : 'Bake'}</th>${bands.map(b => `<th>${bcnBand(b)}</th>`).join('')}</tr></thead>`;
-    const detRow = (call, n) => bcnOpen === call ? `<tr class="bcn-detail" data-bcd="${call}"><td colspan="${n}"><p class="muted">${EN ? 'loading …' : 'lade …'}</p></td></tr>` : '';
+    const detRow = (call, n) => bcnOpen === call ? `<tr class="bcn-detail" data-bcd="${call}"><td colspan="${n}">${keep || `<p class="muted bcn-loading">${EN ? 'loading …' : 'lade …'}</p>`}</td></tr>` : '';
     const rows = d.beacons.map(b => {
       const m = mx[b.call] || {};
       return `<tr class="bcn-row${b.off ? ' off' : ''}" data-bc="${b.call}"><td><b class="no-i18n">${b.call}</b><small class="no-i18n">${esc(b.place)} · ${esc(EN ? b.country_en : b.country)}${b.off ? (EN ? ' · off the air' : ' · außer Betrieb') : ''}</small></td>${bands.map(bd => bcnCell(m[bd])).join('')}</tr>`
         + detRow(b.call, bands.length + 1);
     }).join('');
-    $('bcnMatrix').innerHTML = head + '<tbody>' + rows + '</tbody>';
+    if (redraw) $('bcnMatrix').innerHTML = head + '<tbody>' + rows + '</tbody>';
     // Pool-Baken (und Baken mit Messungen in diesem Monat, die nicht mehr im Pool stehen)
     const nc = new Set(d.beacons.map(b => b.call)), seen = new Set(), prow = [];
     (d.pool || []).forEach(e => { const k = e.call + '|' + e.band; if (!seen.has(k)) { seen.add(k); prow.push(Object.assign({ inPool: true }, e)); } });
@@ -3156,17 +3174,22 @@
     prow.sort((a, b) => (a.f || 0) - (b.f || 0) || a.call.localeCompare(b.call));
     $('bcnPoolWrap').hidden = !prow.length;
     const opened = new Set();
-    $('bcnPoolTab').innerHTML = prow.length ? `<thead><tr><th>${EN ? 'Pool beacon' : 'Bake aus dem Pool'}</th><th>${EN ? 'Band' : 'Band'}</th><th>${EN ? 'Month' : 'Monat'}</th></tr></thead><tbody>`
+    if (redraw) $('bcnPoolTab').innerHTML = prow.length ? `<thead><tr><th>${EN ? 'Pool beacon' : 'Bake aus dem Pool'}</th><th>${EN ? 'Band' : 'Band'}</th><th>${EN ? 'Month' : 'Monat'}</th></tr></thead><tbody>`
       + prow.map(e => {
         const first = !opened.has(e.call); opened.add(e.call);
         const sub = [e.qth, e.km != null ? `${e.km.toLocaleString(EN ? 'en' : 'de')} km` : '', e.inPool ? '' : (EN ? 'no longer in the pool' : 'nicht mehr im Pool')].filter(Boolean).join(' · ');
         return `<tr class="bcn-row${e.inPool ? '' : ' off'}" data-bc="${e.call}"><td><b class="no-i18n">${e.call}</b>${sub ? `<small class="no-i18n">${esc(sub)}</small>` : ''}</td><td>${bcnBand(e.band)}${e.f ? `<small class="no-i18n">${bcnMhz(e.f)}</small>` : ''}</td>${bcnCell((mx[e.call] || {})[e.band])}</tr>`
           + (first ? detRow(e.call, 3) : '');
       }).join('') + '</tbody>' : '';
-    if (bcnOpen) bcnDetail(bcnOpen);
+    // Kopfzeile der Bakenliste (1.8.246, eigene Karte): Monat und wie viele der gezeigten Baken gehört wurden –
+    // steht auch bei zugeklappter Karte da
+    const shown = new Set([...($('bcnNcWrap').hidden ? [] : d.beacons.map(b => b.call)), ...prow.map(e => e.call)]);
+    const heard = [...shown].filter(k => Object.values(mx[k] || {}).some(x => x && x.heard)).length;
+    $('bcnListSum').textContent = `· ${bcnMonLabel(d.month)}` + (shown.size ? (EN ? ` · ${heard} of ${shown.size} heard` : ` · ${heard} von ${shown.size} gehört`) : '');
+    if (bcnOpen && redraw) bcnDetail(bcnOpen);
   }
   async function bcnDetail(call) {
-    const tr = [...$('panel-beacons').querySelectorAll('tr.bcn-detail')].find(r => r.dataset.bcd === call), td = tr && tr.firstElementChild;
+    const tr = [...$('panel-bcnlist').querySelectorAll('tr.bcn-detail')].find(r => r.dataset.bcd === call), td = tr && tr.firstElementChild;
     if (!td || !bcn) return;
     let x;
     try { x = await api(`/api/beacons/detail?call=${encodeURIComponent(call)}&month=${bcn.month}`); } catch (e) { td.innerHTML = `<p class="muted">${esc(e.message)}</p>`; return; }
@@ -3203,7 +3226,7 @@
         + (days.length ? `<div class="hint">${EN ? 'Daily means' : 'Tagesmittel'}</div><div class="bcn-days">${bars}</div>` : '')
         + (recent ? `<div class="hint">${EN ? 'Latest: ' : 'Zuletzt: '}${recent}</div>` : '') + '</div>';
     }).join('') || `<p class="muted">${EN ? 'No measurements in this month yet.' : 'In diesem Monat noch keine Messungen.'}</p>`;
-    td.innerHTML = `<div>${head}</div>${bandHtml}<div class="actions"><a class="btn btn-small" href="/api/beacons.csv?month=${bcn.month}&call=${encodeURIComponent(call)}" download>↓ CSV</a>`
+    td.innerHTML = `<div class="bcn-dhead"><div>${head}</div><button type="button" class="btn btn-small" data-bcclose title="${EN ? 'close the details' : 'Details schließen'}">${EN ? '▲ collapse' : '▲ zuklappen'}</button></div>${bandHtml}<div class="actions"><a class="btn btn-small" href="/api/beacons.csv?month=${bcn.month}&call=${encodeURIComponent(call)}" download>↓ CSV</a>`
       + `<button type="button" class="btn btn-small" data-bcsend="${call}">✉ ${EN ? 'to the mailbox' : 'ans Postfach'}</button></div>`;
   }
   const bcnSave = async (body, msg) => {
@@ -3338,16 +3361,31 @@
     catch (e) { note($('bcnNote'), bcnErr(e), true); }
   });
   const bcnSend = async call => {
-    try { await post('/api/beacons', { action: 'send', month: bcn.month, call: call || '' }); note($('bcnNote'), EN ? '✓ sent' : '✓ verschickt'); }
-    catch (e) { note($('bcnNote'), bcnErr(e), true); }
+    try { await post('/api/beacons', { action: 'send', month: bcn.month, call: call || '' }); note($('bcnListNote'), EN ? '✓ sent' : '✓ verschickt'); }
+    catch (e) { note($('bcnListNote'), bcnErr(e), true); }
   };
   $('bcnSend').addEventListener('click', () => bcnSend(''));
+  $('bcnWeb').addEventListener('click', async () => {             // Monat jetzt auf die Webseite (1.8.246)
+    note($('bcnListNote'), EN ? 'sending …' : 'schicke …');
+    try { bcn = await post('/api/beacons', { action: 'web', month: bcn.month }); renderBeacons(); note($('bcnListNote'), EN ? '✓ on the website' : '✓ auf der Webseite'); }
+    catch (e) { note($('bcnListNote'), bcnErr(e), true); loadBeacons(); }
+  });
+  // Bake auf- oder zuklappen (1.8.246: „▲ zuklappen“ in den Details). Die Zeile der Bake bleibt dabei an ihrer Stelle
+  // auf dem Bildschirm – sonst rutschte sie nach langen Details aus dem Bild, wenn die Seite kürzer wurde.
+  function bcnToggle(call) {
+    const row = tab => tab.querySelector(`tr.bcn-row[data-bc="${call}"]`);
+    const tab = [$('bcnMatrix'), $('bcnPoolTab')].find(t => row(t)), r0 = tab && row(tab), top0 = r0 ? r0.getBoundingClientRect().top : null;
+    bcnOpen = bcnOpen === call ? null : call;
+    renderBeacons();
+    const r1 = tab && row(tab);
+    if (r1 && top0 != null) { const dy = r1.getBoundingClientRect().top - top0; if (Math.abs(dy) > 1) window.scrollBy(0, dy); }
+  }
   const bcnTabClick = e => {
     const sb = e.target.closest('[data-bcsend]'); if (sb) { bcnSend(sb.dataset.bcsend); return; }
+    const cl = e.target.closest('[data-bcclose]'); if (cl) { bcnToggle(cl.closest('tr.bcn-detail').dataset.bcd); return; }
     if (e.target.closest('.bcn-detail')) return;
     const r = e.target.closest('[data-bc]'); if (!r) return;
-    bcnOpen = bcnOpen === r.dataset.bc ? null : r.dataset.bc;
-    renderBeacons();
+    bcnToggle(r.dataset.bc);
   };
   $('bcnMatrix').addEventListener('click', bcnTabClick);
   $('bcnPoolTab').addEventListener('click', bcnTabClick);
@@ -8317,7 +8355,7 @@
     let d; try { d = await api('/api/publish'); } catch (e) { return; }
     const c = d.cfg || {};
     if (!document.activeElement.closest?.('#panel-publish')) {
-      $('pubOn').checked = !!c.enabled; $('pubUrl').value = c.url || ''; $('pubUser').value = c.user || '';
+      $('pubOn').checked = !!c.enabled; $('pubUrl').value = c.url || ''; $('pubUser').value = c.user || ''; $('pubBcn').checked = !!c.beacons;
       $('pubStatus').value = c.status || 'draft'; $('pubMin').value = c.min_complete ?? 60;
       $('pubPw').placeholder = c.has_password ? (EN ? '•••• saved – leave empty = unchanged' : '•••• gespeichert – leer lassen = unverändert') : 'xxxx xxxx xxxx xxxx xxxx xxxx';
     }
@@ -8329,12 +8367,12 @@
   }
   async function savePublish() {
     const body = { enabled: $('pubOn').checked, url: $('pubUrl').value.trim(), user: $('pubUser').value.trim(),
-                   status: $('pubStatus').value, min_complete: Number($('pubMin').value || 60) };
+                   status: $('pubStatus').value, min_complete: Number($('pubMin').value || 60), beacons: $('pubBcn').checked };
     if ($('pubPw').value.trim()) body.app_password = $('pubPw').value.trim();
     try { await post('/api/publish', body); $('pubPw').value = ''; note($('pubNote'), '✓ gespeichert'); loadPublish(); }
     catch (e) { note($('pubNote'), 'Fehler: ' + e.message, true); }
   }
-  autoSave($('panel-publish'), savePublish, el => !el.closest('#pubOn, #pubUrl, #pubUser, #pubPw, #pubStatus, #pubMin'));
+  autoSave($('panel-publish'), savePublish, el => !el.closest('#pubOn, #pubUrl, #pubUser, #pubPw, #pubStatus, #pubMin, #pubBcn'));
   $('pubPing').addEventListener('click', async () => {
     note($('pubNote'), 'frage die Seite …');
     try { const d = await post('/api/publish/test', { what: 'ping' }); const r = d.result || {};

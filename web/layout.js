@@ -376,6 +376,10 @@
     wasWide = WIDE();
     window.addEventListener('resize', function () { clearTimeout(rz); rz = setTimeout(function () { relayout(); applyFlat(); }, 200); });
     document.querySelectorAll('section.view .panel[id]').forEach(tools);
+    // 1.8.246: die eigene Anordnung hat die Abschnitte eben neu gebaut – app.js gleich Bescheid geben, damit es leere
+    // Spalten (Karten anderer Unterseiten) sofort zusammenschiebt. Vorher geschah das erst bei der Prüfung alle 10 s:
+    // auf „Baken“ stand die Karte nach dem Neuladen halb breit und sprang dann auf volle Breite.
+    document.dispatchEvent(new CustomEvent('layoutchange'));
     window.HSPLayout = {
       reset: function () {                                       // lädt die Vorgabe neu – erst nachdem das Profil auf dem Pi steht
         state = { order: {}, folded: [], lay: {}, full: [], home: {} }; save(state);

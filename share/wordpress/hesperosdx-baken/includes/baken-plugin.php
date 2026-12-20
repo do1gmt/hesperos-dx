@@ -1,0 +1,526 @@
+<?php
+/**
+ * Hesperos DX Baken – Empfang (REST), Speicher (ein Eintrag je Station und Monat), Kurzcode, CSV, Einstellungen.
+ */
+
+if (!defined('ABSPATH')) {
+    exit;
+}
+
+/* ------------------------------------------------------------------ Sprache, Einstellungen */
+
+function hsp_bcn_en()
+{
+    $l = function_exists('determine_locale') ? determine_locale() : get_locale();
+    return strpos((string) $l, 'de') !== 0;
+}
+
+/** Text in der Sprache der Seite (Deutsch, sonst Englisch). */
+function hsp_bcn_t($de, $en)
+{
+    return hsp_bcn_en() ? $en : $de;
+}
+
+function hsp_bcn_defaults()
+{
+    return array('tables' => 'alle', 'hours' => 1, 'days' => 1, 'css' => 1, 'custom_css' => '');
+}
+
+function hsp_bcn_opts()
+{
+    $o = get_option('hsp_bcn_opts', array());
+    return wp_parse_args(is_array($o) ? $o : array(), hsp_bcn_defaults());
+}
+
+/* ------------------------------------------------------------------ Rechte */
+
+/** Wer Baken schicken darf: eigene Rolle „Baken-Melder“, die SSTV-Melder der Galerie (gleicher Zugang am Pi) und
+ *  Administratoren. Wird beim Laden angelegt – auch wenn die Galerie erst später dazukommt. */
+function hsp_bcn_roles()
+{
+    $want = '2';
+    $sstv = get_role('hsp_sstv_melder');
+    if (get_option('hsp_bcn_roles') === $want && (!$sstv || $sstv->has_cap('hsp_bcn_send'))) {
+        return;
+    }
+    if (!get_role('hsp_bcn_melder')) {
+        add_role('hsp_bcn_melder', 'Baken-Melder', array('read' => true, 'hsp_bcn_send' => true));
+    }
+    foreach (array('administrator', 'hsp_sstv_melder') as $r) {
+        $role = get_role($r);
+        if ($role) {
+            $role->add_cap('hsp_bcn_send');
+        }
+    }
+    update_option('hsp_bcn_roles', $want);
+}
+add_action('init', 'hsp_bcn_roles', 5);
+
+function hsp_bcn_can_send()
+{
+    return current_user_can('hsp_bcn_send') || current_user_can('manage_options');
+}
+
+/* ------------------------------------------------------------------ Speicher: ein Eintrag je Station und Monat */
+
+add_action('init', function () {
+    register_post_type('hsp_bcn_month', array(
+        'labels'       => array('name' => hsp_bcn_t('Baken-Monate', 'Beacon months'), 'singular_name' => hsp_bcn_t('Baken-Monat', 'Beacon month')),
+        'public'       => false,
+        'show_ui'      => true,
+        'show_in_menu' => true,
+        'menu_icon'    => 'dashicons-chart-area',
+        'supports'     => array('title'),
+        'capabilities' => array('create_posts' => 'do_not_allow'),
+        'map_meta_cap' => true,
+    ));
+});
+
+function hsp_bcn_station_key($s)
+{
+    $k = strtolower(preg_replace('/[^A-Za-z0-9]+/', '-', (string) $s));
+    return trim($k, '-') ?: 'station';
+}
+
+/** Gespeicherten Monat finden: Post-ID oder 0. */
+function hsp_bcn_find($station_key, $month)
+{
+    $ids = get_posts(array('post_type' => 'hsp_bcn_month', 'post_status' => 'any', 'fields' => 'ids', 'posts_per_page' => 1,
+                           'meta_query' => array(array('key' => '_hsp_bcn_key', 'value' => $station_key . '|' . $month))));
+    return $ids ? (int) $ids[0] : 0;
+}
+
+/** Alle gespeicherten Monate: [{id, station, station_key, month, updated}], neueste zuerst. */
+function hsp_bcn_index()
+{
+    $out = array();
+    $ids = get_posts(array('post_type' => 'hsp_bcn_month', 'post_status' => 'any', 'fields' => 'ids', 'posts_per_page' => 500));
+    foreach ($ids as $id) {
+        $out[] = array('id' => (int) $id, 'station' => (string) get_post_meta($id, '_hsp_bcn_station', true),
+                       'station_key' => (string) get_post_meta($id, '_hsp_bcn_station_key', true),
+                       'month' => (string) get_post_meta($id, '_hsp_bcn_month', true),
+                       'updated' => (int) get_post_meta($id, '_hsp_bcn_updated', true));
+    }
+    usort($out, function ($a, $b) {
+        return strcmp($b['month'], $a['month']) ?: $b['updated'] - $a['updated'];
+    });
+    return $out;
+}
+
+function hsp_bcn_load($id)
+{
+    $d = json_decode((string) get_post_meta($id, '_hsp_bcn_data', true), true);
+    return is_array($d) ? $d : null;
+}
+
+/* ------------------------------------------------------------------ Angaben säubern */
+
+function hsp_bcn_num($v, $nullable = true)
+{
+    if ($v === null || $v === '') {
+        return $nullable ? null : 0;
+    }
+    return is_numeric($v) ? round(0 + $v, 1) : ($nullable ? null : 0);
+}
+
+function hsp_bcn_txt($v, $len = 60)
+{
+    return is_scalar($v) ? mb_substr(sanitize_text_field((string) $v), 0, $len) : '';
+}
+
+function hsp_bcn_band_ok($b)
+{
+    return is_string($b) && preg_match('/^\d{1,4}(c?m| MHz)$/', $b);
+}
+
+/** Lieferung des Pi prüfen und auf bekannte Felder kürzen. Rückgabe: Daten oder WP_Error. */
+function hsp_bcn_clean($in)
+{
+    if (!is_array($in)) {
+        return new WP_Error('hsp_bcn_format', 'Format', array('status' => 400));
+    }
+    $month = isset($in['month']) ? (string) $in['month'] : '';
+    if (!preg_match('/^20\d\d-(0[1-9]|1[0-2])$/', $month)) {
+        return new WP_Error('hsp_bcn_month', 'Monat (JJJJ-MM)', array('status' => 400));
+    }
+    $st = isset($in['station']) && is_array($in['station']) ? $in['station'] : array();
+    $out = array('v' => 1, 'month' => $month, 'generated' => isset($in['generated']) ? absint($in['generated']) : time(),
+                 'version' => hsp_bcn_txt(isset($in['version']) ? $in['version'] : '', 20),
+                 'station' => array('call' => hsp_bcn_txt(isset($st['call']) ? $st['call'] : '', 16), 'name' => hsp_bcn_txt(isset($st['name']) ? $st['name'] : '', 60)),
+                 'ncdxf_bands' => array(), 'beacons' => array(), 'cells' => array(), 'details' => array());
+    foreach ((isset($in['ncdxf_bands']) && is_array($in['ncdxf_bands']) ? $in['ncdxf_bands'] : array()) as $b) {
+        if (hsp_bcn_band_ok($b)) {
+            $out['ncdxf_bands'][] = $b;
+        }
+    }
+    $calls = array();
+    foreach (array_slice(isset($in['beacons']) && is_array($in['beacons']) ? $in['beacons'] : array(), 0, 150) as $b) {
+        if (!is_array($b) || empty($b['call']) || !preg_match('#^[A-Z0-9/]{3,16}$#', (string) $b['call'])) {
+            continue;
+        }
+        $x = array('call' => (string) $b['call'], 'kind' => (isset($b['kind']) && $b['kind'] === 'ncdxf') ? 'ncdxf' : 'pool');
+        foreach (array('place', 'country', 'country_en', 'qth') as $k) {
+            if (!empty($b[$k])) {
+                $x[$k] = hsp_bcn_txt($b[$k]);
+            }
+        }
+        if (!empty($b['loc']) && preg_match('/^[A-R]{2}\d{2}([a-xA-X]{2})?$/', (string) $b['loc'])) {
+            $x['loc'] = (string) $b['loc'];
+        }
+        if (isset($b['band']) && hsp_bcn_band_ok($b['band'])) {
+            $x['band'] = $b['band'];
+        }
+        if (!empty($b['f']) && is_numeric($b['f'])) {
+            $x['f'] = (int) $b['f'];
+        }
+        $x['off'] = !empty($b['off']);
+        $x['gone'] = !empty($b['gone']);
+        $out['beacons'][] = $x;
+        $calls[$x['call']] = true;
+    }
+    foreach ((isset($in['cells']) && is_array($in['cells']) ? $in['cells'] : array()) as $call => $bands) {
+        if (!isset($calls[$call]) || !is_array($bands)) {
+            continue;
+        }
+        foreach ($bands as $band => $c) {
+            if (!hsp_bcn_band_ok($band) || !is_array($c)) {
+                continue;
+            }
+            $out['cells'][$call][$band] = array('mean' => hsp_bcn_num(isset($c['mean']) ? $c['mean'] : null), 'best' => hsp_bcn_num(isset($c['best']) ? $c['best'] : null),
+                                                'heard' => absint(isset($c['heard']) ? $c['heard'] : 0), 'n' => absint(isset($c['n']) ? $c['n'] : 0),
+                                                'days' => absint(isset($c['days']) ? $c['days'] : 0));
+        }
+    }
+    foreach ((isset($in['details']) && is_array($in['details']) ? $in['details'] : array()) as $call => $bands) {
+        if (!isset($calls[$call]) || !is_array($bands)) {
+            continue;
+        }
+        foreach ($bands as $band => $v) {
+            if (!hsp_bcn_band_ok($band) || !is_array($v)) {
+                continue;
+            }
+            $days = array();
+            foreach (array_slice(isset($v['days']) && is_array($v['days']) ? $v['days'] : array(), 0, 31) as $d) {
+                if (is_array($d) && isset($d['day']) && preg_match('/^20\d\d-\d\d-\d\d$/', (string) $d['day'])) {
+                    $days[] = array('day' => (string) $d['day'], 'mean' => hsp_bcn_num(isset($d['mean']) ? $d['mean'] : null),
+                                    'heard' => absint(isset($d['heard']) ? $d['heard'] : 0), 'n' => absint(isset($d['n']) ? $d['n'] : 0));
+                }
+            }
+            $hours = array();
+            foreach ((isset($v['hours']) && is_array($v['hours']) ? $v['hours'] : array()) as $h => $o) {
+                if (is_numeric($h) && $h >= 0 && $h < 24 && is_array($o)) {
+                    $hours[(string) (int) $h] = array('mean' => hsp_bcn_num(isset($o['mean']) ? $o['mean'] : null),
+                                                     'heard' => absint(isset($o['heard']) ? $o['heard'] : 0), 'n' => absint(isset($o['n']) ? $o['n'] : 0));
+                }
+            }
+            $last = null;
+            if (isset($v['last_heard']) && is_array($v['last_heard']) && isset($v['last_heard']['t'])) {
+                $last = array('t' => absint($v['last_heard']['t']), 'snr' => hsp_bcn_num(isset($v['last_heard']['snr']) ? $v['last_heard']['snr'] : null));
+            }
+            $out['details'][$call][$band] = array('days' => $days, 'hours' => $hours, 'last_heard' => $last);
+        }
+    }
+    return $out;
+}
+
+/* ------------------------------------------------------------------ Schnittstelle für Hesperos DX */
+
+add_action('rest_api_init', function () {
+    register_rest_route(HSP_BCN_NS, '/ping', array(
+        'methods'             => 'GET',
+        'permission_callback' => 'hsp_bcn_can_send',
+        'callback'            => function () {
+            $u = wp_get_current_user();
+            return array('ok' => true, 'version' => HSP_BCN_VERSION, 'site' => get_bloginfo('name'), 'user' => $u ? $u->user_login : '');
+        },
+    ));
+    register_rest_route(HSP_BCN_NS, '/month', array(
+        array('methods' => 'POST', 'permission_callback' => 'hsp_bcn_can_send', 'callback' => 'hsp_bcn_receive'),
+        array('methods' => 'GET', 'permission_callback' => '__return_true', 'callback' => 'hsp_bcn_month_rest'),
+    ));
+});
+
+/** Ein Monat von einem Pi: anlegen oder ersetzen (gleiche Station, gleicher Monat). */
+function hsp_bcn_receive($req)
+{
+    $raw = method_exists($req, 'get_body') ? (string) $req->get_body() : '';
+    if (strlen($raw) > 1024 * 1024) {
+        return new WP_Error('hsp_bcn_size', 'zu groß (höchstens 1 MB)', array('status' => 413));
+    }
+    $d = hsp_bcn_clean($req->get_json_params());
+    if (is_wp_error($d)) {
+        return $d;
+    }
+    $name = $d['station']['name'] ?: ($d['station']['call'] ?: 'Hesperos DX');
+    $key = hsp_bcn_station_key($d['station']['call'] ?: $name);
+    $id = hsp_bcn_find($key, $d['month']);
+    $post = array('post_type' => 'hsp_bcn_month', 'post_status' => 'publish', 'post_title' => $name . ' · ' . $d['month']);
+    if ($id) {
+        $post['ID'] = $id;
+        wp_update_post($post);
+    } else {
+        $id = wp_insert_post($post, true);
+        if (is_wp_error($id)) {
+            return $id;
+        }
+    }
+    update_post_meta($id, '_hsp_bcn_key', $key . '|' . $d['month']);
+    update_post_meta($id, '_hsp_bcn_station', $name);
+    update_post_meta($id, '_hsp_bcn_station_key', $key);
+    update_post_meta($id, '_hsp_bcn_month', $d['month']);
+    update_post_meta($id, '_hsp_bcn_updated', time());
+    update_post_meta($id, '_hsp_bcn_data', wp_slash(wp_json_encode($d)));
+    $u = wp_get_current_user();
+    update_post_meta($id, '_hsp_bcn_user', $u ? $u->user_login : '');
+    return array('ok' => true, 'id' => (int) $id, 'month' => $d['month'], 'beacons' => count($d['beacons']));
+}
+
+/** Station und Monat für die Anzeige wählen (Angabe, sonst die neueste Lieferung). */
+function hsp_bcn_pick($station = '', $month = '')
+{
+    $idx = hsp_bcn_index();
+    if (!$idx) {
+        return array(null, array(), array());
+    }
+    $key = $station !== '' ? hsp_bcn_station_key($station) : $idx[0]['station_key'];
+    $mine = array_values(array_filter($idx, function ($e) use ($key) {
+        return $e['station_key'] === $key;
+    }));
+    if (!$mine) {
+        return array(null, array(), array());
+    }
+    $hit = $mine[0];
+    foreach ($mine as $e) {
+        if ($e['month'] === $month) {
+            $hit = $e;
+        }
+    }
+    $months = array_values(array_unique(array_map(function ($e) {
+        return $e['month'];
+    }, $mine)));
+    rsort($months);
+    return array($hit, $months, $idx);
+}
+
+function hsp_bcn_month_rest($req)
+{
+    list($hit, $months) = hsp_bcn_pick(hsp_bcn_txt($req->get_param('station'), 40), (string) $req->get_param('month'));
+    if (!$hit) {
+        return new WP_Error('hsp_bcn_none', hsp_bcn_t('Noch keine Bakendaten', 'No beacon data yet'), array('status' => 404));
+    }
+    return array('months' => $months, 'data' => apply_filters('hsp_bcn_data', hsp_bcn_load($hit['id'])));
+}
+
+/* ------------------------------------------------------------------ CSV (Monat als Datei) */
+
+function hsp_bcn_csv($d)
+{
+    $rows = array(array('tag_utc', 'bake', 'band', 'mittel_db', 'gehoert', 'messungen'));
+    foreach ($d['details'] as $call => $bands) {
+        foreach ($bands as $band => $v) {
+            foreach ($v['days'] as $x) {
+                $rows[] = array($x['day'], $call, $band, $x['mean'] === null ? '' : number_format((float) $x['mean'], 1, '.', ''), $x['heard'], $x['n']);
+            }
+        }
+    }
+    usort($rows, function ($a, $b) {
+        return $a[0] === 'tag_utc' ? -1 : ($b[0] === 'tag_utc' ? 1 : strcmp($a[0] . $a[1] . $a[2], $b[0] . $b[1] . $b[2]));
+    });
+    $rows[] = array();
+    $rows[] = array('monat', 'bake', 'band', 'mittel_db', 'bester_db', 'gehoert', 'messungen', 'tage');
+    foreach ($d['cells'] as $call => $bands) {
+        foreach ($bands as $band => $c) {
+            $rows[] = array($d['month'], $call, $band, $c['mean'] === null ? '' : number_format((float) $c['mean'], 1, '.', ''),
+                            $c['best'] === null ? '' : number_format((float) $c['best'], 1, '.', ''), $c['heard'], $c['n'], $c['days']);
+        }
+    }
+    return implode("\n", array_map(function ($r) {
+        return implode(';', array_map(function ($v) {
+            return str_replace(array(';', "\n", "\r"), ' ', (string) $v);
+        }, $r));
+    }, $rows)) . "\n";
+}
+
+add_action('init', function () {
+    if (empty($_GET['hsp_bcn_csv'])) {
+        return;
+    }
+    list($hit) = hsp_bcn_pick(hsp_bcn_txt(wp_unslash(isset($_GET['station']) ? $_GET['station'] : ''), 40),
+                              preg_replace('/[^0-9-]/', '', (string) (isset($_GET['monat']) ? $_GET['monat'] : '')));
+    $d = $hit ? hsp_bcn_load($hit['id']) : null;
+    if (!$d) {
+        status_header(404);
+        exit;
+    }
+    $name = 'baken_' . hsp_bcn_station_key($d['station']['call'] ?: $d['station']['name']) . '_' . $d['month'] . '.csv';
+    nocache_headers();
+    header('Content-Type: text/csv; charset=utf-8');
+    header('Content-Disposition: attachment; filename="' . $name . '"');
+    echo hsp_bcn_csv($d);   // phpcs:ignore WordPress.Security.EscapeOutput – CSV, kein HTML
+    exit;
+}, 20);
+
+/* ------------------------------------------------------------------ Anzeige */
+
+function hsp_bcn_band_label($b)
+{
+    return preg_replace('/^(\d+)(c?m)$/', '$1 $2', (string) $b);
+}
+
+function hsp_bcn_db($v)
+{
+    return $v === null ? '–' : number_format((float) $v, 1, hsp_bcn_en() ? '.' : ',', '');
+}
+
+function hsp_bcn_cls($c)
+{
+    if (!$c || empty($c['heard']) || $c['mean'] === null) {
+        return 'hsp-bcn-0';
+    }
+    return $c['mean'] >= 20 ? 'hsp-bcn-4' : ($c['mean'] >= 15 ? 'hsp-bcn-3' : ($c['mean'] >= 10 ? 'hsp-bcn-2' : 'hsp-bcn-1'));
+}
+
+function hsp_bcn_band_sort($a, $b)
+{
+    $v = function ($x) {
+        if (preg_match('/^(\d+)cm$/', $x, $m)) {
+            return 30000.0 / $m[1];
+        }
+        if (preg_match('/^(\d+)m$/', $x, $m)) {
+            return 300.0 / $m[1];
+        }
+        return preg_match('/^(\d+) MHz$/', $x, $m) ? (float) $m[1] : 1e9;
+    };
+    return $v($a) <=> $v($b);
+}
+
+/** Werte für die Vorlage: NCDXF-Zeilen (Bake × Bänder) und Pool-Zeilen (Bake, Band). */
+function hsp_bcn_view($d, $tables)
+{
+    $nc = array();
+    $pool = array();
+    foreach ($d['beacons'] as $b) {
+        if ($b['kind'] === 'ncdxf') {
+            $nc[] = $b;
+        } else {
+            $pool[] = $b;
+        }
+    }
+    $has_nc = false;
+    foreach ($nc as $b) {
+        if (!empty($d['cells'][$b['call']])) {
+            $has_nc = true;
+        }
+    }
+    usort($pool, function ($a, $b) {
+        return (isset($a['f']) ? $a['f'] : 0) <=> (isset($b['f']) ? $b['f'] : 0) ?: strcmp($a['call'], $b['call']);
+    });
+    return array('ncdxf' => ($tables !== 'pool' && ($nc && ($has_nc || $d['ncdxf_bands']))) ? $nc : array(),
+                 'pool' => $tables !== 'ncdxf' ? $pool : array(), 'bands' => $d['ncdxf_bands']);
+}
+
+add_shortcode('hesperos_baken', function ($atts) {
+    $o = hsp_bcn_opts();
+    $a = shortcode_atts(array('baken' => $o['tables'], 'monat' => '', 'station' => ''), $atts, 'hesperos_baken');
+    $tables = in_array($a['baken'], array('alle', 'ncdxf', 'pool'), true) ? $a['baken'] : 'alle';
+    $month = isset($_GET['hsp_bcn_monat']) ? preg_replace('/[^0-9-]/', '', (string) $_GET['hsp_bcn_monat']) : $a['monat'];
+    list($hit, $months) = hsp_bcn_pick(hsp_bcn_txt($a['station'], 40), $month);
+    $d = $hit ? apply_filters('hsp_bcn_data', hsp_bcn_load($hit['id'])) : null;
+    if (!$d) {
+        return '<div class="hsp-bcn hsp-bcn-empty">' . esc_html(hsp_bcn_t('Noch keine Bakendaten – sie kommen nach der nächsten Bakenrunde von Hesperos DX.',
+                                                                           'No beacon data yet – it arrives after the next beacon round of Hesperos DX.')) . '</div>';
+    }
+    if (!empty($o['css'])) {
+        wp_enqueue_style('hsp-bcn', HSP_BCN_URL . 'assets/baken.css', array(), HSP_BCN_VERSION);
+        if (trim((string) $o['custom_css']) !== '') {
+            wp_add_inline_style('hsp-bcn', wp_strip_all_tags((string) $o['custom_css']));
+        }
+    }
+    wp_enqueue_script('hsp-bcn', HSP_BCN_URL . 'assets/baken.js', array(), HSP_BCN_VERSION, true);
+    $ctx = array('d' => $d, 'view' => hsp_bcn_view($d, $tables), 'months' => $months, 'month' => $d['month'], 'opts' => $o,
+                 'en' => hsp_bcn_en(), 'station' => $a['station'],
+                 'csv' => add_query_arg(array('hsp_bcn_csv' => 1, 'monat' => $d['month'], 'station' => $a['station']), home_url('/')));
+    $tpl = locate_template('hesperosdx-baken/baken.php');
+    ob_start();
+    include $tpl ? $tpl : HSP_BCN_DIR . 'templates/baken.php';
+    return ob_get_clean();
+});
+
+/** Daten für die Details (Antippen einer Bake) – nur was die Anzeige braucht, sicher in <script type="application/json">. */
+function hsp_bcn_json_for_js($ctx)
+{
+    $d = $ctx['d'];
+    $o = $ctx['opts'];
+    $info = array();
+    foreach ($d['beacons'] as $b) {
+        $info[$b['call']] = $b;
+    }
+    return wp_json_encode(array(
+        'en'      => $ctx['en'],
+        'hours'   => !empty($o['hours']),
+        'days'    => !empty($o['days']),
+        'info'    => $info,
+        'cells'   => $d['cells'],
+        'details' => $d['details'],
+        'tz'      => 'UTC',
+    ), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);
+}
+
+/* ------------------------------------------------------------------ Einstellungen → Baken */
+
+add_action('admin_menu', function () {
+    add_options_page(hsp_bcn_t('Baken', 'Beacons'), hsp_bcn_t('Baken', 'Beacons'), 'manage_options', 'hsp-bcn', 'hsp_bcn_settings_page');
+});
+
+add_action('admin_init', function () {
+    register_setting('hsp_bcn', 'hsp_bcn_opts', array('sanitize_callback' => function ($in) {
+        $in = is_array($in) ? $in : array();
+        return array(
+            'tables'     => in_array(isset($in['tables']) ? $in['tables'] : '', array('alle', 'ncdxf', 'pool'), true) ? $in['tables'] : 'alle',
+            'hours'      => empty($in['hours']) ? 0 : 1,
+            'days'       => empty($in['days']) ? 0 : 1,
+            'css'        => empty($in['css']) ? 0 : 1,
+            'custom_css' => wp_strip_all_tags((string) (isset($in['custom_css']) ? $in['custom_css'] : '')),
+        );
+    }));
+});
+
+function hsp_bcn_settings_page()
+{
+    $o = hsp_bcn_opts();
+    $idx = hsp_bcn_index();
+    ?>
+    <div class="wrap">
+      <h1><?php echo esc_html(hsp_bcn_t('Hesperos DX Baken', 'Hesperos DX Beacons')); ?></h1>
+      <p><?php echo esc_html(hsp_bcn_t('Kurzcode für eine Seite: [hesperos_baken] – Angaben: baken="alle|ncdxf|pool", monat="2026-12", station="DO1GMT".',
+                                       'Shortcode for a page: [hesperos_baken] – options: baken="alle|ncdxf|pool", monat="2026-12", station="DO1GMT".')); ?></p>
+      <p><?php echo esc_html(hsp_bcn_t('Zugang für die Pis: derselbe Benutzer wie für die SSTV-Galerie (Rolle SSTV-Melder) oder ein Benutzer mit der Rolle Baken-Melder, jeweils mit Anwendungspasswort. In Hesperos DX: Einstellungen → SSTV-Export → „Baken auf die Webseite“.',
+                                       'Access for the Pis: the same user as for the SSTV gallery (role SSTV reporter) or a user with the role beacon reporter, each with an application password. In Hesperos DX: Settings → SSTV export → “Beacons to the website”.')); ?></p>
+      <form method="post" action="options.php">
+        <?php settings_fields('hsp_bcn'); ?>
+        <table class="form-table">
+          <tr><th><?php echo esc_html(hsp_bcn_t('Tabellen', 'Tables')); ?></th><td><select name="hsp_bcn_opts[tables]">
+            <?php foreach (array('alle' => hsp_bcn_t('NCDXF und Pool', 'NCDXF and pool'), 'ncdxf' => 'NCDXF', 'pool' => hsp_bcn_t('nur Pool', 'pool only')) as $k => $l) : ?>
+              <option value="<?php echo esc_attr($k); ?>" <?php selected($o['tables'], $k); ?>><?php echo esc_html($l); ?></option>
+            <?php endforeach; ?></select></td></tr>
+          <tr><th><?php echo esc_html(hsp_bcn_t('Details', 'Details')); ?></th><td>
+            <label><input type="checkbox" name="hsp_bcn_opts[hours]" value="1" <?php checked($o['hours'], 1); ?>> <?php echo esc_html(hsp_bcn_t('Stundenprofil (UTC)', 'Hour profile (UTC)')); ?></label><br>
+            <label><input type="checkbox" name="hsp_bcn_opts[days]" value="1" <?php checked($o['days'], 1); ?>> <?php echo esc_html(hsp_bcn_t('Tagesmittel', 'Daily means')); ?></label></td></tr>
+          <tr><th><?php echo esc_html(hsp_bcn_t('Aussehen', 'Look')); ?></th><td>
+            <label><input type="checkbox" name="hsp_bcn_opts[css]" value="1" <?php checked($o['css'], 1); ?>> <?php echo esc_html(hsp_bcn_t('Plugin-CSS benutzen (aus: nur das Theme)', 'Use the plugin CSS (off: theme only)')); ?></label>
+            <p><textarea name="hsp_bcn_opts[custom_css]" rows="5" cols="60" placeholder=".hsp-bcn { --hsp-bcn-4: #0a7d2c; }"><?php echo esc_textarea($o['custom_css']); ?></textarea></p></td></tr>
+        </table>
+        <?php submit_button(); ?>
+      </form>
+      <h2><?php echo esc_html(hsp_bcn_t('Eingegangen', 'Received')); ?></h2>
+      <?php if (!$idx) : ?>
+        <p><?php echo esc_html(hsp_bcn_t('Noch nichts – nach der nächsten Bakenrunde von Hesperos DX.', 'Nothing yet – after the next beacon round of Hesperos DX.')); ?></p>
+      <?php else : ?>
+        <ul><?php foreach (array_slice($idx, 0, 24) as $e) : ?>
+          <li><?php echo esc_html($e['station'] . ' · ' . $e['month'] . ' · ' . date_i18n('Y-m-d H:i', $e['updated'])); ?></li>
+        <?php endforeach; ?></ul>
+      <?php endif; ?>
+      <p><a href="<?php echo esc_url(HSP_BCN_HOME); ?>">Hesperos DX</a> · <?php echo esc_html(HSP_BCN_VERSION); ?></p>
+    </div>
+    <?php
+}

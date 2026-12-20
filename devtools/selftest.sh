@@ -18169,5 +18169,448 @@ console.log('ok');
 JS
 fi
 rm -f /tmp/hsp_set297.json /tmp/hsp_bcnlist297.csv
+echo "== 298 Baken auf die Webseite: Plugin „Hesperos DX Baken“ (Empfang, Speicher, Matrix, Details, CSV) und Pi-Seite (nach jeder Runde, ohne Entfernung/Richtung) (1.8.246)"
+(cd bin && timeout 180 python3 - <<'PY') && ok "Pi-Seite: Monat fürs Plugin (NCDXF, Pool, nicht mehr im Pool, Zellen, Tagesmittel, Stunden, zuletzt gehört) ohne Entfernung, Richtung und eigenen Locator; Senden mit Anwendungspasswort an /wp-json/hsp-bcn/v1/month; Fehler mit Hinweis (Plugin fehlt) und vorgemerkt, nach der nächsten Runde nachgeschickt; Monatswechsel schickt den letzten mit; aus → nichts; Haken in SSTV-Export, Plugin-ZIP, Knopf „Monat auf die Webseite“, nach der Runde im Hintergrund" || bad "Baken auf die Webseite: Pi-Seite"
+import base64, json, threading, time, urllib.request, urllib.error, zipfile, io
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import beacons as B, wpbeacons as WB, webapp as W, publish as PUB
+logs = []
+orig = W.APPLOG.log
+W.APPLOG.log = lambda lv, comp, ev, **kw: (logs.append((ev, kw)), orig(lv, comp, ev, **kw))[1]
+now = int(time.time())
+mo = time.strftime("%Y-%m", time.gmtime(now))
+for x in ("", "-wal", "-shm"):                   # Messungen früherer Abschnitte weg
+    W.Path(str(B.DB) + x).unlink(missing_ok=True)
+B.save([{"t": now - 300, "call": "OH2B", "band": "10m", "snr": 18.4, "tone": 702.0, "heard": True, "stages": 2, "f": 28_200_000, "dev": "rtlsdr", "keyed": True},
+        {"t": now - 200, "call": "DL0AAA", "band": "2m", "snr": 12.0, "tone": -150.0, "heard": True, "stages": 0, "f": 144_410_000, "dev": "rtlsdr", "keyed": False},
+        {"t": now - 100, "call": "DL0OLD", "band": "6m", "snr": 3.0, "tone": 0.0, "heard": False, "stages": 0, "f": 50_400_000, "dev": "rtlsdr", "keyed": True}])
+st = W.read_json(W.SETTINGS, {})
+st.update(my_locator="AB12cd", my_call="N0CALL")
+st["beacons"] = B.validate({"entries": [{"f": "144.410", "call": "DL0AAA", "loc": "AB12ce", "qth": "Nahort"}]}, {})
+W.write_json(W.SETTINGS, st)
+pl = WB.payload(mo, st)
+js = json.dumps(pl)
+assert '"km"' not in js and '"az"' not in js and "AB12cd" not in js, "Standort in der Lieferung"
+assert pl["station"]["call"] == "N0CALL" and pl["month"] == mo and pl["ncdxf_bands"] == list(B.BAND_NAMES)
+kinds = {b["call"]: b for b in pl["beacons"]}
+assert kinds["OH2B"]["kind"] == "ncdxf" and kinds["OH2B"]["loc"] == "KP20eh" and kinds["DL0AAA"]["f"] == 144_410_000 and kinds["DL0AAA"]["qth"] == "Nahort"
+assert kinds["DL0OLD"]["gone"] and kinds["DL0OLD"]["band"] == "6m" and kinds["4U1UN"]["off"]
+assert pl["cells"]["OH2B"]["10m"]["mean"] == 18.4 and pl["details"]["DL0AAA"]["2m"]["last_heard"]["snr"] == 12.0 and "recent" not in pl["details"]["DL0AAA"]["2m"]
+h = pl["details"]["OH2B"]["10m"]["hours"]; assert all(isinstance(k, str) for k in h) and len(pl["details"]["OH2B"]["10m"]["days"]) == 1
+json.dump(pl, open("/tmp/hsp_bcn298.json", "w"))
+# nachgebildete Webseite
+got = []
+class H(BaseHTTPRequestHandler):
+    code = 200
+    def log_message(self, *a): pass
+    def do_POST(self):
+        body = self.rfile.read(int(self.headers["Content-Length"]))
+        got.append((self.path, self.headers.get("Authorization"), self.headers.get("Content-Type"), json.loads(body)))
+        if H.code != 200:
+            self.send_response(H.code); self.send_header("Content-Type", "application/json"); self.end_headers()
+            self.wfile.write(b'{"message":"rest_no_route"}'); return
+        r = json.dumps({"ok": True, "id": 7, "month": got[-1][3]["month"], "beacons": len(got[-1][3]["beacons"])}).encode()
+        self.send_response(200); self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(r))); self.end_headers(); self.wfile.write(r)
+srv = ThreadingHTTPServer(("127.0.0.1", 0), H); threading.Thread(target=srv.serve_forever, daemon=True).start()
+url = f"http://127.0.0.1:{srv.server_address[1]}"
+st["publish"] = PUB.validate({"url": url, "user": "pi1", "app_password": "abcdabcdabcdabcdabcdabcd", "beacons": False})
+W.write_json(W.SETTINGS, st)
+assert not WB.enabled(st) and WB.after_round(st, log=lambda *a, **k: None) == [] and not got
+st["publish"]["beacons"] = True; W.write_json(W.SETTINGS, st)
+wl = []
+r = WB.send(mo, st, log=lambda lv, ev, **kw: wl.append((ev, kw)))
+path, auth, ctype, body = got[-1]
+assert path == "/wp-json/hsp-bcn/v1/month" and auth == "Basic " + base64.b64encode(b"pi1:abcdabcdabcdabcdabcdabcd").decode() and ctype == "application/json"
+assert body["month"] == mo and r["ok"] and wl[-1][0] == "beacon_web_sent" and wl[-1][1]["month"] == mo and WB.state()["last"]["ok"]
+H.code = 404
+try:
+    WB.send(mo, st, log=lambda lv, ev, **kw: wl.append((ev, kw))); raise SystemExit("Fehler nicht gemeldet")
+except RuntimeError as e:
+    assert "Plugin „Hesperos DX Baken“ nicht gefunden" in str(e)
+assert wl[-1][0] == "beacon_web_failed" and WB.state()["pending"] == [mo] and not WB.state()["last"]["ok"]
+H.code = 200
+# Monatswechsel: zuletzt im Vormonat geschickt → beide; Vorgemerktes geht mit
+prev = WB._prev_month(mo)
+d = WB._state(); d["sent"] = {prev: now - 86400 * 20}; d["pending"] = [mo]; WB._save_state(d)
+got.clear()
+done = WB.after_round(st, now=now, log=lambda *a, **k: None)
+assert done == [prev, mo] and [g[3]["month"] for g in got] == [prev, mo] and WB.state()["pending"] == [], (done, [g[3]["month"] for g in got])
+assert WB._prev_month("2027-01") == "2026-12" and WB._prev_month("2026-12") == "2026-11"
+# Webserver: Haken speichern, Plugin-ZIP, Knopf, nach der Runde
+srv2 = W._Server(("127.0.0.1", 0), W.Handler); threading.Thread(target=srv2.serve_forever, daemon=True).start()
+op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+base = f"http://127.0.0.1:{srv2.server_address[1]}"
+def post(p_, b):
+    rq = urllib.request.Request(base + p_, data=json.dumps(b).encode(), headers={"Content-Type": "application/json"})
+    try:
+        return json.load(op.open(rq, timeout=30))
+    except urllib.error.HTTPError as e:
+        return json.load(e)
+r = post("/api/publish", {"beacons": False})
+assert r["ok"] and r["cfg"]["beacons"] is False and "app_password" not in r["cfg"] and logs[-1][1]["beacons"] is False
+assert "anhaken" in post("/api/beacons", {"action": "web"})["error"]
+r = post("/api/publish", {"beacons": True}); assert r["cfg"]["beacons"] is True
+got.clear()
+r = post("/api/beacons", {"action": "web", "month": mo})
+assert r["ok"] and r["web"]["on"] and r["web"]["last"]["ok"] and got[-1][3]["month"] == mo and r["web_result"]["id"] == 7, r
+z = zipfile.ZipFile(io.BytesIO(op.open(base + "/api/publish/beacons-plugin.zip", timeout=30).read()))
+names = set(z.namelist())
+assert {"hesperosdx-baken/hesperosdx-baken.php", "hesperosdx-baken/includes/baken-plugin.php", "hesperosdx-baken/templates/baken.php",
+        "hesperosdx-baken/assets/baken.js", "hesperosdx-baken/assets/baken.css", "hesperosdx-baken/readme.txt"} <= names, names
+assert "hesperosdx-sstv-galerie/hesperosdx-sstv-galerie.php" in zipfile.ZipFile(io.BytesIO(op.open(base + "/api/publish/plugin.zip", timeout=30).read())).namelist()
+srv2.shutdown()
+called = []
+WB.after_round = lambda s_, now=None, log=None: called.append(1) or []
+W._beacon.update(running=True, stop=False, t0=now, end=now + 60, total=1, dev="rtlsdr")
+W._beacon_stick = lambda its, t0, acc: acc.append({"t": now, "call": "DL0AAA", "band": "2m", "snr": 9.0, "tone": 0.0, "heard": True, "stages": 0, "f": 144_410_000, "dev": "rtlsdr", "keyed": True})
+W.beacon_run(now, B.cfg(st), [{"kind": "pool", "band": "2m", "f": 144_410_000, "call": "DL0AAA", "dwell": 20, "dev": "rtlsdr"}])
+for _ in range(50):
+    if called:
+        break
+    time.sleep(0.05)
+assert called, "nach der Runde nicht geschickt"
+srv.shutdown()
+print("ok")
+PY
+if command -v php >/dev/null; then
+cat > /tmp/hsp_wpstub.php <<'PHPS'
+<?php
+// nachgebildetes WordPress – gerade genug für das Baken-Plugin
+define('ABSPATH', '/tmp/');
+$GLOBALS['A'] = array(); $GLOBALS['SC'] = array(); $GLOBALS['R'] = array(); $GLOBALS['O'] = array(); $GLOBALS['P'] = array(); $GLOBALS['M'] = array();
+$GLOBALS['ROLES'] = array('administrator' => array('manage_options' => true), 'hsp_sstv_melder' => array('read' => true, 'hsp_sstv_send' => true));
+$GLOBALS['CAPS'] = array(); $GLOBALS['LOCALE'] = 'de_DE'; $GLOBALS['NEXT'] = 100;
+class WP_Error { public $c; public $m; function __construct($c = '', $m = '', $d = null) { $this->c = $c; $this->m = $m; } }
+class Role { public $n; function __construct($n) { $this->n = $n; } function has_cap($c) { return !empty($GLOBALS['ROLES'][$this->n][$c]); }
+  function add_cap($c) { $GLOBALS['ROLES'][$this->n][$c] = true; } }
+class Req { public $b; public $p; function __construct($b, $p = array()) { $this->b = $b; $this->p = $p; } function get_body() { return $this->b; }
+  function get_json_params() { return json_decode($this->b, true); } function get_param($k) { return isset($this->p[$k]) ? $this->p[$k] : null; } }
+function plugin_dir_path($f) { return dirname($f) . '/'; } function plugin_dir_url($f) { return 'https://example.invalid/wp-content/plugins/hesperosdx-baken/'; }
+function add_action($h, $f, $p = 10) { $GLOBALS['A'][$h][] = $f; } function do_action($h) { foreach (isset($GLOBALS['A'][$h]) ? $GLOBALS['A'][$h] : array() as $f) { call_user_func($f); } }
+function add_shortcode($n, $f) { $GLOBALS['SC'][$n] = $f; } function shortcode_atts($d, $a) { return array_merge($d, array_intersect_key((array) $a, $d)); }
+function get_option($k, $d = false) { return array_key_exists($k, $GLOBALS['O']) ? $GLOBALS['O'][$k] : $d; } function update_option($k, $v) { $GLOBALS['O'][$k] = $v; }
+function wp_parse_args($a, $d) { return array_merge($d, $a); }
+function get_role($n) { return isset($GLOBALS['ROLES'][$n]) ? new Role($n) : null; } function add_role($n, $l, $c) { $GLOBALS['ROLES'][$n] = $c; }
+function current_user_can($c) { return !empty($GLOBALS['CAPS'][$c]); }
+function register_post_type($t, $a) { $GLOBALS['PT'][$t] = $a; } function register_rest_route($ns, $r, $a) { $GLOBALS['R'][$ns . $r] = $a; }
+function get_posts($q) { $out = array(); foreach ($GLOBALS['P'] as $id => $p) { if ($p['post_type'] !== $q['post_type']) continue;
+  if (!empty($q['meta_query'])) { $m = $q['meta_query'][0]; if (get_post_meta($id, $m['key'], true) !== $m['value']) continue; } $out[] = $id; } return $out; }
+function get_post_meta($id, $k, $s = true) { return isset($GLOBALS['M'][$id][$k]) ? $GLOBALS['M'][$id][$k] : ''; }
+function update_post_meta($id, $k, $v) { $GLOBALS['M'][$id][$k] = is_string($v) ? stripslashes($v) : $v; }
+function wp_insert_post($p, $e = false) { $id = $GLOBALS['NEXT']++; $GLOBALS['P'][$id] = $p; return $id; } function wp_update_post($p) { $GLOBALS['P'][$p['ID']] = array_merge($GLOBALS['P'][$p['ID']], $p); }
+function is_wp_error($x) { return $x instanceof WP_Error; }
+function sanitize_text_field($s) { return trim(preg_replace('/[\r\n\t ]+/', ' ', strip_tags((string) $s))); } function absint($v) { return abs((int) $v); }
+function wp_get_current_user() { return (object) array('user_login' => 'pi1'); } function get_bloginfo($k) { return 'Testseite'; }
+function wp_slash($s) { return addslashes($s); } function wp_unslash($s) { return is_string($s) ? stripslashes($s) : $s; }
+function wp_json_encode($d, $f = 0) { return json_encode($d, $f); } function apply_filters($h, $v) { return $v; }
+function status_header($c) {} function nocache_headers() {}
+function wp_enqueue_style($h, $s = '', $d = array(), $v = '') { $GLOBALS['ENQ'][] = $h . ':css'; } function wp_add_inline_style($h, $c) { $GLOBALS['INL'] = $c; }
+function wp_strip_all_tags($s) { return strip_tags($s); } function wp_enqueue_script($h, $s = '', $d = array(), $v = '', $f = false) { $GLOBALS['ENQ'][] = $h . ':js'; }
+function add_query_arg($a, $u) { return $u . '?' . http_build_query($a); } function home_url($p = '') { return 'https://example.invalid' . $p; }
+function locate_template($t) { return ''; }
+function esc_html($s) { return htmlspecialchars((string) $s, ENT_QUOTES); } function esc_attr($s) { return htmlspecialchars((string) $s, ENT_QUOTES); } function esc_url($s) { return htmlspecialchars((string) $s, ENT_QUOTES); }
+function esc_textarea($s) { return htmlspecialchars((string) $s, ENT_QUOTES); }
+function selected($a, $b) { if ((string) $a === (string) $b) echo ' selected'; } function checked($a, $b) { if ((string) $a === (string) $b) echo ' checked'; }
+function date_i18n($f, $t) { return gmdate($f, $t); } function get_locale() { return $GLOBALS['LOCALE']; }
+function add_options_page() {} function register_setting() {} function settings_fields($g) {} function submit_button() {}
+PHPS
+cat > /tmp/hsp_wptest.php <<'PHPT'
+<?php
+require '/tmp/hsp_wpstub.php';
+require $argv[1] . '/share/wordpress/hesperosdx-baken/hesperosdx-baken.php';
+$fail = function ($m) { echo "FEHLER $m\n"; exit(1); };
+do_action('init'); do_action('rest_api_init');
+if (empty($GLOBALS['ROLES']['hsp_bcn_melder']['hsp_bcn_send']) || empty($GLOBALS['ROLES']['hsp_sstv_melder']['hsp_bcn_send']) || empty($GLOBALS['ROLES']['administrator']['hsp_bcn_send'])) $fail('Rollen');
+if (empty($GLOBALS['PT']['hsp_bcn_month']) || $GLOBALS['PT']['hsp_bcn_month']['public'] !== false) $fail('Inhaltstyp');
+$post = $GLOBALS['R']['hsp-bcn/v1/month'][0]; $get = $GLOBALS['R']['hsp-bcn/v1/month'][1];
+if ($post['methods'] !== 'POST' || call_user_func($post['permission_callback'])) $fail('ohne Recht erlaubt');
+$GLOBALS['CAPS'] = array('hsp_bcn_send' => true);
+if (!call_user_func($post['permission_callback']) || $get['permission_callback'] !== '__return_true') $fail('Recht');
+$raw = file_get_contents('/tmp/hsp_bcn298.json');
+$d = json_decode($raw, true);
+$d['beacons'][] = array('call' => 'DL0XSS', 'kind' => 'pool', 'band' => '2m', 'qth' => '<script>alert(1)</script>Ort', 'f' => 144500000);
+$d['beacons'][] = array('call' => 'bad call!', 'kind' => 'pool');
+$r = call_user_func($post['callback'], new Req(json_encode($d)));
+if (!is_array($r) || !$r['ok'] || $r['beacons'] !== count($d['beacons']) - 1) $fail('Empfang ' . json_encode($r));
+$id = $r['id'];
+$r2 = call_user_func($post['callback'], new Req(json_encode($d)));
+if ($r2['id'] !== $id || count($GLOBALS['P']) !== 1) $fail('zweimal angelegt');
+$bad = $d; $bad['month'] = '2026-13';
+if (!is_wp_error(call_user_func($post['callback'], new Req(json_encode($bad))))) $fail('falscher Monat angenommen');
+$old = $d; $old['month'] = '2026-01'; call_user_func($post['callback'], new Req(json_encode($old)));
+$stored = json_decode($GLOBALS['M'][$id]['_hsp_bcn_data'], true);
+$xss = null; foreach ($stored['beacons'] as $b) { if ($b['call'] === 'DL0XSS') $xss = $b; }
+if (!$xss || strpos(json_encode($stored), '<script') !== false || $xss['qth'] !== 'alert(1)Ort') $fail('nicht gesäubert ' . json_encode($xss));
+if ($GLOBALS['M'][$id]['_hsp_bcn_station'] === '' || $GLOBALS['M'][$id]['_hsp_bcn_month'] !== $d['month']) $fail('Meta');
+$g = call_user_func($get['callback'], new Req('', array('month' => '2026-01')));
+if ($g['months'] !== array($d['month'], '2026-01') || $g['data']['month'] !== '2026-01') $fail('REST lesen ' . json_encode($g['months']));
+// Anzeige
+$html = call_user_func($GLOBALS['SC']['hesperos_baken'], array());
+if (substr_count($html, 'class="hsp-bcn-row') < 18 + 2 || strpos($html, 'data-call="OH2B"') === false || strpos($html, 'data-call="DL0AAA"') === false) $fail('Zeilen');
+if (strpos($html, '<b>18,4</b><small>1/1</small>') === false || strpos($html, 'hsp-bcn-3') === false) $fail('Zelle ' . substr($html, 0, 300));
+if (strpos($html, 'hsp_bcn_monat') === false || strpos($html, 'value="2026-01"') === false || strpos($html, 'hsp_bcn_csv=1') === false) $fail('Monat/CSV');
+if (strpos($html, 'nicht mehr') !== false) {} // Text kommt aus dem Skript
+if (strpos($html, 'class="hsp-bcn-row hsp-bcn-off" data-call="DL0OLD"') === false || strpos($html, 'Internationales Bakennetz NCDXF/IARU') === false) $fail('Pool/NCDXF');
+if (!in_array('hsp-bcn:css', $GLOBALS['ENQ']) || !in_array('hsp-bcn:js', $GLOBALS['ENQ'])) $fail('CSS/JS');
+if (strpos($html, '"km"') !== false || strpos($html, 'AB12cd') !== false) $fail('Standort');
+file_put_contents('/tmp/hsp_bcn298_de.html', $html);
+$ncdxf = call_user_func($GLOBALS['SC']['hesperos_baken'], array('baken' => 'ncdxf'));
+if (strpos($ncdxf, 'data-call="DL0AAA"') !== false || strpos($ncdxf, 'data-call="OH2B"') === false) $fail('nur NCDXF');
+$_GET['hsp_bcn_monat'] = '2026-01'; $jan = call_user_func($GLOBALS['SC']['hesperos_baken'], array()); unset($_GET['hsp_bcn_monat']);
+if (strpos($jan, 'data-month="2026-01"') === false) $fail('Monat aus der Adresse');
+$GLOBALS['O']['hsp_bcn_opts'] = array('css' => 0, 'hours' => 0); $GLOBALS['ENQ'] = array();
+call_user_func($GLOBALS['SC']['hesperos_baken'], array());
+if (in_array('hsp-bcn:css', $GLOBALS['ENQ'])) $fail('CSS trotz aus');
+$GLOBALS['O']['hsp_bcn_opts'] = array();
+$GLOBALS['LOCALE'] = 'en_US';
+$en = call_user_func($GLOBALS['SC']['hesperos_baken'], array());
+if (strpos($en, '<b>18.4</b>') === false || strpos($en, '>Beacon<') === false || strpos($en, 'International Beacon Project NCDXF/IARU') === false) $fail('englisch');
+file_put_contents('/tmp/hsp_bcn298_en.html', $en);
+$GLOBALS['LOCALE'] = 'de_DE';
+$csv = hsp_bcn_csv($stored);
+$lines = explode("\n", $csv);
+if ($lines[0] !== 'tag_utc;bake;band;mittel_db;gehoert;messungen' || strpos($csv, ';OH2B;10m;18.4;1;1') === false || strpos($csv, "\nmonat;bake;band;mittel_db;bester_db;gehoert;messungen;tage\n") === false) $fail('CSV ' . $csv);
+// leer
+$GLOBALS['P'] = array(); $GLOBALS['M'] = array();
+if (strpos(call_user_func($GLOBALS['SC']['hesperos_baken'], array()), 'Noch keine Bakendaten') === false) $fail('leer');
+echo "ok\n";
+PHPT
+php -l share/wordpress/hesperosdx-baken/hesperosdx-baken.php >/dev/null 2>&1 && php -l share/wordpress/hesperosdx-baken/includes/baken-plugin.php >/dev/null 2>&1 \
+  && php -l share/wordpress/hesperosdx-baken/templates/baken.php >/dev/null 2>&1 && php /tmp/hsp_wptest.php "$SRC" | grep -q '^ok$' \
+  && ok "Plugin (PHP mit nachgebildetem WordPress): Rollen (Baken-Melder, SSTV-Melder darf auch), nur mit Recht senden, Monat anlegen und ersetzen (nicht doppelt), falscher Monat abgelehnt, Text gesäubert, Monate lesen, Matrix (NCDXF und Pool, nicht mehr im Pool grau), Zelle mit Mittel und gehört, Monatswahl auch über die Adresse, nur NCDXF, CSS aus, englische Seite, CSV, ohne Daten freundlicher Hinweis" || bad "Baken-Plugin (PHP)"
+fi
+if command -v node >/dev/null && node -e "require('jsdom')" 2>/dev/null && [ -s /tmp/hsp_bcn298_de.html ]; then
+    timeout 60 node - "$SRC" <<'JS' | grep -q '^ok$' && ok "Plugin-Skript (jsdom): Bake antippen klappt die Details auf (Ort, Land, Locator, je Band Mittel, bestes, gehört, zuletzt gehört, Stunden, Tagesmittel), nochmal antippen und „▲ zuklappen“ klappen zu, nur eine offen, Eingabetaste, Monatswahl schickt das Formular – deutsch und englisch" || bad "Baken-Plugin (Skript)"
+const fs = require('fs'), { JSDOM } = require('jsdom');
+const run = async lang => {
+  const html = fs.readFileSync(`/tmp/hsp_bcn298_${lang}.html`, 'utf8');
+  const dom = new JSDOM('<!doctype html><body>' + html + '</body>', { runScripts: 'outside-only', url: 'https://example.invalid/baken/' });
+  const w = dom.window, d = w.document, de = lang === 'de';
+  w.Element.prototype.scrollIntoView = () => {};
+  let submitted = 0; w.HTMLFormElement.prototype.submit = () => { submitted++; };
+  w.eval(fs.readFileSync(process.argv[2] + '/share/wordpress/hesperosdx-baken/assets/baken.js', 'utf8'));
+  await new Promise(r => setTimeout(r, 50));                        // DOMContentLoaded
+  const row = d.querySelector('tr[data-call="OH2B"]');
+  row.querySelector('td').click();
+  let det = d.querySelector('tr.hsp-bcn-detail');
+  if (!det || det.previousElementSibling !== row || row.getAttribute('aria-expanded') !== 'true') throw new Error('auf');
+  const t = det.textContent;
+  if (!t.includes(de ? 'OH2B – Lohja, Finnland · Locator KP20eh' : 'OH2B – Lohja, Finland · Locator KP20eh') || !t.includes(de ? '10 m · Mittel 18,4 dB · bestes 18,4 dB · gehört 1 von 1 · zuletzt gehört' : '10 m · mean 18.4 dB · best 18.4 dB · heard 1 of 1 · last heard')) throw new Error('Text ' + t);
+  if (det.querySelectorAll('.hsp-bcn-hours span').length !== 24 || det.querySelectorAll('.hsp-bcn-days span').length !== 1) throw new Error('Stunden/Tage');
+  row.click();
+  if (d.querySelector('tr.hsp-bcn-detail')) throw new Error('nochmal antippen');
+  row.click(); d.querySelector('tr[data-call="DL0AAA"]').click();
+  if (d.querySelectorAll('tr.hsp-bcn-detail').length !== 1 || d.querySelector('tr.hsp-bcn-detail').dataset.for !== 'DL0AAA') throw new Error('nur eine offen');
+  det = d.querySelector('tr.hsp-bcn-detail');
+  if (!det.textContent.includes(de ? '144,410 MHz' : '144.410 MHz') || det.querySelector('.hsp-bcn-close').textContent !== (de ? '▲ zuklappen' : '▲ collapse')) throw new Error('Pool-Details ' + det.textContent);
+  det.querySelector('.hsp-bcn-close').click();
+  if (d.querySelector('tr.hsp-bcn-detail') || d.querySelector('tr[data-call="DL0AAA"]').getAttribute('aria-expanded') !== 'false') throw new Error('zuklappen');
+  d.querySelector('tr[data-call="DL0OLD"]').click();
+  if (!d.querySelector('tr.hsp-bcn-detail').textContent.includes(de ? 'nicht mehr im Pool' : 'no longer in the pool')) throw new Error('nicht mehr im Pool');
+  const r2 = d.querySelector('tr[data-call="OH2B"]');
+  r2.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+  if (d.querySelector('tr.hsp-bcn-detail').dataset.for !== 'OH2B') throw new Error('Eingabetaste');
+  const sel = d.querySelector('select.hsp-bcn-month'); sel.value = '2026-01'; sel.dispatchEvent(new w.Event('change'));
+  if (submitted !== 1) throw new Error('Monatswahl');
+};
+(async () => { await run('de'); await run('en'); console.log('ok'); })().catch(e => { console.log('FEHLER ' + e.message); process.exit(1); });
+JS
+    timeout 60 node - "$SRC" <<'JS' | grep -q '^ok$' && ok "Texte 1.8.246 auf Englisch" || bad "englische Texte 1.8.246"
+const fs = require('fs'), { JSDOM } = require('jsdom');
+const d = new JSDOM('<body></body>', { runScripts: 'outside-only', url: 'http://x/' });
+d.window.localStorage.setItem('lang', 'en'); d.window.fetch = () => Promise.reject(new Error('aus'));
+d.window.eval(fs.readFileSync(process.argv[2] + '/web/i18n.js', 'utf8'));
+const t = d.window.I18N.t, bad = [];
+for (const [k, v] of [['↑ Monat auf die Webseite', '↑ Month to the website'], ['Baken: Monat auf die Webseite geschickt', 'Beacons: month sent to the website'],
+  ['Erst unter Einstellungen → SSTV-Export „Baken auf die Webseite“ anhaken (mit Adresse, Benutzer und Anwendungspasswort)', 'First tick “Beacons to the website” under Settings → SSTV export (with address, user and application password)'],
+  ['Baken auf die Webseite – nach jeder Bakenrunde der laufende Monat als Matrix (Plugin ', 'Beacons to the website – after every beacon round the current month as a matrix (plugin ']])
+  if (t(k) !== v) bad.push(k.slice(0, 50) + ' → ' + t(k));
+if (bad.length) { console.log(bad.join('\n')); process.exit(1); }
+console.log('ok');
+JS
+fi
+node -e "new Function(require('fs').readFileSync('$SRC/share/wordpress/hesperosdx-baken/assets/baken.js','utf8'))" && grep -q "Plugin Name: *Hesperos DX Baken" "$SRC/share/wordpress/hesperosdx-baken/hesperosdx-baken.php" \
+  && ok "Plugin-Dateien: Kopf, Skript lesbar" || bad "Baken-Plugin Dateien"
+rm -f /tmp/hsp_bcn298.json /tmp/hsp_bcn298_de.html /tmp/hsp_bcn298_en.html /tmp/hsp_wpstub.php /tmp/hsp_wptest.php
+echo "== 299 Seite Baken: Bakenliste als eigene Karte neben der Karte „Baken“, eigene Anordnung nach dem Neuladen sofort fertig (kein Sprung nach 10 s) (1.8.246)"
+(cd bin && python3 -c "import json, webapp as W; json.dump({'settings': W.load_settings(), 'bandplan': {'bands': W.bandplan(), 'modes': W.MODE_LABELS}}, open('/tmp/hsp_set299.json', 'w'))")
+if command -v node >/dev/null && node -e "require('jsdom')" 2>/dev/null; then
+    timeout 120 node - "$SRC" /tmp/hsp_set299.json <<'JS' | grep -q '^ok$' && ok "jsdom: Karte „Bakenliste“ (Monat, CSV, Postfach, Webseite, Matrix, Pool-Tabelle) rechts neben „Baken“ (Pool, Runde), beide nur auf der Unterseite Baken; Kopfzeile Monat und gehört; Details und Postfach-Hinweis in der Bakenliste; eigene Anordnung am PC: leere Spalten gleich nach dem Laden zusammengeschoben – deutsch und englisch" || bad "Seite Baken: Bakenliste als eigene Karte"
+const { JSDOM } = require('jsdom'); process.on('unhandledRejection', () => {});
+const fs = require('fs');
+const src = process.argv[2], all = JSON.parse(fs.readFileSync(process.argv[3], 'utf8'));
+const html = fs.readFileSync(src + '/web/index.html', 'utf8').replace(/<script[^>]*src=[^>]*><\/script>/g, '');
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const now = Math.floor(Date.now() / 1000);
+const calls = ['4U1UN', 'VE8AT', 'W6WX', 'KH6RS', 'ZL6B', 'VK6RBP', 'JA2IGY', 'RR9O', 'VR2B', '4S7B', 'ZS6DN', '5Z4B', '4X6TU', 'OH2B', 'CS3B', 'LU4AA', 'OA4B', 'YV5B'];
+const mk = (lang, wide, lay) => {
+  const dom = new JSDOM(html, { runScripts: 'outside-only', url: 'http://localhost/', pretendToBeVisual: true });
+  const w = dom.window, d = w.document, posts = [];
+  const resp = o => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(JSON.parse(JSON.stringify(o))), text: () => Promise.resolve(JSON.stringify(o)), headers: { get: () => 'application/json' } });
+  const B = { cfg: { enabled: true, interval_h: 2, bands: ['20m'], ncdxf: true, radius_km: 200 }, stick: true, has_loc: true, list_n: 269, trx_why: null,
+    plan: { n: 0, est_s: 0, pool: 0, ncdxf: [], skipped: [] }, state: { running: false }, radii: [50, 100, 200], dwells: [20, 30, 60, 90], max_entries: 40,
+    pool: [{ f: 144410000, call: 'DL0AAA', loc: 'AB12ce', qth: 'Nahort', dwell: 30, from: '', to: '', on: true, band: '2m' },
+           { f: 145000000, call: 'DL0XYZ', loc: '', qth: '', dwell: 30, from: '', to: '', on: true, band: '2m' }],
+    beacons: calls.map(c => ({ call: c, place: 'Ort', country: 'Land', country_en: 'Country', loc: 'AA00aa', off: false })),
+    bands: [{ name: '20m', hz: 14100000 }], months: ['2026-12'], month: '2026-12', intervals: [1, 2, 3, 4],
+    matrix: { OH2B: { '20m': { mean: 18.2, best: 25.1, heard: 6, n: 10 } }, DL0AAA: { '2m': { mean: 12, best: 14, heard: 3, n: 4 } }, DL0XYZ: { '2m': { mean: null, best: null, heard: 0, n: 3 } } } };
+  const DET = { call: 'OH2B', month: '2026-12', bands: { '20m': { days: [{ day: '2026-12-01', mean: 18.2, heard: 6, n: 10 }], hours: { '5': { mean: 18, heard: 2, n: 3 } }, recent: [], last_heard: { t: now - 600, snr: 20 } } } };
+  w.fetch = (u, o) => { const url = String(u);
+    if (o && o.method === 'POST') { const b = JSON.parse(o.body || '{}'); posts.push(b); return resp(b.action === 'send' ? { ok: true } : Object.assign({ ok: true }, B)); }
+    if (url.startsWith('/api/beacons/known')) return resp({ beacons: [] });
+    if (url.startsWith('/api/beacons/detail')) return resp(DET);
+    if (url.startsWith('/api/beacons')) return resp(B);
+    if (url.startsWith('/api/settings')) return resp(all.settings);
+    if (url.startsWith('/api/bandplan')) return resp(all.bandplan);
+    if (url.startsWith('/api/status')) return resp({ state: 'idle', hardware: {} });
+    return resp({}); };
+  w.confirm = () => true; w.scrollTo = () => {}; w.Element.prototype.scrollIntoView = () => {};
+  w.matchMedia = q => ({ matches: !!wide && q.includes('min-width: 960px'), addEventListener() {}, addListener() {} });
+  w.localStorage.setItem('lang', lang);
+  if (lay) { w.localStorage.setItem('layout.v1', JSON.stringify(lay)); w.localStorage.setItem('nav.sub', JSON.stringify({ scan: 'baken' })); w.sessionStorage.setItem('view', 'scan'); }
+  return { w, d, posts, $: id => d.getElementById(id) };
+};
+const run = async lang => {
+  const de = lang === 'de', { w, d, posts, $ } = mk(lang, false, null);
+  w.eval(fs.readFileSync(src + '/web/i18n.js', 'utf8'));
+  w.eval(fs.readFileSync(src + '/web/app.js', 'utf8'));
+  await sleep(500);
+  d.querySelector('.tabs-main [data-main="empfang"]').click(); await sleep(200);
+  [...d.querySelectorAll('#subTabs [data-sview]')].find(b => b.dataset.ssub === 'baken').click(); await sleep(400);
+  const P = $('panel-beacons'), L = $('panel-bcnlist');
+  if (!L || L.dataset.sub !== 'baken' || L.classList.contains('sub-off') || P.classList.contains('sub-off')) throw new Error('Karten sichtbar');
+  for (const id of ['bcnMonth', 'bcnCsv', 'bcnSend', 'bcnWeb', 'bcnWebState', 'bcnMatrix', 'bcnPoolTab', 'bcnListNote']) if (!L.contains($(id)) || P.contains($(id))) throw new Error('in der Bakenliste: ' + id);
+  for (const id of ['bcnOn', 'bcnBands', 'bcnPool', 'bcnAdd', 'bcnPaste', 'bcnState', 'bcnRun', 'bcnNote']) if (!P.contains($(id)) || L.contains($(id))) throw new Error('in Baken: ' + id);
+  const cols = [...P.closest('.two-col').querySelectorAll(':scope > .col')];
+  if (!cols[0].contains(P) || !cols[1].contains(L) || P.closest('.two-col').classList.contains('one-col')) throw new Error('nebeneinander');
+  if (L.querySelector('h2').firstChild.textContent.trim() !== (de ? 'Bakenliste' : 'Beacon list')) throw new Error('Titel ' + L.querySelector('h2').firstChild.textContent);
+  if ($('bcnListSum').textContent !== (de ? '· 12/2026 · 2 von 20 gehört' : '· Dec 2026 · 2 of 20 heard')) throw new Error('Kopfzeile ' + $('bcnListSum').textContent);
+  if ($('bcnMatrix').querySelectorAll('tr.bcn-row').length !== 18 || $('bcnPoolTab').querySelectorAll('tr.bcn-row').length !== 2) throw new Error('Tabellen');
+  [...d.querySelectorAll('#subTabs [data-sview]')].find(b => b.dataset.ssub === 'scan').click(); await sleep(200);
+  if (!P.classList.contains('sub-off') || !L.classList.contains('sub-off')) throw new Error('auf Scan versteckt');
+  [...d.querySelectorAll('#subTabs [data-sview]')].find(b => b.dataset.ssub === 'baken').click(); await sleep(300);
+  $('bcnMatrix').querySelector('tr[data-bc="OH2B"]').click(); await sleep(300);
+  const det = L.querySelector('tr.bcn-detail td');
+  if (!det || !det.textContent.includes(de ? 'Mittel 18,2 dB · bestes 25,1 dB · gehört 6 von 10' : 'mean 18.2 dB · best 25.1 dB · heard 6 of 10')) throw new Error('Details ' + (det && det.textContent));
+  det.querySelector('[data-bcsend]').click(); await sleep(150);
+  if (JSON.stringify(posts.at(-1)) !== '{"action":"send","month":"2026-12","call":"OH2B"}' || !$('bcnListNote').textContent.includes(de ? '✓ verschickt' : '✓ sent') || $('bcnNote').textContent) throw new Error('Postfach ' + $('bcnListNote').textContent + '|' + $('bcnNote').textContent);
+  $('bcnSend').click(); await sleep(150);
+  if (JSON.stringify(posts.at(-1)) !== '{"action":"send","month":"2026-12","call":""}') throw new Error('Monat ans Postfach');
+};
+// eigene Anordnung am PC: „Baken“ und „Bakenliste“ je in einem Abschnitt, dessen andere Spalte nur Karten anderer Unterseiten hat
+const runLay = async () => {
+  const lay = { order: {}, folded: [], full: ['panel-scan'], home: {}, dv: 2, lay: { scan: [
+    { c: [['panel-scan-1', 'panel-wx', 'panel-sat', 'panel-beacons'], ['panel-scandec', 'panel-runs']] }, { f: 'panel-scan' },
+    { c: [['panel-sstvev', 'panel-cal'], ['panel-eibiscan', 'panel-bands', 'panel-sched', 'panel-satprio', 'panel-follow', 'panel-bcnlist']] }] } };
+  const { w, d, $ } = mk('de', true, lay);
+  w.eval(fs.readFileSync(src + '/web/prefs.js', 'utf8'));
+  w.eval(fs.readFileSync(src + '/web/i18n.js', 'utf8'));
+  w.eval(fs.readFileSync(src + '/web/app.js', 'utf8'));
+  w.eval(fs.readFileSync(src + '/web/layout.js', 'utf8'));
+  await sleep(300);                                                // die Prüfung alle 10 s ist noch weit
+  const bp = $('panel-beacons').closest('.two-col'), bl = $('panel-bcnlist').closest('.two-col');
+  if (!d.querySelector('section.view[data-view="scan"]').querySelectorAll(':scope > .two-col').length || bp === bl) throw new Error('Abschnitte ' + d.querySelectorAll('section.view[data-view="scan"] > .two-col').length);
+  if ($('panel-beacons').classList.contains('sub-off') || $('panel-bcnlist').classList.contains('sub-off')) throw new Error('nicht auf Baken');
+  if (!bp.classList.contains('one-col') || !bl.classList.contains('one-col')) throw new Error('Spalten nicht zusammengeschoben: ' + bp.className + ' / ' + bl.className);
+};
+(async () => { await run('de'); await run('en'); await runLay(); console.log('ok'); process.exit(0); })().catch(e => { console.log('FEHLER ' + e.message); process.exit(1); });
+JS
+fi
+rm -f /tmp/hsp_set299.json
+echo "== 300 Seite Baken während einer Runde: Tabellen nur bei neuen Messwerten neu, offene Details ohne „lade …“, „▲ zuklappen“, Zeile bleibt an ihrer Stelle (1.8.246)"
+(cd bin && python3 -c "import json, webapp as W; json.dump({'settings': W.load_settings(), 'bandplan': {'bands': W.bandplan(), 'modes': W.MODE_LABELS}}, open('/tmp/hsp_set300.json', 'w'))")
+if command -v node >/dev/null && node -e "require('jsdom')" 2>/dev/null; then
+    timeout 150 node - "$SRC" /tmp/hsp_set300.json <<'JS' | grep -q '^ok$' && ok "jsdom: laufende Runde, Abfrage alle 5 s – ohne neue Messwerte bleiben Tabellen und offene Details stehen (dieselben Zeilen), die Statuszeile geht weiter; neue Messwerte → Tabellen neu, Details behalten ihren Inhalt (nie „lade …“) und werden aufgefrischt; „▲ zuklappen“ in den Details schließt sie, die Zeile bleibt an ihrer Stelle; Antippen der Zeile schließt ebenso – deutsch, Knopf auch englisch" || bad "Seite Baken: kein Hüpfen während der Runde, zuklappen"
+const { JSDOM } = require('jsdom'); process.on('unhandledRejection', () => {});
+const fs = require('fs');
+const src = process.argv[2], all = JSON.parse(fs.readFileSync(process.argv[3], 'utf8'));
+const html = fs.readFileSync(src + '/web/index.html', 'utf8').replace(/<script[^>]*src=[^>]*><\/script>/g, '');
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const now = Math.floor(Date.now() / 1000);
+const calls = ['4U1UN', 'VE8AT', 'W6WX', 'KH6RS', 'ZL6B', 'VK6RBP', 'JA2IGY', 'RR9O', 'VR2B', '4S7B', 'ZS6DN', '5Z4B', '4X6TU', 'OH2B', 'CS3B', 'LU4AA', 'OA4B', 'YV5B'];
+const run = async lang => {
+  const de = lang === 'de';
+  const dom = new JSDOM(html, { runScripts: 'outside-only', url: 'http://localhost/', pretendToBeVisual: true });
+  const w = dom.window, d = w.document, gets = [], scrolls = [];
+  const resp = o => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(JSON.parse(JSON.stringify(o))), text: () => Promise.resolve(JSON.stringify(o)), headers: { get: () => 'application/json' } });
+  const B = { cfg: { enabled: true, interval_h: 2, bands: ['20m'], ncdxf: true, radius_km: 200 }, stick: true, has_loc: true, list_n: 269, trx_why: null,
+    plan: { n: 0, est_s: 0, pool: 0, ncdxf: [], skipped: [] }, radii: [50, 100, 200], dwells: [20, 30, 60, 90], max_entries: 40,
+    state: { running: true, t0: now - 60, end: now + 900, done: 3, total: 20, dev: 'rtlsdr', band: '2m', call: 'DL0AAA' },
+    pool: [{ f: 144410000, call: 'DL0AAA', loc: 'AB12ce', qth: 'Nahort', dwell: 30, from: '', to: '', on: true, band: '2m' }],
+    beacons: calls.map(c => ({ call: c, place: 'Ort', country: 'Land', country_en: 'Country', loc: 'AA00aa', off: false })),
+    bands: [{ name: '20m', hz: 14100000 }], months: ['2026-12'], month: '2026-12', intervals: [1, 2, 3, 4],
+    matrix: { OH2B: { '20m': { mean: 18.2, best: 25.1, heard: 6, n: 10 } }, DL0AAA: { '2m': { mean: 12, best: 14, heard: 3, n: 4 } } } };
+  let detMean = 18.2;
+  const DET = () => ({ call: 'OH2B', month: '2026-12', bands: { '20m': { days: [{ day: '2026-12-01', mean: detMean, heard: 6, n: 10 }], hours: { '5': { mean: 18, heard: 2, n: 3 } }, recent: [], last_heard: { t: now - 600, snr: 20 } } } });
+  w.fetch = (u, o) => { const url = String(u);
+    if (o && o.method === 'POST') return resp(Object.assign({ ok: true }, B));
+    gets.push(url);
+    if (url.startsWith('/api/beacons/known')) return resp({ beacons: [] });
+    if (url.startsWith('/api/beacons/detail')) return new Promise(r => setTimeout(() => r(resp(DET())), 300));   // langsam: „lade …“ würde auffallen
+    if (url.startsWith('/api/beacons')) return resp(B);
+    if (url.startsWith('/api/settings')) return resp(all.settings);
+    if (url.startsWith('/api/bandplan')) return resp(all.bandplan);
+    if (url.startsWith('/api/status')) return resp({ state: 'idle', hardware: {} });
+    return resp({}); };
+  w.confirm = () => true; w.scrollTo = () => {}; w.scrollBy = (x, y) => scrolls.push(y); w.Element.prototype.scrollIntoView = () => {};
+  w.matchMedia = q => ({ matches: false, addEventListener() {}, addListener() {} });
+  w.localStorage.setItem('lang', lang);
+  w.eval(fs.readFileSync(src + '/web/i18n.js', 'utf8'));
+  w.eval(fs.readFileSync(src + '/web/app.js', 'utf8'));
+  const $ = id => d.getElementById(id);
+  await sleep(500);
+  d.querySelector('.tabs-main [data-main="empfang"]').click(); await sleep(200);
+  [...d.querySelectorAll('#subTabs [data-sview]')].find(b => b.dataset.ssub === 'baken').click(); await sleep(400);
+  const L = $('panel-bcnlist');
+  let loading = 0;                                                      // jedes „lade …“ in den Details mitzählen
+  new w.MutationObserver(() => { if (L.querySelector('tr.bcn-detail .bcn-loading')) loading++; }).observe(L, { childList: true, subtree: true });
+  $('bcnMatrix').querySelector('tr[data-bc="OH2B"]').click(); await sleep(500);
+  const det0 = L.querySelector('tr.bcn-detail'), row0 = $('bcnMatrix').querySelector('tr[data-bc="OH2B"]');
+  if (!det0 || !det0.textContent.includes(de ? 'Mittel 18,2 dB' : 'mean 18.2 dB')) throw new Error('Details auf ' + (det0 && det0.textContent));
+  const close = det0.querySelector('[data-bcclose]');
+  if (!close || close.textContent !== (de ? '▲ zuklappen' : '▲ collapse')) throw new Error('Knopf ' + (close && close.textContent));
+  if (!de) return;
+  if (loading !== 1) throw new Error('beim Öffnen lade … ' + loading);   // einmal beim ersten Öffnen, wie bisher
+  loading = 0;
+  // Abfrage ohne neue Messwerte: dieselben Zeilen, Details unverändert, Statuszeile neu
+  B.state = Object.assign({}, B.state, { done: 4, call: 'DL0BBB' });
+  const n0 = gets.filter(u => u.startsWith('/api/beacons?') || u === '/api/beacons').length;
+  await sleep(5600);
+  const n1 = gets.filter(u => u.startsWith('/api/beacons?') || u === '/api/beacons').length;
+  if (n1 <= n0) throw new Error('keine Abfrage während der Runde');
+  if (L.querySelector('tr.bcn-detail') !== det0 || $('bcnMatrix').querySelector('tr[data-bc="OH2B"]') !== row0 || loading) throw new Error('ohne neue Werte neu gezeichnet');
+  if (!$('bcnState').textContent.includes('DL0BBB') || !$('bcnState').textContent.includes(de ? '4 von 20' : '4 of 20')) throw new Error('Statuszeile ' + $('bcnState').textContent);
+  // neue Messwerte: Tabellen neu, Details behalten ihren Inhalt und werden aufgefrischt
+  B.matrix = Object.assign({}, B.matrix, { OH2B: { '20m': { mean: 19.5, best: 26, heard: 7, n: 11 } } }); detMean = 19.5;
+  await sleep(5600);
+  const det1 = L.querySelector('tr.bcn-detail');
+  if ($('bcnMatrix').querySelector('tr[data-bc="OH2B"]') === row0 || !det1 || det1 === det0) throw new Error('neue Werte nicht gezeichnet');
+  if (loading) throw new Error('lade … bei neuen Werten: ' + loading);
+  await sleep(500);
+  if (!det1.textContent.includes('Mittel 19,5 dB') || !$('bcnMatrix').querySelector('tr[data-bc="OH2B"]').textContent.includes('19,5')) throw new Error('nicht aufgefrischt ' + det1.textContent);
+  // „▲ zuklappen“: Details weg, die Zeile bleibt an ihrer Stelle auf dem Bildschirm
+  const rowOld = $('bcnMatrix').querySelector('tr[data-bc="OH2B"]'); rowOld.__alt = true;
+  const gbr = w.Element.prototype.getBoundingClientRect;
+  w.Element.prototype.getBoundingClientRect = function () { const t = this.dataset && this.dataset.bc === 'OH2B' ? (this.__alt ? 300 : 120) : 0; return { top: t, bottom: t + 40, left: 0, right: 0, width: 0, height: 40, x: 0, y: t }; };
+  det1.querySelector('[data-bcclose]').click(); await sleep(100);
+  w.Element.prototype.getBoundingClientRect = gbr;
+  if (L.querySelector('tr.bcn-detail')) throw new Error('nicht zugeklappt');
+  if (scrolls.at(-1) !== -180) throw new Error('Zeile nicht an ihrer Stelle: ' + JSON.stringify(scrolls));
+  // Antippen öffnet und schließt wie bisher
+  $('bcnMatrix').querySelector('tr[data-bc="OH2B"]').click(); await sleep(450);
+  if (!L.querySelector('tr.bcn-detail')) throw new Error('wieder auf');
+  $('bcnMatrix').querySelector('tr[data-bc="OH2B"]').click(); await sleep(100);
+  if (L.querySelector('tr.bcn-detail')) throw new Error('Antippen schließt nicht');
+  // Pool-Bake: zuklappen auch in der zweiten Tabelle
+  $('bcnPoolTab').querySelector('tr[data-bc="DL0AAA"]').click(); await sleep(450);
+  const dp = $('bcnPoolTab').querySelector('tr.bcn-detail [data-bcclose]');
+  if (!dp) throw new Error('Pool-Details ohne Knopf');
+  dp.click(); await sleep(100);
+  if ($('bcnPoolTab').querySelector('tr.bcn-detail')) throw new Error('Pool zuklappen');
+};
+(async () => { await run('de'); await run('en'); console.log('ok'); process.exit(0); })().catch(e => { console.log('FEHLER ' + e.message); process.exit(1); });
+JS
+fi
+rm -f /tmp/hsp_set300.json
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

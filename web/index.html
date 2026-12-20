@@ -257,14 +257,6 @@ window.addEventListener('load', function () { setTimeout(function () { try { ses
         <p class="hint" id="bcnPlan"></p>
         <p class="hint" id="bcnState"></p>
         <div class="actions"><button type="button" class="btn btn-small" id="bcnRun">Jetzt eine Runde</button><button type="button" class="btn btn-small" id="bcnStop" hidden>Runde abbrechen</button></div>
-        <div class="actions bcn-head">
-          <label class="field"><span>Monat</span><select id="bcnMonth"></select></label>
-          <a class="btn btn-small" id="bcnCsv" href="/api/beacons.csv" download>↓ Monat als CSV</a>
-          <button type="button" class="btn btn-small" id="bcnSend">✉ Monat ans Postfach</button>
-        </div>
-        <div class="table-wrap" id="bcnNcWrap"><table class="bcn-matrix" id="bcnMatrix"></table></div>
-        <div class="table-wrap" id="bcnPoolWrap" hidden><table class="bcn-matrix bcn-pooltab" id="bcnPoolTab"></table></div>
-        <p class="hint">Zahl = Mittel der Tagesmittel in dB über dem Rauschen (nur gehörte Messungen), darunter wie oft gehört. Eine Bake antippen zeigt alles über ihre Signale.</p>
         <div class="save-note" id="bcnNote" aria-live="polite"></div>
       </section>
       <section class="panel" id="panel-scandec" data-sub="scan">
@@ -301,6 +293,20 @@ window.addEventListener('load', function () { setTimeout(function () { try { ses
       </section>
     </div>
     <div class="col">
+      <section class="panel" id="panel-bcnlist" data-sub="baken">
+        <h2>Bakenliste <small class="muted" id="bcnListSum"></small></h2>
+        <div class="actions bcn-head">
+          <label class="field"><span>Monat</span><select id="bcnMonth"></select></label>
+          <a class="btn btn-small" id="bcnCsv" href="/api/beacons.csv" download>↓ Monat als CSV</a>
+          <button type="button" class="btn btn-small" id="bcnSend">✉ Monat ans Postfach</button>
+          <button type="button" class="btn btn-small" id="bcnWeb" hidden>↑ Monat auf die Webseite</button>
+        </div>
+        <p class="hint" id="bcnWebState" hidden></p>
+        <div class="table-wrap" id="bcnNcWrap"><table class="bcn-matrix" id="bcnMatrix"></table></div>
+        <div class="table-wrap" id="bcnPoolWrap" hidden><table class="bcn-matrix bcn-pooltab" id="bcnPoolTab"></table></div>
+        <p class="hint">Zahl = Mittel der Tagesmittel in dB über dem Rauschen (nur gehörte Messungen), darunter wie oft gehört. Eine Bake antippen zeigt alles über ihre Signale.</p>
+        <div class="save-note" id="bcnListNote" aria-live="polite"></div>
+      </section>
       <section class="panel" id="panel-bands" data-sub="scan">
         <h2>Bänder &amp; Betriebsarten</h2>
         <p class="hint">Antippen zum Ein-/Ausschalten. Änderungen werden sofort gespeichert und beim nächsten Scan verwendet.</p>
@@ -1575,6 +1581,7 @@ window.addEventListener('load', function () { setTimeout(function () { try { ses
           <label class="field"><span>Neue Bilder</span><select id="pubStatus"><option value="draft">als Entwurf (ich gebe frei)</option><option value="publish">sofort veröffentlichen</option></select></label>
           <label class="field" title="Bilder mit weniger Zeilen sind meist zu kaputt"><span>mindestens (% der Zeilen)</span><input id="pubMin" type="number" min="0" max="100" step="5" inputmode="numeric"></label>
         </div>
+        <label class="check check-long"><input type="checkbox" id="pubBcn"> <span>Baken auf die Webseite – nach jeder Bakenrunde der laufende Monat als Matrix (Plugin <b>Hesperos DX Baken</b>, <a href="/api/publish/beacons-plugin.zip" id="pubBcnZip" download>herunterladen</a>; derselbe Zugang, Kurzcode [hesperos_baken]). Ohne Entfernung und Richtung zu den Baken.</span></label>
         <div class="actions"><button type="button" class="btn" id="pubPing">Verbindung prüfen</button><button type="button" class="btn" id="pubTest">Testbild senden</button></div>
         <div class="save-note" id="pubNote" aria-live="polite"></div>
         <h3>Zuletzt</h3>

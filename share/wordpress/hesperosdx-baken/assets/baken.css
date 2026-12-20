@@ -1,0 +1,47 @@
+/* Hesperos DX Baken – bewusst schlicht: Schrift und Farben kommen vom Theme. Anpassen über die Variablen, z. B.
+   .hsp-bcn { --hsp-bcn-4: #0a7d2c; --hsp-bcn-line: #ccc; } – oder in Einstellungen → Baken das Plugin-CSS abschalten. */
+.hsp-bcn {
+  --hsp-bcn-0: transparent;
+  --hsp-bcn-1: rgba(46, 160, 67, .18);
+  --hsp-bcn-2: rgba(46, 160, 67, .38);
+  --hsp-bcn-3: rgba(46, 160, 67, .6);
+  --hsp-bcn-4: rgba(46, 160, 67, .85);
+  --hsp-bcn-line: rgba(127, 127, 127, .3);
+  --hsp-bcn-muted: inherit;
+  --hsp-bcn-bar: rgba(46, 160, 67, .8);
+  margin: 1em 0;
+}
+.hsp-bcn-head { display: flex; flex-wrap: wrap; gap: .5em 1em; align-items: center; margin-bottom: .6em; }
+.hsp-bcn-station { font-weight: 600; }
+.hsp-bcn-monthform { margin: 0; }
+.hsp-bcn-monthform select { margin-left: .4em; font: inherit; }
+.hsp-bcn-wrap { overflow-x: auto; margin: 0 0 1em; }
+.hsp-bcn-matrix { border-collapse: collapse; width: 100%; font-size: .95em; }
+.hsp-bcn-matrix caption { text-align: left; font-weight: 600; padding: .3em 0; }
+.hsp-bcn-matrix th, .hsp-bcn-matrix td { border-bottom: 1px solid var(--hsp-bcn-line); padding: .35em .45em; text-align: center; vertical-align: middle; }
+.hsp-bcn-matrix tbody th { text-align: left; font-weight: normal; }
+.hsp-bcn-matrix th small, .hsp-bcn-matrix td small { display: block; opacity: .7; font-size: .8em; color: var(--hsp-bcn-muted); }
+.hsp-bcn-row { cursor: pointer; }
+.hsp-bcn-row:hover, .hsp-bcn-row:focus { outline: 1px solid var(--hsp-bcn-line); outline-offset: -1px; }
+.hsp-bcn-off { opacity: .55; }
+.hsp-bcn-cell b { display: block; }
+.hsp-bcn-0 { background: var(--hsp-bcn-0); }
+.hsp-bcn-1 { background: var(--hsp-bcn-1); }
+.hsp-bcn-2 { background: var(--hsp-bcn-2); }
+.hsp-bcn-3 { background: var(--hsp-bcn-3); }
+.hsp-bcn-4 { background: var(--hsp-bcn-4); }
+.hsp-bcn-detail > td { text-align: left !important; padding: .6em .5em 1em !important; }
+.hsp-bcn-dhead { display: flex; justify-content: space-between; gap: 1em; align-items: flex-start; }
+.hsp-bcn-close { font: inherit; cursor: pointer; background: none; border: 1px solid var(--hsp-bcn-line); border-radius: 4px; padding: .1em .6em; }
+.hsp-bcn-band { margin-top: .7em; }
+.hsp-bcn-hours { display: grid; grid-template-columns: repeat(24, 1fr); gap: 1px; margin: .2em 0; }
+.hsp-bcn-hours span { height: 14px; border: 1px solid var(--hsp-bcn-line); }
+.hsp-bcn-days { display: flex; align-items: flex-end; gap: 2px; height: 38px; margin: .2em 0; }
+.hsp-bcn-days span { flex: 1 1 0; max-width: 14px; background: var(--hsp-bcn-bar); }
+.hsp-bcn-legend { font-size: .85em; opacity: .85; }
+.hsp-bcn-scale { display: inline-flex; gap: 2px; margin: 0 .5em; }
+.hsp-bcn-scale span { padding: 0 .4em; }
+@media (max-width: 480px) {
+  .hsp-bcn-matrix th, .hsp-bcn-matrix td { padding: .3em .2em; font-size: .9em; }
+  .hsp-bcn-matrix:not(.hsp-bcn-pool) tbody th small { display: none; }
+}

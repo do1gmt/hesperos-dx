@@ -108,6 +108,41 @@ in der Farbe des Themes.
 - **Vorlage:** `templates/galerie.php` ins Theme kopieren nach `<theme>/hesperosdx-sstv/galerie.php` (der alte Ordner `hamscanpi-sstv` gilt weiter).
 - **Filter:** `hsp_sstv_item` (Daten eines Bildes vor der Ausgabe), `hsp_sstv_insert_status` (Status beim Empfang).
 
+
+## Baken auf der Webseite (Plugin Hesperos DX Baken, seit 1.8.246)
+
+Das zweite Plugin **Hesperos DX Baken** (`share/wordpress/hesperosdx-baken/`) zeigt den Baken-Monitor als Monatsmatrix.
+
+1. **Plugin holen:** Dashboard → Einstellungen → SSTV-Export → Haken „Baken auf die Webseite“ → „herunterladen“
+   (`hesperosdx-baken.zip`), in WordPress hochladen und aktivieren.
+2. **Zugang:** derselbe Benutzer wie für die Galerie – die Rolle **SSTV-Melder** darf auch Baken schicken. Oder ein
+   eigener Benutzer mit der Rolle **Baken-Melder** (darf nur Baken schicken) und Anwendungspasswort.
+3. **In Hesperos DX:** Haken „Baken auf die Webseite“. Nach jeder Bakenrunde geht der laufende Monat hinaus, beim
+   Monatswechsel auch der letzte; ohne Internet bleibt der Monat vorgemerkt und geht nach der nächsten Runde mit.
+   Sofort: Seite Baken → „↑ Monat auf die Webseite“ (darunter steht, wann zuletzt geschickt wurde).
+4. **Seite:** irgendeine Seite mit dem Kurzcode `[hesperos_baken]`; möglich ist
+   `[hesperos_baken baken="ncdxf" monat="2026-12" station="DO1GMT"]` (`baken`: `alle`, `ncdxf` oder `pool`).
+
+**Anzeige:** Matrix der NCDXF/IARU-Baken × Bänder und Tabelle der weiteren Baken – Mittel der Tagesmittel in dB über
+dem Rauschen, darunter wie oft gehört, Farbe nach Stärke; Baken, die NCDXF als außer Betrieb führt, und Baken, die
+nicht mehr im Pool stehen, grau. Eine Bake antippen: Ort, Land, Locator, Frequenz, je Band Mittel, bestes, wie oft
+gehört, zuletzt gehört, Stundenprofil (UTC) und Tagesmittel; nochmal antippen oder „▲ zuklappen“. Oben die
+Monatswahl, darunter „↓ Monat als CSV“. Deutsch auf deutschen Seiten, sonst Englisch.
+
+**Was übertragen wird:** Rufzeichen, Ort, Land, Locator und Frequenz der Baken, die Monatswerte (Mittel, bestes,
+gehört, Messungen, Tage), je Bake und Band Tagesmittel, Stundenprofil und zuletzt gehört, dazu Stationsname und
+Rufzeichen. **Nie:** Entfernung oder Richtung zu den Baken (aus mehreren Entfernungen ließe sich der Standort
+zurückrechnen), der eigene Locator, einzelne Messungen, IP-Adressen, Zugangsdaten. Je Station und Monat ein Eintrag
+(WordPress-Menü „Baken-Monate“, dort auch löschen).
+
+**Aussehen:** Einstellungen → Baken (Tabellen, Stundenprofil und Tagesmittel, Plugin-CSS aus, eigenes CSS);
+CSS-Variablen `--hsp-bcn-1` … `--hsp-bcn-4` (Stärke), `--hsp-bcn-line`, `--hsp-bcn-bar`; Vorlage
+`templates/baken.php` ins Theme nach `hesperosdx-baken/baken.php` kopieren; Filter `hsp_bcn_data`.
+
+**Schnittstelle:** `POST /wp-json/hsp-bcn/v1/month` (Recht `hsp_bcn_send`, JSON eines Monats, höchstens 1 MB),
+`GET /wp-json/hsp-bcn/v1/month?station=&month=` (öffentlich), `GET /wp-json/hsp-bcn/v1/ping` (Recht `hsp_bcn_send`),
+CSV über `?hsp_bcn_csv=1&monat=JJJJ-MM&station=`.
+
 ## Schnittstelle
 
 `/wp-json/hsp-sstv/v1/ping` (GET, angemeldet), `/images` (POST multipart: `image`, `meta` JSON, `uid`, `status`, `manual`;

@@ -1592,6 +1592,9 @@ p.node-telem { background: none; border-left-color: var(--line); padding: .2rem 
 .bcn-prow[data-bi="new"] { outline: 1px dashed var(--accent, #4a90d9); outline-offset: 2px; }
 .bcn-prow .bcn-qth { max-width: 12rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .85em; }
 .bcn-add { align-items: flex-end; }
+.bcn-head { align-items: flex-end; }
+.bcn-dhead { display: flex; align-items: flex-start; justify-content: space-between; gap: .5rem; }   /* Details: Kopf mit „▲ zuklappen“ */
+.bcn-dhead > .btn { flex: 0 0 auto; }   /* CSV und Postfach so hoch wie die Knöpfe, nicht wie die Monatswahl mit Beschriftung */
 .bcn-add .field { width: auto; flex: 0 0 auto; }
 .bcn-paste { margin: 6px 0; }
 .bcn-paste textarea { width: 100%; box-sizing: border-box; font-family: var(--mono, monospace); font-size: .9em; }

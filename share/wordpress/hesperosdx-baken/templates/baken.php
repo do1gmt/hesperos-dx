@@ -1,0 +1,83 @@
+<?php
+/**
+ * Vorlage der Baken-Anzeige. Zum Anpassen ins Theme kopieren nach  <theme>/hesperosdx-baken/baken.php
+ * Zur Verfügung: $ctx = array('d' => Monatsdaten, 'view' => array('ncdxf' => [...], 'pool' => [...], 'bands' => [...]),
+ *                             'months' => [...], 'month' => 'JJJJ-MM', 'opts' => Einstellungen, 'en' => bool, 'csv' => URL)
+ */
+if (!defined('ABSPATH')) {
+    exit;
+}
+$d = $ctx['d'];
+$v = $ctx['view'];
+$cell = function ($c) {
+    if (!$c || empty($c['n'])) {
+        return '<td class="hsp-bcn-cell hsp-bcn-0">–</td>';
+    }
+    return '<td class="hsp-bcn-cell ' . esc_attr(hsp_bcn_cls($c)) . '"><b>' . esc_html(!empty($c['heard']) ? hsp_bcn_db($c['mean']) : '·')
+         . '</b><small>' . esc_html($c['heard'] . '/' . $c['n']) . '</small></td>';
+};
+$station = $d['station']['name'] ?: $d['station']['call'];
+?>
+<div class="hsp-bcn" data-month="<?php echo esc_attr($ctx['month']); ?>">
+  <div class="hsp-bcn-head">
+    <span class="hsp-bcn-station"><?php echo esc_html($station); ?></span>
+    <?php if (count($ctx['months']) > 1) : ?>
+      <form class="hsp-bcn-monthform" method="get">
+        <?php foreach ($_GET as $k => $val) : if ($k === 'hsp_bcn_monat' || !is_scalar($val)) { continue; } ?>
+          <input type="hidden" name="<?php echo esc_attr($k); ?>" value="<?php echo esc_attr(wp_unslash($val)); ?>">
+        <?php endforeach; ?>
+        <label><?php echo esc_html(hsp_bcn_t('Monat', 'Month')); ?>
+          <select name="hsp_bcn_monat" class="hsp-bcn-month">
+            <?php foreach ($ctx['months'] as $m) : ?>
+              <option value="<?php echo esc_attr($m); ?>" <?php selected($m, $ctx['month']); ?>><?php echo esc_html(date_i18n('F Y', strtotime($m . '-15'))); ?></option>
+            <?php endforeach; ?>
+          </select></label>
+        <noscript><button type="submit"><?php echo esc_html(hsp_bcn_t('zeigen', 'show')); ?></button></noscript>
+      </form>
+    <?php else : ?>
+      <span class="hsp-bcn-monthname"><?php echo esc_html(date_i18n('F Y', strtotime($ctx['month'] . '-15'))); ?></span>
+    <?php endif; ?>
+    <a class="hsp-bcn-csv" href="<?php echo esc_url($ctx['csv']); ?>" download><?php echo esc_html(hsp_bcn_t('↓ Monat als CSV', '↓ Month as CSV')); ?></a>
+  </div>
+
+  <?php if ($v['ncdxf']) : ?>
+    <div class="hsp-bcn-wrap"><table class="hsp-bcn-matrix">
+      <caption><?php echo esc_html(hsp_bcn_t('Internationales Bakennetz NCDXF/IARU', 'International Beacon Project NCDXF/IARU')); ?></caption>
+      <thead><tr><th scope="col"><?php echo esc_html(hsp_bcn_t('Bake', 'Beacon')); ?></th>
+        <?php foreach ($v['bands'] as $b) : ?><th scope="col"><?php echo esc_html(hsp_bcn_band_label($b)); ?></th><?php endforeach; ?></tr></thead>
+      <tbody>
+      <?php foreach ($v['ncdxf'] as $b) : $c = isset($d['cells'][$b['call']]) ? $d['cells'][$b['call']] : array(); ?>
+        <tr class="hsp-bcn-row<?php echo $b['off'] ? ' hsp-bcn-off' : ''; ?>" data-call="<?php echo esc_attr($b['call']); ?>" tabindex="0" aria-expanded="false">
+          <th scope="row"><b><?php echo esc_html($b['call']); ?></b><small><?php echo esc_html(trim((isset($b['place']) ? $b['place'] : '') . ' · ' . ($ctx['en'] ? (isset($b['country_en']) ? $b['country_en'] : '') : (isset($b['country']) ? $b['country'] : '')), ' ·')
+              . ($b['off'] ? hsp_bcn_t(' · außer Betrieb', ' · off the air') : '')); ?></small></th>
+          <?php foreach ($v['bands'] as $band) { echo $cell(isset($c[$band]) ? $c[$band] : null); } // phpcs:ignore – oben maskiert ?>
+        </tr>
+      <?php endforeach; ?>
+      </tbody>
+    </table></div>
+  <?php endif; ?>
+
+  <?php if ($v['pool']) : ?>
+    <div class="hsp-bcn-wrap"><table class="hsp-bcn-matrix hsp-bcn-pool">
+      <caption><?php echo esc_html(hsp_bcn_t('Weitere Baken', 'More beacons')); ?></caption>
+      <thead><tr><th scope="col"><?php echo esc_html(hsp_bcn_t('Bake', 'Beacon')); ?></th><th scope="col"><?php echo esc_html(hsp_bcn_t('Band', 'Band')); ?></th>
+        <th scope="col"><?php echo esc_html(hsp_bcn_t('Monat', 'Month')); ?></th></tr></thead>
+      <tbody>
+      <?php foreach ($v['pool'] as $b) : $band = isset($b['band']) ? $b['band'] : ''; $c = isset($d['cells'][$b['call']][$band]) ? $d['cells'][$b['call']][$band] : null; ?>
+        <tr class="hsp-bcn-row<?php echo $b['gone'] ? ' hsp-bcn-off' : ''; ?>" data-call="<?php echo esc_attr($b['call']); ?>" tabindex="0" aria-expanded="false">
+          <th scope="row"><b><?php echo esc_html($b['call']); ?></b><?php if (!empty($b['qth']) || !empty($b['loc'])) : ?><small><?php echo esc_html(trim((isset($b['qth']) ? $b['qth'] : '') . (!empty($b['loc']) ? ' · ' . $b['loc'] : ''), ' ·')); ?></small><?php endif; ?></th>
+          <td><?php echo esc_html(hsp_bcn_band_label($band)); ?><?php if (!empty($b['f'])) : ?><small><?php echo esc_html(number_format($b['f'] / 1e6, 3, $ctx['en'] ? '.' : ',', '')); ?></small><?php endif; ?></td>
+          <?php echo $cell($c); // phpcs:ignore – oben maskiert ?>
+        </tr>
+      <?php endforeach; ?>
+      </tbody>
+    </table></div>
+  <?php endif; ?>
+
+  <p class="hsp-bcn-legend"><?php echo esc_html(hsp_bcn_t('Zahl = Mittel der Tagesmittel in dB über dem Rauschen (nur gehörte Messungen), darunter wie oft gehört. Eine Bake antippen zeigt mehr.',
+                                                           'Number = mean of the daily means in dB above the noise (heard measurements only), below it how often heard. Tap a beacon for more.')); ?>
+    <span class="hsp-bcn-scale"><span class="hsp-bcn-1">&lt; 10</span><span class="hsp-bcn-2">10–15</span><span class="hsp-bcn-3">15–20</span><span class="hsp-bcn-4">≥ 20 dB</span></span>
+    <?php echo esc_html(hsp_bcn_t('Stand', 'As of')) . ' ' . esc_html(gmdate('Y-m-d H:i', $d['generated'])) . ' UTC'; ?>
+  </p>
+  <script type="application/json" class="hsp-bcn-data"><?php echo hsp_bcn_json_for_js($ctx); // phpcs:ignore – JSON mit maskierten Zeichen ?></script>
+</div>

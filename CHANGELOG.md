@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.8.246 – 2026-12-20
+
+- **Beacons on your website:** new WordPress plugin **Hesperos DX Baken** (shortcode `[hesperos_baken]`): monthly
+  matrix of the NCDXF/IARU beacons and the pool beacons, tap a beacon for hour profile, daily means and last heard,
+  month selector, CSV. Layout-neutral (theme fonts and colours, CSS variables, plugin CSS can be switched off),
+  German or English by the site language.
+- Settings → SSTV export: *Beacons to the website* – after every beacon round the Pi sends the current month (on a
+  new month also the last one), same access as the gallery; *↑ Month to the website* on the Beacons page. No
+  distance or bearing to the beacons, no own locator.
+- Beacons page: the beacon list (month, CSV, mailbox, website, matrix and pool table) is a card of its own, *Beacon
+  list*, next to the card *Beacons* (round, bands, pool) – on a PC side by side, on a phone one below the other; its
+  header shows the month and how many beacons were heard. CSV and mailbox buttons no longer stretch to the height of
+  the month selector.
+- Fix: with a card arrangement of your own, a page whose other column only holds cards of other sub-pages (e.g.
+  *Beacons*) showed its card at half width after loading and jumped to full width up to 10 s later; empty columns now
+  close right after loading.
+- Fix: the beacons page no longer jumps while a round runs – the poll every 5 s now only updates the status line, the
+  tables are redrawn only when new values come in, and open details keep their content instead of showing
+  “loading …”. The details have *▲ collapse* at the top; after closing, the beacon stays where it was on the screen.
+- Self-test 298 (plugin in PHP with a simulated WordPress, its script in jsdom, the Pi side with a simulated site),
+  299 (the two beacon cards, the arrangement right after loading) and 300 (no jumping during a round, collapsing).
+
 ## 1.8.245 – 2026-12-20
 
 - **Beacon pool: type the call sign, the rest comes from the beacon list.** *+ Beacon* adds an empty row with the cursor

@@ -55,6 +55,7 @@ def cfg(settings=None):
     c.setdefault("app_password", "")
     c.setdefault("status", "draft")             # draft | publish
     c.setdefault("min_complete", 60)            # Prozent der Bildzeilen
+    c.setdefault("beacons", False)              # Baken auf die Webseite (1.8.246, bin/wpbeacons.py)
     return c
 
 
@@ -75,6 +76,7 @@ def validate(c):
     c["status"] = "publish" if c.get("status") == "publish" else "draft"
     c["min_complete"] = max(0, min(100, int(c.get("min_complete") or 0)))
     c["enabled"] = bool(c.get("enabled"))
+    c["beacons"] = bool(c.get("beacons"))
     return c
 
 

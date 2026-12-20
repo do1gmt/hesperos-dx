@@ -1,0 +1,38 @@
+<?php
+/**
+ * Plugin Name:       Hesperos DX Baken
+ * Description:       Empfängt die Bakenmessungen von Hesperos DX (NCDXF/IARU-Baken und eigener Bakenpool) und zeigt sie als Monatsmatrix – Antippen einer Bake öffnet Stundenprofil, Tagesmittel und wann zuletzt gehört. Kurzcode: [hesperos_baken]
+ * Version:           1.0.0
+ * Plugin URI:        https://github.com/do1gmt/hesperos-dx
+ * Requires at least: 5.6
+ * Requires PHP:      7.4
+ * Author:            Hesperos DX
+ * Author URI:        https://github.com/do1gmt/hesperos-dx
+ * License:           GPL-3.0-or-later
+ * Text Domain:       hsp-bcn
+ *
+ * Anpassen ohne das Plugin zu ändern:
+ *  - Einstellungen → Baken: welche Tabellen, Stundenprofil und Tagesmittel in den Details, Plugin-CSS aus, eigenes CSS.
+ *  - Kurzcode-Angaben: baken="alle|ncdxf|pool", monat="2026-12", station="DO1GMT".
+ *  - Vorlage: templates/baken.php ins Theme kopieren nach  <theme>/hesperosdx-baken/baken.php  und dort ändern.
+ *  - CSS-Variablen (--hsp-bcn-…) im Theme überschreiben, z. B.  .hsp-bcn { --hsp-bcn-4: #0a7d2c; }
+ *  - Filter: hsp_bcn_data (Monatsdaten vor der Ausgabe).
+ *  - Mehrere Pis: jeder schickt mit seinem Stationsnamen; Kurzcode-Angabe station="…" wählt einen aus.
+ *
+ * Datenschutz: der Pi schickt Rufzeichen, Ort, Locator und Frequenz der Baken, die Messwerte und den Stationsnamen –
+ * keine Entfernung oder Richtung zu den Baken (daraus ließe sich der Standort zurückrechnen), keinen eigenen Locator.
+ */
+
+if (!defined('ABSPATH')) {
+    exit;
+}
+if (defined('HSP_BCN_VERSION')) {
+    return;
+}
+define('HSP_BCN_VERSION', '1.0.0');
+define('HSP_BCN_DIR', plugin_dir_path(__FILE__));
+define('HSP_BCN_URL', plugin_dir_url(__FILE__));
+define('HSP_BCN_NS', 'hsp-bcn/v1');
+define('HSP_BCN_HOME', 'https://github.com/do1gmt/hesperos-dx');
+
+require_once HSP_BCN_DIR . 'includes/baken-plugin.php';

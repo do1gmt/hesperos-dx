@@ -727,6 +727,15 @@
     'Liste zu lang (höchstens 20 000 Zeichen)': 'List too long (at most 20,000 characters)', 'Frequenz fehlt': 'frequency missing', 'Rufzeichen fehlt': 'call sign missing',
     'Aktion: settings, nearby, paste, run, stop oder send': 'Action: settings, nearby, paste, run, stop or send',
     'Bakenrunde läuft': 'beacon round running', 'Stick belegt: die Bakenrunde läuft – der Scan startet danach': 'Stick busy: the beacon round is running – the scan starts afterwards',
+    // 1.8.246 – Baken auf die Webseite
+    'Baken auf die Webseite – nach jeder Bakenrunde der laufende Monat als Matrix (Plugin ': 'Beacons to the website – after every beacon round the current month as a matrix (plugin ',
+    '; derselbe Zugang, Kurzcode [hesperos_baken]). Ohne Entfernung und Richtung zu den Baken.': '; same access, shortcode [hesperos_baken]). Without distance and bearing to the beacons.',
+    '↑ Monat auf die Webseite': '↑ Month to the website', 'Baken: Monat auf die Webseite geschickt': 'Beacons: month sent to the website', 'Baken: Webseite nicht erreicht': 'Beacons: website not reached',
+    'Erst unter Einstellungen → SSTV-Export „Baken auf die Webseite“ anhaken (mit Adresse, Benutzer und Anwendungspasswort)': 'First tick “Beacons to the website” under Settings → SSTV export (with address, user and application password)',
+    'Plugin „Hesperos DX Baken“ nicht gefunden – installiert und aktiviert?': 'Plugin “Hesperos DX Baken” not found – installed and activated?',
+    'Benutzer oder Anwendungspasswort falsch': 'User or application password wrong',
+    'dieser Benutzer darf keine Baken schicken (Rolle SSTV-Melder oder Baken-Melder)': 'this user may not send beacons (role SSTV reporter or beacon reporter)',
+    'Adresse, Benutzer und Anwendungspasswort eintragen (Einstellungen → SSTV-Export)': 'Enter address, user and application password (Settings → SSTV export)',
     // 1.8.245 – Rufzeichen eingeben, Rest aus der Bakenliste
     'mehrere Bänder – bitte Frequenz dazu': 'several bands – please add the frequency', 'nicht in der Bakenliste – bitte Frequenz dazu': 'not in the beacon list – please add the frequency',
     // 1.8.244 – Bakenpool leeren
