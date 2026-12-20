@@ -794,7 +794,7 @@ function hsp_sstv_settings_page()
         <?php $m = get_transient('hsp_sstv_pi_msg_' . get_current_user_id()); delete_transient('hsp_sstv_pi_msg_' . get_current_user_id()); ?>
         <?php if (!empty($m['pw'])) : ?>
             <div class="notice notice-success"><p><b>Benutzer <?php echo esc_html($m['login']); ?> angelegt.</b> In Hesperos DX unter
-            Einstellungen → SSTV-Export eintragen – das Passwort erscheint nur jetzt:</p>
+            Einstellungen → Webseite (WordPress) eintragen – das Passwort erscheint nur jetzt:</p>
             <p>Benutzer: <code><?php echo esc_html($m['login']); ?></code> · Anwendungspasswort: <code style="font-size:1.1em"><?php echo esc_html($m['pw']); ?></code></p></div>
         <?php elseif (!empty($m['err'])) : ?>
             <div class="notice notice-error"><p><?php echo esc_html($m['err']); ?></p></div>

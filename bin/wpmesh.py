@@ -16,7 +16,7 @@ Was hinausgeht (Einstellung wp_mesh.what, feste Auswahl):
            Position (voller Schlüssel, Art, Hops, SNR, zuletzt gehört – letzte 30 Tage) für die Karte
 Nie: Direktnachrichten, private Kanäle, Beiträge am schwarzen Brett eines Room-Servers.
 
-Zugang: Adresse, Benutzer und Anwendungspasswort aus dem Webseiten-Upload (Einstellungen → SSTV-Export) – das
+Zugang: Adresse, Benutzer und Anwendungspasswort aus dem Webseiten-Upload (Einstellungen → Webseite (WordPress)) – das
 Passwort steht dort und nirgends sonst. Gesammelt wird im Arbeitsspeicher, einmal pro Minute geschickt (höchstens
 200 je Lieferung). Ohne Internet bleibt es bis zu 1 h liegen und geht dann nach; nichts wird auf die Karte geschrieben.
 """
@@ -236,7 +236,7 @@ def _request(site_, path, body=None, timeout=30, route=ROUTE):
 def ping(settings, route=ROUTE):
     s = site(settings)
     if not s:
-        raise ValueError("Erst unter Einstellungen → Dienste & Teilen → SSTV-Export Adresse, Benutzer und "
+        raise ValueError("Erst unter Einstellungen → Dienste & Teilen → Webseite (WordPress) Adresse, Benutzer und "
                          "Anwendungspasswort eintragen")
     return _request(s, "/ping", timeout=20, route=route)
 

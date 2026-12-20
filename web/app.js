@@ -1311,7 +1311,7 @@
   }
   // SSTV-Bild auf die eigene Webseite: Zustand aus Warteschlange/Protokoll, Knopf zum Nachreichen
   function pubCell(p) {
-    const btn = (t) => `<button type="button" class="btn btn-small" data-act="pub" title="Mit allen Angaben zu Empfang und Station auf die eigene WordPress-Seite (Einstellungen → SSTV-Export). Schon hochgeladene Bilder erscheinen dort nicht doppelt.">${t}</button>`;
+    const btn = (t) => `<button type="button" class="btn btn-small" data-act="pub" title="Mit allen Angaben zu Empfang und Station auf die eigene WordPress-Seite (Einstellungen → Webseite (WordPress)). Schon hochgeladene Bilder erscheinen dort nicht doppelt.">${t}</button>`;
     const s = p && p.state;
     if (s === 'veröffentlicht') return ` <span class="pub-st ok">✓ Auf der Webseite${p.link ? ` · <a href="${esc(p.link)}" target="_blank" rel="noopener">ansehen</a>` : ''}</span>`;
     if (s === 'Entwurf') return ` <span class="pub-st ok">✓ Als Entwurf auf der Webseite${p.edit ? ` · <a href="${esc(p.edit)}" target="_blank" rel="noopener">in WordPress freigeben</a>` : ''}</span>`;
@@ -2113,7 +2113,7 @@
     channel_watch_failed: 'Kanalbeobachtung fehlgeschlagen', voice_watch_failed: 'Sprachbeobachtung fehlgeschlagen',
     live_start: 'Live-Empfang gestartet', login: 'Anmeldung', login_failed: 'Anmeldung fehlgeschlagen', login_blocked: 'Anmeldung gesperrt', password_set: 'Passwort gesetzt', auth_disabled: 'Zugangsschutz ausgeschaltet', run_summary: 'Scan-Zusammenfassung', phase_start: 'Auswertung', decode_done: 'Dekodierung fertig', live_stop: 'Live-Empfang beendet', notify_sent: 'Mail verschickt', notify_failed: 'Mail fehlgeschlagen',
   };
-  const KEY_TEXT = { dist: 'Entfernung', kb: 'KB', found: 'gefunden', added: 'eingetragen', full: 'kein Platz mehr', dup: 'schon da', errors: 'nicht verstanden', beacons: 'Baken aus dem Pool', skipped: 'ausgelassen', stopped: 'abgebrochen', ncdxf: 'NCDXF-Baken', radius_km: 'Umkreis (km)', heard: 'gehört', slots: 'Messungen', interval_h: 'Abstand in Stunden', month: 'Monat', enabled: 'eingeschaltet', identity: 'Identität', usb: 'USB-Node', key_state: 'Schlüssel', private: 'davon privat', contacts: 'Kontakte', failed: 'nicht angenommen', usb_error: 'USB-Node meldet', resume: 'fortgesetzt', hat: 'über den HAT', step: 'Schritt', guest: 'Gast-Passwort gesetzt', read_only: 'nur lesen ohne Passwort', login: 'Bot angemeldet als', repeater: 'Repeater', role: 'Rolle', cs: 'Chip-Auswahl', gpio_chip: 'GPIO-Baustein', sync_ce0: 'Antwort über CE0', sync_gpio21: 'Antwort über GPIO21', lora: 'openHop', ok: 'geklappt', node: 'Gerät', resets: 'USB-Resets', attempt: 'Versuch', changes: 'Änderungen', chip: 'Chip', spi_error: 'SPI-Fehler', fix: 'GPS-Fix', sats: 'Satelliten', line_ms: 'Zeilentakt (ms)', cqs: 'CQ-Rufe', qsos: 'QSOs', fsk: 'FSK-ID', base_db: 'ruhiger Pegel (dB)', level_db: 'Pegel (dB)', sstv: 'SSTV erkannt', repeat: 'Wiederholung', repeats: 'Wiederholungen', cq_gap: 'CQ-Pause (s)', watchdog: 'Watchdog (min)', confirm_s: 'Bestätigen binnen (s)', auto: 'Automatik', tx_db: 'Sendepegel (dB)', rx_pct: 'Empfangspegel (%)', by: 'gefunden von', n_on: 'davon an', score: 'Sicherheit', event_title: 'Termin', images: 'Bilder', minutes: 'Minuten', park_min: 'Lauerzeit (min)', dwell_s: 'Hörzeit (s)', complete: 'vollständig', why: 'Grund', events: 'Termine', push: 'Push', call: 'Rufzeichen', rsv: 'RSV', image: 'Bild', secs: 'Dauer (s)', max_w: 'Leistung (W)', ptt_off: 'Sendetaste los', tx_mode: 'Betriebsart beim Senden', model: 'Funkgerät', running: 'lief', kb: 'Größe (KB)', ask: 'Rückfrage', mb: 'Größe (MB)', clip_pct: 'am Anschlag (%)', direct: 'Direktabtastung', cmd: 'Befehl', sender: 'Absender', via: 'Antwort über', skew_min: 'Abweichung (min)', names: 'Nodes', way: 'Weg', n: 'Anzahl', host: 'Name im Browser', path: 'Pfad', from_mhz: 'von (MHz)', to_mhz: 'auf (MHz)', sysload: 'Systemlast (1 min, Prozesse)', attempts: 'Versuche', retry_s: 'nächster Versuch in s', files: 'Dateien', took_s: 'Dauer s', calls: 'Stationen', farthest_km: 'weiteste (km)', width_hz: 'Breite (Hz)', raster_hz: 'Trägerabstand (Hz)', snr_db: 'Abstand zum Rauschen (dB)', mode: 'Betriebsart', kind: 'Art', port: 'Anschluss', rss_mb: 'im RAM (MB)', swap_mb: 'ausgelagert (MB)', from_mb: 'vorher zusammen (MB)', schedule: 'Zeitplan', name: 'Name', bands: 'Bänder', until: 'bis', run_id: 'Lauf', peaks: 'Treffer', rejected: 'verworfen', duration_s: 'Dauer s', band: 'Band', sat: 'Satellit', error: 'Fehler',
+  const KEY_TEXT = { dist: 'Entfernung', loc_prec: 'Locator auf der Webseite (Stellen)', kb: 'KB', found: 'gefunden', added: 'eingetragen', full: 'kein Platz mehr', dup: 'schon da', errors: 'nicht verstanden', beacons: 'Baken aus dem Pool', skipped: 'ausgelassen', stopped: 'abgebrochen', ncdxf: 'NCDXF-Baken', radius_km: 'Umkreis (km)', heard: 'gehört', slots: 'Messungen', interval_h: 'Abstand in Stunden', month: 'Monat', enabled: 'eingeschaltet', identity: 'Identität', usb: 'USB-Node', key_state: 'Schlüssel', private: 'davon privat', contacts: 'Kontakte', failed: 'nicht angenommen', usb_error: 'USB-Node meldet', resume: 'fortgesetzt', hat: 'über den HAT', step: 'Schritt', guest: 'Gast-Passwort gesetzt', read_only: 'nur lesen ohne Passwort', login: 'Bot angemeldet als', repeater: 'Repeater', role: 'Rolle', cs: 'Chip-Auswahl', gpio_chip: 'GPIO-Baustein', sync_ce0: 'Antwort über CE0', sync_gpio21: 'Antwort über GPIO21', lora: 'openHop', ok: 'geklappt', node: 'Gerät', resets: 'USB-Resets', attempt: 'Versuch', changes: 'Änderungen', chip: 'Chip', spi_error: 'SPI-Fehler', fix: 'GPS-Fix', sats: 'Satelliten', line_ms: 'Zeilentakt (ms)', cqs: 'CQ-Rufe', qsos: 'QSOs', fsk: 'FSK-ID', base_db: 'ruhiger Pegel (dB)', level_db: 'Pegel (dB)', sstv: 'SSTV erkannt', repeat: 'Wiederholung', repeats: 'Wiederholungen', cq_gap: 'CQ-Pause (s)', watchdog: 'Watchdog (min)', confirm_s: 'Bestätigen binnen (s)', auto: 'Automatik', tx_db: 'Sendepegel (dB)', rx_pct: 'Empfangspegel (%)', by: 'gefunden von', n_on: 'davon an', score: 'Sicherheit', event_title: 'Termin', images: 'Bilder', minutes: 'Minuten', park_min: 'Lauerzeit (min)', dwell_s: 'Hörzeit (s)', complete: 'vollständig', why: 'Grund', events: 'Termine', push: 'Push', call: 'Rufzeichen', rsv: 'RSV', image: 'Bild', secs: 'Dauer (s)', max_w: 'Leistung (W)', ptt_off: 'Sendetaste los', tx_mode: 'Betriebsart beim Senden', model: 'Funkgerät', running: 'lief', kb: 'Größe (KB)', ask: 'Rückfrage', mb: 'Größe (MB)', clip_pct: 'am Anschlag (%)', direct: 'Direktabtastung', cmd: 'Befehl', sender: 'Absender', via: 'Antwort über', skew_min: 'Abweichung (min)', names: 'Nodes', way: 'Weg', n: 'Anzahl', host: 'Name im Browser', path: 'Pfad', from_mhz: 'von (MHz)', to_mhz: 'auf (MHz)', sysload: 'Systemlast (1 min, Prozesse)', attempts: 'Versuche', retry_s: 'nächster Versuch in s', files: 'Dateien', took_s: 'Dauer s', calls: 'Stationen', farthest_km: 'weiteste (km)', width_hz: 'Breite (Hz)', raster_hz: 'Trägerabstand (Hz)', snr_db: 'Abstand zum Rauschen (dB)', mode: 'Betriebsart', kind: 'Art', port: 'Anschluss', rss_mb: 'im RAM (MB)', swap_mb: 'ausgelagert (MB)', from_mb: 'vorher zusammen (MB)', schedule: 'Zeitplan', name: 'Name', bands: 'Bänder', until: 'bis', run_id: 'Lauf', peaks: 'Treffer', rejected: 'verworfen', duration_s: 'Dauer s', band: 'Band', sat: 'Satellit', error: 'Fehler',
     reason: 'Grund', hits: 'Treffer', channels: 'Kanäle', max_el: 'max. Höhe°', freq_hz: 'Frequenz', rf_hz: 'Frequenz', device: 'Gerät',
     problem: 'Problem', interval_min: 'Intervall min', rule: 'Regel', detail: 'Was', coverage: 'abgehört (MHz)', windows: 'Fenstermitten (MHz)', segments: 'Segmente', channels_n: 'Kanäle', digital: 'Digital (MHz)', freq_mhz: 'Frequenzen (MHz)', seconds_band: 'Dauer s', seconds: 'Sekunden', stack: 'Stelle', target: 'für', old: 'vorher', new: 'jetzt', where: 'Stand', silent_min: 'still seit min', tune_hz: 'Mitte', until: 'bis', per_channel: 'je Kanal', plan: 'Plan' };
   function fmtVal(k, v) {
@@ -3153,8 +3153,14 @@
     $('bcnMonth').innerHTML = months.map(m => `<option value="${m}"${m === d.month ? ' selected' : ''}>${bcnMonLabel(m)}</option>`).join('');
     $('bcnCsv').href = '/api/beacons.csv?month=' + d.month;
     const wb = d.web || {};
-    $('bcnWeb').hidden = !wb.on; $('bcnWebState').hidden = !wb.on || !wb.last;
-    if (wb.on && wb.last) {
+    $('bcnWeb').hidden = !wb.on; $('bcnWebState').hidden = !(wb.on && wb.last) && !(wb.want && !wb.on);
+    $('bcnWebState').classList.toggle('warn-text', !!(wb.want && !wb.on));
+    if (wb.want && !wb.on) {                                   // Haken an, aber Zugang unvollständig (1.8.248): sagen, was fehlt
+      const lbl = { url: EN ? 'address' : 'Adresse', user: EN ? 'user' : 'Benutzer', app_password: EN ? 'application password' : 'Anwendungspasswort' };
+      const miss = (wb.missing || []).map(k => lbl[k] || k).join(', ');
+      $('bcnWebState').textContent = EN ? `Beacons to the website: ${miss || 'access'} missing (Settings → Services & sharing → Website (WordPress))`
+        : `Baken auf die Webseite: es fehlt ${miss || 'der Zugang'} (Einstellungen → Dienste & Teilen → Webseite (WordPress))`;
+    } else if (wb.on && wb.last) {
       const l = wb.last, mo = bcnMonLabel(l.month);
       $('bcnWebState').textContent = l.ok ? (EN ? `Website: ${mo} sent ${tfmt(l.t)}` : `Webseite: ${mo} geschickt ${tfmt(l.t)}`)
         : (EN ? `Website: ${mo} not sent (${I18N.t(l.error || '')}) – again after the next round` : `Webseite: ${mo} nicht geschickt (${l.error || ''}) – nach der nächsten Runde wieder`);
@@ -6094,7 +6100,7 @@
     $('wpMeshSum').textContent = c.enabled ? (EN ? '· on' : '· an') : (EN ? '· off' : '· aus');
     const tt = t => t ? tfmt(t, { date: false, sec: true }) : '–';
     $('wpMeshState').innerHTML = !d.site
-      ? `<span class="warn-text">${EN ? 'Website access missing – enter address, user and application password under Settings → Services & sharing → SSTV export.' : 'Zugang zur Webseite fehlt – unter Einstellungen → Dienste & Teilen → SSTV-Export Adresse, Benutzer und Anwendungspasswort eintragen.'}</span>`
+      ? `<span class="warn-text">${EN ? 'Website access missing – enter address, user and application password under Settings → Services & sharing → Website (WordPress).' : 'Zugang zur Webseite fehlt – unter Einstellungen → Dienste & Teilen → Webseite (WordPress) Adresse, Benutzer und Anwendungspasswort eintragen.'}</span>`
       : !c.enabled ? '' : (s.error ? `<span class="warn-text">${EN ? 'Last attempt failed' : 'Letzter Versuch fehlgeschlagen'}: ${esc(s.error)}</span> · ` : '')
         + (EN ? `last delivery ${tt(s.last_ok)} · ${s.sent_total || 0} sent since start · ${s.pending || 0} waiting` : `zuletzt geliefert ${tt(s.last_ok)} · ${s.sent_total || 0} seit dem Start geschickt · ${s.pending || 0} warten`)
         + (s.dropped ? (EN ? ` · ${s.dropped} dropped (older than 1 h)` : ` · ${s.dropped} verworfen (älter als 1 h)`) : '')
@@ -8379,10 +8385,16 @@
     const c = d.cfg || {};
     if (!document.activeElement.closest?.('#panel-publish')) {
       $('pubOn').checked = !!c.enabled; $('pubUrl').value = c.url || ''; $('pubUser').value = c.user || ''; $('pubBcn').checked = !!c.beacons;
+      $('pubSite').value = c.site || ''; $('pubLoc').value = String(c.loc_prec || 0);
       $('pubStatus').value = c.status || 'draft'; $('pubMin').value = c.min_complete ?? 60;
       $('pubPw').placeholder = c.has_password ? (EN ? '•••• saved – leave empty = unchanged' : '•••• gespeichert – leer lassen = unverändert') : 'xxxx xxxx xxxx xxxx xxxx xxxx';
     }
-    $('pubSum').textContent = c.enabled ? (c.status === 'publish' ? '· an, sofort öffentlich' : '· an, als Entwurf') : '· aus';
+    // Kurzstand (1.8.248): SSTV und Baken getrennt
+    const sumParts = [c.enabled ? (EN ? (c.status === 'publish' ? 'SSTV on, public' : 'SSTV on, as draft') : (c.status === 'publish' ? 'SSTV an, sofort öffentlich' : 'SSTV an, als Entwurf')) : '',
+      c.beacons ? (EN ? 'beacons on' : 'Baken an') : ''].filter(Boolean);
+    $('pubSum').textContent = '· ' + (sumParts.join(' · ') || (EN ? 'off' : 'aus'));
+    $('pubTest').hidden = !c.enabled;                          // Testbild nur mit SSTV-Bildern
+    $('pubSite').placeholder = EN ? 'e.g. club house, Springfield' : 'z. B. Vereinsheim, Fürth';
     const tm = t => tfmt(t, { date: true });
     const q = (d.queue || []).map(e => `<div>⏳ ${esc(e.source || e.key)} – ${e.error ? 'neuer Versuch in ' + Math.ceil(e.waiting_s / 60) + ' min (' + esc(e.error) + ')' : e.waiting_s ? 'wartet noch ' + e.waiting_s + ' s (Bild wächst)' : 'geht gleich raus'}</div>`);
     const l = (d.log || []).map(e => `<div>${e.state === 'Entwurf' || e.state === 'veröffentlicht' ? '✓' : '·'} ${tm(e.t)} ${esc(e.sat || e.key)} – ${esc(e.state)}${e.link ? ` · <a href="${esc(e.link)}" target="_blank" rel="noopener">ansehen</a>` : ''}${e.edit ? ` · <a href="${esc(e.edit)}" target="_blank" rel="noopener">freigeben</a>` : ''}${e.error ? ' (' + esc(e.error) + ')' : ''}</div>`);
@@ -8390,16 +8402,22 @@
   }
   async function savePublish() {
     const body = { enabled: $('pubOn').checked, url: $('pubUrl').value.trim(), user: $('pubUser').value.trim(),
-                   status: $('pubStatus').value, min_complete: Number($('pubMin').value || 60), beacons: $('pubBcn').checked };
+                   status: $('pubStatus').value, min_complete: Number($('pubMin').value || 60), beacons: $('pubBcn').checked,
+                   site: $('pubSite').value.trim(), loc_prec: Number($('pubLoc').value || 0) };
     if ($('pubPw').value.trim()) body.app_password = $('pubPw').value.trim();
     try { await post('/api/publish', body); $('pubPw').value = ''; note($('pubNote'), '✓ gespeichert'); loadPublish(); }
     catch (e) { note($('pubNote'), 'Fehler: ' + e.message, true); }
   }
-  autoSave($('panel-publish'), savePublish, el => !el.closest('#pubOn, #pubUrl, #pubUser, #pubPw, #pubStatus, #pubMin, #pubBcn'));
+  autoSave($('panel-publish'), savePublish, el => !el.closest('#pubOn, #pubUrl, #pubUser, #pubPw, #pubStatus, #pubMin, #pubBcn, #pubSite, #pubLoc'));
   $('pubPing').addEventListener('click', async () => {
     note($('pubNote'), 'frage die Seite …');
-    try { const d = await post('/api/publish/test', { what: 'ping' }); const r = d.result || {};
-          note($('pubNote'), `✓ Verbunden mit ${r.site || 'der Seite'} als ${r.user || '?'} – Plugin ${r.version || '?'}${r.can_publish ? '' : ' (darf nur Entwürfe anlegen)'}`); }
+    // 1.8.248: geprüft wird, was angehakt ist – SSTV-Galerie, Baken-Plugin oder beides (ohne Haken: beides)
+    try { const d = await post('/api/publish/test', { what: 'ping' }), ch = d.checks || { sstv: Object.assign({ ok: true }, d.result || {}) };
+          const name = k => k === 'sstv' ? (EN ? 'SSTV gallery' : 'SSTV-Galerie') : (EN ? 'Beacons plugin' : 'Baken-Plugin');
+          const line = (k, r) => r.ok ? `✓ ${name(k)}: ${EN ? 'connected to' : 'verbunden mit'} ${r.site || (EN ? 'the site' : 'der Seite')} ${EN ? 'as' : 'als'} ${r.user || '?'} – Plugin ${r.version || '?'}`
+            + (k === 'sstv' && !r.can_publish ? (EN ? ' (may only create drafts)' : ' (darf nur Entwürfe anlegen)') : '')
+            : `✗ ${name(k)}: ${String(r.error || '').replace(/^(HTTP \d+: )?(.*)$/, (x, a, b) => (a || '') + I18N.t(b))}`;
+          note($('pubNote'), Object.entries(ch).map(([k, r]) => line(k, r)).join(' · '), Object.values(ch).some(r => !r.ok)); }
     catch (e) { note($('pubNote'), 'Fehler: ' + e.message, true); }
   });
   $('pubTest').addEventListener('click', async () => {

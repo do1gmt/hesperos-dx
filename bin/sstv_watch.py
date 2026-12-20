@@ -132,7 +132,7 @@ def sstv_activity(i, q, rate, conjugate, shift_hz, side, noise=(4000, 8000), ton
 
 
 def _publish(png, img, band, seg, dial, side, rf, lvl, dev, cfg, t_img):
-    """Kurzwellen-SSTV-Bild mit Angaben zum Hochladen vormerken (Einstellungen → SSTV-Export)."""
+    """Kurzwellen-SSTV-Bild mit Angaben zum Hochladen vormerken (Einstellungen → Webseite (WordPress))."""
     try:
         import publish as PUB
         if not PUB.cfg().get("enabled"):

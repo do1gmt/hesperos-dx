@@ -1582,6 +1582,7 @@ p.node-telem { background: none; border-left-color: var(--line); padding: .2rem 
 .bcn-days span { flex: 1; min-width: 3px; background: rgba(46,160,67,.6); border-radius: 2px 2px 0 0; }
 /* Bakenpool (1.8.243): Zeilen wie im SSTV-Pool */
 .bcn-h { margin: 14px 0 4px; font-size: 1em; }
+.pub-h { margin: 16px 0 4px; font-size: 1em; }   /* Karte Webseite (WordPress): Zugang, SSTV-Bilder, Baken (1.8.248) */
 /* Bakenpool als Tabelle (1.8.247): feste Spalten, die bei allen Baken untereinander stehen, Kopfzeile einmal oben.
    Breite der Karte entscheidet (Container-Abfrage): halbe Breite = eine Zeile + Band/Entfernung/Ort darunter,
    volle Breite = alles in einer Zeile, schmal (Handy) = zwei Zeilen. */

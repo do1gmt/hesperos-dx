@@ -10,7 +10,7 @@ Satellit und einer Lightbox (Durchblättern mit Pfeiltasten oder Wischen, Überb
 > deaktivieren und löschen, das neue hochladen und aktivieren – Bilder, Einstellungen, SSTV-Melder und
 > Anwendungspasswörter bleiben erhalten. Ist das alte noch aktiv, bleibt das neue still und zeigt einen Hinweis.
 
-1. **Plugin holen:** Dashboard → Einstellungen → SSTV-Export → „herunterladen“ (`hesperosdx-sstv-galerie.zip`).
+1. **Plugin holen:** Dashboard → Einstellungen → Webseite (WordPress) → „herunterladen“ (`hesperosdx-sstv-galerie.zip`).
 2. **In WordPress:** Plugins → Installieren → Plugin hochladen → ZIP wählen → aktivieren.
 3. **Zugang für den Pi:** WordPress → Einstellungen → SSTV-Galerie → *Zugang für die Pis* → Namen eingeben (z. B.
    `pi-afgn`) → „Benutzer mit Anwendungspasswort anlegen“. Der Benutzer bekommt die Rolle **SSTV-Melder**: er darf
@@ -19,7 +19,7 @@ Satellit und einer Lightbox (Durchblättern mit Pfeiltasten oder Wischen, Überb
    „Eingesandt von“, welcher Pi (Stationsname aus Hesperos DX → Einstellungen → Station) und welcher Benutzer ein Bild
    geschickt hat, und es lässt sich danach filtern. Sperren: unter Benutzer das Anwendungspasswort widerrufen.
    (Von Hand geht es auch: Benutzer → Profil → *Anwendungspasswörter*.)
-4. **In Hesperos DX:** Einstellungen → SSTV-Export: Adresse (`https://…`), WordPress-Benutzer, Anwendungspasswort,
+4. **In Hesperos DX:** Einstellungen → Webseite (WordPress) (bis 1.8.247 „SSTV-Export“): Adresse (`https://…`), WordPress-Benutzer, Anwendungspasswort,
    „SSTV-Bilder hochladen“ an → „Verbindung prüfen“ → „Testbild senden“.
 5. **Galerie-Seite:** WordPress → Einstellungen → SSTV-Galerie → *Galerie-Seite anlegen*. Die Seite bekommt
    denselben Seitenkopf wie die übrigen Seiten des Themes (Bereich `page-hero`: kleine Überschrift, großer Titel,
@@ -90,7 +90,7 @@ erscheint nur, wenn es wirklich noch Bilder gibt.
 
 - **WordPress:** Einstellungen → SSTV-Galerie → *Protokoll*: die letzten 100 Empfänge mit Zeit (UTC), Ergebnis
   (Entwurf, veröffentlicht, schon vorhanden, abgelehnt mit Grund), Quelle und Benutzer.
-- **Hesperos DX:** Einstellungen → SSTV-Export → *Zuletzt* (mit Links zum Ansehen und Freigeben), im Protokoll die
+- **Hesperos DX:** Einstellungen → Webseite (WordPress) → *Zuletzt* (mit Links zum Ansehen und Freigeben), im Protokoll die
   Ereignisse `sstv_uploaded`, `sstv_upload_failed`, `sstv_manual_queued`, `publish_set`.
 
 ## Aussehen anpassen
@@ -113,15 +113,30 @@ in der Farbe des Themes.
 
 Das zweite Plugin **Hesperos DX Baken** (`share/wordpress/hesperosdx-baken/`) zeigt den Baken-Monitor als Monatsmatrix.
 
-1. **Plugin holen:** Dashboard → Einstellungen → SSTV-Export → Haken „Baken auf die Webseite“ → „herunterladen“
+1. **Plugin holen:** Dashboard → Einstellungen → Webseite (WordPress) → Abschnitt *Baken* → „herunterladen“
    (`hesperosdx-baken.zip`), in WordPress hochladen und aktivieren.
-2. **Zugang:** derselbe Benutzer wie für die Galerie – die Rolle **SSTV-Melder** darf auch Baken schicken. Oder ein
-   eigener Benutzer mit der Rolle **Baken-Melder** (darf nur Baken schicken) und Anwendungspasswort.
-3. **In Hesperos DX:** Haken „Baken auf die Webseite“. Nach jeder Bakenrunde geht der laufende Monat hinaus, beim
+2. **Zugang:** SSTV-Bilder und Baken sind getrennt anhakbar und nutzen denselben Zugang. Schickt der Pi auch
+   SSTV-Bilder, reicht sein Galerie-Benutzer – die Rolle **SSTV-Melder** darf auch Baken schicken. Für einen Pi, der
+   nur Baken schickt (z. B. im Verein): WordPress → Einstellungen → Baken → *Zugang für die Pis* → Namen eingeben →
+   „Baken-Melder mit Anwendungspasswort anlegen“ (seit Plugin 1.2.0; Rolle **Baken-Melder**, darf nur Baken schicken).
+   Benutzername und Anwendungspasswort erscheinen einmal – gleich kopieren.
+3. **In Hesperos DX:** Einstellungen → Webseite (WordPress): *Zugang* (Adresse, Benutzer, Anwendungspasswort),
+   Haken „Baken auf die Webseite“ (der Haken „SSTV-Bilder hochladen“ darf aus bleiben), für den Steckbrief
+   *Standort für den Steckbrief* und *Locator auf der Webseite*. „Verbindung prüfen“ prüft, was angehakt ist, und
+   sagt je Plugin, ob dieser Benutzer schicken darf. Nach jeder Bakenrunde geht der laufende Monat hinaus, beim
    Monatswechsel auch der letzte; ohne Internet bleibt der Monat vorgemerkt und geht nach der nächsten Runde mit.
-   Sofort: Seite Baken → „↑ Monat auf die Webseite“ (darunter steht, wann zuletzt geschickt wurde).
+   Sofort: Seite Baken → Bakenliste → „↑ Monat auf die Webseite“ (darunter steht, wann zuletzt geschickt wurde – oder,
+   wenn der Haken gesetzt ist, aber am Zugang etwas fehlt, was fehlt).
 4. **Seite:** irgendeine Seite mit dem Kurzcode `[hesperos_baken]`; möglich ist
-   `[hesperos_baken baken="ncdxf" monat="2026-12" station="DO1GMT"]` (`baken`: `alle`, `ncdxf` oder `pool`).
+   `[hesperos_baken baken="ncdxf" monat="2026-12" station="Vereins-Pi"]` (`baken`: `alle`, `ncdxf` oder `pool`;
+   `station`: Stationsname oder Rufzeichen – feste Station, dann ohne Steckbriefe).
+
+**Mehrere Pis (seit Plugin 1.2.0):** Jeder Pi hat einen eigenen Eintrag (sein Stationsname aus Hesperos DX →
+Einstellungen → Station; vorher das Rufzeichen – da überschrieben sich zwei Pis mit demselben Rufzeichen, vorhandene
+Monate ziehen beim nächsten Senden um). Schicken mehrere Pis, steht über der Matrix je Pi ein **Steckbrief**: Name,
+Rufzeichen, Ortsbeschreibung, Locator (so genau wie am Pi gewählt), Empfänger (Stick, Funkgerät) und Bänder des
+Monats, letzte Messung, Daten seit. Antippen zeigt dessen Matrix; welcher zuerst erscheint: Einstellungen → Baken →
+*Station auf der Seite* (Vorgabe: der, der zuletzt geschickt hat).
 
 **Anzeige:** Matrix der NCDXF/IARU-Baken × Bänder und Tabelle der weiteren Baken – Mittel der Tagesmittel in dB über
 dem Rauschen, darunter wie oft gehört, Farbe nach Stärke; Baken, die NCDXF als außer Betrieb führt, und Baken, die
@@ -131,8 +146,9 @@ Monatswahl, darunter „↓ Monat als CSV“. Deutsch auf deutschen Seiten, sons
 
 **Was übertragen wird:** Rufzeichen, Ort, Land, Locator und Frequenz der Baken, die Monatswerte (Mittel, bestes,
 gehört, Messungen, Tage), je Bake und Band Tagesmittel, Stundenprofil und zuletzt gehört, dazu Stationsname und
-Rufzeichen. **Nie:** Entfernung oder Richtung zu den Baken (aus mehreren Entfernungen ließe sich der Standort
-zurückrechnen), der eigene Locator, einzelne Messungen, IP-Adressen, Zugangsdaten. Je Station und Monat ein Eintrag
+Rufzeichen; für den Steckbrief die eingetragene Ortsbeschreibung, Empfänger, Bänder, letzte Messung und erster Tag des
+Monats, und den eigenen Locator nur so genau wie gewählt (Vorgabe: keiner; 4-stellig ≈ 100 × 50 km, 6-stellig ≈
+5 × 2,5 km). **Nie:** Entfernung oder Richtung zu den Baken, einzelne Messungen, IP-Adressen, Zugangsdaten. Je Station und Monat ein Eintrag
 (WordPress-Menü „Baken-Monate“, dort auch löschen).
 
 **Aussehen (seit 1.1.0):** Breite wie der Inhaltsbereich des Themes – auch wenn der Kurzcode ohne Inhaltsrahmen steht
@@ -146,8 +162,9 @@ Band-Spalten), `--hsp-bcn-1` … `--hsp-bcn-4` (Stärke), `--hsp-bcn-card`, `--h
 kopieren (bei einer eigenen Vorlage aus 1.0 die neue Vorlage übernehmen); Filter `hsp_bcn_data`.
 
 **Schnittstelle:** `POST /wp-json/hsp-bcn/v1/month` (Recht `hsp_bcn_send`, JSON eines Monats, höchstens 1 MB),
-`GET /wp-json/hsp-bcn/v1/month?station=&month=` (öffentlich), `GET /wp-json/hsp-bcn/v1/ping` (Recht `hsp_bcn_send`),
-CSV über `?hsp_bcn_csv=1&monat=JJJJ-MM&station=`.
+`GET /wp-json/hsp-bcn/v1/month?station=&month=` (öffentlich), `GET /wp-json/hsp-bcn/v1/ping` (Recht `hsp_bcn_send`,
+Antwort mit Plugin-Version, Seite und Benutzer – „Verbindung prüfen“ in Hesperos DX), CSV über
+`?hsp_bcn_csv=1&monat=JJJJ-MM&station=`, Station auf der Seite über `?hsp_bcn_station=<Schlüssel>`.
 
 ## Schnittstelle
 

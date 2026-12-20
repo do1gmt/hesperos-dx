@@ -246,7 +246,7 @@ shortwave.
 | ![Readable event log](docs/screenshots/log.png) | ![Phone: satellite passes and live listening (German UI)](docs/screenshots/mobile.png) |
 | Event log: levels, components, search, repeats grouped | On the phone (here with the German UI) |
 | ![Settings: station, watchlist, notifications](docs/screenshots/settings.png) | ![Satellite priorities](docs/screenshots/satellites.png) |
-| Settings: station (ADIF, PSK Reporter, WSJT-X UDP), SSTV export to your website, watchlist, mail and push notifications | Satellite priorities: gain, horizon, priority per channel with the last 14 days |
+| Settings: station (ADIF, PSK Reporter, WSJT-X UDP), your website (SSTV images and beacons), watchlist, mail and push notifications | Satellite priorities: gain, horizon, priority per channel with the last 14 days |
 
 ![System: notices, live values and history, services, version and update](docs/screenshots/system.png)
 System page: notices with what to do, live values and history (CPU, memory, temperature – with scans, passes and
@@ -948,7 +948,7 @@ time) and are shown converted. Times burnt into images (waterfalls) stay UTC and
 Every SSTV image (satellite, HF, Live) can go to your own WordPress site with all details on satellite, pass,
 reception, station and Pi – shown there as a gallery (grouped by day, source or pass, adjustable in WordPress)
 with a lightbox. Older or rejected images can be sent by hand with *↑ Auf Webseite* in the hit card. The WordPress plugin is in
-`share/wordpress/` (download it in *Settings → Services & sharing → SSTV export*); set-up, what is sent and how to adapt the look:
+`share/wordpress/` (download it in *Settings → Services & sharing → Website (WordPress)*, called *SSTV export* before 1.8.248); set-up, what is sent and how to adapt the look:
 [docs/wordpress.md](docs/wordpress.md).
 
 **Beacons on your website (since 1.8.246):** a second plugin, **Hesperos DX Baken** (`share/wordpress/hesperosdx-baken/`,
@@ -961,14 +961,26 @@ theme (since plugin 1.1.0: the width of the theme's content area even without a 
 station, time, month selector and CSV button, the NCDXF matrix and the other beacons in two boxes side by side when
 there is room, compact tables with equal band columns, strength colours from the theme colour `--accent`/`--green`;
 CSS variables `--hsp-bcn-…`, plugin CSS can be switched off, template can be copied into the theme); German
-on German sites, English otherwise. Tick *Beacons to the website* in *SSTV export*: after every beacon round the Pi
-sends the current month (on a new month also the last one) with the same user and application password as the
-gallery (role SSTV reporter, or a user with the role beacon reporter); without internet the month stays marked and
-goes along after the next round. *↑ Month to the website* on the Beacons page sends at once. What is sent: call,
-place, country, locator and frequency of the beacons, the monthly values, per beacon and band the daily means, hour
-profile and last heard, plus station name and call – **never** distance or bearing to the beacons (the location could
-be worked out from several distances), not your own locator, no single measurements, IP addresses or credentials.
-Log: `beacon_web_sent`, `beacon_web_failed`.
+on German sites, English otherwise. Tick *Beacons to the website* in *Website (WordPress)*: after every beacon round
+the Pi sends the current month (on a new month also the last one); without internet the month stays marked and goes
+along after the next round. *↑ Month to the website* in the beacon list sends at once; if the tick is set but the
+access is incomplete, the beacon list says what is missing (since 1.8.248). SSTV images and beacons are ticked
+separately and share the access: a Pi that sends both uses its gallery user (role SSTV reporter); a Pi that only sends
+beacons gets a user with the role beacon reporter (plugin 1.2.0: *Settings → Beacons → Access for the Pis* creates it
+with an application password). *Check connection* tests what is ticked – gallery, beacons plugin or both – and says
+per plugin whether this user may send.
+
+**Several Pis (since 1.8.248, plugin 1.2.0):** every Pi has its own entry (its station name). The page then shows a
+profile per Pi above the matrix – name, call, the place description entered on the Pi (*Place for the profile*),
+locator, receivers (stick, radio) and bands of the month, last measurement and since when there is data; tapping one
+shows its matrix, and *Settings → Beacons → Station on the page* picks the first. `station="…"` in the shortcode (name
+or call) fixes one station without profiles. **Locator on the website** is chosen per Pi: none (default), 4 characters
+(square, about 100 × 50 km) or 6 characters (about 5 × 2.5 km) – the Pi only sends what you chose.
+
+What is sent: call, place, country, locator and frequency of the beacons, the monthly values, per beacon and band the
+daily means, hour profile and last heard, plus station name and call and for the profile the place description,
+receivers, bands and times, and your own locator only as precise as chosen – **never** distance or bearing to the
+beacons, single measurements, IP addresses or credentials. Log: `beacon_web_sent`, `beacon_web_failed`.
 
 ## Access protection
 
@@ -1466,7 +1478,7 @@ MQTT server needed. You choose what goes out, as a fixed set of choices:
 Direct messages, private channels and notice board posts are never sent. The packets use the JSON format of the
 Meshtastic MQTT bridge (`from`, `to`, `type`, `payload`, `rxRssi`, `rxSnr`), and the topic ends in `!<ID>` of the
 device on the Pi. In the plugin, enter these IDs as node IDs (match mode "gateway"). Access is the same as for the
-SSTV export (address, user, application password). Packets are collected in RAM and sent once a minute in batches
+website card *Website (WordPress)* (address, user, application password). Packets are collected in RAM and sent once a minute in batches
 of up to 200. Without internet they wait up to 1 h; nothing is written to the SD card. *Check connection* tests both
 plugins (as far as chosen) and sends the map right away.
 

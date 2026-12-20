@@ -47,6 +47,19 @@
 .hsp-bcn .hsp-bcn-btn:hover, .hsp-bcn .hsp-bcn-btn:focus-visible { background: var(--hsp-bcn-accent); color: #fff; }
 .hsp-bcn .hsp-bcn-close { min-height: 2rem; padding: .2rem .8rem; font-size: .85rem; }
 
+/* Steckbriefe der Stationen (1.2.0, bei mehreren Pis): antippen wählt die Station */
+.hsp-bcn-stations { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr)); gap: .8rem; margin: 0 0 1.2rem; }
+.hsp-bcn a.hsp-bcn-st { display: flex; flex-direction: column; gap: .2rem; padding: .7rem .9rem; color: var(--hsp-bcn-text); text-decoration: none;
+  background: var(--hsp-bcn-card); border: 1px solid var(--hsp-bcn-line); border-left: 4px solid var(--hsp-bcn-line);
+  border-radius: var(--hsp-bcn-radius); box-shadow: var(--hsp-bcn-shadow); font-size: .88rem; line-height: 1.35; }
+.hsp-bcn a.hsp-bcn-st:hover, .hsp-bcn a.hsp-bcn-st:focus-visible { border-left-color: var(--hsp-bcn-accent); }
+.hsp-bcn a.hsp-bcn-st-on { border-color: var(--hsp-bcn-accent); border-left-color: var(--hsp-bcn-accent);
+  background: color-mix(in srgb, var(--hsp-bcn-accent) 9%, var(--hsp-bcn-card)); }
+.hsp-bcn-st-name { font-weight: 700; font-size: 1rem; }
+.hsp-bcn-st-name small { font-weight: 400; color: var(--hsp-bcn-muted); margin-left: .25rem; }
+.hsp-bcn-st-site { font-weight: 600; }
+.hsp-bcn-st-muted { color: var(--hsp-bcn-muted); font-size: .8rem; }
+
 /* Kästen: nebeneinander, wenn Platz ist, sonst untereinander */
 .hsp-bcn-cards { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.2rem; align-items: start; }
 .hsp-bcn-cards > .hsp-bcn-card:only-child { max-width: 46rem; }

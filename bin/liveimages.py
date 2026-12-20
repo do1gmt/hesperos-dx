@@ -178,7 +178,7 @@ def publish(name):
                      [{"title": "Empfang", "rows": [r for r in rows if r[1]]}],
                      {"kind": "live", "freq_hz": int(md.get("freq_hz") or 0)}, pi=False)
     if not PUB.enqueue(p, meta, manual=True):
-        raise ValueError("SSTV-Export ist nicht eingerichtet (Einstellungen → SSTV-Export: Adresse der Seite)")
+        raise ValueError("Webseite ist nicht eingerichtet (Einstellungen → Webseite (WordPress): Adresse der Seite)")
     return PUB.states().get(PUB.key_for(p))
 
 

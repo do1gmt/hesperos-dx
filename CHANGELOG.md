@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.8.248 – 2026-12-20
+
+- **A Pi that only sends beacons:** the settings card *SSTV export* is now **Website (WordPress)** with three parts –
+  *Access* (address, user, application password), *SSTV images* and *Beacons* – each ticked on its own. Fix: the beacon
+  list used to hide *↑ Month to the website* without a word when the access was incomplete; it now says what is
+  missing. *Check connection* tests what is ticked (gallery, beacons plugin or both, without ticks both) and says per
+  plugin whether this user may send – a beacon-only user no longer gets a misleading gallery error. *Send test image*
+  only shows with SSTV images ticked. The placeholder of the site address no longer shows a real site.
+- **Station profile for the website:** *Place for the profile* (free text) and *Locator on the website* (none by
+  default, 4 or 6 characters); the month sent to the plugin carries the profile – place, locator as chosen,
+  receivers (stick, radio) and bands of the month, last measurement, first day. Still never distance or bearing.
+- **Plugin Hesperos DX Baken 1.2.0:** several Pis – one entry per Pi (station name instead of call, so two Pis with the
+  same call no longer overwrite each other; existing months move along), a profile card per Pi above the matrix to
+  switch between them, *Station on the page* in Settings → Beacons, `station="…"` also by call; *Access for the
+  Pis* creates a beacon reporter with an application password.
+- Plugin Hesperos DX SSTV-Galerie 1.5.1: only the card name in its hints (no update needed).
+- Self-test 302 (Pi side, routes and dashboard for 1.8.248); 298 checks plugin 1.2.0 (several Pis, profiles, station
+  choice, moving old months).
+
 ## 1.8.247 – 2026-12-20
 
 - **Beacon pool like a table:** a header line (call sign · MHz · locator · listening time) once at the top, fixed

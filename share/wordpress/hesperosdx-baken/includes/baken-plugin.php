@@ -23,7 +23,7 @@ function hsp_bcn_t($de, $en)
 
 function hsp_bcn_defaults()
 {
-    return array('tables' => 'alle', 'hours' => 1, 'days' => 1, 'css' => 1, 'custom_css' => '');
+    return array('tables' => 'alle', 'hours' => 1, 'days' => 1, 'css' => 1, 'custom_css' => '', 'station' => '');
 }
 
 function hsp_bcn_opts()
@@ -98,12 +98,30 @@ function hsp_bcn_index()
     foreach ($ids as $id) {
         $out[] = array('id' => (int) $id, 'station' => (string) get_post_meta($id, '_hsp_bcn_station', true),
                        'station_key' => (string) get_post_meta($id, '_hsp_bcn_station_key', true),
+                       'call' => (string) get_post_meta($id, '_hsp_bcn_call', true),
                        'month' => (string) get_post_meta($id, '_hsp_bcn_month', true),
                        'updated' => (int) get_post_meta($id, '_hsp_bcn_updated', true));
     }
     usort($out, function ($a, $b) {
         return strcmp($b['month'], $a['month']) ?: $b['updated'] - $a['updated'];
     });
+    return $out;
+}
+
+/** Stationen mit Daten: Schlüssel → Name, neuester Monat, ältester Monat, Post-ID des neuesten Monats. */
+function hsp_bcn_stations($idx = null)
+{
+    $idx = $idx === null ? hsp_bcn_index() : $idx;
+    $out = array();
+    foreach ($idx as $e) {
+        $k = $e['station_key'];
+        if (!isset($out[$k])) {
+            $out[$k] = array('key' => $k, 'name' => $e['station'], 'id' => $e['id'], 'month' => $e['month'], 'first' => $e['month'], 'updated' => $e['updated']);
+        } else {
+            $out[$k]['first'] = min($out[$k]['first'], $e['month']);
+            $out[$k]['updated'] = max($out[$k]['updated'], $e['updated']);
+        }
+    }
     return $out;
 }
 
@@ -133,6 +151,26 @@ function hsp_bcn_band_ok($b)
     return is_string($b) && preg_match('/^\d{1,4}(c?m| MHz)$/', $b);
 }
 
+/** Steckbrief der Station (1.2.0): Name, Rufzeichen, Ortsbeschreibung, Locator (so genau, wie der Pi ihn schickt –
+ *  dort einstellbar, Vorgabe: keiner), Empfänger, Bänder, letzte Messung, erster Tag mit Daten. */
+function hsp_bcn_clean_station($st)
+{
+    $loc = isset($st['loc']) ? (string) $st['loc'] : '';
+    $bands = array();
+    foreach (array_slice(isset($st['bands']) && is_array($st['bands']) ? $st['bands'] : array(), 0, 24) as $b) {
+        if (hsp_bcn_band_ok($b)) {
+            $bands[] = $b;
+        }
+    }
+    $rx = array_values(array_intersect(array('rtlsdr', 'trx'), isset($st['receivers']) && is_array($st['receivers']) ? $st['receivers'] : array()));
+    $first = isset($st['first_day']) ? (string) $st['first_day'] : '';
+    return array('call' => hsp_bcn_txt(isset($st['call']) ? $st['call'] : '', 16), 'name' => hsp_bcn_txt(isset($st['name']) ? $st['name'] : '', 60),
+                 'site' => hsp_bcn_txt(isset($st['site']) ? $st['site'] : '', 80),
+                 'loc' => preg_match('/^[A-Ra-r]{2}\d{2}([A-Xa-x]{2})?$/', $loc) ? strtoupper(substr($loc, 0, 2)) . substr($loc, 2, 2) . strtolower(substr($loc, 4)) : '',
+                 'receivers' => $rx, 'bands' => $bands, 'last' => !empty($st['last']) ? absint($st['last']) : null,
+                 'first_day' => preg_match('/^20\d\d-\d\d-\d\d$/', $first) ? $first : '');
+}
+
 /** Lieferung des Pi prüfen und auf bekannte Felder kürzen. Rückgabe: Daten oder WP_Error. */
 function hsp_bcn_clean($in)
 {
@@ -146,7 +184,7 @@ function hsp_bcn_clean($in)
     $st = isset($in['station']) && is_array($in['station']) ? $in['station'] : array();
     $out = array('v' => 1, 'month' => $month, 'generated' => isset($in['generated']) ? absint($in['generated']) : time(),
                  'version' => hsp_bcn_txt(isset($in['version']) ? $in['version'] : '', 20),
-                 'station' => array('call' => hsp_bcn_txt(isset($st['call']) ? $st['call'] : '', 16), 'name' => hsp_bcn_txt(isset($st['name']) ? $st['name'] : '', 60)),
+                 'station' => hsp_bcn_clean_station($st),
                  'ncdxf_bands' => array(), 'beacons' => array(), 'cells' => array(), 'details' => array());
     foreach ((isset($in['ncdxf_bands']) && is_array($in['ncdxf_bands']) ? $in['ncdxf_bands'] : array()) as $b) {
         if (hsp_bcn_band_ok($b)) {
@@ -252,7 +290,18 @@ function hsp_bcn_receive($req)
         return $d;
     }
     $name = $d['station']['name'] ?: ($d['station']['call'] ?: 'Hesperos DX');
-    $key = hsp_bcn_station_key($d['station']['call'] ?: $name);
+    // Schlüssel je Pi (1.2.0): der Stationsname – vorher das Rufzeichen, da überschrieben sich zwei Pis mit demselben
+    // Rufzeichen gegenseitig. Monate unter dem alten Schlüssel mit demselben Stationsnamen ziehen einmal mit um.
+    $key = hsp_bcn_station_key($name);
+    $old = hsp_bcn_station_key($d['station']['call'] ?: $name);
+    if ($old !== $key) {
+        $move = get_posts(array('post_type' => 'hsp_bcn_month', 'post_status' => 'any', 'fields' => 'ids', 'posts_per_page' => 200,
+                                'meta_query' => array(array('key' => '_hsp_bcn_station_key', 'value' => $old), array('key' => '_hsp_bcn_station', 'value' => $name))));
+        foreach ($move as $mid) {
+            update_post_meta($mid, '_hsp_bcn_station_key', $key);
+            update_post_meta($mid, '_hsp_bcn_key', $key . '|' . get_post_meta($mid, '_hsp_bcn_month', true));
+        }
+    }
     $id = hsp_bcn_find($key, $d['month']);
     $post = array('post_type' => 'hsp_bcn_month', 'post_status' => 'publish', 'post_title' => $name . ' · ' . $d['month']);
     if ($id) {
@@ -267,6 +316,7 @@ function hsp_bcn_receive($req)
     update_post_meta($id, '_hsp_bcn_key', $key . '|' . $d['month']);
     update_post_meta($id, '_hsp_bcn_station', $name);
     update_post_meta($id, '_hsp_bcn_station_key', $key);
+    update_post_meta($id, '_hsp_bcn_call', $d['station']['call']);
     update_post_meta($id, '_hsp_bcn_month', $d['month']);
     update_post_meta($id, '_hsp_bcn_updated', time());
     update_post_meta($id, '_hsp_bcn_data', wp_slash(wp_json_encode($d)));
@@ -282,7 +332,20 @@ function hsp_bcn_pick($station = '', $month = '')
     if (!$idx) {
         return array(null, array(), array());
     }
-    $key = $station !== '' ? hsp_bcn_station_key($station) : $idx[0]['station_key'];
+    $key = $idx[0]['station_key'];
+    if ($station !== '') {                                     // Schlüssel bzw. Stationsname, sonst das Rufzeichen
+        $want = hsp_bcn_station_key($station);
+        $key = $want;
+        foreach ($idx as $e) {
+            if ($e['station_key'] === $want) {
+                break;
+            }
+            if ($e['call'] !== '' && hsp_bcn_station_key($e['call']) === $want) {
+                $key = $e['station_key'];
+                break;
+            }
+        }
+    }
     $mine = array_values(array_filter($idx, function ($e) use ($key) {
         return $e['station_key'] === $key;
     }));
@@ -424,7 +487,19 @@ add_shortcode('hesperos_baken', function ($atts) {
     $a = shortcode_atts(array('baken' => $o['tables'], 'monat' => '', 'station' => ''), $atts, 'hesperos_baken');
     $tables = in_array($a['baken'], array('alle', 'ncdxf', 'pool'), true) ? $a['baken'] : 'alle';
     $month = isset($_GET['hsp_bcn_monat']) ? preg_replace('/[^0-9-]/', '', (string) $_GET['hsp_bcn_monat']) : $a['monat'];
-    list($hit, $months) = hsp_bcn_pick(hsp_bcn_txt($a['station'], 40), $month);
+    // Station (1.2.0): fest im Kurzcode – sonst die angetippte (Adresse), sonst die Vorgabe aus Einstellungen → Baken,
+    // sonst die, die zuletzt geschickt hat. Steckbriefe zum Umschalten nur ohne feste Station und bei mehreren Pis.
+    $fixed = hsp_bcn_txt($a['station'], 40);
+    $stations = hsp_bcn_stations();
+    $station = $fixed;
+    if ($station === '' && isset($_GET['hsp_bcn_station'])) {
+        $want = hsp_bcn_station_key(wp_unslash((string) $_GET['hsp_bcn_station']));
+        $station = isset($stations[$want]) ? $want : '';
+    }
+    if ($station === '' && $o['station'] !== '' && isset($stations[$o['station']])) {
+        $station = $o['station'];
+    }
+    list($hit, $months) = hsp_bcn_pick($station, $month);
     $d = $hit ? apply_filters('hsp_bcn_data', hsp_bcn_load($hit['id'])) : null;
     if (!empty($o['css'])) {                                   // auch für den Hinweis „noch keine Daten“ (1.1.0)
         wp_enqueue_style('hsp-bcn', HSP_BCN_URL . 'assets/baken.css', array(), HSP_BCN_VERSION);
@@ -437,9 +512,19 @@ add_shortcode('hesperos_baken', function ($atts) {
                                                                            'No beacon data yet – it arrives after the next beacon round of Hesperos DX.')) . '</div>';
     }
     wp_enqueue_script('hsp-bcn', HSP_BCN_URL . 'assets/baken.js', array(), HSP_BCN_VERSION, true);
+    $cur = $hit ? hsp_bcn_station_key((string) get_post_meta($hit['id'], '_hsp_bcn_station_key', true)) : '';
+    $cards = array();
+    if ($fixed === '' && count($stations) > 1) {
+        foreach ($stations as $k => $s) {
+            $sd = $k === $cur ? $d : hsp_bcn_load($s['id']);
+            $cards[] = array('key' => $k, 'on' => $k === $cur, 'st' => $sd && isset($sd['station']) ? $sd['station'] : array('name' => $s['name']),
+                             'first' => $s['first'], 'updated' => $s['updated'],
+                             'url' => add_query_arg('hsp_bcn_station', $k, remove_query_arg(array('hsp_bcn_station', 'hsp_bcn_monat'))));
+        }
+    }
     $ctx = array('d' => $d, 'view' => hsp_bcn_view($d, $tables), 'months' => $months, 'month' => $d['month'], 'opts' => $o,
-                 'en' => hsp_bcn_en(), 'station' => $a['station'],
-                 'csv' => add_query_arg(array('hsp_bcn_csv' => 1, 'monat' => $d['month'], 'station' => $a['station']), home_url('/')));
+                 'en' => hsp_bcn_en(), 'station' => $cur, 'cards' => $cards,
+                 'csv' => add_query_arg(array('hsp_bcn_csv' => 1, 'monat' => $d['month'], 'station' => $cur), home_url('/')));
     $tpl = locate_template('hesperosdx-baken/baken.php');
     ob_start();
     include $tpl ? $tpl : HSP_BCN_DIR . 'templates/baken.php';
@@ -481,21 +566,57 @@ add_action('admin_init', function () {
             'days'       => empty($in['days']) ? 0 : 1,
             'css'        => empty($in['css']) ? 0 : 1,
             'custom_css' => wp_strip_all_tags((string) (isset($in['custom_css']) ? $in['custom_css'] : '')),
+            'station'    => !empty($in['station']) ? hsp_bcn_station_key(wp_unslash((string) $in['station'])) : '',
         );
     }));
+});
+
+/** Zugang für einen Pi (1.2.0): Benutzer mit der Rolle „Baken-Melder“ und Anwendungspasswort anlegen (einmal angezeigt) –
+ *  für einen Pi, der nur Baken schickt. Wie bei der SSTV-Galerie. */
+add_action('admin_post_hsp_bcn_pi_user', function () {
+    if (!current_user_can('create_users') || !check_admin_referer('hsp_bcn_pi_user')) {
+        wp_die(esc_html(hsp_bcn_t('Keine Berechtigung', 'Not allowed')));
+    }
+    $login = sanitize_user(wp_unslash(isset($_POST['login']) ? $_POST['login'] : ''), true);
+    $back = admin_url('options-general.php?page=hsp-bcn#pis');
+    $msg = 'hsp_bcn_pi_msg_' . get_current_user_id();
+    if ($login === '' || username_exists($login)) {
+        set_transient($msg, array('err' => $login === '' ? hsp_bcn_t('Bitte einen Namen eingeben.', 'Please enter a name.') : hsp_bcn_t('Diesen Benutzer gibt es schon.', 'This user exists already.')), 300);
+        wp_safe_redirect($back);
+        exit;
+    }
+    $host = wp_parse_url(home_url(), PHP_URL_HOST);
+    $uid = wp_insert_user(array('user_login' => $login, 'user_pass' => wp_generate_password(32, true, true),
+                                'user_email' => $login . '@hesperosdx.invalid', 'display_name' => $login,
+                                'role' => 'hsp_bcn_melder', 'description' => 'Hesperos DX – sendet Baken (' . $host . ')'));
+    if (is_wp_error($uid)) {
+        set_transient($msg, array('err' => $uid->get_error_message()), 300);
+        wp_safe_redirect($back);
+        exit;
+    }
+    $pw = class_exists('WP_Application_Passwords') ? WP_Application_Passwords::create_new_application_password($uid, array('name' => 'Hesperos DX')) : null;
+    if (!$pw || is_wp_error($pw)) {
+        set_transient($msg, array('err' => sprintf(hsp_bcn_t('Benutzer angelegt, aber kein Anwendungspasswort möglich (WordPress-Seite ohne https?) – unter Benutzer → %s von Hand erzeugen.',
+                                                             'User created, but no application password possible (site without https?) – create one by hand under Users → %s.'), $login)), 300);
+    } else {
+        set_transient($msg, array('login' => $login, 'pw' => $pw[0]), 300);
+    }
+    wp_safe_redirect($back);
+    exit;
 });
 
 function hsp_bcn_settings_page()
 {
     $o = hsp_bcn_opts();
     $idx = hsp_bcn_index();
+    $stations = hsp_bcn_stations($idx);
     ?>
     <div class="wrap">
       <h1><?php echo esc_html(hsp_bcn_t('Hesperos DX Baken', 'Hesperos DX Beacons')); ?></h1>
       <p><?php echo esc_html(hsp_bcn_t('Kurzcode für eine Seite: [hesperos_baken] – Angaben: baken="alle|ncdxf|pool", monat="2026-12", station="DO1GMT".',
                                        'Shortcode for a page: [hesperos_baken] – options: baken="alle|ncdxf|pool", monat="2026-12", station="DO1GMT".')); ?></p>
-      <p><?php echo esc_html(hsp_bcn_t('Zugang für die Pis: derselbe Benutzer wie für die SSTV-Galerie (Rolle SSTV-Melder) oder ein Benutzer mit der Rolle Baken-Melder, jeweils mit Anwendungspasswort. In Hesperos DX: Einstellungen → SSTV-Export → „Baken auf die Webseite“.',
-                                       'Access for the Pis: the same user as for the SSTV gallery (role SSTV reporter) or a user with the role beacon reporter, each with an application password. In Hesperos DX: Settings → SSTV export → “Beacons to the website”.')); ?></p>
+      <p><?php echo esc_html(hsp_bcn_t('In Hesperos DX: Einstellungen → Dienste & Teilen → Webseite (WordPress) → Zugang eintragen und „Baken auf die Webseite“ anhaken.',
+                                       'In Hesperos DX: Settings → Services & sharing → Website (WordPress) → enter the access and tick “Beacons to the website”.')); ?></p>
       <form method="post" action="options.php">
         <?php settings_fields('hsp_bcn'); ?>
         <table class="form-table">
@@ -503,6 +624,13 @@ function hsp_bcn_settings_page()
             <?php foreach (array('alle' => hsp_bcn_t('NCDXF und Pool', 'NCDXF and pool'), 'ncdxf' => 'NCDXF', 'pool' => hsp_bcn_t('nur Pool', 'pool only')) as $k => $l) : ?>
               <option value="<?php echo esc_attr($k); ?>" <?php selected($o['tables'], $k); ?>><?php echo esc_html($l); ?></option>
             <?php endforeach; ?></select></td></tr>
+          <tr><th><?php echo esc_html(hsp_bcn_t('Station auf der Seite', 'Station on the page')); ?></th><td><select name="hsp_bcn_opts[station]">
+            <option value=""><?php echo esc_html(hsp_bcn_t('die zuletzt geschickt hat', 'the one that sent last')); ?></option>
+            <?php foreach ($stations as $k => $s) : ?>
+              <option value="<?php echo esc_attr($k); ?>" <?php selected($o['station'], $k); ?>><?php echo esc_html($s['name']); ?></option>
+            <?php endforeach; ?></select>
+            <p class="description"><?php echo esc_html(hsp_bcn_t('Schicken mehrere Pis, zeigt die Seite über der Matrix je Pi einen Steckbrief zum Umschalten (nicht bei station="…" im Kurzcode).',
+                                                                'If several Pis send, the page shows a profile per Pi above the matrix to switch between them (not with station="…" in the shortcode).')); ?></p></td></tr>
           <tr><th><?php echo esc_html(hsp_bcn_t('Details', 'Details')); ?></th><td>
             <label><input type="checkbox" name="hsp_bcn_opts[hours]" value="1" <?php checked($o['hours'], 1); ?>> <?php echo esc_html(hsp_bcn_t('Stundenprofil (UTC)', 'Hour profile (UTC)')); ?></label><br>
             <label><input type="checkbox" name="hsp_bcn_opts[days]" value="1" <?php checked($o['days'], 1); ?>> <?php echo esc_html(hsp_bcn_t('Tagesmittel', 'Daily means')); ?></label></td></tr>
@@ -512,6 +640,27 @@ function hsp_bcn_settings_page()
         </table>
         <?php submit_button(); ?>
       </form>
+      <h2 id="pis"><?php echo esc_html(hsp_bcn_t('Zugang für die Pis', 'Access for the Pis')); ?></h2>
+      <p><?php echo esc_html(hsp_bcn_t('Jeder Pi braucht einen Benutzer mit Anwendungspasswort. Schickt ein Pi auch SSTV-Bilder, reicht sein Benutzer der SSTV-Galerie (Rolle SSTV-Melder). Für einen Pi, der nur Baken schickt: hier einen Benutzer mit der Rolle Baken-Melder anlegen – der darf nur Baken schicken. Sperren: unter Benutzer das Anwendungspasswort widerrufen.',
+                                       'Every Pi needs a user with an application password. If a Pi sends SSTV images too, its SSTV gallery user (role SSTV reporter) is enough. For a Pi that only sends beacons: create a user with the role beacon reporter here – it may only send beacons. To block: revoke the application password under Users.')); ?></p>
+      <?php $m = get_transient('hsp_bcn_pi_msg_' . get_current_user_id()); delete_transient('hsp_bcn_pi_msg_' . get_current_user_id()); ?>
+      <?php if (!empty($m['pw'])) : ?>
+        <div class="notice notice-success"><p><b><?php echo esc_html(sprintf(hsp_bcn_t('Benutzer %s angelegt.', 'User %s created.'), $m['login'])); ?></b>
+          <?php echo esc_html(hsp_bcn_t('In Hesperos DX unter Einstellungen → Webseite (WordPress) eintragen – das Passwort erscheint nur jetzt:', 'Enter it in Hesperos DX under Settings → Website (WordPress) – the password is shown only now:')); ?></p>
+          <p><?php echo esc_html(hsp_bcn_t('Benutzer', 'User')); ?>: <code><?php echo esc_html($m['login']); ?></code> · <?php echo esc_html(hsp_bcn_t('Anwendungspasswort', 'Application password')); ?>: <code style="font-size:1.1em"><?php echo esc_html($m['pw']); ?></code></p></div>
+      <?php elseif (!empty($m['err'])) : ?>
+        <div class="notice notice-error"><p><?php echo esc_html($m['err']); ?></p></div>
+      <?php endif; ?>
+      <?php $mel = get_users(array('role' => 'hsp_bcn_melder', 'fields' => array('ID', 'user_login'))); if ($mel) : ?>
+        <p><?php echo esc_html(hsp_bcn_t('Vorhandene Baken-Melder:', 'Existing beacon reporters:')); ?> <?php echo implode(', ', array_map(function ($u) { return '<a href="' . esc_url(get_edit_user_link($u->ID)) . '">' . esc_html($u->user_login) . '</a>'; }, $mel)); // phpcs:ignore – maskiert ?></p>
+      <?php endif; ?>
+      <?php if (current_user_can('create_users')) : ?>
+        <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
+          <input type="hidden" name="action" value="hsp_bcn_pi_user"><?php wp_nonce_field('hsp_bcn_pi_user'); ?>
+          <p><label><?php echo esc_html(hsp_bcn_t('Name für den Pi', 'Name for the Pi')); ?> <input type="text" name="login" placeholder="<?php echo esc_attr(hsp_bcn_t('z. B. pi-verein', 'e.g. pi-club')); ?>" class="regular-text" required></label>
+          <?php submit_button(hsp_bcn_t('Baken-Melder mit Anwendungspasswort anlegen', 'Create beacon reporter with application password'), 'secondary', 'submit', false); ?></p>
+        </form>
+      <?php endif; ?>
       <h2><?php echo esc_html(hsp_bcn_t('Eingegangen', 'Received')); ?></h2>
       <?php if (!$idx) : ?>
         <p><?php echo esc_html(hsp_bcn_t('Noch nichts – nach der nächsten Bakenrunde von Hesperos DX.', 'Nothing yet – after the next beacon round of Hesperos DX.')); ?></p>

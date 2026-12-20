@@ -2,7 +2,7 @@
 """SSTV-Bilder auf die eigene Webseite hochladen (WordPress mit dem Plugin „Hesperos DX SSTV-Galerie“,
 liegt bei unter share/wordpress/).
 
-Einstellungen → SSTV-Export: Adresse, WordPress-Benutzer, Anwendungspasswort (WordPress → Benutzer → Profil →
+Einstellungen → Webseite (WordPress): Adresse, WordPress-Benutzer, Anwendungspasswort (WordPress → Benutzer → Profil →
 Anwendungspasswörter; jederzeit widerrufbar, das eigentliche Passwort braucht der Pi nicht), Entwurf oder sofort
 veröffentlichen, Mindest-Vollständigkeit.
 
@@ -56,6 +56,8 @@ def cfg(settings=None):
     c.setdefault("status", "draft")             # draft | publish
     c.setdefault("min_complete", 60)            # Prozent der Bildzeilen
     c.setdefault("beacons", False)              # Baken auf die Webseite (1.8.246, bin/wpbeacons.py)
+    c.setdefault("site", "")                    # Steckbrief (1.8.248): Ortsbeschreibung, frei, z. B. „Vereinsheim, Fürth“
+    c.setdefault("loc_prec", 0)                 # Locator auf der Webseite: 0 = keiner, 4 oder 6 Stellen
     return c
 
 
@@ -77,6 +79,12 @@ def validate(c):
     c["min_complete"] = max(0, min(100, int(c.get("min_complete") or 0)))
     c["enabled"] = bool(c.get("enabled"))
     c["beacons"] = bool(c.get("beacons"))
+    c["site"] = " ".join(str(c.get("site") or "").split())[:80]
+    try:
+        p = int(c.get("loc_prec") or 0)
+    except (TypeError, ValueError):
+        p = 0
+    c["loc_prec"] = p if p in (0, 4, 6) else 0
     return c
 
 
@@ -408,7 +416,7 @@ def manual(row, png):
     sideband, recording_path. Rückgabe Kennung (oder ValueError mit Hinweis für das Dashboard)."""
     c = cfg()
     if not (c["url"] and c["user"] and c["app_password"]):
-        raise ValueError("Webseite noch nicht eingerichtet – Einstellungen → SSTV-Export")
+        raise ValueError("Webseite noch nicht eingerichtet – Einstellungen → Webseite (WordPress)")
     if not Path(png).exists():
         raise ValueError("Bild nicht mehr vorhanden")
     rec = row.get("recording_path") or str(png)

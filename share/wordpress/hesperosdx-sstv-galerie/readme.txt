@@ -1,7 +1,7 @@
 === Hesperos DX SSTV-Galerie ===
 Requires at least: 5.6
 Requires PHP: 7.4
-Stable tag: 1.5.0
+Stable tag: 1.5.1
 License: GPL-3.0-or-later
 
 Empfängt SSTV-Bilder von Hesperos DX und zeigt sie als Galerie.
@@ -11,7 +11,7 @@ Empfängt SSTV-Bilder von Hesperos DX und zeigt sie als Galerie.
    Umstieg von Version 1.4 (Ordner hamscanpi-sstv-galerie): das alte Plugin deaktivieren und löschen, dann das neue
    hochladen und aktivieren – Bilder, Einstellungen, SSTV-Melder und Anwendungspasswörter bleiben erhalten.
 2. Benutzer → Profil → Anwendungspasswörter: Name „Hesperos DX“ → Passwort erzeugen (nur einmal sichtbar).
-3. In Hesperos DX: Einstellungen → SSTV-Export: Adresse, Benutzer, Anwendungspasswort → „Verbindung prüfen“, „Testbild senden“.
+3. In Hesperos DX: Einstellungen → Webseite (WordPress): Adresse, Benutzer, Anwendungspasswort → „Verbindung prüfen“, „Testbild senden“.
 4. Eine Seite anlegen (z. B. unter Satelliten) mit dem Kurzcode [sstv_galerie].
 5. Neue Bilder kommen als Entwurf (SSTV-Bilder im Menü) – prüfen und veröffentlichen. Später in Hesperos DX
    „sofort veröffentlichen“ wählen.
@@ -35,7 +35,7 @@ Empfängt SSTV-Bilder von Hesperos DX und zeigt sie als Galerie.
 
 == Mehrere Pis ==
 Je Pi einen Benutzer mit der Rolle „SSTV-Melder“ anlegen (Einstellungen → SSTV-Galerie → Zugang für die Pis) und in
-Hesperos DX unter Einstellungen → SSTV-Export eintragen. Jedes Bild trägt den Stationsnamen des Pi (Hesperos DX →
+Hesperos DX unter Einstellungen → Webseite (WordPress) eintragen. Jedes Bild trägt den Stationsnamen des Pi (Hesperos DX →
 Einstellungen → Station); die Liste „SSTV-Bilder“ lässt sich danach filtern.
 
 == Datenschutz ==
@@ -44,6 +44,8 @@ Raspberry Pi (Temperatur, Last, Speicher). Keine IP- oder MAC-Adressen, kein WLA
 und Pi-Werte lassen sich in den Einstellungen ausblenden.
 
 == Änderungen ==
+= 1.5.1 =
+* Hinweise nennen die Karte „Webseite (WordPress)“ (vorher „SSTV-Export“) im Dashboard – nur Text, kein Update nötig.
 = 1.5.0 =
 * Neuer Ordner hesperosdx-sstv-galerie (vorher hamscanpi-sstv-galerie): für WordPress ein neues Plugin – das alte deaktivieren und löschen, alles Gespeicherte bleibt. Ist das alte noch aktiv, bleibt das neue still und sagt Bescheid.
 * Theme-Vorlage unter <theme>/hesperosdx-sstv/galerie.php (alter Ordner gilt weiter).

@@ -1,17 +1,18 @@
 === Hesperos DX Baken ===
 Requires at least: 5.6
 Requires PHP: 7.4
-Stable tag: 1.1.0
+Stable tag: 1.2.0
 License: GPL-3.0-or-later
 
 Empfängt die Bakenmessungen von Hesperos DX und zeigt sie als Monatsmatrix.
 
 == Einrichten ==
 1. Plugins → Installieren → Plugin hochladen → hesperosdx-baken.zip → aktivieren.
-   (Herunterladen in Hesperos DX: Einstellungen → SSTV-Export → „Baken auf die Webseite“ → Plugin herunterladen.)
-2. Zugang: derselbe Benutzer wie für die SSTV-Galerie (Rolle SSTV-Melder darf auch Baken schicken) – oder ein eigener
-   Benutzer mit der Rolle „Baken-Melder“ und einem Anwendungspasswort (Benutzer → Profil → Anwendungspasswörter).
-3. In Hesperos DX: Einstellungen → SSTV-Export: Adresse, Benutzer, Anwendungspasswort, Haken „Baken auf die Webseite“.
+   (Herunterladen in Hesperos DX: Einstellungen → Webseite (WordPress) → „Baken auf die Webseite“ → herunterladen.)
+2. Zugang: derselbe Benutzer wie für die SSTV-Galerie (Rolle SSTV-Melder darf auch Baken schicken) – oder für einen
+   Pi, der nur Baken schickt, unter Einstellungen → Baken → „Zugang für die Pis“ einen Baken-Melder anlegen.
+3. In Hesperos DX: Einstellungen → Webseite (WordPress): Adresse, Benutzer, Anwendungspasswort, Haken „Baken auf die
+   Webseite“; für den Steckbrief Ortsbeschreibung und Locator (keiner, 4- oder 6-stellig).
    Nach jeder Bakenrunde schickt der Pi den laufenden Monat (beim Monatswechsel auch den letzten). Sofort: Seite
    Baken → „↑ Monat auf die Webseite“.
 4. Eine Seite anlegen mit dem Kurzcode [hesperos_baken].
@@ -21,7 +22,10 @@ Empfängt die Bakenmessungen von Hesperos DX und zeigt sie als Monatsmatrix.
   dem Rauschen, darunter wie oft gehört, Farbe nach Stärke. Monat wählen, „↓ Monat als CSV“.
 * Eine Bake antippen: je Band Mittel, bestes, wie oft gehört, zuletzt gehört, Stundenprofil (UTC), Tagesmittel.
   Nochmal antippen oder „▲ zuklappen“ klappt zu.
-* Kurzcode-Angaben: baken="alle|ncdxf|pool", monat="2026-12", station="DO1GMT" (mehrere Pis: je Pi ein Stationsname).
+* Mehrere Pis: über der Matrix je Pi ein Steckbrief (Name, Ort, Locator, Empfänger, Bänder, letzte Messung) – antippen
+  wählt die Station; welche zuerst erscheint: Einstellungen → Baken → „Station auf der Seite“.
+* Kurzcode-Angaben: baken="alle|ncdxf|pool", monat="2026-12", station="Stationsname oder Rufzeichen" (feste Station,
+  dann ohne Steckbriefe).
 * Sprache: Deutsch auf deutschen Seiten, sonst Englisch.
 
 == Anpassen ==
@@ -34,9 +38,9 @@ Empfängt die Bakenmessungen von Hesperos DX und zeigt sie als Monatsmatrix.
 * Filter hsp_bcn_data: Monatsdaten vor der Ausgabe ändern.
 
 == Datenschutz ==
-Der Pi schickt Rufzeichen, Ort, Locator und Frequenz der Baken, die Messwerte und den Stationsnamen. Keine Entfernung
-oder Richtung zu den Baken (daraus ließe sich der Standort zurückrechnen), kein eigener Locator, keine IP- oder
-Zugangsdaten. Je Station und Monat ein Eintrag (Menü „Baken-Monate“, dort auch löschen).
+Der Pi schickt Rufzeichen, Ort, Locator und Frequenz der Baken, die Messwerte, Stationsname und Rufzeichen und für den
+Steckbrief die eingetragene Ortsbeschreibung, Empfänger, Bänder und Zeiten. Den eigenen Locator nur, wenn am Pi
+eingestellt (Vorgabe: keiner; 4- oder 6-stellig). Nie: Entfernung oder Richtung zu den Baken, IP- oder Zugangsdaten. Je Station und Monat ein Eintrag (Menü „Baken-Monate“, dort auch löschen).
 
 == English ==
 Receives the beacon measurements of Hesperos DX and shows them as a monthly matrix: the NCDXF/IARU beacons × bands and
@@ -44,9 +48,22 @@ the other beacons of the pool (mean of the daily means in dB above the noise, ho
 per band mean, best value, how often heard, last heard, the hour profile (UTC) and the daily means. Shortcode
 [hesperos_baken] with baken="alle|ncdxf|pool", monat="YYYY-MM", station="…". The Pi sends no distance or bearing to
 the beacons and not its own locator. Access: the SSTV gallery user (role SSTV reporter) or a user with the role
-"Baken-Melder", each with an application password; in Hesperos DX: Settings → SSTV export → "Beacons to the website".
+"Baken-Melder", each with an application password; in Hesperos DX: Settings → Website (WordPress) → "Beacons to the website".
 
 == Changelog ==
+= 1.2.0 =
+* Mehrere Pis: je Pi ein Steckbrief über der Matrix (Name, Rufzeichen, Ortsbeschreibung, Locator so genau wie am Pi
+  eingestellt, Empfänger, Bänder, letzte Messung, Daten seit) – antippen wählt die Station. Einstellungen → Baken →
+  „Station auf der Seite“ legt fest, welche zuerst erscheint.
+* Zugang für die Pis: Benutzer mit der Rolle Baken-Melder und Anwendungspasswort anlegen (für einen Pi, der nur Baken
+  schickt).
+* Je Pi ein eigener Eintrag (Stationsname statt Rufzeichen) – zwei Pis mit demselben Rufzeichen überschreiben sich
+  nicht mehr; vorhandene Monate ziehen mit um.
+* Several Pis: a profile per Pi above the matrix (name, call, place description, locator as precise as set on the Pi,
+  receivers, bands, last measurement, data since) – tap to choose the station; Settings → Beacons → "Station on the
+  page" sets the first one. Access for the Pis: create a beacon reporter with an application password. One entry per
+  Pi (station name instead of call), existing months move along.
+
 = 1.1.0 =
 * Aufgeräumt: Breite wie der Inhaltsbereich des Themes (auch ohne Inhaltsrahmen), Kopfleiste mit Station, Stand,
   Monatswahl und CSV-Knopf, NCDXF und weitere Baken in zwei Kästen (nebeneinander, wenn Platz ist), kompakte

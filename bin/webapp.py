@@ -5363,7 +5363,8 @@ def beacons_info(month):
 
 def _beacon_web_info(st):
     import wpbeacons as WB
-    return dict(WB.state(), on=WB.enabled(st))
+    import publish as PUB
+    return dict(WB.state(), on=WB.enabled(st), want=bool(PUB.cfg(st).get("beacons")), missing=WB.missing(st))
 
 
 def beacon_loop():
@@ -8368,7 +8369,7 @@ class Handler(BaseHTTPRequestHandler):
                 if act == "web":                                 # Monat jetzt auf die Webseite (1.8.246)
                     import wpbeacons as WB
                     if not WB.enabled(st_b):
-                        raise ValueError("Erst unter Einstellungen → SSTV-Export „Baken auf die Webseite“ anhaken (mit Adresse, Benutzer und Anwendungspasswort)")
+                        raise ValueError("Erst unter Einstellungen → Webseite (WordPress) „Baken auf die Webseite“ anhaken (mit Adresse, Benutzer und Anwendungspasswort)")
                     m = _beacon_month(str(data.get("month") or ""))
                     try:
                         r = WB.send(m, st_b, log=_beacon_web_log)
@@ -8792,7 +8793,7 @@ class Handler(BaseHTTPRequestHandler):
                 import publish as PUB
                 st = read_json(SETTINGS, {})
                 c = PUB.cfg(st)
-                for k in ("enabled", "url", "user", "status", "min_complete", "beacons"):
+                for k in ("enabled", "url", "user", "status", "min_complete", "beacons", "site", "loc_prec"):
                     if k in data:
                         c[k] = data[k]
                 pw = str(data.get("app_password") or "").strip()
@@ -8802,7 +8803,8 @@ class Handler(BaseHTTPRequestHandler):
                     c["app_password"] = ""
                 st["publish"] = PUB.validate(c)
                 write_json(SETTINGS, st)
-                APPLOG.log("INFO", "webapp", "publish_set", enabled=c["enabled"], url=c["url"], status=c["status"], beacons=c["beacons"])
+                APPLOG.log("INFO", "webapp", "publish_set", enabled=c["enabled"], url=c["url"], status=c["status"], beacons=c["beacons"],
+                           loc_prec=st["publish"]["loc_prec"] or None)
                 return self.send_json({"ok": True, "cfg": PUB.public_cfg(st)})
             if path == "/api/publish/hit":
                 # SSTV-Bild eines Treffers von Hand auf die Webseite (gleiche Kennung wie automatisch: nie doppelt)
@@ -8832,7 +8834,18 @@ class Handler(BaseHTTPRequestHandler):
                     r = PUB.upload(c, png, meta, f"test-{int(time.time())}", "draft")
                     png.unlink(missing_ok=True)
                     return self.send_json({"ok": True, "result": r})
-                return self.send_json({"ok": True, "result": PUB.ping(c)})
+                # Verbindung prüfen (1.8.248): was angehakt ist – SSTV-Galerie, Baken-Plugin oder beides (ohne Haken: beides)
+                import wpbeacons as WB
+                if not (c["url"] and c["user"] and c["app_password"]):
+                    raise ValueError("Adresse, Benutzer und Anwendungspasswort eintragen")
+                which = [k for k, on in (("sstv", c["enabled"]), ("beacons", c.get("beacons"))) if on] or ["sstv", "beacons"]
+                out = {}
+                for k in which:
+                    try:
+                        out[k] = {"ok": True, **(PUB.ping(c) if k == "sstv" else WB.ping(read_json(SETTINGS, {})))}
+                    except (RuntimeError, ConnectionError, ValueError) as e:
+                        out[k] = {"ok": False, "error": str(e)}
+                return self.send_json({"ok": True, "result": out.get("sstv") or out.get("beacons"), "checks": out})
             def _remember_target(ab_):
                 """Bisheriges Ziel je Art merken (1.8.121): wer auf einen Stick umschaltet und zurück, findet Server-
                 bzw. Freigabe-Angaben wieder (ohne Passwort – das liegt ohnehin nur auf dem Pi und bleibt dort)."""

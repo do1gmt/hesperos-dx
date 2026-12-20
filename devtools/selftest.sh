@@ -2449,7 +2449,7 @@ ren67() {
 ren67 && ok "alte Arbeitskopie übernommen und umgestellt, Pi-Installation bleibt, Pi stellt nur echte hamscanpi-Adressen um" || bad "Umstellung hesperos-dx"
 
 echo "== 68 Testpaket ohne eigenes Rufzeichen, Karten zwischen Spalten, Live-Hinweis, Quittieren, SSTV-Export"
-(cd bin && timeout 30 python3 - "$SRC" <<'PY') && ok "Testpaket Freitext, Spaltenwechsel bleibt, Live-Hinweis überall, „Alle quittieren“ nur bei Offenem, Karte SSTV-Export" || bad "1.8.09-Oberfläche"
+(cd bin && timeout 30 python3 - "$SRC" <<'PY') && ok "Testpaket Freitext, Spaltenwechsel bleibt, Live-Hinweis überall, „Alle quittieren“ nur bei Offenem, Karte SSTV-Export (seit 1.8.248 „Webseite (WordPress)“)" || bad "1.8.09-Oberfläche"
 import socket, sys
 from pathlib import Path
 sys.path.insert(0, "../devtools")
@@ -2463,7 +2463,7 @@ got = [RD.read(rx.recv(4096)) for _ in range(3)]
 dec = [g for g in got if g["typ"] == 2]
 assert dec and dec[0]["msg"] == "HESPEROS TEST" and "DO1GMT" not in dec[0]["msg"] and len(dec[0]["msg"]) <= 13, dec
 html, js, lj = (W / "index.html").read_text(), (W / "app.js").read_text(), (W / "layout.js").read_text()
-assert '<h2>SSTV-Export <small' in html and 'id="wxBox" open' in html and "Ins Netzwerk senden" in html
+assert '<h2>Webseite (WordPress) <small' in html and 'id="wxBox" open' in html and "Ins Netzwerk senden" in html   # bis 1.8.247 „SSTV-Export“
 assert 'id="liveBanner"' in html and "function liveBanner(s, busy)" in js and "liveBanner(s, busy);" in js
 assert "$('noticeAckAll').disabled = !ackable" in js
 assert "<th>Bedeutung</th>" not in js and 'id="liveLevelVal"' in html
@@ -6818,7 +6818,7 @@ assert W.ping(st)["version"] == "0.10.0"
 try:
     W.ping({}); raise SystemExit("ohne Zugang kein Fehler")
 except ValueError as e:
-    assert "SSTV-Export" in str(e)
+    assert "Webseite (WordPress)" in str(e)
 assert W.validate({"what": ["own", "servers"]})["what"] == ["own", "servers"]
 try:
     W.validate({"what": ["dm"]}); raise SystemExit("dm angenommen")
@@ -18294,7 +18294,7 @@ function get_role($n) { return isset($GLOBALS['ROLES'][$n]) ? new Role($n) : nul
 function current_user_can($c) { return !empty($GLOBALS['CAPS'][$c]); }
 function register_post_type($t, $a) { $GLOBALS['PT'][$t] = $a; } function register_rest_route($ns, $r, $a) { $GLOBALS['R'][$ns . $r] = $a; }
 function get_posts($q) { $out = array(); foreach ($GLOBALS['P'] as $id => $p) { if ($p['post_type'] !== $q['post_type']) continue;
-  if (!empty($q['meta_query'])) { $m = $q['meta_query'][0]; if (get_post_meta($id, $m['key'], true) !== $m['value']) continue; } $out[] = $id; } return $out; }
+  foreach (!empty($q['meta_query']) ? $q['meta_query'] : array() as $m) { if (get_post_meta($id, $m['key'], true) !== $m['value']) continue 2; } $out[] = $id; } return $out; }
 function get_post_meta($id, $k, $s = true) { return isset($GLOBALS['M'][$id][$k]) ? $GLOBALS['M'][$id][$k] : ''; }
 function update_post_meta($id, $k, $v) { $GLOBALS['M'][$id][$k] = is_string($v) ? stripslashes($v) : $v; }
 function wp_insert_post($p, $e = false) { $id = $GLOBALS['NEXT']++; $GLOBALS['P'][$id] = $p; return $id; } function wp_update_post($p) { $GLOBALS['P'][$p['ID']] = array_merge($GLOBALS['P'][$p['ID']], $p); }
@@ -18306,7 +18306,9 @@ function wp_json_encode($d, $f = 0) { return json_encode($d, $f); } function app
 function status_header($c) {} function nocache_headers() {}
 function wp_enqueue_style($h, $s = '', $d = array(), $v = '') { $GLOBALS['ENQ'][] = $h . ':css'; } function wp_add_inline_style($h, $c) { $GLOBALS['INL'] = $c; }
 function wp_strip_all_tags($s) { return strip_tags($s); } function wp_enqueue_script($h, $s = '', $d = array(), $v = '', $f = false) { $GLOBALS['ENQ'][] = $h . ':js'; }
-function add_query_arg($a, $u) { return $u . '?' . http_build_query($a); } function home_url($p = '') { return 'https://example.invalid' . $p; }
+function add_query_arg($a, $b = null, $c = null) { if (is_array($a)) { $q = $a; $u = $b; } else { $q = array($a => $b); $u = $c; }
+  return $u . (strpos((string) $u, '?') === false ? '?' : '&') . http_build_query($q); }
+function remove_query_arg($k) { return '/baken/'; } function home_url($p = '') { return 'https://example.invalid' . $p; }
 function locate_template($t) { return ''; }
 function esc_html($s) { return htmlspecialchars((string) $s, ENT_QUOTES); } function esc_attr($s) { return htmlspecialchars((string) $s, ENT_QUOTES); } function esc_url($s) { return htmlspecialchars((string) $s, ENT_QUOTES); }
 function esc_textarea($s) { return htmlspecialchars((string) $s, ENT_QUOTES); }
@@ -18380,6 +18382,44 @@ $GLOBALS['LOCALE'] = 'de_DE';
 $csv = hsp_bcn_csv($stored);
 $lines = explode("\n", $csv);
 if ($lines[0] !== 'tag_utc;bake;band;mittel_db;gehoert;messungen' || strpos($csv, ';OH2B;10m;18.4;1;1') === false || strpos($csv, "\nmonat;bake;band;mittel_db;bester_db;gehoert;messungen;tage\n") === false) $fail('CSV ' . $csv);
+// 1.2.0: mehrere Pis – je Pi ein Eintrag (Stationsname statt Rufzeichen), Steckbriefe zum Umschalten, Vorgabe, feste Station
+$k1 = $GLOBALS['M'][$id]['_hsp_bcn_station_key']; $GLOBALS['M'][$id]['_hsp_bcn_updated'] = 1;
+$v2 = $d; $v2['station'] = array('call' => $d['station']['call'], 'name' => 'Verein-Pi', 'site' => 'Vereinsheim <b>Fürth</b>', 'loc' => 'ab12CD',
+     'receivers' => array('rtlsdr', 'trx', 'evil'), 'bands' => array('10m', '2m', 'xx'), 'last' => 1766250000, 'first_day' => $d['month'] . '-02');
+$r3 = call_user_func($post['callback'], new Req(json_encode($v2)));
+if ($r3['id'] === $id || $GLOBALS['M'][$r3['id']]['_hsp_bcn_station_key'] !== 'verein-pi' || $GLOBALS['M'][$r3['id']]['_hsp_bcn_call'] !== $d['station']['call']) $fail('zweiter Pi überschreibt den ersten');
+$st2 = json_decode($GLOBALS['M'][$r3['id']]['_hsp_bcn_data'], true)['station'];
+if ($st2['site'] !== 'Vereinsheim Fürth' || $st2['loc'] !== 'AB12cd' || $st2['receivers'] !== array('rtlsdr', 'trx') || $st2['bands'] !== array('10m', '2m') || $st2['first_day'] !== $d['month'] . '-02') $fail('Steckbrief gesäubert ' . json_encode($st2));
+$bad2 = $v2; $bad2['station']['loc'] = 'XX99zz'; $bad2['station']['first_day'] = 'gestern';
+$r4 = call_user_func($post['callback'], new Req(json_encode($bad2)));
+$st4 = json_decode($GLOBALS['M'][$r4['id']]['_hsp_bcn_data'], true)['station'];
+if ($r4['id'] !== $r3['id'] || $st4['loc'] !== '' || $st4['first_day'] !== '') $fail('falscher Locator/Tag angenommen');
+call_user_func($post['callback'], new Req(json_encode($v2)));
+$many = call_user_func($GLOBALS['SC']['hesperos_baken'], array());
+if (substr_count($many, '<a class="hsp-bcn-st') !== 2 || substr_count($many, 'aria-current="true"') !== 1) $fail('Steckbriefe ' . substr_count($many, '<a class="hsp-bcn-st'));
+foreach (array('<a class="hsp-bcn-st hsp-bcn-st-on" href="/baken/?hsp_bcn_station=verein-pi" aria-current="true">', 'Verein-Pi <small>', 'Vereinsheim Fürth', 'Locator AB12cd',
+               'Stick (RTL-SDR), Funkgerät · 10 m, 2 m', 'letzte Messung 2025-12-20', 'Daten seit ', 'href="/baken/?hsp_bcn_station=' . $k1 . '"') as $want) {
+    if (strpos($many, $want) === false) $fail('Steckbrief: ' . $want);
+}
+if (strpos($many, 'AB12cd') !== false && strpos(json_encode($stored), 'AB12cd') !== false) $fail('Locator des ersten Pi (aus) auf der Seite');
+$_GET['hsp_bcn_station'] = $k1; $sel = call_user_func($GLOBALS['SC']['hesperos_baken'], array()); unset($_GET['hsp_bcn_station']);
+if (strpos($sel, 'href="/baken/?hsp_bcn_station=' . $k1 . '" aria-current="true"') === false || strpos($sel, 'station=' . $k1) === false) $fail('Station über die Adresse');
+$GLOBALS['O']['hsp_bcn_opts'] = array('station' => $k1); $def = call_user_func($GLOBALS['SC']['hesperos_baken'], array()); $GLOBALS['O']['hsp_bcn_opts'] = array();
+if (strpos($def, 'href="/baken/?hsp_bcn_station=' . $k1 . '" aria-current="true"') === false) $fail('Vorgabe-Station');
+$fix = call_user_func($GLOBALS['SC']['hesperos_baken'], array('station' => 'Verein-Pi'));
+if (strpos($fix, 'hsp-bcn-stations') !== false || strpos($fix, '<span class="hsp-bcn-station">Verein-Pi</span>') === false) $fail('feste Station');
+$bycall = call_user_func($GLOBALS['SC']['hesperos_baken'], array('station' => $d['station']['call']));
+if (strpos($bycall, 'hsp-bcn-stations') !== false || strpos($bycall, 'data-month=') === false) $fail('Station über das Rufzeichen');
+$GLOBALS['LOCALE'] = 'en_US'; $enm = call_user_func($GLOBALS['SC']['hesperos_baken'], array()); $GLOBALS['LOCALE'] = 'de_DE';
+if (strpos($enm, 'stick (RTL-SDR), radio · 10 m, 2 m') === false || strpos($enm, 'data since ') === false || strpos($enm, 'aria-label="Stations"') === false) $fail('Steckbrief englisch');
+// Umzug: Monate unter dem alten Schlüssel (Rufzeichen) mit demselben Stationsnamen ziehen mit
+$oid = wp_insert_post(array('post_type' => 'hsp_bcn_month', 'post_title' => 'Alt-Pi · 2026-01'));
+$okey = hsp_bcn_station_key($d['station']['call']);
+foreach (array('_hsp_bcn_station_key' => $okey, '_hsp_bcn_station' => 'Alt-Pi', '_hsp_bcn_month' => '2026-01', '_hsp_bcn_key' => $okey . '|2026-01', '_hsp_bcn_updated' => 5, '_hsp_bcn_data' => json_encode($d)) as $mk => $mv) update_post_meta($oid, $mk, $mv);
+$v3 = $d; $v3['station']['name'] = 'Alt-Pi';
+call_user_func($post['callback'], new Req(json_encode($v3)));
+if ($GLOBALS['M'][$oid]['_hsp_bcn_station_key'] !== 'alt-pi' || $GLOBALS['M'][$oid]['_hsp_bcn_key'] !== 'alt-pi|2026-01' || $GLOBALS['M'][$r3['id']]['_hsp_bcn_station_key'] !== 'verein-pi') $fail('Umzug alter Monate');
+if (empty($GLOBALS['A']['admin_post_hsp_bcn_pi_user'])) $fail('Zugang für die Pis');
 // leer
 $GLOBALS['P'] = array(); $GLOBALS['M'] = array(); $GLOBALS['ENQ'] = array();
 if (strpos(call_user_func($GLOBALS['SC']['hesperos_baken'], array()), 'class="hsp-bcn hsp-bcn-empty">Noch keine Bakendaten') === false) $fail('leer');
@@ -18388,7 +18428,7 @@ echo "ok\n";
 PHPT
 php -l share/wordpress/hesperosdx-baken/hesperosdx-baken.php >/dev/null 2>&1 && php -l share/wordpress/hesperosdx-baken/includes/baken-plugin.php >/dev/null 2>&1 \
   && php -l share/wordpress/hesperosdx-baken/templates/baken.php >/dev/null 2>&1 && php /tmp/hsp_wptest.php "$SRC" | grep -q '^ok$' \
-  && ok "Plugin (PHP mit nachgebildetem WordPress): Rollen (Baken-Melder, SSTV-Melder darf auch), nur mit Recht senden, Monat anlegen und ersetzen (nicht doppelt), falscher Monat abgelehnt, Text gesäubert, Monate lesen, Matrix (NCDXF und Pool, nicht mehr im Pool grau), Zelle mit Mittel und gehört, Monatswahl auch über die Adresse, nur NCDXF, CSS aus, englische Seite, CSV, ohne Daten freundlicher Hinweis; seit 1.1.0 Kopfleiste (Station, Stand, Monat, CSV-Knopf), zwei Kästen mit Überschrift und Zahl (nur NCDXF: einer), gleich breite Band-Spalten, Hinweis ohne Daten mit CSS" || bad "Baken-Plugin (PHP)"
+  && ok "Plugin (PHP mit nachgebildetem WordPress): Rollen (Baken-Melder, SSTV-Melder darf auch), nur mit Recht senden, Monat anlegen und ersetzen (nicht doppelt), falscher Monat abgelehnt, Text gesäubert, Monate lesen, Matrix (NCDXF und Pool, nicht mehr im Pool grau), Zelle mit Mittel und gehört, Monatswahl auch über die Adresse, nur NCDXF, CSS aus, englische Seite, CSV, ohne Daten freundlicher Hinweis; seit 1.1.0 Kopfleiste (Station, Stand, Monat, CSV-Knopf), zwei Kästen mit Überschrift und Zahl (nur NCDXF: einer), gleich breite Band-Spalten, Hinweis ohne Daten mit CSS; seit 1.2.0 je Pi ein Eintrag (Stationsname), Steckbrief gesäubert (Ort, Locator, Empfänger, Bänder, Tage), Steckbriefe bei mehreren Pis mit Auswahl über die Adresse und Vorgabe, feste Station (Name oder Rufzeichen) ohne Steckbriefe, englisch, Umzug alter Monate, Zugang für die Pis" || bad "Baken-Plugin (PHP)"
 fi
 if command -v node >/dev/null && node -e "require('jsdom')" 2>/dev/null && [ -s /tmp/hsp_bcn298_de.html ]; then
     timeout 60 node - "$SRC" <<'JS' | grep -q '^ok$' && ok "Plugin-Skript (jsdom): Bake antippen klappt die Details auf (Ort, Land, Locator, je Band Mittel, bestes, gehört, zuletzt gehört, Stunden, Tagesmittel), nochmal antippen und „▲ zuklappen“ klappen zu, nur eine offen, Eingabetaste, Monatswahl schickt das Formular – deutsch und englisch" || bad "Baken-Plugin (Skript)"
@@ -18433,7 +18473,7 @@ d.window.localStorage.setItem('lang', 'en'); d.window.fetch = () => Promise.reje
 d.window.eval(fs.readFileSync(process.argv[2] + '/web/i18n.js', 'utf8'));
 const t = d.window.I18N.t, bad = [];
 for (const [k, v] of [['↑ Monat auf die Webseite', '↑ Month to the website'], ['Baken: Monat auf die Webseite geschickt', 'Beacons: month sent to the website'],
-  ['Erst unter Einstellungen → SSTV-Export „Baken auf die Webseite“ anhaken (mit Adresse, Benutzer und Anwendungspasswort)', 'First tick “Beacons to the website” under Settings → SSTV export (with address, user and application password)'],
+  ['Erst unter Einstellungen → Webseite (WordPress) „Baken auf die Webseite“ anhaken (mit Adresse, Benutzer und Anwendungspasswort)', 'First tick “Beacons to the website” under Settings → Website (WordPress) (with address, user and application password)'],
   ['Baken auf die Webseite – nach jeder Bakenrunde der laufende Monat als Matrix (Plugin ', 'Beacons to the website – after every beacon round the current month as a matrix (plugin ']])
   if (t(k) !== v) bad.push(k.slice(0, 50) + ' → ' + t(k));
 if (bad.length) { console.log(bad.join('\n')); process.exit(1); }
@@ -18711,9 +18751,155 @@ for v in ("var(--accent, var(--green,", "var(--panel,", "var(--line,", "var(--ra
 assert "color-mix(in srgb, var(--hsp-bcn-accent) 82%, transparent)" in pc and ".hsp-bcn-cards.hsp-bcn-two { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }" in pc
 assert ".hsp-bcn .hsp-bcn-matrix td.hsp-bcn-4" in pc and ".hsp-bcn-row:focus-visible" in pc
 main = open("share/wordpress/hesperosdx-baken/hesperosdx-baken.php").read(); rd = open("share/wordpress/hesperosdx-baken/readme.txt").read()
-assert " * Version:           1.1.0" in main and "define('HSP_BCN_VERSION', '1.1.0');" in main and "Stable tag: 1.1.0" in rd and "= 1.1.0 =" in rd
+ver = re.search(r"define\('HSP_BCN_VERSION', '([\d.]+)'\);", main).group(1)       # 1.1.0 oder neuer, überall gleich
+assert tuple(map(int, ver.split("."))) >= (1, 1, 0) and f" * Version:           {ver}" in main and f"Stable tag: {ver}" in rd and "= 1.1.0 =" in rd
 js = open("share/wordpress/hesperosdx-baken/assets/baken.js").read()
 assert "rgba(46,160,67" not in js and "var(--hsp-bcn-accent, #2e9e43)" in js
 PY
+echo "== 302 Webseite (WordPress): Steckbrief der Station (Ort, Locator nach Wahl, Empfänger, Bänder), Bakenliste sagt, was fehlt, Verbindung prüfen je Haken (1.8.248)"
+(cd bin && timeout 180 python3 - <<'PY') && ok "Pi-Seite: Ortsbeschreibung gekürzt, Locator auf der Webseite nur keiner/4/6 (Vorgabe keiner), Lieferung mit Steckbrief (Ort, Locator so genau wie gewählt, Empfänger, Bänder, letzte Messung, erster Tag) und weiter ohne Entfernung/Richtung; fehlender Zugang benannt; Baken-Plugin prüfen (verbunden, 403 mit Hinweis, ohne Zugang); Route: Einstellungen speichern, Bakenseite mit Haken/fehlt, Verbindung prüfen nur Baken, beides, ohne Haken beides" || bad "Webseite (WordPress): Pi-Seite 1.8.248"
+import base64, json, threading, time, urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import beacons as B, wpbeacons as WB, webapp as W, publish as PUB
+for x in ("", "-wal", "-shm"):
+    W.Path(str(B.DB) + x).unlink(missing_ok=True)
+now = int(time.time()); mo = time.strftime("%Y-%m", time.gmtime(now))
+B.save([{"t": now - 300, "call": "OH2B", "band": "10m", "snr": 18.4, "tone": 702.0, "heard": True, "stages": 2, "f": 28_200_000, "dev": "rtlsdr", "keyed": True},
+        {"t": now - 200, "call": "DL0AAA", "band": "2m", "snr": 12.0, "tone": -150.0, "heard": True, "stages": 0, "f": 144_410_000, "dev": "rtlsdr", "keyed": False},
+        {"t": now - 100, "call": "OH2B", "band": "20m", "snr": 9.0, "tone": 700.0, "heard": True, "stages": 1, "f": 14_100_000, "dev": "trx", "keyed": True}])
+v = PUB.validate({"site": "  Vereinsheim,   Fürth  " + "x" * 100, "loc_prec": "6"})
+assert v["site"].startswith("Vereinsheim, Fürth x") and len(v["site"]) == 80 and v["loc_prec"] == 6
+assert PUB.validate({"loc_prec": 5})["loc_prec"] == 0 and PUB.validate({})["loc_prec"] == 0 and PUB.cfg({})["loc_prec"] == 0
+st = W.read_json(W.SETTINGS, {}); st.update(my_locator="AB12cd", my_call="N0CALL")
+st["publish"] = PUB.validate({"url": "", "user": "", "beacons": True, "site": "Vereinsheim, Fürth"})
+m = B.month_meta(mo)
+assert m["devs"] == ["rtlsdr", "trx"] and m["bands"] == ["20m", "10m", "2m"] and m["last"] == now - 100 and m["first_day"] == time.strftime("%Y-%m-%d", time.gmtime(now - 300)), m
+pl = WB.payload(mo, st); s0 = pl["station"]
+assert s0["site"] == "Vereinsheim, Fürth" and s0["loc"] == "" and s0["receivers"] == ["rtlsdr", "trx"] and s0["bands"] == ["20m", "10m", "2m"] and s0["last"] == now - 100, s0
+js = json.dumps(pl); assert "AB12cd" not in js and '"km"' not in js and '"az"' not in js
+for prec, want in ((4, "AB12"), (6, "AB12cd")):
+    st["publish"]["loc_prec"] = prec
+    js = json.dumps(WB.payload(mo, st)); assert json.loads(js)["station"]["loc"] == want and '"km"' not in js and '"az"' not in js
+st["publish"]["loc_prec"] = 6; st["my_locator"] = "ab12"
+assert WB.payload(mo, st)["station"]["loc"] == ""                  # zu kurz für 6 Stellen: lieber keiner
+st["my_locator"] = "AB12cd"
+assert WB.missing(st) == ["url", "user", "app_password"] and not WB.enabled(st)
+try:
+    WB.ping(st); raise SystemExit("ohne Zugang kein Fehler")
+except ValueError as e:
+    assert "Anwendungspasswort" in str(e)
+# nachgebildete Webseite mit beiden Plugins
+seen = []
+class H(BaseHTTPRequestHandler):
+    bcn = 200
+    def log_message(self, *a): pass
+    def do_GET(self):
+        seen.append(self.path)
+        if self.path.endswith("/hsp-bcn/v1/ping") and H.bcn != 200:
+            self.send_response(H.bcn); self.send_header("Content-Type", "application/json"); self.end_headers(); self.wfile.write(b'{"message":"no"}'); return
+        r = {"ok": True, "version": "1.2.0" if "hsp-bcn" in self.path else "1.5.1", "site": "Testseite", "user": "pi-verein", "can_publish": False}
+        b = json.dumps(r).encode(); self.send_response(200); self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
+srv = ThreadingHTTPServer(("127.0.0.1", 0), H); threading.Thread(target=srv.serve_forever, daemon=True).start()
+url = f"http://127.0.0.1:{srv.server_address[1]}"
+st["publish"] = PUB.validate(dict(st["publish"], url=url, user="pi-verein", app_password="abcdabcdabcdabcdabcdabcd", enabled=False))
+W.write_json(W.SETTINGS, st)
+assert WB.missing(st) == [] and WB.enabled(st) and WB.ping(st)["version"] == "1.2.0"
+H.bcn = 403
+try:
+    WB.ping(st); raise SystemExit("403 nicht gemeldet")
+except RuntimeError as e:
+    assert "Baken-Melder" in str(e)
+H.bcn = 200
+# Routen
+ws = W._Server(("127.0.0.1", 0), W.Handler); threading.Thread(target=ws.serve_forever, daemon=True).start()
+op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+base = f"http://127.0.0.1:{ws.server_address[1]}"
+def post(p, b):
+    return json.load(op.open(urllib.request.Request(base + p, data=json.dumps(b).encode(), headers={"Content-Type": "application/json"}), timeout=60))
+r = post("/api/publish", {"site": "Klubheim", "loc_prec": 4})
+assert r["cfg"]["site"] == "Klubheim" and r["cfg"]["loc_prec"] == 4 and "app_password" not in r["cfg"]
+w = json.load(op.open(base + "/api/beacons", timeout=60))["web"]
+assert w["on"] and w["want"] and w["missing"] == [], w
+seen.clear(); c = post("/api/publish/test", {"what": "ping"})["checks"]
+assert list(c) == ["beacons"] and c["beacons"]["ok"] and c["beacons"]["version"] == "1.2.0" and seen == ["/wp-json/hsp-bcn/v1/ping"], (c, seen)
+post("/api/publish", {"enabled": True}); H.bcn = 403
+c = post("/api/publish/test", {"what": "ping"})["checks"]
+assert c["sstv"]["ok"] and c["sstv"]["version"] == "1.5.1" and not c["beacons"]["ok"] and "Baken-Melder" in c["beacons"]["error"], c
+post("/api/publish", {"enabled": False, "beacons": False}); H.bcn = 200
+c = post("/api/publish/test", {"what": "ping"})["checks"]
+assert sorted(c) == ["beacons", "sstv"], c
+s2 = W.read_json(W.SETTINGS, {}); s2["publish"]["beacons"] = True; s2["publish"]["app_password"] = ""; W.write_json(W.SETTINGS, s2)
+w = json.load(op.open(base + "/api/beacons", timeout=60))["web"]
+assert not w["on"] and w["want"] and w["missing"] == ["app_password"], w
+ws.shutdown(); srv.shutdown()
+s2["publish"] = {}; W.write_json(W.SETTINGS, s2)
+print("ok")
+PY
+(cd bin && python3 -c "import json, webapp as W; json.dump({'settings': W.load_settings(), 'bandplan': {'bands': W.bandplan(), 'modes': W.MODE_LABELS}}, open('/tmp/hsp_set302.json', 'w'))")
+if command -v node >/dev/null && node -e "require('jsdom')" 2>/dev/null; then
+    timeout 120 node - "$SRC" /tmp/hsp_set302.json <<'JS' | grep -q '^ok$' && ok "jsdom: Karte „Webseite (WordPress)“ mit Zugang, SSTV-Bilder und Baken; Kurzstand SSTV und Baken getrennt; Ortsbeschreibung und Locator gespeichert; Testbild nur mit SSTV; Verbindung prüfen zeigt je Plugin ✓ oder ✗ mit Grund; Bakenliste sagt, was fehlt – deutsch und englisch" || bad "Webseite (WordPress): Dashboard 1.8.248"
+const { JSDOM } = require('jsdom'); process.on('unhandledRejection', () => {});
+const fs = require('fs');
+const src = process.argv[2], all = JSON.parse(fs.readFileSync(process.argv[3], 'utf8'));
+const html = fs.readFileSync(src + '/web/index.html', 'utf8').replace(/<script[^>]*src=[^>]*><\/script>/g, '');
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const run = async lang => {
+  const de = lang === 'de';
+  const dom = new JSDOM(html, { runScripts: 'outside-only', url: 'http://localhost/', pretendToBeVisual: true });
+  const w = dom.window, d = w.document, posts = [];
+  const resp = o => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(JSON.parse(JSON.stringify(o))), text: () => Promise.resolve(JSON.stringify(o)), headers: { get: () => 'application/json' } });
+  const PUBC = { enabled: false, url: 'https://example.org', user: 'pi-verein', has_password: true, status: 'draft', min_complete: 60, beacons: true, site: 'Vereinsheim, Fürth', loc_prec: 6 };
+  const B = { cfg: { enabled: true, interval_h: 2, bands: ['20m'], ncdxf: true, radius_km: 200 }, stick: true, has_loc: true, list_n: 269, trx_why: null,
+    plan: { n: 0, est_s: 0, pool: 0, ncdxf: [], skipped: [] }, state: { running: false }, radii: [50, 100, 200], dwells: [20, 30, 60, 90], max_entries: 40,
+    pool: [], beacons: [], bands: [{ name: '20m', hz: 14100000 }], months: ['2026-12'], month: '2026-12', intervals: [1, 2, 3, 4], matrix: {},
+    web: { on: false, want: true, missing: ['user', 'app_password'], last: null, pending: [] } };
+  w.fetch = (u, o) => { const url = String(u);
+    if (o && o.method === 'POST') { const b = JSON.parse(o.body || '{}'); posts.push([url, b]);
+      if (url === '/api/publish/test') return resp({ ok: true, checks: { sstv: { ok: false, error: 'HTTP 403: dieser Benutzer darf keine Dateien hochladen' }, beacons: { ok: true, site: 'Testseite', user: 'pi-verein', version: '1.2.0' } } });
+      if (url === '/api/publish') { Object.assign(PUBC, b); return resp({ ok: true, cfg: PUBC }); }
+      return resp({ ok: true }); }
+    if (url.startsWith('/api/publish')) return resp({ cfg: PUBC, queue: [], log: [] });
+    if (url.startsWith('/api/beacons/known')) return resp({ beacons: [] });
+    if (url.startsWith('/api/beacons')) return resp(B);
+    if (url.startsWith('/api/settings')) return resp(all.settings);
+    if (url.startsWith('/api/bandplan')) return resp(all.bandplan);
+    if (url.startsWith('/api/status')) return resp({ state: 'idle', hardware: {} });
+    return resp({}); };
+  w.confirm = () => true; w.scrollTo = () => {}; w.Element.prototype.scrollIntoView = () => {};
+  w.matchMedia = q => ({ matches: false, addEventListener() {}, addListener() {} });
+  w.localStorage.setItem('lang', lang);
+  w.eval(fs.readFileSync(src + '/web/i18n.js', 'utf8'));
+  w.eval(fs.readFileSync(src + '/web/app.js', 'utf8'));
+  const $ = id => d.getElementById(id);
+  await sleep(500);
+  d.querySelector('.tabs-main [data-main="settings"]').click(); await sleep(200);
+  [...d.querySelectorAll('#subTabs [data-sview]')].find(b => b.dataset.ssub === 'dienste').click(); await sleep(600);
+  const P = $('panel-publish');
+  if (P.querySelector('h2').firstChild.textContent.trim() !== (de ? 'Webseite (WordPress)' : 'Website (WordPress)')) throw new Error('Titel ' + P.querySelector('h2').textContent);
+  if ([...P.querySelectorAll('h3.pub-h')].map(h => h.textContent).join('|') !== (de ? 'Zugang|SSTV-Bilder|Baken' : 'Access|SSTV images|Beacons')) throw new Error('Abschnitte');
+  const order = ['pubUrl', 'pubUser', 'pubPw', 'pubOn', 'pubStatus', 'pubMin', 'pubBcn', 'pubSite', 'pubLoc'].map(i => [...P.querySelectorAll('input, select')].indexOf($(i)));
+  if (order.some((x, i) => x < 0 || (i && x < order[i - 1]))) throw new Error('Reihenfolge ' + order);
+  if ($('pubSite').value !== 'Vereinsheim, Fürth' || $('pubLoc').value !== '6' || $('pubSum').textContent !== (de ? '· Baken an' : '· beacons on') || !$('pubTest').hidden) throw new Error('geladen ' + $('pubSum').textContent);
+  if ($('pubSite').placeholder !== (de ? 'z. B. Vereinsheim, Fürth' : 'e.g. club house, Springfield')) throw new Error('Platzhalter');
+  $('pubLoc').value = '4'; $('pubLoc').dispatchEvent(new w.Event('change', { bubbles: true })); await sleep(600);
+  const sv = posts.filter(p => p[0] === '/api/publish').at(-1);
+  if (!sv || sv[1].loc_prec !== 4 || sv[1].site !== 'Vereinsheim, Fürth' || sv[1].beacons !== true) throw new Error('gespeichert ' + JSON.stringify(sv));
+  $('pubOn').checked = true; $('pubOn').dispatchEvent(new w.Event('change', { bubbles: true })); await sleep(700);
+  if ($('pubTest').hidden || $('pubSum').textContent !== (de ? '· SSTV an, als Entwurf · Baken an' : '· SSTV on, as draft · beacons on')) throw new Error('Kurzstand ' + $('pubSum').textContent);
+  $('pubPing').click(); await sleep(300);
+  const n = $('pubNote').textContent;
+  if (!n.includes(de ? '✗ SSTV-Galerie: HTTP 403: dieser Benutzer darf keine Dateien hochladen' : '✗ SSTV gallery: HTTP 403: this user may not upload files')
+      || !n.includes(de ? '✓ Baken-Plugin: verbunden mit Testseite als pi-verein – Plugin 1.2.0' : '✓ Beacons plugin: connected to Testseite as pi-verein – Plugin 1.2.0')) throw new Error('Prüfen ' + n);
+  // Bakenliste: Haken an, Zugang unvollständig
+  d.querySelector('.tabs-main [data-main="empfang"]').click(); await sleep(200);
+  [...d.querySelectorAll('#subTabs [data-sview]')].find(b => b.dataset.ssub === 'baken').click(); await sleep(500);
+  const ws = $('bcnWebState');
+  if (ws.hidden || !$('bcnWeb').hidden || !ws.classList.contains('warn-text') || ws.textContent !== (de ? 'Baken auf die Webseite: es fehlt Benutzer, Anwendungspasswort (Einstellungen → Dienste & Teilen → Webseite (WordPress))'
+      : 'Beacons to the website: user, application password missing (Settings → Services & sharing → Website (WordPress))')) throw new Error('fehlt ' + ws.textContent);
+};
+(async () => { await run('de'); await run('en'); console.log('ok'); process.exit(0); })().catch(e => { console.log('FEHLER ' + e.message); process.exit(1); });
+JS
+fi
+rm -f /tmp/hsp_set302.json
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

@@ -427,7 +427,7 @@
     "– gehörte Nodes mit Name, Art und Position": "– heard nodes with name, type and position",
     "Gerätewerte": "Device values", "– Akku, Laufzeit, Rauschen, Pakete von Companion, Room-Server und Repeater": "– battery, uptime, noise, packets of companion, room server and repeater",
     "Verbindung prüfen": "Check connection",
-    "Nie gesendet: Direktnachrichten, private Kanäle und Beiträge am schwarzen Brett. Zugang wie beim SSTV-Export (Einstellungen → Dienste & Teilen): Adresse, Benutzer, Anwendungspasswort. Gesammelt wird im Arbeitsspeicher und einmal pro Minute geschickt; ohne Internet geht es bis zu 1 h später nach. Im Plugin die IDs deiner Geräte als Node-IDs eintragen (Match-Modus „gateway“) – die ID steht oben in der Statuszeile.": "Never sent: direct messages, private channels and notice board posts. Access as for the SSTV export (Settings → Services & sharing): address, user, application password. Collected in RAM and sent once a minute; without internet it follows up to 1 h later. In the plugin, enter the IDs of your devices as node IDs (match mode “gateway”) – the ID is in the status line above.",
+    "Nie gesendet: Direktnachrichten, private Kanäle und Beiträge am schwarzen Brett. Zugang wie bei der Webseite (WordPress) (Einstellungen → Dienste & Teilen): Adresse, Benutzer, Anwendungspasswort. Gesammelt wird im Arbeitsspeicher und einmal pro Minute geschickt; ohne Internet geht es bis zu 1 h später nach. Im Plugin die IDs deiner Geräte als Node-IDs eintragen (Match-Modus „gateway“) – die ID steht oben in der Statuszeile.": "Never sent: direct messages, private channels and notice board posts. Access as for the website (WordPress) (Settings → Services & sharing): address, user, application password. Collected in RAM and sent once a minute; without internet it follows up to 1 h later. In the plugin, enter the IDs of your devices as node IDs (match mode “gateway”) – the ID is in the status line above.",
     "MeshCore an die Webseite: Fehler": "MeshCore to the website: error", "MeshCore an die Webseite geschickt": "MeshCore sent to the website",
     "MeshCore an die Webseite eingestellt": "MeshCore to the website set", "MeshCore an die Webseite: Verbindung geprüft": "MeshCore to the website: connection checked",
     // 1.8.114
@@ -727,15 +727,33 @@
     'Liste zu lang (höchstens 20 000 Zeichen)': 'List too long (at most 20,000 characters)', 'Frequenz fehlt': 'frequency missing', 'Rufzeichen fehlt': 'call sign missing',
     'Aktion: settings, nearby, paste, run, stop oder send': 'Action: settings, nearby, paste, run, stop or send',
     'Bakenrunde läuft': 'beacon round running', 'Stick belegt: die Bakenrunde läuft – der Scan startet danach': 'Stick busy: the beacon round is running – the scan starts afterwards',
+    // 1.8.248 – Karte „Webseite (WordPress)“, Steckbrief, Verbindung prüfen je Haken
+    'Webseite (WordPress)': 'Website (WordPress)', 'Zugang': 'Access', 'Locator auf der Webseite (Stellen)': 'Locator on the website (characters)',
+    'SSTV-Bilder und Baken auf die eigene WordPress-Seite – jedes für sich anhakbar, beide über denselben Zugang. Je Pi ein WordPress-Benutzer mit Anwendungspasswort: für SSTV-Bilder ein SSTV-Melder (WordPress → Einstellungen → SSTV-Galerie → „Zugang für die Pis“), für einen Pi, der nur Baken schickt, ein Baken-Melder (WordPress → Einstellungen → Baken → „Zugang für die Pis“). Ein SSTV-Melder darf auch Baken schicken.':
+      'SSTV images and beacons to your own WordPress site – each ticked on its own, both through the same access. One WordPress user with an application password per Pi: for SSTV images an SSTV reporter (WordPress → Settings → SSTV gallery → “Access for the Pis”), for a Pi that only sends beacons a beacon reporter (WordPress → Settings → Beacons → “Access for the Pis”). An SSTV reporter may send beacons too.',
+    'Jedes SSTV-Bild (Satellit, Kurzwelle, Live) mit allen Angaben zu Satellit, Überflug, Empfang, Station und Pi – dort als Galerie. Plugin':
+      'Every SSTV image (satellite, HF, Live) with all details on satellite, pass, reception, station and Pi – shown there as a gallery. Plugin',
+    '). Jedes Bild trägt den Stationsnamen dieses Pi.': '). Every image carries the station name of this Pi.',
+    'Standort für den Steckbrief': 'Place for the profile', 'Locator auf der Webseite': 'Locator on the website',
+    '4-stellig (Feld, etwa 100 × 50 km)': '4 characters (square, about 100 × 50 km)', '6-stellig (etwa 5 × 2,5 km)': '6 characters (about 5 × 2.5 km)',
+    'Steht im Steckbrief dieses Pi auf der Webseite, wenn mehrere Pis Baken schicken.': 'Shown in the profile of this Pi on the website when several Pis send beacons.',
+    'Eigener Locator im Steckbrief auf der Webseite. Entfernung und Richtung zu den Baken gehen nie hinaus.': 'Own locator in the profile on the website. Distance and bearing to the beacons are never sent.',
+    'Webseite noch nicht eingerichtet – Einstellungen → Webseite (WordPress)': 'Website not set up yet – Settings → Website (WordPress)',
+    'Webseite ist nicht eingerichtet (Einstellungen → Webseite (WordPress): Adresse der Seite)': 'Website is not set up (Settings → Website (WordPress): site address)',
+    'Erst unter Einstellungen → Dienste & Teilen → Webseite (WordPress) Adresse, Benutzer und Anwendungspasswort eintragen': 'First enter address, user and application password under Settings → Services & sharing → Website (WordPress)',
+    'Adresse, Benutzer und Anwendungspasswort eintragen': 'Enter address, user and application password',
+    'Mit allen Angaben zu Empfang und Station auf die eigene WordPress-Seite (Einstellungen → Webseite (WordPress)). Schon hochgeladene Bilder erscheinen dort nicht doppelt.':
+      'With all details on reception and station to your own WordPress site (Settings → Website (WordPress)). Images already uploaded do not appear twice.',
+    'dieser Benutzer darf keine Dateien hochladen': 'this user may not upload files',
     // 1.8.246 – Baken auf die Webseite
     'Baken auf die Webseite – nach jeder Bakenrunde der laufende Monat als Matrix (Plugin ': 'Beacons to the website – after every beacon round the current month as a matrix (plugin ',
     '; derselbe Zugang, Kurzcode [hesperos_baken]). Ohne Entfernung und Richtung zu den Baken.': '; same access, shortcode [hesperos_baken]). Without distance and bearing to the beacons.',
     '↑ Monat auf die Webseite': '↑ Month to the website', 'Baken: Monat auf die Webseite geschickt': 'Beacons: month sent to the website', 'Baken: Webseite nicht erreicht': 'Beacons: website not reached',
-    'Erst unter Einstellungen → SSTV-Export „Baken auf die Webseite“ anhaken (mit Adresse, Benutzer und Anwendungspasswort)': 'First tick “Beacons to the website” under Settings → SSTV export (with address, user and application password)',
+    'Erst unter Einstellungen → Webseite (WordPress) „Baken auf die Webseite“ anhaken (mit Adresse, Benutzer und Anwendungspasswort)': 'First tick “Beacons to the website” under Settings → Website (WordPress) (with address, user and application password)',
     'Plugin „Hesperos DX Baken“ nicht gefunden – installiert und aktiviert?': 'Plugin “Hesperos DX Baken” not found – installed and activated?',
     'Benutzer oder Anwendungspasswort falsch': 'User or application password wrong',
     'dieser Benutzer darf keine Baken schicken (Rolle SSTV-Melder oder Baken-Melder)': 'this user may not send beacons (role SSTV reporter or beacon reporter)',
-    'Adresse, Benutzer und Anwendungspasswort eintragen (Einstellungen → SSTV-Export)': 'Enter address, user and application password (Settings → SSTV export)',
+    'Adresse, Benutzer und Anwendungspasswort eintragen (Einstellungen → Webseite (WordPress))': 'Enter address, user and application password (Settings → Website (WordPress))',
     // 1.8.245 – Rufzeichen eingeben, Rest aus der Bakenliste
     'mehrere Bänder – bitte Frequenz dazu': 'several bands – please add the frequency', 'nicht in der Bakenliste – bitte Frequenz dazu': 'not in the beacon list – please add the frequency',
     // 1.8.244 – Bakenpool leeren

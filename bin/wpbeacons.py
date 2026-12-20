@@ -3,13 +3,15 @@
 „Hesperos DX Baken“ (share/wordpress/hesperosdx-baken), beim Monatswechsel auch der letzte. Ohne Internet bleibt
 der Monat vorgemerkt und geht nach der nächsten Runde mit.
 
-Zugang wie bei der SSTV-Galerie (Einstellungen → SSTV-Export: Adresse, Benutzer, Anwendungspasswort); Haken
-„Baken auf die Webseite“ = publish.beacons. Der Benutzer braucht im Plugin die Rolle SSTV-Melder oder Baken-Melder.
+Zugang wie bei der SSTV-Galerie (Einstellungen → Webseite (WordPress): Adresse, Benutzer, Anwendungspasswort); Haken
+„Baken auf die Webseite“ = publish.beacons – unabhängig vom Haken für SSTV-Bilder. Der Benutzer braucht im Plugin die
+Rolle SSTV-Melder oder Baken-Melder.
 
 Was hinausgeht: Rufzeichen, Ort, Land, Locator und Frequenz der Baken, die Monatswerte (Mittel, bestes, gehört,
 Messungen, Tage), je Bake und Band Tagesmittel, Stundenprofil (UTC) und zuletzt gehört, dazu Stationsname und
-Rufzeichen. Nie: Entfernung oder Richtung zu den Baken (daraus ließe sich der Standort zurückrechnen), der eigene
-Locator, einzelne Messungen, IP- oder Zugangsdaten.
+Rufzeichen und für den Steckbrief (1.8.248) die eingetragene Ortsbeschreibung, Empfänger, Bänder, letzte Messung und
+– nur wenn eingestellt – der eigene Locator mit 4 oder 6 Stellen. Nie: Entfernung oder Richtung zu den Baken, einzelne
+Messungen, IP- oder Zugangsdaten.
 """
 import json
 import socket
@@ -28,6 +30,13 @@ def enabled(settings):
     import publish as PUB
     c = PUB.cfg(settings)
     return bool(c.get("beacons")) and bool(c["url"] and c["user"] and c["app_password"])
+
+
+def missing(settings):
+    """Was fürs Senden fehlt (1.8.248) – fürs Dashboard, statt den Knopf wortlos auszublenden."""
+    import publish as PUB
+    c = PUB.cfg(settings)
+    return [k for k, ok in (("url", c["url"]), ("user", c["user"]), ("app_password", c["app_password"])) if not ok]
 
 
 def _state():
@@ -89,8 +98,20 @@ def payload(month, settings, db=None):
         ver = (BASE / "VERSION").read_text().strip()
     except OSError:
         ver = "?"
+    import publish as PUB
+    pc = PUB.cfg(settings)
+    meta = BC.month_meta(month, db)
+    # Steckbrief (1.8.248): Ortsbeschreibung, Locator nur so genau wie eingestellt (Vorgabe: keiner), Empfänger,
+    # Bänder, letzte Messung, erster Tag. Nie: Entfernung oder Richtung zu den Baken.
+    loc = str(settings.get("my_locator") or "").strip()
+    prec = pc.get("loc_prec") or 0
+    loc = loc[:prec] if prec in (4, 6) and len(loc) >= prec else ""
+    loc = loc[:2].upper() + loc[2:4] + loc[4:6].lower() if loc else ""
+    station = {"call": settings.get("my_call") or "", "name": name, "site": pc.get("site") or "", "loc": loc,
+               "receivers": [d for d in ("rtlsdr", "trx") if d in meta["devs"]], "bands": meta["bands"],
+               "last": meta["last"], "first_day": meta["first_day"]}
     return {"v": 1, "month": month, "generated": int(time.time()), "version": ver,
-            "station": {"call": settings.get("my_call") or "", "name": name},
+            "station": station,
             "ncdxf_bands": list(BC.BAND_NAMES), "beacons": beacons, "cells": mx, "details": details}
 
 
@@ -117,12 +138,33 @@ def _post(c, path, obj, timeout=40):
         raise ConnectionError("Webseite antwortet nicht (Zeitüberschreitung)")
 
 
+def ping(settings):
+    """Verbindung zum Baken-Plugin prüfen (1.8.248, „Verbindung prüfen“): darf dieser Benutzer Baken schicken?"""
+    import publish as PUB
+    c = PUB.cfg(settings)
+    if not (c["url"] and c["user"] and c["app_password"]):
+        raise ValueError("Adresse, Benutzer und Anwendungspasswort eintragen")
+    req = urllib.request.Request(c["url"] + ROUTE + "/ping", headers={**PUB._auth(c), "User-Agent": UA})
+    try:
+        with urllib.request.urlopen(req, timeout=20) as r:
+            return json.loads(r.read().decode("utf-8") or "{}")
+    except urllib.error.HTTPError as e:
+        hint = {401: "Benutzer oder Anwendungspasswort falsch",
+                403: "dieser Benutzer darf keine Baken schicken (Rolle SSTV-Melder oder Baken-Melder)",
+                404: "Plugin „Hesperos DX Baken“ nicht gefunden – installiert und aktiviert?"}.get(e.code)
+        raise RuntimeError(f"HTTP {e.code}: {hint or e.reason}")
+    except urllib.error.URLError as e:
+        raise ConnectionError(f"Webseite nicht erreichbar ({e.reason})")
+    except (TimeoutError, socket.timeout):
+        raise ConnectionError("Webseite antwortet nicht (Zeitüberschreitung)")
+
+
 def send(month, settings, log=None):
     """Einen Monat schicken. → Antwort des Plugins; Fehler als Ausnahme (Monat bleibt vorgemerkt)."""
     import publish as PUB
     c = PUB.cfg(settings)
     if not (c["url"] and c["user"] and c["app_password"]):
-        raise ValueError("Adresse, Benutzer und Anwendungspasswort eintragen (Einstellungen → SSTV-Export)")
+        raise ValueError("Adresse, Benutzer und Anwendungspasswort eintragen (Einstellungen → Webseite (WordPress))")
     st = _state()
     try:
         r, size = _post(c, "/month", payload(month, settings))

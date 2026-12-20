@@ -794,6 +794,26 @@ def months(path=None):
         db.close()
 
 
+def month_meta(month, path=None):
+    """Für den Steckbrief auf der Webseite (1.8.248): Empfänger und Bänder dieses Monats, letzte Messung, erster Tag mit
+    Daten. Empfänger aus den Einzelmessungen (die 90 Tage bleiben), Bänder auch aus den Tagesmitteln."""
+    out = {"devs": [], "bands": [], "last": None, "first_day": None}
+    if not Path(path or DB).exists():
+        return out
+    a, b = _month_range(month)
+    db = _db(path)
+    try:
+        out["devs"] = sorted({r[0] for r in db.execute("SELECT DISTINCT dev FROM obs WHERE t>=? AND t<? AND dev IS NOT NULL", (a, b))})
+        bands = {r[0] for r in db.execute("SELECT DISTINCT band FROM daily WHERE substr(day,1,7)=?", (month,))}
+        bands |= {r[0] for r in db.execute("SELECT DISTINCT band FROM obs WHERE t>=? AND t<?", (a, b))}
+        out["bands"] = sorted(bands, key=band_rank)
+        out["last"] = db.execute("SELECT MAX(t) FROM obs WHERE t>=? AND t<?", (a, b)).fetchone()[0]
+        out["first_day"] = db.execute("SELECT MIN(day) FROM daily WHERE substr(day,1,7)=?", (month,)).fetchone()[0]
+    finally:
+        db.close()
+    return out
+
+
 def matrix(month, path=None):
     """{Bake: {Band: {mean, best, heard, n, days}}} – mean = Mittel der Tagesmittel (nur gehörte Messungen)."""
     out = {}

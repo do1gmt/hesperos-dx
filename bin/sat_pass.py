@@ -985,7 +985,7 @@ pass_geometry = SAT.pass_geometry
 
 
 def publish_sstv(ch, hits, tr, src, t0, until, tune):
-    """SSTV-Bilder dieses Kanals mit allen Angaben zum Hochladen vormerken (Einstellungen → SSTV-Export)."""
+    """SSTV-Bilder dieses Kanals mit allen Angaben zum Hochladen vormerken (Einstellungen → Webseite (WordPress))."""
     try:
         import publish as PUB
         if not PUB.cfg().get("enabled"):
