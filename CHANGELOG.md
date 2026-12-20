@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.8.244 – 2026-12-20
+
+- **Deleting in the beacon pool and the SSTV pool works again:** after ✕ (and after any other change) the list is
+  redrawn at once, without reloading the page, and the focus stays at the same place. Before, the list stayed as it
+  was while the pressed button had the focus, and the next click sent the deleted entry back.
+- **Remove all** in the beacon pool (asks first; the measurements stay).
+- Self-test 296 (taps a button with focus, like a browser does).
+
 ## 1.8.243 – 2026-12-20
 
 - **Beacon pool** (*Reception → Beacons*): up to 40 beacons of your own, kept like the SSTV pool (tick, call sign,

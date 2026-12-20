@@ -1247,7 +1247,7 @@ and keeps daily and monthly means.
    frequency, locator, listening time (20/30/60/90 s, default 30 s) and an optional time window (UTC). *+ Beacon* takes
    one line, *Paste a list* takes one beacon per line (frequency, call sign and – if known – locator, separated by
    spaces, tabs or semicolons, e.g. `144.486 DL0PR JO44JH`; kHz and Hz work too) and reports lines it could not read.
-   *Add the beacons nearby* takes every beacon of the IARU Region 1 list (`share/beacons/iaru_r1.csv`, built from
+   *Remove all* empties the pool (after asking; the measurements stay). *Add the beacons nearby* takes every beacon of the IARU Region 1 list (`share/beacons/iaru_r1.csv`, built from
    [github.com/IARU-R1-C5/beacons](https://github.com/IARU-R1-C5/beacons)) that is marked as operational, lies within
    the chosen radius of your locator (50–500 km, default 200 km) and within the range of the stick – the distance is
    computed on the Pi, the locator is not sent anywhere. Beacons with a digital mode such as PI4 get 60 s (digital part,

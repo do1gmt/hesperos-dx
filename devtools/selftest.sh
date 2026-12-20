@@ -13903,11 +13903,12 @@ const last = () => posts.at(-1);
   let b = last();
   if (b[0] !== '/api/live/pool' || b[1].entries.length !== 3 || b[1].entries[1].on !== false || b[1].entries[1].f !== '14,233' || b[1].entries[2].to !== '08:00') throw new Error('Haken ' + JSON.stringify(b));
   const n0 = posts.length;
-  g(rows[0], 'from').value = '06:00'; g(rows[0], 'from').dispatchEvent(new w.Event('change', { bubbles: true })); await sleep(150);
+  const R = () => [...d.querySelectorAll('#poolList .pool-row')];                    // nach dem Speichern neu gezeichnet (1.8.244)
+  g(R()[0], 'from').value = '06:00'; g(R()[0], 'from').dispatchEvent(new w.Event('change', { bubbles: true })); await sleep(150);
   if (posts.length !== n0) throw new Error('halbes Zeitfenster gespeichert');
-  g(rows[0], 'to').value = '18:00'; g(rows[0], 'to').dispatchEvent(new w.Event('change', { bubbles: true })); await sleep(150);
+  g(R()[0], 'to').value = '18:00'; g(R()[0], 'to').dispatchEvent(new w.Event('change', { bubbles: true })); await sleep(150);
   if (last()[1].entries[0].from !== '06:00' || last()[1].entries[0].to !== '18:00') throw new Error('Zeitfenster');
-  rows[2].querySelector('[data-pk-del]').click(); await sleep(150);
+  R()[2].querySelector('[data-pk-del]').click(); await sleep(150);
   if (last()[1].entries.length !== 2 || last()[1].entries.some(e => e.f === '3,730')) throw new Error('Entfernen');
   $('poolAdd').click(); await sleep(150);
   if (JSON.stringify(last()[1].entries.at(-1)) !== JSON.stringify({ f: '21,450', on: true })) throw new Error('Hinzufügen ' + JSON.stringify(last()));
@@ -17894,9 +17895,10 @@ const run = async lang => {
   g(rows[1], 'on').checked = true; g(rows[1], 'on').dispatchEvent(new w.Event('change', { bubbles: true })); await sleep(150);
   let p = posts.at(-1);
   if (p.action !== 'settings' || p.entries.length !== 2 || !p.entries[1].on || p.entries[1].f !== (de ? '432,420' : '432.420') || p.entries[1].dwell !== 60 || p.entries[1].qth !== 'Mittelort' || p.entries[0].call !== 'DL0AAA') throw new Error('speichern ' + JSON.stringify(p));
-  g(rows[0], 'from').value = '05:00'; g(rows[0], 'from').dispatchEvent(new w.Event('change', { bubbles: true })); await sleep(120);
+  const R = () => [...$('bcnPool').querySelectorAll('.bcn-prow')];                  // nach dem Speichern neu gezeichnet (1.8.244)
+  g(R()[0], 'from').value = '05:00'; g(R()[0], 'from').dispatchEvent(new w.Event('change', { bubbles: true })); await sleep(120);
   if (posts.at(-1) !== p) throw new Error('halbes Zeitfenster gespeichert');
-  rows[0].querySelector('[data-bk-del]').click(); await sleep(150);
+  R()[0].querySelector('[data-bk-del]').click(); await sleep(150);
   p = posts.at(-1); if (p.entries.length !== 1 || p.entries[0].call !== 'DL0BBB') throw new Error('entfernen ' + JSON.stringify(p));
   $('bcnRadius').value = '100'; $('bcnRadius').dispatchEvent(new w.Event('change')); await sleep(120);
   if (JSON.stringify(posts.at(-1)) !== '{"action":"settings","radius_km":100}') throw new Error('Umkreis ' + JSON.stringify(posts.at(-1)));
@@ -17945,5 +17947,86 @@ console.log('ok');
 JS
 fi
 rm -f /tmp/hsp_set295.json /tmp/hsp_fake_rtl.py /tmp/hsp_fake_rtl.log /tmp/hsp_bcnlist.csv
+echo "== 296 Bakenpool und SSTV-Pool: Liste nach dem Speichern sofort neu, auch wenn der gedrückte Knopf den Fokus hat; Bakenpool leeren (1.8.244)"
+(cd bin && python3 -c "import json, webapp as W; json.dump({'settings': W.load_settings(), 'bandplan': {'bands': W.bandplan(), 'modes': W.MODE_LABELS}}, open('/tmp/hsp_set296.json', 'w'))")
+if command -v node >/dev/null && node -e "require('jsdom')" 2>/dev/null; then
+    timeout 120 node - "$SRC" /tmp/hsp_set296.json <<'JS' | grep -q '^ok$' && ok "jsdom: ✕ mit Fokus auf dem Knopf (wie beim Antippen im Browser) entfernt die Zeile sofort, der nächste ✕ schickt die gelöschte nicht zurück, Fokus bleibt an der Stelle; Hörzeit ändern zeichnet neu; „Alle löschen“ fragt nach und leert den Bakenpool; dasselbe Löschen im SSTV-Pool; englischer Text" || bad "Pools: Löschen mit Fokus"
+const { JSDOM } = require('jsdom'); process.on('unhandledRejection', () => {});
+const fs = require('fs');
+const src = process.argv[2], all = JSON.parse(fs.readFileSync(process.argv[3], 'utf8'));
+const html = fs.readFileSync(src + '/web/index.html', 'utf8').replace(/<script[^>]*src=[^>]*><\/script>/g, '');
+const run = async lang => {
+  const dom = new JSDOM(html, { runScripts: 'outside-only', url: 'http://localhost/', pretendToBeVisual: true });
+  const w = dom.window, d = w.document, posts = [];
+  const resp = o => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(JSON.parse(JSON.stringify(o))), text: () => Promise.resolve(JSON.stringify(o)), headers: { get: () => 'application/json' } });
+  const calls = ['4U1UN', 'VE8AT', 'W6WX', 'KH6RS', 'ZL6B', 'VK6RBP', 'JA2IGY', 'RR9O', 'VR2B', '4S7B', 'ZS6DN', '5Z4B', '4X6TU', 'OH2B', 'CS3B', 'LU4AA', 'OA4B', 'YV5B'];
+  const mk = (f, call, band, dwell) => ({ f, call, loc: 'AB12ce', qth: 'Ort ' + call, dwell, from: '', to: '', on: true, band, km: 10, az: 0 });
+  const B = { cfg: { enabled: false, interval_h: 2, bands: ['20m'], ncdxf: true, radius_km: 200 }, stick: true, has_loc: true, list_n: 269, trx_why: null,
+    plan: { n: 0, est_s: 0, pool: 0, ncdxf: [], skipped: [] }, state: { running: false }, radii: [50, 100, 200], dwells: [20, 30, 60, 90], max_entries: 40,
+    pool: [mk(50410000, 'DL0DDD', '6m', 30), mk(144410000, 'DL0AAA', '2m', 30), mk(432420000, 'DL0BBB', '70cm', 60), mk(1296900000, 'DB0ZZZ', '23cm', 60)],
+    beacons: calls.map(c => ({ call: c, place: 'Ort', country: 'Land', country_en: 'Country', loc: 'AA00aa', off: false })),
+    bands: [{ name: '20m', hz: 14100000 }], months: ['2026-12'], month: '2026-12', intervals: [1, 2, 3, 4], matrix: {} };
+  const P = { config: { entries: [{ f: 14230000, mode: 'usb', on: true, from: '', to: '' }, { f: 14233000, mode: 'usb', on: true, from: '', to: '' }, { f: 21340000, mode: 'usb', on: true, from: '', to: '' }],
+    park_min: 5, dwell_s: 8, events: false, push: false, bg: true }, active: false, cands: [], push_on: true, hour_hits: {}, events: [] };
+  const toHz = v => Math.round(parseFloat(String(v).replace(',', '.')) * 1e6);
+  w.fetch = (u, o) => { const url = String(u);
+    if (o && o.method === 'POST') { const b = JSON.parse(o.body || '{}'); posts.push([url, b]);
+      if (url === '/api/beacons' && b.action === 'settings' && b.entries) {
+        const old = Object.fromEntries(B.pool.map(e => [e.call, e]));
+        B.pool = b.entries.map(e => Object.assign({}, old[e.call] || mk(toHz(e.f), e.call, '2m', 30), { dwell: e.dwell, on: e.on }));
+      }
+      if (url === '/api/live/pool' && b.entries) P.config.entries = b.entries.map(e => ({ f: toHz(e.f), mode: e.mode, on: e.on, from: e.from, to: e.to }));
+      return resp(Object.assign({ ok: true }, url.startsWith('/api/live/pool') ? P : B)); }
+    if (url.startsWith('/api/beacons')) return resp(B);
+    if (url.startsWith('/api/live/pool')) return resp(P);
+    if (url.startsWith('/api/settings')) return resp(all.settings);
+    if (url.startsWith('/api/bandplan')) return resp(all.bandplan);
+    if (url.startsWith('/api/status')) return resp({ state: 'idle', hardware: { rtlsdr: { present: true } } });
+    return resp({}); };
+  let confirmed = null;
+  w.confirm = m => { confirmed = m; return true; }; w.scrollTo = () => {}; w.Element.prototype.scrollIntoView = () => {};
+  w.matchMedia = q => ({ matches: false, addEventListener() {}, addListener() {} });
+  w.localStorage.setItem('lang', lang);
+  w.eval(fs.readFileSync(src + '/web/i18n.js', 'utf8'));
+  w.eval(fs.readFileSync(src + '/web/app.js', 'utf8'));
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const $ = id => d.getElementById(id), de = lang === 'de';
+  await sleep(500);
+  d.querySelector('.tabs-main [data-main="empfang"]').click(); await sleep(200);
+  [...d.querySelectorAll('#subTabs [data-sview]')].find(b => b.dataset.ssub === 'baken').click(); await sleep(400);
+  const rows = () => [...$('bcnPool').querySelectorAll('.bcn-prow')].map(r => r.querySelector('[data-bk="call"]').value);
+  if (rows().join() !== 'DL0DDD,DL0AAA,DL0BBB,DB0ZZZ' || $('bcnClear').hidden) throw new Error('Start ' + rows());
+  const tap = el => { el.focus(); el.click(); };                 // wie im Browser: der Knopf bekommt den Fokus
+  tap($('bcnPool').querySelector('.bcn-prow [data-bk-del]')); await sleep(200);
+  if (rows().join() !== 'DL0AAA,DL0BBB,DB0ZZZ') throw new Error('nach ✕ ' + rows());
+  const ae = d.activeElement;
+  if (!ae.hasAttribute('data-bk-del') || ae.closest('.bcn-prow').dataset.bi !== '0') throw new Error('Fokus ' + ae.outerHTML.slice(0, 80));
+  tap(d.activeElement); await sleep(200);
+  let p = posts.at(-1)[1];
+  if (rows().join() !== 'DL0BBB,DB0ZZZ' || p.entries.map(e => e.call).join() !== 'DL0BBB,DB0ZZZ') throw new Error('zweiter ✕ ' + rows() + ' / ' + JSON.stringify(p.entries.map(e => e.call)));
+  const sel = $('bcnPool').querySelectorAll('[data-bk="dwell"]')[1];
+  sel.focus(); sel.value = '90'; sel.dispatchEvent(new w.Event('change', { bubbles: true })); await sleep(200);
+  if (posts.at(-1)[1].entries[1].dwell !== 90 || $('bcnPool').querySelectorAll('[data-bk="dwell"]')[1].value !== '90' || d.activeElement.dataset.bk !== 'dwell') throw new Error('Hörzeit');
+  tap($('bcnClear')); await sleep(200);
+  p = posts.at(-1)[1];
+  if (!confirmed || !confirmed.includes(de ? 'Alle 2 Baken aus dem Pool löschen? Die Messungen bleiben.' : 'Remove all 2 beacons from the pool? The measurements stay.')) throw new Error('Rückfrage ' + confirmed);
+  if (JSON.stringify(p) !== '{"action":"settings","entries":[]}' || rows().length || !$('bcnClear').hidden || !$('bcnNote').textContent.includes(de ? '✓ Pool geleert' : '✓ pool cleared')) throw new Error('leeren ' + JSON.stringify(p));
+  if (!$('bcnPool').textContent.includes(de ? 'Noch keine Bake' : 'No beacons yet')) throw new Error('leer-Text');
+  if ($('bcnClear').textContent !== (de ? 'Alle löschen' : 'Remove all')) throw new Error('Knopf ' + $('bcnClear').textContent);
+  // SSTV-Pool
+  d.querySelector('.tabs-main [data-main="empfang"]').click(); await sleep(100);
+  $('poolBox').open = true; $('poolBox').dispatchEvent(new w.Event('toggle')); await sleep(300);
+  const prow = () => [...$('poolList').querySelectorAll('.pool-row')].map(r => r.querySelector('[data-pk="f"]').value);
+  if (prow().length !== 3) throw new Error('SSTV Start ' + prow());
+  tap($('poolList').querySelector('.pool-row [data-pk-del]')); await sleep(200);
+  if (prow().length !== 2 || prow()[0] !== (de ? '14,233' : '14.233')) throw new Error('SSTV nach ✕ ' + prow());
+  tap(d.activeElement); await sleep(200);
+  const pp = posts.at(-1)[1];
+  if (prow().length !== 1 || pp.entries.length !== 1 || pp.entries[0].f !== (de ? '21,340' : '21.340')) throw new Error('SSTV zweiter ✕ ' + prow() + ' ' + JSON.stringify(pp));
+};
+(async () => { await run('de'); await run('en'); console.log('ok'); process.exit(0); })().catch(e => { console.log('FEHLER ' + e.message); process.exit(1); });
+JS
+fi
+rm -f /tmp/hsp_set296.json
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

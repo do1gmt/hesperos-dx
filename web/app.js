@@ -3009,18 +3009,33 @@
   // Stundenprofil (UTC), Tagesmittel, letzte Messungen, dazu CSV und „ans Postfach“. Der Pool wird wie der SSTV-Pool
   // gepflegt: Zeilen mit Haken, Rufzeichen, Frequenz, Locator, Hörzeit, Zeitfenster; dazu Umkreis und eingefügte Liste.
   let bcn = null, bcnOpen = null, bcnPoll = null, bcnRowsKey = '';
+  // 1.8.244: Listen (Bakenpool, SSTV-Pool) nach dem Speichern sofort neu zeichnen und den Fokus ins gleiche Feld der
+  // gleichen Zeile zurücklegen. Vorher blieb die Liste stehen, solange etwas darin den Fokus hatte – auch der gerade
+  // gedrückte ✕-Knopf –, und der nächste Klick schickte die alte Liste samt gelöschter Zeile wieder zurück.
+  function redrawKeepFocus(box, rowAttr, fieldAttr, draw) {
+    const ae = document.activeElement;
+    let sel = null;
+    if (ae && ae !== box && box.contains(ae)) {
+      const row = ae.closest(`[${rowAttr}]`);
+      const f = ae.getAttribute(fieldAttr) != null ? `[${fieldAttr}="${ae.getAttribute(fieldAttr)}"]` : ae.hasAttribute(fieldAttr + '-del') ? `[${fieldAttr}-del]` : null;
+      if (row && f) sel = `[${rowAttr}="${row.getAttribute(rowAttr)}"] ${f}`;
+    }
+    draw();
+    const el = sel && box.querySelector(sel);
+    if (el) el.focus({ preventScroll: true });
+  }
   const bcnDb = v => v == null ? '–' : `${String(v.toFixed(1)).replace('.', DS)}`;
   const bcnCls = c => !c || !c.heard ? 'bcn-0' : c.mean >= 20 ? 'bcn-4' : c.mean >= 15 ? 'bcn-3' : c.mean >= 10 ? 'bcn-2' : 'bcn-1';
   const bcnBand = b => String(b || '').replace(/^(\d+)(c?m)$/, '$1 $2');
   const bcnMhz = f => (f / 1e6).toFixed(3).replace('.', DS);
   const bcnDev = dv => dv === 'rtlsdr' ? (EN ? 'stick' : 'Stick') : dv === 'trx' ? (EN ? 'radio' : 'Funkgerät') : dv;
   const bcnErr = e => (EN ? 'Error: ' : 'Fehler: ') + I18N.t(e.message);
-  async function loadBeacons(month) {
+  async function loadBeacons(month, force) {
     clearTimeout(bcnPoll);
     try {
       const m = month || ($('bcnMonth').value || '');
       bcn = await api('/api/beacons' + (m ? '?month=' + encodeURIComponent(m) : ''));
-      renderBeacons();
+      renderBeacons(force);
     } catch (e) { /* nächste Runde */ }
     if (bcn && bcn.state && bcn.state.running && panelShown('panel-beacons')) bcnPoll = setTimeout(() => loadBeacons(), 5000);
   }
@@ -3078,7 +3093,7 @@
     if (!x || !x.n) return '<td class="bcn-cell bcn-0">–</td>';
     return `<td class="bcn-cell ${bcnCls(x)}"><b>${x.heard ? bcnDb(x.mean) : '·'}</b><small>${x.heard}/${x.n}</small></td>`;
   }
-  function renderBeacons() {
+  function renderBeacons(force) {
     const d = bcn; if (!d) return;
     const c = d.cfg || {}, s = d.state || {};
     if (document.activeElement !== $('bcnOn')) $('bcnOn').checked = !!c.enabled;
@@ -3087,8 +3102,10 @@
     $('bcnBands').hidden = c.ncdxf === false;
     $('bcnBands').innerHTML = d.bands.map(b => `<button type="button" class="chip${(c.bands || []).includes(b.name) ? ' on' : ''}" data-bb="${b.name}" aria-pressed="${(c.bands || []).includes(b.name)}">${bcnBand(b.name)} <small>${String((b.hz / 1e6).toFixed(3)).replace('.', DS)}</small></button>`).join('');
     const rk = JSON.stringify([d.pool || [], d.dwells || []]);
-    if (rk !== bcnRowsKey && !(document.activeElement && document.activeElement.closest && document.activeElement.closest('#bcnPool'))) { bcnRowsKey = rk; bcnPoolRows(d); }
+    if (force) { bcnRowsKey = rk; redrawKeepFocus($('bcnPool'), 'data-bi', 'data-bk', () => bcnPoolRows(d)); }   // nach dem Speichern immer
+    else if (rk !== bcnRowsKey && !(document.activeElement && document.activeElement.closest && document.activeElement.closest('#bcnPool'))) { bcnRowsKey = rk; bcnPoolRows(d); }
     const np = (d.pool || []).length, on = (d.pool || []).filter(e => e.on).length;
+    $('bcnClear').hidden = !np;
     $('bcnPoolSum').textContent = np ? (EN ? `· ${on} of ${np} on (max. ${d.max_entries || 40})` : `· ${on} von ${np} an (höchstens ${d.max_entries || 40})`) : '';
     if (document.activeElement !== $('bcnRadius')) {
       $('bcnRadius').innerHTML = (d.radii || [200]).map(r => `<option value="${r}"${r === c.radius_km ? ' selected' : ''}>${r} km</option>`).join('');
@@ -3173,7 +3190,7 @@
       + `<button type="button" class="btn btn-small" data-bcsend="${call}">✉ ${EN ? 'to the mailbox' : 'ans Postfach'}</button></div>`;
   }
   const bcnSave = async (body, msg) => {
-    try { bcn = await post('/api/beacons', Object.assign({ action: 'settings' }, body)); renderBeacons(); note($('bcnNote'), msg || (EN ? '✓ saved' : '✓ gespeichert')); }
+    try { bcn = await post('/api/beacons', Object.assign({ action: 'settings' }, body)); renderBeacons(true); note($('bcnNote'), msg || (EN ? '✓ saved' : '✓ gespeichert')); }
     catch (e) { note($('bcnNote'), bcnErr(e), true); bcnRowsKey = ''; loadBeacons(); }
   };
   $('bcnOn').addEventListener('change', e => bcnSave({ enabled: e.target.checked }));
@@ -3216,11 +3233,16 @@
   };
   const bcnPost = async (body, radius) => {
     try {
-      const r = await post('/api/beacons', body); bcn = r; renderBeacons();
+      const r = await post('/api/beacons', body); bcn = r; renderBeacons(true);
       note($('bcnNote'), bcnAddText(Object.assign({ radius }, r)), !r.added && (r.n_errors || r.found === 0));
       return r;
     } catch (e) { note($('bcnNote'), bcnErr(e), true); return null; }
   };
+  $('bcnClear').addEventListener('click', () => {
+    const n = ((bcn && bcn.pool) || []).length; if (!n) return;
+    if (!confirm(EN ? `Remove all ${n} beacons from the pool? The measurements stay.` : `Alle ${n} Baken aus dem Pool löschen? Die Messungen bleiben.`)) return;
+    bcnSave({ entries: [] }, EN ? '✓ pool cleared' : '✓ Pool geleert');
+  });
   $('bcnAdd').addEventListener('click', () => {
     const v = prompt(EN ? 'Frequency and call sign of the beacon, e.g. 144.486 DL0PR (locator optional)' : 'Frequenz und Rufzeichen der Bake, z. B. 144,486 DL0PR (Locator dazu, wenn bekannt)'); if (!v) return;
     bcnPost({ action: 'paste', text: v.trim() });
@@ -5601,10 +5623,11 @@
       <button type="button" class="btn btn-small" data-pk-del title="${EN ? 'remove' : 'entfernen'}">✕</button></div>`).join('')
       || `<div class="muted">${EN ? 'No frequencies yet – add one.' : 'Noch keine Frequenz – eine hinzufügen.'}</div>`;
   }
-  function poolRender(d) {
+  function poolRender(d, force) {
     poolInfo = d; const c = d.config;
     const rk = JSON.stringify([c.entries, d.hour_hits || {}, d.tx_ok || null]);   // nur neu zeichnen, wenn sich etwas geändert hat
-    if (rk !== poolRowsKey && !(document.activeElement && document.activeElement.closest && document.activeElement.closest('#poolList'))) { poolRowsKey = rk; poolRows(c, d.hour_hits || {}, d.tx_ok); }
+    if (force) { poolRowsKey = rk; redrawKeepFocus($('poolList'), 'data-pi', 'data-pk', () => poolRows(c, d.hour_hits || {}, d.tx_ok)); }   // nach dem Speichern immer (1.8.244)
+    else if (rk !== poolRowsKey && !(document.activeElement && document.activeElement.closest && document.activeElement.closest('#poolList'))) { poolRowsKey = rk; poolRows(c, d.hour_hits || {}, d.tx_ok); }
     if (document.activeElement !== $('poolPark')) { $('poolPark').innerHTML = [2, 3, 5, 10, 15, 30].map(m => `<option value="${m}">${m} min</option>`).join(''); $('poolPark').value = c.park_min; }
     if (document.activeElement !== $('poolDwell')) { $('poolDwell').innerHTML = [6, 8, 10, 15].map(m => `<option value="${m}">${m} s</option>`).join(''); $('poolDwell').value = c.dwell_s; }
     $('poolEvents').checked = !!c.events; $('poolPush').checked = !!c.push; $('poolBgOn').checked = c.bg !== false;
@@ -5642,7 +5665,7 @@
     return { on: g('on').checked, f: g('f').value.trim(), mode: g('mode').value, from: g('from').value, to: g('to').value };
   });
   async function poolSave(body, msg) {
-    try { poolRender(await post('/api/live/pool', body)); note($('poolNote'), msg || (EN ? '✓ saved' : '✓ gespeichert')); }
+    try { poolRender(await post('/api/live/pool', body), true); note($('poolNote'), msg || (EN ? '✓ saved' : '✓ gespeichert')); }
     catch (err) { note($('poolNote'), 'Fehler: ' + I18N.t(err.message), true); poolLoad(); }
   }
   $('poolList').addEventListener('change', e => {

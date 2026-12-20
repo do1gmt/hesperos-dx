@@ -727,6 +727,8 @@
     'Liste zu lang (höchstens 20 000 Zeichen)': 'List too long (at most 20,000 characters)', 'Frequenz fehlt': 'frequency missing', 'Rufzeichen fehlt': 'call sign missing',
     'Aktion: settings, nearby, paste, run, stop oder send': 'Action: settings, nearby, paste, run, stop or send',
     'Bakenrunde läuft': 'beacon round running', 'Stick belegt: die Bakenrunde läuft – der Scan startet danach': 'Stick busy: the beacon round is running – the scan starts afterwards',
+    // 1.8.244 – Bakenpool leeren
+    'Alle löschen': 'Remove all', 'Baken: Pool geleert': 'Beacons: pool cleared',
     // 1.8.241 – Room-Server auf dem HAT
     'Der Room-Server (schwarzes Brett) kann vom USB-Gerät auf den HAT umziehen: Identität, Name, Position, Gast-Passwort, „nur lesen“ und Advert-Abstände kommen mit, die alten Beiträge nicht. Das Admin-Passwort legst du hier neu fest – damit meldet sich der Bot einmal als Admin an, danach ohne Passwort. Angezeigt oder gespeichert wird es nur in openHop.':
       'The room server (notice board) can move from the USB device to the HAT: identity, name, position, guest password, read-only and advert intervals come along, the old posts do not. You set the admin password anew here – the bot logs in with it once as admin, afterwards without a password. It is shown or stored only in openHop.',
