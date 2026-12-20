@@ -242,6 +242,7 @@ window.addEventListener('load', function () { setTimeout(function () { try { ses
         <div class="chips" id="bcnBands" role="group" aria-label="Bänder"></div>
         <h3 class="bcn-h">Bakenpool <small class="muted" id="bcnPoolSum"></small></h3>
         <div class="pool-list bcn-pool" id="bcnPool"></div>
+        <datalist id="bcnKnownList"></datalist>
         <div class="actions bcn-add">
           <button type="button" class="btn btn-small" id="bcnAdd">+ Bake</button>
           <label class="field"><span>Umkreis</span><select id="bcnRadius"></select></label>
@@ -249,7 +250,7 @@ window.addEventListener('load', function () { setTimeout(function () { try { ses
           <button type="button" class="btn btn-small" id="bcnClear" hidden>Alle löschen</button>
         </div>
         <details class="bcn-paste" id="bcnPasteBox"><summary>Liste einfügen</summary>
-          <p class="hint">Eine Bake pro Zeile: Frequenz, Rufzeichen und – wenn bekannt – Locator, getrennt durch Leerzeichen, Tab oder Semikolon, z. B. „144,486 DL0PR JO44JH“. Fehlt der Locator, kommt er aus der Bakenliste der IARU Region 1.</p>
+          <p class="hint">Eine Bake pro Zeile: Frequenz, Rufzeichen und – wenn bekannt – Locator, getrennt durch Leerzeichen, Tab oder Semikolon, z. B. „144,486 DL0PR JO44JH“. Steht die Bake in der Bakenliste der IARU Region 1, reicht das Rufzeichen; Frequenz, Locator und Ort kommen dann von dort.</p>
           <textarea id="bcnPaste" rows="5" spellcheck="false" aria-label="Bakenliste"></textarea>
           <div class="actions"><button type="button" class="btn btn-small" id="bcnPasteGo">Übernehmen</button></div>
         </details>

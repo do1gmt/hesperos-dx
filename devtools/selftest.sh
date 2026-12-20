@@ -17622,7 +17622,7 @@ DL0XYZ
 """, L)
 assert [(e["call"], e["f"], e["loc"], e["dwell"], e["qth"]) for e in got] == [("DL0AAA", 144_410_000, "AB12ce", 30, "Nahort"), ("DL0BBB", 432_420_000, "AB13aa", 60, "Mittelort"),
     ("DL0DDD", 50_410_000, "AB22aa", 30, "Fernort"), ("DL0ZZZ", 1_296_900_000, "JO40ab", 30, "Gipfel")], got
-assert err == [(7, "Rufzeichen fehlt"), (8, "Frequenz fehlt")], err
+assert err == [(7, "Rufzeichen fehlt"), (8, "nicht in der Bakenliste – bitte Frequenz dazu")], err
 ents, added, dup, full = B.merge([], got)
 ents2, added2, dup2, full2 = B.merge(ents, got[:2] + [dict(got[0], call=f"DM{i}X", f=144_000_000 + i) for i in range(40)])
 assert added == 4 and (added2, dup2, full2) == (36, 2, 4) and len(ents2) == 40
@@ -18028,5 +18028,146 @@ const run = async lang => {
 JS
 fi
 rm -f /tmp/hsp_set296.json
+echo "== 297 Bakenpool: Rufzeichen eingeben – Frequenz, Locator, Ort und Hörzeit aus der Bakenliste; mehrere Bänder zur Wahl (1.8.245)"
+cat > /tmp/hsp_bcnlist297.csv <<'CSV'
+# Testliste
+call;khz;loc;qth;status;keying;mgm;src
+DL0AAA;144410;AB12ce;Nahort;O;A1A;;2024
+DL0MUL;144430;AB13aa;Doppelort;O;A1A;;2024
+DL0MUL/B;432430;AB13aa;Doppelort;O;F1A;PI4;2026
+DL0ONE;50430;AB22aa;Einort;X;A1A;;2024
+DL0ONE;144440;AB22aa;Einort;O;A1A;PI4;2024
+CSV
+(cd bin && timeout 120 python3 - <<'PY') && ok "Liste nach Rufzeichen (mit /B, ein Eintrag je Band), Liste fürs Dashboard (Band, Status, Hörzeit); eingefügte Zeile nur mit Rufzeichen: ein Band → Frequenz, Locator, Ort, Hörzeit aus der Liste; mehrere Bänder → „bitte Frequenz dazu“, außer nur eins ist in Betrieb; unbekannt → „nicht in der Bakenliste“; Route /api/beacons/known und Einfügen über die Route" || bad "Bakenpool: Rufzeichen aus der Liste"
+import json, threading, urllib.request
+from pathlib import Path
+import beacons as B, webapp as W
+L = "/tmp/hsp_bcnlist297.csv"
+assert [(b["call"], b["f"]) for b in B.by_call("dl0mul", L)] == [("DL0MUL", 144_430_000), ("DL0MUL/B", 432_430_000)]
+assert B.by_call("DL0MUL/P", L) == B.by_call("DL0MUL", L) and B.by_call("DL9QQQ", L) == []
+k = B.known_list(L)
+assert k[0] == {"call": "DL0AAA", "f": 144_410_000, "loc": "AB12ce", "qth": "Nahort", "band": "2m", "status": "O", "dwell": 30}, k[0]
+assert [(x["call"], x["band"], x["status"], x["dwell"]) for x in k if x["call"].startswith("DL0ONE")] == [("DL0ONE", "6m", "X", 30), ("DL0ONE", "2m", "O", 60)]
+got, err = B.parse_paste("DL0AAA\nDL0MUL\nDL0ONE\nDL9QQQ\nDL0MUL 432,43\n", L)
+assert [(e["call"], e["f"], e["loc"], e["qth"], e["dwell"]) for e in got] == [("DL0AAA", 144_410_000, "AB12ce", "Nahort", 30), ("DL0ONE", 144_440_000, "AB22aa", "Einort", 60),
+    ("DL0MUL", 432_430_000, "AB13aa", "Doppelort", 60)], got
+assert err == [(2, "mehrere Bänder – bitte Frequenz dazu"), (4, "nicht in der Bakenliste – bitte Frequenz dazu")], err
+assert len(B.known_list()) >= 300
+B.LIST = Path(L)
+srv = W._Server(("127.0.0.1", 0), W.Handler); threading.Thread(target=srv.serve_forever, daemon=True).start()
+op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+base = f"http://127.0.0.1:{srv.server_address[1]}"
+d = json.load(op.open(base + "/api/beacons/known", timeout=30))
+assert len(d["beacons"]) == 5 and d["beacons"][1]["call"] == "DL0MUL"
+s0 = W.read_json(W.SETTINGS, {}); s0.pop("beacons", None); W.write_json(W.SETTINGS, s0)
+r = urllib.request.Request(base + "/api/beacons", data=json.dumps({"action": "paste", "text": "DL0AAA\nDL0MUL"}).encode(), headers={"Content-Type": "application/json"})
+r = json.load(op.open(r, timeout=30))
+assert r["added"] == 1 and r["pool"][0]["call"] == "DL0AAA" and r["pool"][0]["f"] == 144_410_000 and r["errors"] == [{"line": 2, "why": "mehrere Bänder – bitte Frequenz dazu"}], r
+srv.shutdown()
+print("ok")
+PY
+(cd bin && python3 -c "import json, webapp as W; json.dump({'settings': W.load_settings(), 'bandplan': {'bands': W.bandplan(), 'modes': W.MODE_LABELS}}, open('/tmp/hsp_set297.json', 'w'))")
+if command -v node >/dev/null && node -e "require('jsdom')" 2>/dev/null; then
+    timeout 120 node - "$SRC" /tmp/hsp_set297.json <<'JS' | grep -q '^ok$' && ok "jsdom: „+ Bake“ legt oben eine Zeile an, Cursor im Rufzeichen; Vorschläge aus der Liste (jedes Band einzeln, Status dabei); Rufzeichen mit einem Band füllt Frequenz, Locator, Ort, Hörzeit und speichert; mehrere Bänder → Knöpfe, gespeichert erst nach der Wahl; Vorschlag gewählt → sofort gespeichert; unbekannt ohne Frequenz → Hinweis, nichts gespeichert, mit Frequenz gespeichert; Rufzeichen einer bestehenden Zeile geändert → neue Frequenz; ungespeicherte Zeile ✕ ohne Speichern – deutsch und englisch" || bad "Bakenpool: Rufzeichen-Eingabe"
+const { JSDOM } = require('jsdom'); process.on('unhandledRejection', () => {});
+const fs = require('fs');
+const src = process.argv[2], all = JSON.parse(fs.readFileSync(process.argv[3], 'utf8'));
+const html = fs.readFileSync(src + '/web/index.html', 'utf8').replace(/<script[^>]*src=[^>]*><\/script>/g, '');
+const run = async lang => {
+  const dom = new JSDOM(html, { runScripts: 'outside-only', url: 'http://localhost/', pretendToBeVisual: true });
+  const w = dom.window, d = w.document, posts = [];
+  const resp = o => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(JSON.parse(JSON.stringify(o))), text: () => Promise.resolve(JSON.stringify(o)), headers: { get: () => 'application/json' } });
+  const calls = ['4U1UN', 'VE8AT', 'W6WX', 'KH6RS', 'ZL6B', 'VK6RBP', 'JA2IGY', 'RR9O', 'VR2B', '4S7B', 'ZS6DN', '5Z4B', '4X6TU', 'OH2B', 'CS3B', 'LU4AA', 'OA4B', 'YV5B'];
+  const KNOWN = [{ call: 'DL0AAA', f: 144410000, loc: 'AB12ce', qth: 'Nahort', band: '2m', status: 'O', dwell: 30 },
+    { call: 'DL0MUL', f: 144430000, loc: 'AB13aa', qth: 'Doppelort', band: '2m', status: 'O', dwell: 30 }, { call: 'DL0MUL/B', f: 432430000, loc: 'AB13aa', qth: 'Doppelort', band: '70cm', status: 'O', dwell: 60 },
+    { call: 'DL0ONE', f: 50430000, loc: 'AB22aa', qth: 'Einort', band: '6m', status: 'X', dwell: 30 }, { call: 'DL0ONE', f: 144440000, loc: 'AB22aa', qth: 'Einort', band: '2m', status: 'O', dwell: 60 },
+    { call: 'DL0NEU', f: 1296900000, loc: 'AB12cd', qth: 'Gipfel', band: '23cm', status: 'O', dwell: 60 }];
+  const B = { cfg: { enabled: false, interval_h: 2, bands: ['20m'], ncdxf: true, radius_km: 200 }, stick: true, has_loc: true, list_n: 269, trx_why: null,
+    plan: { n: 0, est_s: 0, pool: 0, ncdxf: [], skipped: [] }, state: { running: false }, radii: [50, 100, 200], dwells: [20, 30, 60, 90], max_entries: 40,
+    pool: [{ f: 145000000, call: 'DL0XYZ', loc: '', qth: '', dwell: 30, from: '', to: '', on: true, band: '2m' }],
+    beacons: calls.map(c => ({ call: c, place: 'Ort', country: 'Land', country_en: 'Country', loc: 'AA00aa', off: false })),
+    bands: [{ name: '20m', hz: 14100000 }], months: ['2026-12'], month: '2026-12', intervals: [1, 2, 3, 4], matrix: {} };
+  const toHz = v => Math.round(parseFloat(String(v).replace(',', '.')) * 1e6);
+  w.fetch = (u, o) => { const url = String(u);
+    if (o && o.method === 'POST') { const b = JSON.parse(o.body || '{}'); posts.push(b);
+      if (b.action === 'settings' && b.entries) B.pool = b.entries.map(e => Object.assign({}, e, { f: toHz(e.f), band: '?' }));
+      return resp(Object.assign({ ok: true }, B)); }
+    if (url.startsWith('/api/beacons/known')) return resp({ beacons: KNOWN });
+    if (url.startsWith('/api/beacons')) return resp(B);
+    if (url.startsWith('/api/settings')) return resp(all.settings);
+    if (url.startsWith('/api/bandplan')) return resp(all.bandplan);
+    if (url.startsWith('/api/status')) return resp({ state: 'idle', hardware: {} });
+    return resp({}); };
+  w.confirm = () => true; w.scrollTo = () => {}; w.Element.prototype.scrollIntoView = () => {};
+  w.matchMedia = q => ({ matches: false, addEventListener() {}, addListener() {} });
+  w.localStorage.setItem('lang', lang);
+  w.eval(fs.readFileSync(src + '/web/i18n.js', 'utf8'));
+  w.eval(fs.readFileSync(src + '/web/app.js', 'utf8'));
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const $ = id => d.getElementById(id), de = lang === 'de', mhz = x => de ? x.replace('.', ',') : x;
+  await sleep(500);
+  d.querySelector('.tabs-main [data-main="empfang"]').click(); await sleep(200);
+  [...d.querySelectorAll('#subTabs [data-sview]')].find(b => b.dataset.ssub === 'baken').click(); await sleep(500);
+  const opts = [...$('bcnKnownList').options];
+  if (opts.length !== 6 || opts[2].value !== 'DL0MUL/B ' + mhz('432.430') || opts[3].label !== (de ? '6 m · AB22aa · Einort · außer Betrieb' : '6 m · AB22aa · Einort · off the air')) throw new Error('Vorschläge ' + opts.map(o => o.value + '|' + o.label).join(' / '));
+  const newRow = () => $('bcnPool').querySelector('[data-bi="new"]');
+  const g = (r, k) => r.querySelector(`[data-bk="${k}"]`);
+  const type = (el, v) => { el.focus(); el.value = v; el.dispatchEvent(new w.Event('input', { bubbles: true })); el.dispatchEvent(new w.Event('change', { bubbles: true })); };
+  // ein Band
+  $('bcnAdd').click(); await sleep(100);
+  if (!newRow() || $('bcnPool').firstElementChild !== newRow() || d.activeElement !== g(newRow(), 'call') || g(newRow(), 'call').getAttribute('list') !== 'bcnKnownList') throw new Error('neue Zeile');
+  let n = posts.length;
+  type(g(newRow(), 'call'), 'dl0aaa'); await sleep(200);
+  let p = posts.at(-1);
+  if (posts.length !== n + 1 || JSON.stringify(p.entries[0]) !== JSON.stringify({ on: true, call: 'DL0AAA', f: mhz('144.410'), loc: 'AB12ce', dwell: 30, from: '', to: '', qth: 'Nahort' }) || p.entries[1].call !== 'DL0XYZ' || newRow()) throw new Error('ein Band ' + JSON.stringify(p));
+  // mehrere Bänder: Knöpfe, gespeichert erst nach der Wahl
+  $('bcnAdd').click(); await sleep(100); n = posts.length;
+  type(g(newRow(), 'call'), 'DL0MUL'); await sleep(150);
+  const btn = [...newRow().querySelectorAll('[data-bpick]')];
+  if (posts.length !== n || btn.map(b => b.textContent).join() !== '2 m,70 cm' || !$('bcnNote').textContent.includes(de ? 'DL0MUL steht auf mehreren Bändern – in der Zeile eins wählen' : 'DL0MUL is on several bands – pick one in the row')) throw new Error('mehrere ' + btn.map(b => b.textContent) + ' ' + $('bcnNote').textContent);
+  btn[1].click(); await sleep(200);
+  p = posts.at(-1);
+  const mul = p.entries.find(e => e.call === 'DL0MUL/B');
+  if (posts.length !== n + 1 || !mul || mul.f !== mhz('432.430') || mul.dwell !== 60 || mul.qth !== 'Doppelort') throw new Error('Band gewählt ' + JSON.stringify(p));
+  // nur ein Band in Betrieb → das
+  $('bcnAdd').click(); await sleep(100);
+  type(g(newRow(), 'call'), 'DL0ONE'); await sleep(200);
+  if (!posts.at(-1).entries.some(e => e.call === 'DL0ONE' && e.f === mhz('144.440'))) throw new Error('nur eins in Betrieb');
+  // Vorschlag gewählt (Wert „Rufzeichen MHz“)
+  $('bcnAdd').click(); await sleep(100); n = posts.length;
+  const ci = g(newRow(), 'call'); ci.focus(); ci.value = 'DL0MUL ' + mhz('144.430'); ci.dispatchEvent(new w.Event('input', { bubbles: true })); await sleep(200);
+  if (posts.length !== n + 1 || !posts.at(-1).entries.some(e => e.call === 'DL0MUL' && e.f === mhz('144.430') && e.loc === 'AB13aa')) throw new Error('Vorschlag ' + JSON.stringify(posts.at(-1)));
+  // unbekannt: ohne Frequenz nichts, mit Frequenz gespeichert
+  $('bcnAdd').click(); await sleep(100); n = posts.length;
+  type(g(newRow(), 'call'), 'DL9QQQ'); await sleep(150);
+  if (posts.length !== n || !$('bcnNote').textContent.includes(de ? 'DL9QQQ steht nicht in der Bakenliste – bitte die Frequenz dazu' : 'DL9QQQ is not in the beacon list – please add the frequency')) throw new Error('unbekannt ' + $('bcnNote').textContent);
+  type(g(newRow(), 'f'), mhz('144.499')); await sleep(200);
+  if (posts.length !== n + 1 || !posts.at(-1).entries.some(e => e.call === 'DL9QQQ' && e.f === mhz('144.499') && e.loc === '')) throw new Error('mit Frequenz ' + JSON.stringify(posts.at(-1)));
+  // bestehende Zeile: Rufzeichen geändert → Frequenz und Locator der neuen Bake
+  const rx = [...$('bcnPool').querySelectorAll('.bcn-prow')].find(r => g(r, 'call').value === 'DL0XYZ');
+  type(g(rx, 'call'), 'DL0NEU'); await sleep(200);
+  if (!posts.at(-1).entries.some(e => e.call === 'DL0NEU' && e.f === mhz('1296.900') && e.loc === 'AB12cd' && e.dwell === 60) || posts.at(-1).entries.some(e => e.call === 'DL0XYZ')) throw new Error('geändert ' + JSON.stringify(posts.at(-1)));
+  // ungespeicherte Zeile entfernen
+  $('bcnAdd').click(); await sleep(100); n = posts.length;
+  newRow().querySelector('[data-bk-del]').click(); await sleep(100);
+  if (newRow() || posts.length !== n) throw new Error('neue Zeile entfernen');
+};
+(async () => { await run('de'); await run('en'); console.log('ok'); process.exit(0); })().catch(e => { console.log('FEHLER ' + e.message); process.exit(1); });
+JS
+    timeout 60 node - "$SRC" <<'JS' | grep -q '^ok$' && ok "Texte 1.8.245 auf Englisch" || bad "englische Texte 1.8.245"
+const fs = require('fs'), { JSDOM } = require('jsdom');
+const d = new JSDOM('<body></body>', { runScripts: 'outside-only', url: 'http://x/' });
+d.window.localStorage.setItem('lang', 'en'); d.window.fetch = () => Promise.reject(new Error('aus'));
+d.window.eval(fs.readFileSync(process.argv[2] + '/web/i18n.js', 'utf8'));
+const t = d.window.I18N.t, bad = [];
+for (const [k, v] of [['mehrere Bänder – bitte Frequenz dazu', 'several bands – please add the frequency'], ['nicht in der Bakenliste – bitte Frequenz dazu', 'not in the beacon list – please add the frequency'],
+  ['Eine Bake pro Zeile: Frequenz, Rufzeichen und – wenn bekannt – Locator, getrennt durch Leerzeichen, Tab oder Semikolon, z. B. „144,486 DL0PR JO44JH“. Steht die Bake in der Bakenliste der IARU Region 1, reicht das Rufzeichen; Frequenz, Locator und Ort kommen dann von dort.',
+   'One beacon per line: frequency, call sign and – if known – locator, separated by spaces, tabs or semicolons, e.g. “144.486 DL0PR JO44JH”. If the beacon is in the IARU Region 1 beacon list, the call sign is enough; frequency, locator and place then come from there.']])
+  if (t(k) !== v) bad.push(k.slice(0, 50) + ' → ' + t(k));
+if (bad.length) { console.log(bad.join('\n')); process.exit(1); }
+console.log('ok');
+JS
+fi
+rm -f /tmp/hsp_set297.json /tmp/hsp_bcnlist297.csv
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

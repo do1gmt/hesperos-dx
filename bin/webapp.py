@@ -7220,6 +7220,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(pool_info())
             if path == "/api/beacons":                           # Baken-Monitor (1.8.242): Monatsmatrix
                 return self.send_json(beacons_info(str(qs.get("month") or "")))
+            if path == "/api/beacons/known":                     # Bakenliste für die Vorschläge beim Rufzeichen (1.8.245)
+                import beacons as BC
+                return self.send_json({"beacons": BC.known_list()})
             if path == "/api/beacons/detail":
                 import beacons as BC
                 call = str(qs.get("call") or "").upper()

@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.8.245 – 2026-12-20
+
+- **Beacon pool: type the call sign, the rest comes from the beacon list.** *+ Beacon* adds an empty row with the cursor
+  in the call sign; the field suggests the beacons of the IARU Region 1 list (one suggestion per band, with locator,
+  place and status). A call sign on one band (or on one band in operation) fills in frequency, locator, place and
+  listening time; several bands show a button per band; a call sign not in the list needs the frequency. Changing the
+  call sign of a row to another listed beacon takes over its frequency and locator.
+- *Paste a list*: a call sign alone is enough if the list has it on one band.
+- Self-test 297.
+
 ## 1.8.244 – 2026-12-20
 
 - **Deleting in the beacon pool and the SSTV pool works again:** after ✕ (and after any other change) the list is

@@ -603,6 +603,19 @@ def iaru_list(path=None):
     return rows
 
 
+def by_call(call, path=None):
+    """Baken der Liste mit diesem Rufzeichen (ohne /B o. Ä.), nach Frequenz – ein Eintrag je Band."""
+    base = str(call or "").upper().split("/")[0]
+    return sorted((b for b in iaru_list(path) if b["call"].split("/")[0] == base), key=lambda b: b["f"])
+
+
+def known_list(path=None):
+    """Bakenliste fürs Dashboard (Vorschläge beim Rufzeichen, 1.8.245): Rufzeichen, Frequenz, Locator, Ort, Band,
+    Status, Hörzeit."""
+    return [{"call": b["call"], "f": b["f"], "loc": b["loc"][:6], "qth": b["qth"], "band": band_of(b["f"]), "status": b["status"],
+             "dwell": dwell_for(b)} for b in sorted(iaru_list(path), key=lambda b: (b["call"], b["f"]))]
+
+
 def dwell_for(b):
     """Hörzeit für eine Bake aus der Liste: mit Digitalbetrieb (PI4, JT4 …) 60 s, sonst 30 s."""
     return DWELL_MGM if (b.get("mgm") or "").strip() else DWELL_DEFAULT
@@ -661,7 +674,8 @@ def from_list(b):
 def parse_paste(text, path=None):
     """Eingefügte Liste, eine Bake pro Zeile – Frequenz, Rufzeichen, Locator (optional), Trennzeichen Leerzeichen, Tab,
     Semikolon oder Komma neben Buchstaben; Reihenfolge egal. Fehlt der Locator, kommt er aus der IARU-Liste (gleiches
-    Rufzeichen, Frequenz bis 10 kHz daneben), ebenso Ort und Hörzeit. → (Einträge, [(Zeile, Grund)])."""
+    Rufzeichen, Frequenz bis 10 kHz daneben), ebenso Ort und Hörzeit. Fehlt die Frequenz, kommt sie aus der Liste, wenn
+    das Rufzeichen dort genau ein Band hat oder nur eins in Betrieb ist (1.8.245). → (Einträge, [(Zeile, Grund)])."""
     known = iaru_list(path)
     out, errors = [], []
     for no, line in enumerate(str(text or "").splitlines(), 1):
@@ -693,12 +707,17 @@ def parse_paste(text, path=None):
                 continue                                         # Kopfzeile o. Ä.
             errors.append((no, "nicht verstanden"))
             continue
-        if f is None:
-            errors.append((no, "Frequenz fehlt"))
-            continue
         if call is None:
             errors.append((no, "Rufzeichen fehlt"))
             continue
+        if f is None:                                            # nur Rufzeichen (1.8.245): Frequenz aus der Liste
+            hits = by_call(call, path)
+            if len(hits) > 1 and sum(b["status"] == "O" for b in hits) == 1:
+                hits = [b for b in hits if b["status"] == "O"]   # nur ein Band in Betrieb: das
+            if len(hits) != 1:
+                errors.append((no, "mehrere Bänder – bitte Frequenz dazu" if hits else "nicht in der Bakenliste – bitte Frequenz dazu"))
+                continue
+            f = hits[0]["f"]
         hit = next((b for b in known if b["call"].split("/")[0] == call.split("/")[0] and abs(b["f"] - f) <= 10_000), None)
         e = {"f": f, "call": call, "loc": (loc or (hit["loc"] if hit else ""))[:6], "qth": (hit or {}).get("qth", "")
              or " ".join(rest)[:40], "dwell": dwell_for(hit) if hit else DWELL_DEFAULT, "from": "", "to": "", "on": True}

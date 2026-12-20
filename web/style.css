@@ -1586,6 +1586,10 @@ p.node-telem { background: none; border-left-color: var(--line); padding: .2rem 
 .bcn-prow .bcn-loc { width: 6rem; }
 .bcn-prow .bcn-bandl { font-weight: 600; font-size: .9em; white-space: nowrap; }
 .bcn-prow .bcn-kml { white-space: nowrap; }
+.bcn-prow .bcn-call::-webkit-calendar-picker-indicator { display: none !important; }   /* Vorschläge ohne Pfeil (Platz) */
+.bcn-prow .bcn-choice:empty { display: none; }
+.bcn-prow .bcn-choice { display: inline-flex; gap: 4px; flex-wrap: wrap; }
+.bcn-prow[data-bi="new"] { outline: 1px dashed var(--accent, #4a90d9); outline-offset: 2px; }
 .bcn-prow .bcn-qth { max-width: 12rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .85em; }
 .bcn-add { align-items: flex-end; }
 .bcn-add .field { width: auto; flex: 0 0 auto; }
@@ -1602,10 +1606,11 @@ p.node-telem { background: none; border-left-color: var(--line); padding: .2rem 
      das Zeitfenster in die dritte */
   .bcn-prow > * { order: 5; }
   .bcn-prow > .check { order: 1; }
-  .bcn-prow > .bcn-call { order: 2; width: 5.6rem; }
+  .bcn-prow > .bcn-call { order: 2; width: 6.4rem; }
   .bcn-prow > .pool-f { order: 3; width: 5.8rem; }
   .bcn-prow > .muted:not(.bcn-kml):not(.bcn-qth) { order: 4; }
   .bcn-prow > [data-bk-del] { order: 4; margin-left: auto; }
   .bcn-prow > .pool-win { order: 9; }
+  .bcn-prow > .bcn-choice { order: 6; flex-basis: 100%; }
 }
 

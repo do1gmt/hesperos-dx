@@ -711,8 +711,8 @@
     'Internationales Bakennetz NCDXF/IARU – 18 Baken, jede alle 3 Minuten je Band 10 Sekunden; 12 und 10 m mit dem Stick, 20, 17 und 15 m über das Funkgerät':
       'International Beacon Project NCDXF/IARU – 18 beacons, each for 10 seconds every 3 minutes per band; 12 and 10 m with the stick, 20, 17 and 15 m through the radio',
     'Bakenpool': 'Beacon pool', '+ Bake': '+ Beacon', 'Umkreis': 'Radius', 'Baken im Umkreis eintragen': 'Add the beacons nearby', 'Liste einfügen': 'Paste a list',
-    'Eine Bake pro Zeile: Frequenz, Rufzeichen und – wenn bekannt – Locator, getrennt durch Leerzeichen, Tab oder Semikolon, z. B. „144,486 DL0PR JO44JH“. Fehlt der Locator, kommt er aus der Bakenliste der IARU Region 1.':
-      'One beacon per line: frequency, call sign and – if known – locator, separated by spaces, tabs or semicolons, e.g. “144.486 DL0PR JO44JH”. If the locator is missing, it comes from the IARU Region 1 beacon list.',
+    'Eine Bake pro Zeile: Frequenz, Rufzeichen und – wenn bekannt – Locator, getrennt durch Leerzeichen, Tab oder Semikolon, z. B. „144,486 DL0PR JO44JH“. Steht die Bake in der Bakenliste der IARU Region 1, reicht das Rufzeichen; Frequenz, Locator und Ort kommen dann von dort.':
+      'One beacon per line: frequency, call sign and – if known – locator, separated by spaces, tabs or semicolons, e.g. “144.486 DL0PR JO44JH”. If the beacon is in the IARU Region 1 beacon list, the call sign is enough; frequency, locator and place then come from there.',
     'Bakenliste': 'Beacon list', 'Übernehmen': 'Apply',
     'Baken: Runde pausiert (Vorrang)': 'Beacons: round paused (priority)', 'Baken: Runde geht weiter': 'Beacons: round carries on',
     'Baken: eine Bake ausgelassen (Empfänger)': 'Beacons: one beacon skipped (receiver)', 'Baken: Baken im Umkreis eingetragen': 'Beacons: beacons nearby added',
@@ -727,6 +727,8 @@
     'Liste zu lang (höchstens 20 000 Zeichen)': 'List too long (at most 20,000 characters)', 'Frequenz fehlt': 'frequency missing', 'Rufzeichen fehlt': 'call sign missing',
     'Aktion: settings, nearby, paste, run, stop oder send': 'Action: settings, nearby, paste, run, stop or send',
     'Bakenrunde läuft': 'beacon round running', 'Stick belegt: die Bakenrunde läuft – der Scan startet danach': 'Stick busy: the beacon round is running – the scan starts afterwards',
+    // 1.8.245 – Rufzeichen eingeben, Rest aus der Bakenliste
+    'mehrere Bänder – bitte Frequenz dazu': 'several bands – please add the frequency', 'nicht in der Bakenliste – bitte Frequenz dazu': 'not in the beacon list – please add the frequency',
     // 1.8.244 – Bakenpool leeren
     'Alle löschen': 'Remove all', 'Baken: Pool geleert': 'Beacons: pool cleared',
     // 1.8.241 – Room-Server auf dem HAT

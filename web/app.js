@@ -3036,6 +3036,7 @@
       const m = month || ($('bcnMonth').value || '');
       bcn = await api('/api/beacons' + (m ? '?month=' + encodeURIComponent(m) : ''));
       renderBeacons(force);
+      bcnLoadKnown();
     } catch (e) { /* nächste Runde */ }
     if (bcn && bcn.state && bcn.state.running && panelShown('panel-beacons')) bcnPoll = setTimeout(() => loadBeacons(), 5000);
   }
@@ -3076,18 +3077,34 @@
     if (sk.length) out.push((EN ? 'Not included: ' : 'Nicht dabei: ') + sk.join('; '));
     return out.join(' · ');
   }
-  function bcnPoolRows(d) {
-    const ents = d.pool || [], dw = d.dwells || [20, 30, 60, 90];
-    $('bcnPool').innerHTML = ents.map((e, i) => `<div class="pool-row bcn-prow" data-bi="${i}">
+  // Bakenliste der IARU für die Vorschläge beim Rufzeichen (1.8.245): einmal geholt
+  let bcnKnown = null;
+  const bcnStatus = st => ({ M: EN ? 'maintenance' : 'Wartung', P: EN ? 'planned' : 'geplant', T: EN ? 'temporarily off' : 'vorübergehend aus',
+    X: EN ? 'off the air' : 'außer Betrieb', '?': EN ? 'status unknown' : 'Status unbekannt' })[st] || '';
+  const bcnOptVal = b => `${b.call} ${bcnMhz(b.f)}`;
+  async function bcnLoadKnown() {
+    if (bcnKnown) return;
+    try {
+      bcnKnown = (await api('/api/beacons/known')).beacons || [];
+      $('bcnKnownList').innerHTML = bcnKnown.map(b => `<option value="${esc(bcnOptVal(b))}" label="${esc([bcnBand(b.band), b.loc, b.qth, b.status !== 'O' ? bcnStatus(b.status) : ''].filter(Boolean).join(' · '))}"></option>`).join('');
+    } catch (e) { bcnKnown = null; }
+  }
+  function bcnRowHtml(e, i, dw) {
+    return `<div class="pool-row bcn-prow" data-bi="${i}"${i === 'new' ? ' data-qth=""' : ''}>
       <label class="check" title="${EN ? 'listen to this beacon' : 'diese Bake abhören'}"><input type="checkbox" data-bk="on"${e.on ? ' checked' : ''}></label>
-      <input type="text" data-bk="call" class="bcn-call no-i18n" value="${esc(e.call)}" maxlength="12" spellcheck="false" autocapitalize="characters" aria-label="${EN ? 'call sign' : 'Rufzeichen'}">
-      <input type="text" data-bk="f" class="pool-f no-i18n" value="${bcnMhz(e.f)}" inputmode="decimal" aria-label="${EN ? 'frequency (MHz)' : 'Frequenz (MHz)'}"> <span class="muted">MHz</span>
+      <input type="text" data-bk="call" class="bcn-call no-i18n" value="${esc(e.call || '')}" maxlength="24" spellcheck="false" autocapitalize="characters" autocomplete="off" list="bcnKnownList" placeholder="${EN ? 'call sign' : 'Rufzeichen'}" aria-label="${EN ? 'call sign' : 'Rufzeichen'}">
+      <input type="text" data-bk="f" class="pool-f no-i18n" value="${e.f ? bcnMhz(e.f) : ''}" inputmode="decimal" aria-label="${EN ? 'frequency (MHz)' : 'Frequenz (MHz)'}"> <span class="muted">MHz</span>
       <input type="text" data-bk="loc" class="bcn-loc no-i18n" value="${esc(e.loc || '')}" maxlength="6" placeholder="Locator" spellcheck="false" aria-label="Locator">
       <select data-bk="dwell" aria-label="${EN ? 'listening time' : 'Hörzeit'}">${dw.map(x => `<option value="${x}"${x === e.dwell ? ' selected' : ''}>${x} s</option>`).join('')}</select>
       <span class="pool-win"><input type="time" data-bk="from" value="${esc(e.from || '')}" aria-label="${EN ? 'from (UTC)' : 'von (UTC)'}">–<input type="time" data-bk="to" value="${esc(e.to || '')}" aria-label="${EN ? 'to (UTC)' : 'bis (UTC)'}"> <span class="muted">UTC</span></span>
-      <span class="bcn-bandl">${bcnBand(e.band)}</span>${e.km != null ? ` <span class="muted bcn-kml">${e.km.toLocaleString(EN ? 'en' : 'de')} km</span>` : ''}${e.qth ? ` <span class="muted bcn-qth no-i18n">${esc(e.qth)}</span>` : ''}
-      <button type="button" class="btn btn-small" data-bk-del title="${EN ? 'remove' : 'entfernen'}">✕</button></div>`).join('')
-      || `<div class="muted">${EN ? 'No beacons yet – add one, paste a list or add the beacons nearby.' : 'Noch keine Bake – eine eintragen, eine Liste einfügen oder die Baken im Umkreis eintragen.'}</div>`;
+      ${e.band ? `<span class="bcn-bandl">${bcnBand(e.band)}</span>` : ''}${e.km != null ? ` <span class="muted bcn-kml">${e.km.toLocaleString(EN ? 'en' : 'de')} km</span>` : ''}${e.qth ? ` <span class="muted bcn-qth no-i18n">${esc(e.qth)}</span>` : ''}
+      <span class="bcn-choice"></span>
+      <button type="button" class="btn btn-small" data-bk-del title="${EN ? 'remove' : 'entfernen'}">✕</button></div>`;
+  }
+  function bcnPoolRows(d) {
+    const ents = d.pool || [], dw = d.dwells || [20, 30, 60, 90];
+    $('bcnPool').innerHTML = ents.map((e, i) => bcnRowHtml(e, i, dw)).join('')
+      || `<div class="muted bcn-empty">${EN ? 'No beacons yet – add one, paste a list or add the beacons nearby.' : 'Noch keine Bake – eine eintragen, eine Liste einfügen oder die Baken im Umkreis eintragen.'}</div>`;
   }
   function bcnCell(x) {
     if (!x || !x.n) return '<td class="bcn-cell bcn-0">–</td>';
@@ -3103,7 +3120,7 @@
     $('bcnBands').innerHTML = d.bands.map(b => `<button type="button" class="chip${(c.bands || []).includes(b.name) ? ' on' : ''}" data-bb="${b.name}" aria-pressed="${(c.bands || []).includes(b.name)}">${bcnBand(b.name)} <small>${String((b.hz / 1e6).toFixed(3)).replace('.', DS)}</small></button>`).join('');
     const rk = JSON.stringify([d.pool || [], d.dwells || []]);
     if (force) { bcnRowsKey = rk; redrawKeepFocus($('bcnPool'), 'data-bi', 'data-bk', () => bcnPoolRows(d)); }   // nach dem Speichern immer
-    else if (rk !== bcnRowsKey && !(document.activeElement && document.activeElement.closest && document.activeElement.closest('#bcnPool'))) { bcnRowsKey = rk; bcnPoolRows(d); }
+    else if (rk !== bcnRowsKey && !$('bcnPool').querySelector('[data-bi="new"]') && !(document.activeElement && document.activeElement.closest && document.activeElement.closest('#bcnPool'))) { bcnRowsKey = rk; bcnPoolRows(d); }
     const np = (d.pool || []).length, on = (d.pool || []).filter(e => e.on).length;
     $('bcnClear').hidden = !np;
     $('bcnPoolSum').textContent = np ? (EN ? `· ${on} of ${np} on (max. ${d.max_entries || 40})` : `· ${on} von ${np} an (höchstens ${d.max_entries || 40})`) : '';
@@ -3203,22 +3220,73 @@
     if (!cur.size) { note($('bcnNote'), EN ? 'At least one band' : 'Mindestens ein Band', true); return; }
     bcnSave({ bands: bcn.bands.map(x => x.name).filter(x => cur.has(x)) });
   });
-  const bcnCollect = () => [...document.querySelectorAll('#bcnPool .bcn-prow')].map(r => {
-    const g = k => r.querySelector(`[data-bk="${k}"]`), old = (bcn.pool || [])[Number(r.dataset.bi)] || {};
+  const bcnRowOk = r => r.dataset.bi !== 'new' || (r.querySelector('[data-bk="call"]').value.trim() && r.querySelector('[data-bk="f"]').value.trim());
+  const bcnCollect = () => [...document.querySelectorAll('#bcnPool .bcn-prow')].filter(bcnRowOk).map(r => {
+    const g = k => r.querySelector(`[data-bk="${k}"]`), old = r.dataset.bi === 'new' ? {} : (bcn.pool || [])[Number(r.dataset.bi)] || {};
     return { on: g('on').checked, call: g('call').value.trim().toUpperCase(), f: g('f').value.trim(), loc: g('loc').value.trim(),
-      dwell: Number(g('dwell').value), from: g('from').value, to: g('to').value, qth: old.qth || '' };
+      dwell: Number(g('dwell').value), from: g('from').value, to: g('to').value, qth: r.dataset.qth != null ? r.dataset.qth : old.qth || '' };
+  });
+  // Rufzeichen eingegeben (1.8.245): Frequenz, Locator, Ort und Hörzeit aus der Bakenliste der IARU
+  const bcnHz = v => { const x = parseFloat(String(v).replace(',', '.')); return !x ? 0 : x <= 1766.5 ? x * 1e6 : x < 2e6 ? x * 1e3 : x; };
+  function bcnApply(r, b, keepF) {
+    const g = k => r.querySelector(`[data-bk="${k}"]`);
+    g('call').value = b.call;
+    if (!keepF || !g('f').value.trim()) g('f').value = bcnMhz(b.f);
+    g('loc').value = b.loc || '';
+    if ([...g('dwell').options].some(o => Number(o.value) === b.dwell)) g('dwell').value = String(b.dwell);
+    r.dataset.qth = b.qth || '';
+    r.querySelector('.bcn-choice').innerHTML = '';
+  }
+  function bcnCallChanged(r) {                               // → true: speichern; false: erst Band oder Frequenz
+    const inp = r.querySelector('[data-bk="call"]'), fIn = r.querySelector('[data-bk="f"]'), isNew = r.dataset.bi === 'new';
+    const call = inp.value.trim().toUpperCase(); inp.value = call;
+    const old = isNew ? null : (bcn.pool || [])[Number(r.dataset.bi)];
+    if (!call || (old && old.call === call)) return true;
+    const cand = (bcnKnown || []).filter(b => b.call.split('/')[0] === call.split('/')[0]);
+    if (!cand.length) {
+      if (!fIn.value.trim()) { note($('bcnNote'), EN ? `${call} is not in the beacon list – please add the frequency` : `${call} steht nicht in der Bakenliste – bitte die Frequenz dazu`, true); return false; }
+      return true;
+    }
+    const typed = isNew ? bcnHz(fIn.value) : 0, cur = old ? old.f : typed;
+    const op = cand.filter(b => b.status === 'O');
+    const pick = cand.length === 1 ? cand[0] : (cur && cand.find(b => Math.abs(b.f - cur) / b.f < 0.05)) || (op.length === 1 ? op[0] : null);
+    if (pick) { bcnApply(r, pick, isNew); return true; }
+    r.querySelector('.bcn-choice').innerHTML = cand.map(b => `<button type="button" class="btn btn-small" data-bpick="${b.f}" title="${esc(bcnMhz(b.f) + ' MHz' + (b.status !== 'O' ? ' · ' + bcnStatus(b.status) : ''))}">${bcnBand(b.band)}${b.status !== 'O' ? '*' : ''}</button>`).join('');
+    note($('bcnNote'), EN ? `${call} is on several bands – pick one in the row` : `${call} steht auf mehreren Bändern – in der Zeile eins wählen`);
+    return false;
+  }
+  $('bcnPool').addEventListener('input', e => {             // Vorschlag gewählt: „Rufzeichen MHz“
+    if (e.target.dataset.bk !== 'call' || !bcnKnown) return;
+    const b = bcnKnown.find(x => bcnOptVal(x) === e.target.value.trim());
+    if (!b) return;
+    const r = e.target.closest('.bcn-prow');
+    bcnApply(r, b, false);
+    bcnSave({ entries: bcnCollect() }, EN ? `✓ ${b.call} ${bcnMhz(b.f)} MHz` : `✓ ${b.call} ${bcnMhz(b.f)} MHz`);
   });
   $('bcnPool').addEventListener('change', e => {
     const r = e.target.closest('.bcn-prow'); if (!r) return;
-    if (e.target.dataset.bk === 'from' || e.target.dataset.bk === 'to') {          // Zeitfenster: erst speichern, wenn beide da oder beide leer
+    const k = e.target.dataset.bk;
+    if (k === 'from' || k === 'to') {                         // Zeitfenster: erst speichern, wenn beide da oder beide leer
       const a = r.querySelector('[data-bk="from"]').value, b = r.querySelector('[data-bk="to"]').value;
       if (!a !== !b) return;
     }
+    if (k === 'call' && bcnKnown && bcnKnown.some(x => bcnOptVal(x) === e.target.value.trim())) return;   // schon über „input“
+    if (k === 'call' && !bcnCallChanged(r)) return;
+    if (!bcnRowOk(r)) return;                                 // neue Zeile: erst mit Rufzeichen und Frequenz
     bcnSave({ entries: bcnCollect() });
   });
   $('bcnPool').addEventListener('click', e => {
+    const pk = e.target.closest('[data-bpick]');
+    if (pk) {                                                 // Band gewählt
+      const r = pk.closest('.bcn-prow'), call = r.querySelector('[data-bk="call"]').value.trim().toUpperCase();
+      const b = (bcnKnown || []).find(x => x.call.split('/')[0] === call.split('/')[0] && x.f === Number(pk.dataset.bpick));
+      if (b) { bcnApply(r, b, false); bcnSave({ entries: bcnCollect() }); }
+      return;
+    }
     if (!e.target.closest('[data-bk-del]')) return;
-    const r = e.target.closest('.bcn-prow'), all = bcnCollect(); all.splice(Number(r.dataset.bi), 1);
+    const r = e.target.closest('.bcn-prow');
+    if (r.dataset.bi === 'new') { r.remove(); if (!$('bcnPool').querySelector('.bcn-prow')) bcnPoolRows(bcn); return; }
+    const all = bcnCollect(); all.splice([...document.querySelectorAll('#bcnPool .bcn-prow')].filter(bcnRowOk).indexOf(r), 1);
     bcnSave({ entries: all }, EN ? '✓ removed' : '✓ entfernt');
   });
   const bcnAddText = r => {
@@ -3243,9 +3311,16 @@
     if (!confirm(EN ? `Remove all ${n} beacons from the pool? The measurements stay.` : `Alle ${n} Baken aus dem Pool löschen? Die Messungen bleiben.`)) return;
     bcnSave({ entries: [] }, EN ? '✓ pool cleared' : '✓ Pool geleert');
   });
-  $('bcnAdd').addEventListener('click', () => {
-    const v = prompt(EN ? 'Frequency and call sign of the beacon, e.g. 144.486 DL0PR (locator optional)' : 'Frequenz und Rufzeichen der Bake, z. B. 144,486 DL0PR (Locator dazu, wenn bekannt)'); if (!v) return;
-    bcnPost({ action: 'paste', text: v.trim() });
+  $('bcnAdd').addEventListener('click', () => {             // neue Zeile oben, Cursor im Rufzeichen (1.8.245)
+    if (!bcn) return;
+    let r = $('bcnPool').querySelector('[data-bi="new"]');
+    if (!r) {
+      const ph = $('bcnPool').querySelector('.bcn-empty'); if (ph) ph.remove();
+      $('bcnPool').insertAdjacentHTML('afterbegin', bcnRowHtml({ on: true, dwell: 30 }, 'new', bcn.dwells || [20, 30, 60, 90]));
+      r = $('bcnPool').querySelector('[data-bi="new"]');
+    }
+    bcnLoadKnown();
+    r.querySelector('[data-bk="call"]').focus();
   });
   $('bcnNear').addEventListener('click', () => { const r = Number($('bcnRadius').value); bcnPost({ action: 'nearby', radius_km: r }, r); });
   $('bcnPasteGo').addEventListener('click', async () => {

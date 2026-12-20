@@ -1244,10 +1244,17 @@ and keeps daily and monthly means.
    strength follows down to which power step it would be audible (−10 dB per step). Switch the whole network off or
    choose the bands.
 2. **Beacon pool:** up to 40 beacons of your own, kept like the SSTV pool – one row each with tick, call sign,
-   frequency, locator, listening time (20/30/60/90 s, default 30 s) and an optional time window (UTC). *+ Beacon* takes
-   one line, *Paste a list* takes one beacon per line (frequency, call sign and – if known – locator, separated by
-   spaces, tabs or semicolons, e.g. `144.486 DL0PR JO44JH`; kHz and Hz work too) and reports lines it could not read.
-   *Remove all* empties the pool (after asking; the measurements stay). *Add the beacons nearby* takes every beacon of the IARU Region 1 list (`share/beacons/iaru_r1.csv`, built from
+   frequency, locator, listening time (20/30/60/90 s, default 30 s) and an optional time window (UTC).
+   *+ Beacon* adds an empty row at the top with the cursor in the call sign: while typing, the field suggests the
+   beacons of the IARU Region 1 list (call sign · MHz, with band, locator, place and status – one suggestion per band).
+   Picking one, or typing a call sign the list has on one band only (or on one band in operation), fills in frequency,
+   locator, place and listening time and saves the row; a call sign on several bands shows a button per band, and a
+   call sign that is not in the list needs the frequency (since 1.8.245). Changing the call sign of a row to another
+   beacon of the list takes over its frequency and locator. *Paste a list* takes one beacon per line (frequency, call
+   sign and – if known – locator, separated by spaces, tabs or semicolons, e.g. `144.486 DL0PR JO44JH`; kHz and Hz
+   work too; a call sign alone is enough if the list has it on one band) and reports lines it could not read.
+   *Remove all* empties the pool (after asking; the measurements stay). *Add the beacons nearby* takes every beacon of
+   the IARU Region 1 list (`share/beacons/iaru_r1.csv`, built from
    [github.com/IARU-R1-C5/beacons](https://github.com/IARU-R1-C5/beacons)) that is marked as operational, lies within
    the chosen radius of your locator (50–500 km, default 200 km) and within the range of the stick – the distance is
    computed on the Pi, the locator is not sent anywhere. Beacons with a digital mode such as PI4 get 60 s (digital part,
