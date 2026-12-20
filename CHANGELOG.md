@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.8.242 – 2026-12-20
+
+- **Beacon monitor** (*Reception → Beacons*): every 1/2/3/4 hours a round through the radio hears the 18 NCDXF/IARU
+  beacons on 20/17/15/12/10 m (3 minutes per band, by the fixed schedule), measures the strength above the noise with
+  the tone searched in a window around the nominal pitch (the radio is never exactly on frequency) and keeps daily and
+  monthly means. Matrix beacons × bands per month, details per beacon (distance, bearing, hour profile, daily means,
+  latest measurements), CSV and *to the mailbox*. Live on the radio pauses for the round and carries on afterwards.
+- Self-test 294.
+
 ## 1.8.241 – 2026-12-19
 
 - **Room server on the HAT:** *Take over the room server from USB* moves identity, name, position, guest password,

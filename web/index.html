@@ -231,6 +231,25 @@ window.addEventListener('load', function () { setTimeout(function () { try { ses
         <div class="actions"><label class="check"><input type="checkbox" id="seFetch"> Termine einmal am Tag aus dem Netz holen</label><button type="button" class="btn btn-small" id="seRefresh">Jetzt neu holen</button></div>
         <label class="field se-alert" title="Meldung per Mail/Push (Einstellungen → Benachrichtigungen → „SSTV-Termin“): vorher und zu Beginn eines Termins, je Termin einmal."><span>Meldung aufs Handy</span><select id="seAlert"><option value="0">nur zu Beginn</option><option value="15">15 min vorher und zu Beginn</option><option value="30">30 min vorher und zu Beginn</option><option value="60">1 h vorher und zu Beginn</option><option value="120">2 h vorher und zu Beginn</option></select></label>
       </section>
+      <section class="panel" id="panel-beacons" data-sub="baken">
+        <h2>Baken <small class="muted" id="bcnSum"></small></h2>
+        <p class="hint">Die 18 Baken des internationalen Bakennetzes (NCDXF/IARU) senden reihum auf 14,100 · 18,110 · 21,150 · 24,930 · 28,200 MHz, jede alle 3 Minuten je Band 10 Sekunden lang. Hesperos hört sie über das Funkgerät (USB) ab, misst die Stärke über dem Rauschen und bildet Tages- und Monatsmittel. Eine Runde dauert je Band 3 Minuten. Läuft Live auf dem Funkgerät, hält es dafür an und läuft danach weiter.</p>
+        <div class="actions bcn-set">
+          <label class="check"><input type="checkbox" id="bcnOn"> Bakenrunde</label>
+          <label class="field"><span>Abstand</span><select id="bcnIv"><option value="1">jede Stunde</option><option value="2">alle 2 Stunden</option><option value="3">alle 3 Stunden</option><option value="4">alle 4 Stunden</option></select></label>
+        </div>
+        <div class="chips" id="bcnBands" role="group" aria-label="Bänder"></div>
+        <p class="hint" id="bcnState"></p>
+        <div class="actions"><button type="button" class="btn btn-small" id="bcnRun">Jetzt eine Runde</button><button type="button" class="btn btn-small" id="bcnStop" hidden>Runde abbrechen</button></div>
+        <div class="actions bcn-head">
+          <label class="field"><span>Monat</span><select id="bcnMonth"></select></label>
+          <a class="btn btn-small" id="bcnCsv" href="/api/beacons.csv" download>↓ Monat als CSV</a>
+          <button type="button" class="btn btn-small" id="bcnSend">✉ Monat ans Postfach</button>
+        </div>
+        <div class="table-wrap"><table class="bcn-matrix" id="bcnMatrix"></table></div>
+        <p class="hint">Zahl = Mittel der Tagesmittel in dB über dem Rauschen (nur gehörte Messungen), darunter wie oft gehört. Eine Bake antippen zeigt alles über ihre Signale.</p>
+        <div class="save-note" id="bcnNote" aria-live="polite"></div>
+      </section>
       <section class="panel" id="panel-scandec" data-sub="scan">
         <h2>Dekodierungen aus dem Scan <small class="muted" id="scanDecCount"></small></h2>
         <p class="hint" id="scanDecWait" hidden></p>

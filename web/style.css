@@ -1558,3 +1558,30 @@ p.node-telem { background: none; border-left-color: var(--line); padding: .2rem 
   .hat-checks li { grid-template-columns: 1.4rem minmax(0, 1fr); }
   .hat-checks li > span:last-child { grid-column: 2; }
 }
+
+/* Baken-Monitor (1.8.242): Monatsmatrix Baken × Bänder, Details unter der Zeile */
+.bcn-matrix { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.bcn-matrix th, .bcn-matrix td { padding: 4px 6px; border-bottom: 1px solid var(--line); text-align: center; }
+.bcn-matrix th:first-child, .bcn-matrix td:first-child { text-align: left; }
+.bcn-matrix td:first-child small { display: block; color: var(--muted); font-size: .78em; }
+.bcn-row { cursor: pointer; }
+.bcn-row:hover td { background: var(--hover, rgba(127,127,127,.08)); }
+.bcn-row.off td:first-child b { color: var(--muted); }
+.bcn-cell b { display: block; }
+.bcn-cell small { color: var(--muted); font-size: .75em; }
+.bcn-0 { color: var(--muted); }
+.bcn-1 { background: rgba(46,160,67,.12); }
+.bcn-2 { background: rgba(46,160,67,.24); }
+.bcn-3 { background: rgba(46,160,67,.38); }
+.bcn-4 { background: rgba(46,160,67,.55); }
+.bcn-detail td { text-align: left; background: var(--panel-2); }
+.bcn-band { margin: 8px 0; }
+.bcn-hours { display: grid; grid-template-columns: repeat(24, 1fr); gap: 2px; margin: 4px 0; max-width: 520px; }
+.bcn-hours span { height: 14px; border-radius: 2px; background: rgba(127,127,127,.15); }
+.bcn-days { display: flex; align-items: flex-end; gap: 2px; height: 34px; max-width: 520px; }
+.bcn-days span { flex: 1; min-width: 3px; background: rgba(46,160,67,.6); border-radius: 2px 2px 0 0; }
+@media (max-width: 640px) {
+  .bcn-matrix th, .bcn-matrix td { padding: 3px 2px; font-size: .9em; }
+  .bcn-matrix td:first-child small { display: none; }
+}
+

@@ -50,7 +50,7 @@ DATA_SMALL = ("sticks.json", "sat_stats.json", "sat_results.json", "fm_gain.json
               "sstv_tx/bg_reply.png", "sstv_tx/bg_73.png",         # Hintergründe der Karten (1.8.230)
               "sstv_qso.adi", "sstv_qso.json",                    # Logbuch des Automatikbetriebs (1.8.231)
               "sstv_pool_stats.json")                             # Frequenzpool: gelernte Stunden (1.8.228)
-DATABASES = ("scanner.db", "sysmon.db")
+DATABASES = ("scanner.db", "sysmon.db", "beacons.db")                 # Baken-Monitor (1.8.242)
 # Bausteine einer Sicherung (1.8.85: Häkchen statt drei Stufen). Einstellungen sind immer dabei.
 PARTS = ("data", "images", "protected", "recordings", "spectra")
 DEFAULT_PARTS = ("data", "images", "protected")

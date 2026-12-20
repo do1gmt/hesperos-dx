@@ -2059,6 +2059,10 @@
     'hat_room_clone_started': 'Room-Server: Umzug vom USB auf den HAT gestartet', 'hat_room_clone': 'Room-Server vom USB auf den HAT übernommen',
     'hat_room_clone_failed': 'Room-Server: Übernehmen fehlgeschlagen', 'hat_room_password': 'Room-Server auf dem HAT: Admin-Passwort geändert',
     'hat_room_login': 'Room-Server auf dem HAT: Bot angemeldet',
+    // 1.8.242
+    'beacon_round_started': 'Baken: Runde gestartet', 'beacon_round_done': 'Baken: Runde fertig', 'beacon_round_failed': 'Baken: Runde fehlgeschlagen',
+    'beacon_round_skipped': 'Baken: Runde ausgelassen', 'beacon_round_stopped': 'Baken: Runde von Hand abgebrochen', 'beacon_settings': 'Baken: Einstellung geändert',
+    'beacon_sent': 'Baken: CSV verschickt', 'beacon_loop_failed': 'Baken: Fehler im Zeitplan',
     // 1.8.239
     'lora_advert': 'openHop: Advert', 'lora_tick_failed': 'openHop: Advert nach dem Start fehlgeschlagen',
     // 1.8.236
@@ -2106,7 +2110,7 @@
     channel_watch_failed: 'Kanalbeobachtung fehlgeschlagen', voice_watch_failed: 'Sprachbeobachtung fehlgeschlagen',
     live_start: 'Live-Empfang gestartet', login: 'Anmeldung', login_failed: 'Anmeldung fehlgeschlagen', login_blocked: 'Anmeldung gesperrt', password_set: 'Passwort gesetzt', auth_disabled: 'Zugangsschutz ausgeschaltet', run_summary: 'Scan-Zusammenfassung', phase_start: 'Auswertung', decode_done: 'Dekodierung fertig', live_stop: 'Live-Empfang beendet', notify_sent: 'Mail verschickt', notify_failed: 'Mail fehlgeschlagen',
   };
-  const KEY_TEXT = { dist: 'Entfernung', identity: 'Identität', usb: 'USB-Node', key_state: 'Schlüssel', private: 'davon privat', contacts: 'Kontakte', failed: 'nicht angenommen', usb_error: 'USB-Node meldet', resume: 'fortgesetzt', hat: 'über den HAT', step: 'Schritt', guest: 'Gast-Passwort gesetzt', read_only: 'nur lesen ohne Passwort', login: 'Bot angemeldet als', repeater: 'Repeater', role: 'Rolle', cs: 'Chip-Auswahl', gpio_chip: 'GPIO-Baustein', sync_ce0: 'Antwort über CE0', sync_gpio21: 'Antwort über GPIO21', lora: 'openHop', ok: 'geklappt', node: 'Gerät', resets: 'USB-Resets', attempt: 'Versuch', changes: 'Änderungen', chip: 'Chip', spi_error: 'SPI-Fehler', fix: 'GPS-Fix', sats: 'Satelliten', line_ms: 'Zeilentakt (ms)', cqs: 'CQ-Rufe', qsos: 'QSOs', fsk: 'FSK-ID', base_db: 'ruhiger Pegel (dB)', level_db: 'Pegel (dB)', sstv: 'SSTV erkannt', repeat: 'Wiederholung', repeats: 'Wiederholungen', cq_gap: 'CQ-Pause (s)', watchdog: 'Watchdog (min)', confirm_s: 'Bestätigen binnen (s)', auto: 'Automatik', tx_db: 'Sendepegel (dB)', rx_pct: 'Empfangspegel (%)', by: 'gefunden von', n_on: 'davon an', score: 'Sicherheit', event_title: 'Termin', images: 'Bilder', minutes: 'Minuten', park_min: 'Lauerzeit (min)', dwell_s: 'Hörzeit (s)', complete: 'vollständig', why: 'Grund', events: 'Termine', push: 'Push', call: 'Rufzeichen', rsv: 'RSV', image: 'Bild', secs: 'Dauer (s)', max_w: 'Leistung (W)', ptt_off: 'Sendetaste los', tx_mode: 'Betriebsart beim Senden', model: 'Funkgerät', running: 'lief', kb: 'Größe (KB)', ask: 'Rückfrage', mb: 'Größe (MB)', clip_pct: 'am Anschlag (%)', direct: 'Direktabtastung', cmd: 'Befehl', sender: 'Absender', via: 'Antwort über', skew_min: 'Abweichung (min)', names: 'Nodes', way: 'Weg', n: 'Anzahl', host: 'Name im Browser', path: 'Pfad', from_mhz: 'von (MHz)', to_mhz: 'auf (MHz)', sysload: 'Systemlast (1 min, Prozesse)', attempts: 'Versuche', retry_s: 'nächster Versuch in s', files: 'Dateien', took_s: 'Dauer s', calls: 'Stationen', farthest_km: 'weiteste (km)', width_hz: 'Breite (Hz)', raster_hz: 'Trägerabstand (Hz)', snr_db: 'Abstand zum Rauschen (dB)', mode: 'Betriebsart', kind: 'Art', port: 'Anschluss', rss_mb: 'im RAM (MB)', swap_mb: 'ausgelagert (MB)', from_mb: 'vorher zusammen (MB)', schedule: 'Zeitplan', name: 'Name', bands: 'Bänder', until: 'bis', run_id: 'Lauf', peaks: 'Treffer', rejected: 'verworfen', duration_s: 'Dauer s', band: 'Band', sat: 'Satellit', error: 'Fehler',
+  const KEY_TEXT = { dist: 'Entfernung', heard: 'gehört', slots: 'Messungen', interval_h: 'Abstand in Stunden', month: 'Monat', enabled: 'eingeschaltet', identity: 'Identität', usb: 'USB-Node', key_state: 'Schlüssel', private: 'davon privat', contacts: 'Kontakte', failed: 'nicht angenommen', usb_error: 'USB-Node meldet', resume: 'fortgesetzt', hat: 'über den HAT', step: 'Schritt', guest: 'Gast-Passwort gesetzt', read_only: 'nur lesen ohne Passwort', login: 'Bot angemeldet als', repeater: 'Repeater', role: 'Rolle', cs: 'Chip-Auswahl', gpio_chip: 'GPIO-Baustein', sync_ce0: 'Antwort über CE0', sync_gpio21: 'Antwort über GPIO21', lora: 'openHop', ok: 'geklappt', node: 'Gerät', resets: 'USB-Resets', attempt: 'Versuch', changes: 'Änderungen', chip: 'Chip', spi_error: 'SPI-Fehler', fix: 'GPS-Fix', sats: 'Satelliten', line_ms: 'Zeilentakt (ms)', cqs: 'CQ-Rufe', qsos: 'QSOs', fsk: 'FSK-ID', base_db: 'ruhiger Pegel (dB)', level_db: 'Pegel (dB)', sstv: 'SSTV erkannt', repeat: 'Wiederholung', repeats: 'Wiederholungen', cq_gap: 'CQ-Pause (s)', watchdog: 'Watchdog (min)', confirm_s: 'Bestätigen binnen (s)', auto: 'Automatik', tx_db: 'Sendepegel (dB)', rx_pct: 'Empfangspegel (%)', by: 'gefunden von', n_on: 'davon an', score: 'Sicherheit', event_title: 'Termin', images: 'Bilder', minutes: 'Minuten', park_min: 'Lauerzeit (min)', dwell_s: 'Hörzeit (s)', complete: 'vollständig', why: 'Grund', events: 'Termine', push: 'Push', call: 'Rufzeichen', rsv: 'RSV', image: 'Bild', secs: 'Dauer (s)', max_w: 'Leistung (W)', ptt_off: 'Sendetaste los', tx_mode: 'Betriebsart beim Senden', model: 'Funkgerät', running: 'lief', kb: 'Größe (KB)', ask: 'Rückfrage', mb: 'Größe (MB)', clip_pct: 'am Anschlag (%)', direct: 'Direktabtastung', cmd: 'Befehl', sender: 'Absender', via: 'Antwort über', skew_min: 'Abweichung (min)', names: 'Nodes', way: 'Weg', n: 'Anzahl', host: 'Name im Browser', path: 'Pfad', from_mhz: 'von (MHz)', to_mhz: 'auf (MHz)', sysload: 'Systemlast (1 min, Prozesse)', attempts: 'Versuche', retry_s: 'nächster Versuch in s', files: 'Dateien', took_s: 'Dauer s', calls: 'Stationen', farthest_km: 'weiteste (km)', width_hz: 'Breite (Hz)', raster_hz: 'Trägerabstand (Hz)', snr_db: 'Abstand zum Rauschen (dB)', mode: 'Betriebsart', kind: 'Art', port: 'Anschluss', rss_mb: 'im RAM (MB)', swap_mb: 'ausgelagert (MB)', from_mb: 'vorher zusammen (MB)', schedule: 'Zeitplan', name: 'Name', bands: 'Bänder', until: 'bis', run_id: 'Lauf', peaks: 'Treffer', rejected: 'verworfen', duration_s: 'Dauer s', band: 'Band', sat: 'Satellit', error: 'Fehler',
     reason: 'Grund', hits: 'Treffer', channels: 'Kanäle', max_el: 'max. Höhe°', freq_hz: 'Frequenz', rf_hz: 'Frequenz', device: 'Gerät',
     problem: 'Problem', interval_min: 'Intervall min', rule: 'Regel', detail: 'Was', coverage: 'abgehört (MHz)', windows: 'Fenstermitten (MHz)', segments: 'Segmente', channels_n: 'Kanäle', digital: 'Digital (MHz)', freq_mhz: 'Frequenzen (MHz)', seconds_band: 'Dauer s', seconds: 'Sekunden', stack: 'Stelle', target: 'für', old: 'vorher', new: 'jetzt', where: 'Stand', silent_min: 'still seit min', tune_hz: 'Mitte', until: 'bis', per_channel: 'je Kanal', plan: 'Plan' };
   function fmtVal(k, v) {
@@ -2490,7 +2494,7 @@
     [['panel-stations-1'], () => { fillStationBands(); loadStations(); }], [['panel-stations-4'], () => loadActivity()],
     [['panel-stations-3'], () => loadFm()], [['panel-stations-2'], () => loadInterf()],
     [['panel-logbook'], () => loadLogbook()], [['panel-prop'], () => loadProp()], [['panel-awards'], () => loadAwards()], [['panel-sat'], () => loadSatPasses()], [['panel-eibi'], () => eibiList(), 1], [['panel-liveimg'], () => loadLiveImgs(), 1],
-    [['panel-eibiscan'], () => loadEibiScan(), 1]
+    [['panel-eibiscan'], () => loadEibiScan(), 1], [['panel-beacons'], () => loadBeacons(), 1]
   ];   // 1 = Kopfzeile zeigt eine Zusammenfassung: einmal je Öffnen des Reiters laden, auch zugeklappt
   let lazyDone = new Set();
   function lazyRun(again) {
@@ -2505,7 +2509,7 @@
   const NAV = {
     empfang: [{ view: 'scan', sub: 'scan', de: 'Scan', en: 'Scan' }, { view: 'live', de: 'Live', en: 'Live' },
               { view: 'scan', sub: 'sat', de: 'Satelliten', en: 'Satellites' }, { view: 'scan', sub: 'termine', de: 'Termine', en: 'Events' },
-              { view: 'mesh', de: 'MeshCore', en: 'MeshCore' }],
+              { view: 'scan', sub: 'baken', de: 'Baken', en: 'Beacons' }, { view: 'mesh', de: 'MeshCore', en: 'MeshCore' }],
     gehoert: [{ view: 'hits', de: 'Treffer', en: 'Hits' }, { view: 'stations', sub: 'stationen', de: 'Stationen', en: 'Stations' },
               { view: 'stations', sub: 'logbuch', de: 'Logbuch', en: 'Logbook' },
               { view: 'stations', sub: 'rundfunk', de: 'Rundfunk & Störungen', en: 'Broadcast & interference' }],
@@ -2997,6 +3001,133 @@
   $('calDxMore').addEventListener('click', () => { calDxAll = !calDxAll; loadCalendar(); });
 
   let satOtherWait = 0;
+  // ---------------------------------------------------------------- Baken-Monitor (1.8.242)
+  // Monatsmatrix Baken × Bänder (Mittel der Tagesmittel in dB über dem Rauschen); Antippen öffnet darunter alles zu
+  // einer Bake: Entfernung und Richtung, je Band Mittel, bestes, wie oft gehört, zuletzt gehört, Stundenprofil (UTC),
+  // Tagesmittel, letzte Messungen, dazu CSV und „ans Postfach“.
+  let bcn = null, bcnOpen = null, bcnPoll = null;
+  const bcnDb = v => v == null ? '–' : `${String(v.toFixed(1)).replace('.', DS)}`;
+  const bcnCls = c => !c || !c.heard ? 'bcn-0' : c.mean >= 20 ? 'bcn-4' : c.mean >= 15 ? 'bcn-3' : c.mean >= 10 ? 'bcn-2' : 'bcn-1';
+  const bcnBand = b => b.replace('m', ' m');
+  async function loadBeacons(month) {
+    clearTimeout(bcnPoll);
+    try {
+      const m = month || ($('bcnMonth').value || '');
+      bcn = await api('/api/beacons' + (m ? '?month=' + encodeURIComponent(m) : ''));
+      renderBeacons();
+    } catch (e) { /* nächste Runde */ }
+    if (bcn && bcn.state && bcn.state.running && panelShown('panel-beacons')) bcnPoll = setTimeout(() => loadBeacons(), 5000);
+  }
+  function bcnStateText(d) {
+    const s = d.state || {}, c = d.cfg || {};
+    if (s.running) {
+      if (s.t0 && Date.now() / 1000 < s.t0) return (EN ? `Round starts at ${tfmt(s.t0, { date: false })}` : `Runde beginnt um ${tfmt(s.t0, { date: false })}`);
+      return (EN ? `Round running: ${s.band ? bcnBand(s.band) : '…'}${s.call ? ' · ' + s.call : ''} · ${s.done || 0} of ${s.total || 0} · until ${tfmt(s.end, { date: false })}`
+        : `Runde läuft: ${s.band ? bcnBand(s.band) : '…'}${s.call ? ' · ' + s.call : ''} · ${s.done || 0} von ${s.total || 0} · bis ${tfmt(s.end, { date: false })}`);
+    }
+    const parts = [];
+    if (d.trx_why) parts.push('⚠ ' + d.trx_why);
+    if (c.enabled && s.next) parts.push(EN ? `next round ${tfmt(s.next)}` : `nächste Runde ${tfmt(s.next)}`);
+    else if (!c.enabled) parts.push(EN ? 'round is off' : 'Bakenrunde ist aus');
+    const l = s.last;
+    if (l) parts.push((EN ? `last round ${tfmt(l.t0)}: ${l.heard} of ${l.slots} heard` : `letzte Runde ${tfmt(l.t0)}: ${l.heard} von ${l.slots} gehört`)
+      + (l.top && l.top.length ? (EN ? ' – strongest ' : ' – am stärksten ') + l.top.map(x => `${x.call} ${bcnBand(x.band)} ${bcnDb(x.snr)} dB`).join(', ') : ''));
+    if (s.error && !d.trx_why) parts.push((EN ? 'error: ' : 'Fehler: ') + s.error);
+    return parts.join(' · ');
+  }
+  function renderBeacons() {
+    const d = bcn; if (!d) return;
+    const c = d.cfg || {}, s = d.state || {};
+    if (document.activeElement !== $('bcnOn')) $('bcnOn').checked = !!c.enabled;
+    if (document.activeElement !== $('bcnIv')) $('bcnIv').value = String(c.interval_h || 2);
+    $('bcnBands').innerHTML = d.bands.map(b => `<button type="button" class="chip${(c.bands || []).includes(b.name) ? ' on' : ''}" data-bb="${b.name}" aria-pressed="${(c.bands || []).includes(b.name)}">${bcnBand(b.name)} <small>${String((b.hz / 1e6).toFixed(3)).replace('.', DS)}</small></button>`).join('');
+    $('bcnState').textContent = bcnStateText(d);
+    $('bcnRun').hidden = !!s.running; $('bcnStop').hidden = !s.running;
+    $('bcnSum').textContent = s.running ? (EN ? '· running' : '· läuft') : c.enabled ? (EN ? `· every ${c.interval_h} h` : `· alle ${c.interval_h} h`) : '';
+    const months = d.months && d.months.length ? d.months : [d.month];
+    if (!months.includes(d.month)) months.unshift(d.month);
+    $('bcnMonth').innerHTML = months.map(m => `<option value="${m}"${m === d.month ? ' selected' : ''}>${EN ? MON[Number(m.slice(5)) - 1] : String(m.slice(5))}${EN ? ' ' : '/'}${m.slice(0, 4)}</option>`).join('');
+    $('bcnCsv').href = '/api/beacons.csv?month=' + d.month;
+    const bands = d.bands.map(b => b.name);
+    const head = `<thead><tr><th>${EN ? 'Beacon' : 'Bake'}</th>${bands.map(b => `<th>${bcnBand(b)}</th>`).join('')}</tr></thead>`;
+    const rows = d.beacons.map(b => {
+      const m = d.matrix[b.call] || {};
+      const cells = bands.map(bd => {
+        const x = m[bd];
+        if (!x || !x.n) return '<td class="bcn-cell bcn-0">–</td>';
+        return `<td class="bcn-cell ${bcnCls(x)}"><b>${x.heard ? bcnDb(x.mean) : '·'}</b><small>${x.heard}/${x.n}</small></td>`;
+      }).join('');
+      return `<tr class="bcn-row${b.off ? ' off' : ''}" data-bc="${b.call}"><td><b class="no-i18n">${b.call}</b><small class="no-i18n">${esc(b.place)} · ${esc(EN ? b.country_en : b.country)}${b.off ? (EN ? ' · off the air' : ' · außer Betrieb') : ''}</small></td>${cells}</tr>`
+        + (bcnOpen === b.call ? `<tr class="bcn-detail" data-bcd="${b.call}"><td colspan="${bands.length + 1}"><p class="muted">${EN ? 'loading …' : 'lade …'}</p></td></tr>` : '');
+    }).join('');
+    $('bcnMatrix').innerHTML = head + '<tbody>' + rows + '</tbody>';
+    if (bcnOpen) bcnDetail(bcnOpen);
+  }
+  async function bcnDetail(call) {
+    const tr = [...$('bcnMatrix').querySelectorAll('tr.bcn-detail')].find(r => r.dataset.bcd === call), td = tr && tr.firstElementChild;
+    if (!td || !bcn) return;
+    let x;
+    try { x = await api(`/api/beacons/detail?call=${encodeURIComponent(call)}&month=${bcn.month}`); } catch (e) { td.innerHTML = `<p class="muted">${esc(e.message)}</p>`; return; }
+    const b = bcn.beacons.find(y => y.call === call) || {};
+    const head = `<b class="no-i18n">${call}</b> – <span class="no-i18n">${esc(b.place || '')}</span>, ${esc(EN ? b.country_en : b.country)} · Locator <span class="no-i18n">${b.loc}</span>`
+      + (b.km != null ? ` · ${b.km.toLocaleString(EN ? 'en' : 'de')} km · ${EN ? 'bearing' : 'Richtung'} ${b.az}°` : '')
+      + (b.off ? (EN ? ' · off the air according to NCDXF' : ' · laut NCDXF außer Betrieb') : '');
+    const bandHtml = Object.entries(x.bands || {}).map(([band, v]) => {
+      const days = v.days || [], hd = days.reduce((a, y) => a + (y.heard || 0), 0), n = days.reduce((a, y) => a + (y.n || 0), 0);
+      const means = days.filter(y => y.mean != null).map(y => y.mean), best = (bcn.matrix[call] || {})[band] || {};
+      const avg = means.length ? means.reduce((a, y) => a + y, 0) / means.length : null;
+      const hours = Array.from({ length: 24 }, (_, h) => {
+        const o = (v.hours || {})[h];
+        const a = o && o.heard ? Math.min(1, 0.15 + (o.mean || 0) / 30) : 0;
+        return `<span title="${pad(h)} UTC: ${o ? (o.heard ? bcnDb(o.mean) + ' dB, ' : '') + `${o.heard}/${o.n}` : '–'}"${a ? ` style="background:rgba(46,160,67,${a.toFixed(2)})"` : ''}></span>`;
+      }).join('');
+      const maxm = Math.max(30, ...means);
+      const bars = days.map(y => `<span title="${y.day}: ${y.mean != null ? bcnDb(y.mean) + ' dB · ' : ''}${y.heard}/${y.n}" style="height:${y.mean != null ? Math.max(3, Math.round(y.mean / maxm * 34)) : 1}px${y.mean == null ? ';opacity:.25' : ''}"></span>`).join('');
+      const last = v.last_heard ? (EN ? `last heard ${tfmt(v.last_heard.t)} (${bcnDb(v.last_heard.snr)} dB)` : `zuletzt gehört ${tfmt(v.last_heard.t)} (${bcnDb(v.last_heard.snr)} dB)`) : (EN ? 'not heard yet' : 'noch nicht gehört');
+      const recent = (v.recent || []).slice(0, 6).map(r => `${tfmt(r.t, { date: false })} ${r.heard ? bcnDb(r.snr) + ' dB' : '–'}`).join(' · ');
+      return `<div class="bcn-band"><b>${bcnBand(band)}</b> · ${avg != null ? (EN ? `mean ${bcnDb(avg)} dB` : `Mittel ${bcnDb(avg)} dB`) : (EN ? 'no mean' : 'kein Mittel')}`
+        + (best.best != null ? (EN ? ` · best ${bcnDb(best.best)} dB` : ` · bestes ${bcnDb(best.best)} dB`) : '')
+        + (EN ? ` · heard ${hd} of ${n}` : ` · gehört ${hd} von ${n}`) + ` · ${last}`
+        + `<div class="hint">${EN ? 'Hours (UTC) 0 … 23' : 'Stunden (UTC) 0 … 23'}</div><div class="bcn-hours">${hours}</div>`
+        + (days.length ? `<div class="hint">${EN ? 'Daily means' : 'Tagesmittel'}</div><div class="bcn-days">${bars}</div>` : '')
+        + (recent ? `<div class="hint">${EN ? 'Latest: ' : 'Zuletzt: '}${recent}</div>` : '') + '</div>';
+    }).join('') || `<p class="muted">${EN ? 'No measurements in this month yet.' : 'In diesem Monat noch keine Messungen.'}</p>`;
+    td.innerHTML = `<div>${head}</div>${bandHtml}<div class="actions"><a class="btn btn-small" href="/api/beacons.csv?month=${bcn.month}&call=${encodeURIComponent(call)}" download>↓ CSV</a>`
+      + `<button type="button" class="btn btn-small" data-bcsend="${call}">✉ ${EN ? 'to the mailbox' : 'ans Postfach'}</button></div>`;
+  }
+  const bcnSave = async body => {
+    try { bcn = await post('/api/beacons', Object.assign({ action: 'settings' }, body)); renderBeacons(); note($('bcnNote'), EN ? '✓ saved' : '✓ gespeichert'); }
+    catch (e) { note($('bcnNote'), (EN ? 'Error: ' : 'Fehler: ') + e.message, true); loadBeacons(); }
+  };
+  $('bcnOn').addEventListener('change', e => bcnSave({ enabled: e.target.checked }));
+  $('bcnIv').addEventListener('change', e => bcnSave({ interval_h: Number(e.target.value) }));
+  $('bcnBands').addEventListener('click', e => {
+    const b = e.target.closest('[data-bb]'); if (!b || !bcn) return;
+    const cur = new Set(bcn.cfg.bands); cur.has(b.dataset.bb) ? cur.delete(b.dataset.bb) : cur.add(b.dataset.bb);
+    if (!cur.size) { note($('bcnNote'), EN ? 'At least one band' : 'Mindestens ein Band', true); return; }
+    bcnSave({ bands: bcn.bands.map(x => x.name).filter(x => cur.has(x)) });
+  });
+  $('bcnMonth').addEventListener('change', e => { bcnOpen = null; loadBeacons(e.target.value); });
+  $('bcnRun').addEventListener('click', async () => {
+    try { bcn = await post('/api/beacons', { action: 'run' }); renderBeacons(); note($('bcnNote'), EN ? `✓ round starts at ${tfmt(bcn.state.t0, { date: false })}` : `✓ Runde beginnt um ${tfmt(bcn.state.t0, { date: false })}`); loadBeacons(); }
+    catch (e) { note($('bcnNote'), (EN ? 'Error: ' : 'Fehler: ') + e.message, true); }
+  });
+  $('bcnStop').addEventListener('click', async () => {
+    try { bcn = await post('/api/beacons', { action: 'stop' }); renderBeacons(); note($('bcnNote'), EN ? 'Round is stopping' : 'Runde wird abgebrochen'); setTimeout(() => loadBeacons(), 2000); }
+    catch (e) { note($('bcnNote'), (EN ? 'Error: ' : 'Fehler: ') + e.message, true); }
+  });
+  const bcnSend = async call => {
+    try { await post('/api/beacons', { action: 'send', month: bcn.month, call: call || '' }); note($('bcnNote'), EN ? '✓ sent' : '✓ verschickt'); }
+    catch (e) { note($('bcnNote'), (EN ? 'Error: ' : 'Fehler: ') + e.message, true); }
+  };
+  $('bcnSend').addEventListener('click', () => bcnSend(''));
+  $('bcnMatrix').addEventListener('click', e => {
+    const sb = e.target.closest('[data-bcsend]'); if (sb) { bcnSend(sb.dataset.bcsend); return; }
+    if (e.target.closest('.bcn-detail')) return;
+    const r = e.target.closest('[data-bc]'); if (!r) return;
+    bcnOpen = bcnOpen === r.dataset.bc ? null : r.dataset.bc;
+    renderBeacons();
+  });
   async function loadSatPasses() {
     const root = $('satPasses'); if (!root) return;
     // die übrigen Satelliten nur, wenn die Überflugliste offen ist und sie gewünscht sind (rechnet der Pi im Hintergrund)

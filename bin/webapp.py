@@ -2354,7 +2354,8 @@ def trx_test(ip):
     if not c.get("audio") and c["model"] != 1:
         raise ValueError("Erst die Soundkarte des Funkgeräts wählen (Einrichten)")
     rs = TRX.status(c)
-    why = TRX.send_ok(c, st, AUTH.enabled(), _trx_local(ip), scan_running(), rs["freq_hz"])
+    why = ("Gerade läuft die Bakenrunde – danach senden" if beacon_busy() else None) or TRX.send_ok(
+        c, st, AUTH.enabled(), _trx_local(ip), scan_running(), rs["freq_hz"])
     if why:
         APPLOG.log("WARN", "trx", "trx_tx_refused", why=why, freq_hz=rs["freq_hz"], image="test")
         raise ValueError(why)
@@ -2389,7 +2390,8 @@ def trx_send(data, ip, auto=False):
     if not c["enabled"]:
         raise ValueError("Senden noch nicht erlaubt – unter Einrichten „Funkgerät eingerichtet – Senden erlauben“ anhaken")
     rs = TRX.status(c)                                       # Frequenz vom Funkgerät – gesendet wird, wo es steht
-    why = TRX.send_ok(c, st, AUTH.enabled(), _trx_local(ip), scan_running(), rs["freq_hz"])
+    why = ("Gerade läuft die Bakenrunde – danach senden" if beacon_busy() else None) or TRX.send_ok(
+        c, st, AUTH.enabled(), _trx_local(ip), scan_running(), rs["freq_hz"])
     if why:
         APPLOG.log("WARN", "trx", "trx_tx_refused", why=why, freq_hz=rs["freq_hz"])
         raise ValueError(why)
@@ -3727,6 +3729,8 @@ def _dev_can(dev, f):
     Stick (ab 24 MHz – Kurzwelle darunter macht in der Hintergrund-Suche die PMSDR)."""
     if dev == "trx":
         import trx as TRX
+        if _beacon["running"]:                                   # Bakenrunde (1.8.242)
+            return False
         t = TRX.cfg(_pool_cache["st"] if _pool_cache["st"] is not None else read_json(SETTINGS, {}))
         return bool(t["enabled"] and t.get("rx") and t.get("audio") and 30_000 <= f < TRX.RX_MAX_HZ)
     if dev == "pmsdr":
@@ -4258,7 +4262,7 @@ def pool_tick(now=None):
     if not live or _watch.get("paused_until", 0) > now:
         P["paused"] = _watch.get("why") or "Live startet"
         P["t_tuned"] = now
-        if _bg:
+        if _bg and P["paused"] != "Bakenrunde":                  # Bakenrunde braucht nur das Funkgerät (1.8.242)
             _bg_stop_all(P["paused"])
         return
     c_stall = getattr(live, "_stall", None)
@@ -4461,7 +4465,8 @@ def auto_start(ip):
     if TRX.tx_state().get("active"):
         raise ValueError("Es läuft schon eine Sendung")
     rs = TRX.status(c)
-    why = TRX.send_ok(c, st, AUTH.enabled(), _trx_local(ip), False, rs["freq_hz"])
+    why = ("Gerade läuft die Bakenrunde – danach senden" if beacon_busy() else None) or TRX.send_ok(
+        c, st, AUTH.enabled(), _trx_local(ip), False, rs["freq_hz"])
     if why:
         raise ValueError(why)
     f = int(rs["freq_hz"])
@@ -4925,6 +4930,141 @@ def watchdog_loop(port):
         time.sleep(30)
 
 
+# ---------------------------------------------------------------- Baken-Monitor (1.8.242)
+# Alle 1/2/3/4 h zur vollen Stunde eine Runde über das Funkgerät (je Band 3 min, alle 18 NCDXF-Baken). Läuft Live auf
+# dem Funkgerät (auch der SSTV-Pool), hält es dafür an wie bei einem Überflug (data/live_yield.json, why „beacon“) und
+# läuft danach auf derselben Frequenz weiter; Live auf Stick oder PMSDR läuft weiter. Während der Runde: kein Live,
+# kein Senden und kein Pool über das Funkgerät.
+_beacon = {"running": False, "stop": False, "t0": None, "end": None, "band": None, "call": None, "done": 0, "total": 0,
+           "last": None, "error": None, "next": None, "last_t0": None, "why": None}
+BEACON_LEAD_S = 25                                            # so lange vor dem Beginn anfangen (Live anhalten, Ton öffnen)
+
+
+def beacon_busy():
+    return bool(_beacon["running"])
+
+
+def _live_on_trx():
+    with _live_lock:
+        return bool(_live and _live.running and _live.device == "trx")
+
+
+def beacon_state():
+    keys = ("running", "t0", "end", "band", "call", "done", "total", "last", "error", "next", "why")
+    return {k: _beacon.get(k) for k in keys}
+
+
+def _beacon_trx_why(st):
+    import trx as TRX
+    c = TRX.cfg(st)
+    if not c["enabled"] or not c["audio"]:
+        return "Funkgerät nicht eingerichtet (Live → Senden mit dem Funkgerät: CAT und Soundkarte)"
+    if TRX.tx_state().get("active"):
+        return "Das Funkgerät sendet gerade"
+    return None
+
+
+def beacon_tick(now):
+    import beacons as BC
+    if _beacon["running"]:
+        return
+    c = BC.cfg(read_json(SETTINGS, {}))
+    if not c["enabled"]:
+        _beacon["next"] = None
+        return
+    t0 = BC.next_round(now - 1, c["interval_h"])
+    _beacon["next"] = t0
+    if t0 - now <= BEACON_LEAD_S and _beacon.get("last_t0") != t0:
+        beacon_start(t0, c, "Zeitplan")
+
+
+def beacon_start(t0, c, why):
+    """Runde ab t0 (auf 180 s ausgerichtet) in einem eigenen Faden. Rückgabe None oder der Grund, warum nicht."""
+    import beacons as BC
+    _beacon["last_t0"] = t0
+    reason = _beacon_trx_why(read_json(SETTINGS, {}))
+    if reason:
+        APPLOG.log("INFO", "beacons", "beacon_round_skipped", reason=reason)
+        _beacon["error"] = reason
+        return reason
+    _beacon.update(running=True, stop=False, t0=t0, end=t0 + BC.round_seconds(c["bands"]), band=None, call=None, done=0,
+                   total=len(c["bands"]) * 18, error=None, why=why)
+    threading.Thread(target=beacon_run, args=(t0, c), daemon=True, name="beacon-round").start()
+    APPLOG.log("INFO", "beacons", "beacon_round_started", bands=",".join(c["bands"]), why=why)
+    return None
+
+
+def beacon_run(t0, c):
+    import beacons as BC
+    import trx as TRX
+    tc = TRX.cfg(read_json(SETTINGS, {}))
+    before = None
+    try:
+        if _live_on_trx() and not LIVE_YIELD.exists():          # Live auf dem Funkgerät anhalten, danach geht es weiter
+            write_json(LIVE_YIELD, {"why": "beacon", "until": _beacon["end"] + 60, "t": time.time()})
+            for _ in range(80):
+                if not _live_on_trx():
+                    break
+                time.sleep(0.25)
+        if _live_on_trx():
+            raise RuntimeError("Live auf dem Funkgerät ließ sich nicht anhalten")
+        if not LIVE_YIELD.exists():
+            try:
+                before = TRX.status(tc)                         # nachher wieder so einstellen
+            except Exception:
+                before = None
+        try:
+            TRX.apply_rx_level(tc)
+        except Exception:
+            pass
+        rows = BC.run_round(c["bands"], lambda hz: TRX.tune(tc, hz, "usb"),
+                            BC.arecord_blocks(tc["audio"], stop=lambda: _beacon["stop"]), t0, state=_beacon,
+                            stop=lambda: _beacon["stop"])
+        BC.save(rows)
+        heard = [r for r in rows if r["heard"]]
+        top = sorted(heard, key=lambda r: -r["snr"])[:3]
+        _beacon["last"] = {"t0": t0, "slots": len(rows), "heard": len(heard), "bands": c["bands"],
+                           "top": [{"call": r["call"], "band": r["band"], "snr": r["snr"]} for r in top]}
+        APPLOG.log("INFO", "beacons", "beacon_round_done", heard=len(heard), slots=len(rows), bands=",".join(c["bands"]))
+    except Exception as e:
+        _beacon["error"] = str(e)[:200]
+        APPLOG.log("WARN", "beacons", "beacon_round_failed", error=_beacon["error"])
+    finally:
+        _beacon.update(running=False, band=None, call=None, stop=False)
+        if before and not LIVE_YIELD.exists() and not _live_on_trx():
+            try:
+                TRX.tune(tc, before["freq_hz"], (before.get("mode") or "usb").lower())
+            except Exception:
+                pass
+
+
+def _beacon_month(m):
+    return m if re.fullmatch(r"20\d\d-(0[1-9]|1[0-2])", m or "") else time.strftime("%Y-%m", time.gmtime())
+
+
+def beacons_info(month):
+    """Für die Seite „Baken“: Einstellung, Zustand, Bakenliste (mit Entfernung und Richtung), Monate, Matrix."""
+    import beacons as BC
+    st = read_json(SETTINGS, {})
+    m = _beacon_month(month)
+    ms = BC.months()
+    if not month and ms and m not in ms:
+        m = ms[0]
+    return {"cfg": BC.cfg(st), "state": beacon_state(), "trx_why": _beacon_trx_why(st),
+            "beacons": BC.beacon_list(st.get("my_locator") or ""), "bands": [{"name": b, "hz": hz} for b, hz in BC.BANDS],
+            "months": ms, "month": m, "matrix": BC.matrix(m), "intervals": list(BC.INTERVALS)}
+
+
+def beacon_loop():
+    time.sleep(30)
+    while True:
+        try:
+            beacon_tick(time.time())
+        except Exception as e:
+            APPLOG.log("WARN", "beacons", "beacon_loop_failed", error=f"{type(e).__name__}: {e}")
+        time.sleep(10)
+
+
 def watch_loop_live():
     """Wächter der Dauerwache (alle 3 s)."""
     time.sleep(15)
@@ -4936,6 +5076,8 @@ def watch_loop_live():
 def _yield_done(y, now):
     """Ist der Grund für die Pause vorbei? Überflug: nach seinem Ende; Zeitplan: wenn der Scan gelaufen ist
     (oder nach 5 min nicht gestartet wurde)."""
+    if y.get("why") == "beacon":                                # Bakenrunde (1.8.242): Scans am Stick stören sie nicht
+        return not _beacon["running"] or now > float(y.get("until", 0))
     if scan_running() or cycle_running():
         return False
     if y.get("why") == "schedule":
@@ -4957,12 +5099,20 @@ def watch_tick():
             watch_set(False)
             live_stop()
             return
-        if LIVE_YIELD.exists():
-            y = read_json(LIVE_YIELD, {}) or {}
+        y = (read_json(LIVE_YIELD, {}) or {}) if LIVE_YIELD.exists() else None
+        if y is not None and y.get("why") == "beacon" and not _watch["resume"]:
+            # Bakenrunde (1.8.242): nur Live auf dem Funkgerät hält an – Stick und PMSDR laufen weiter
+            on_trx = (running and getattr(_live, "device", None) == "trx") or (
+                not running and w and (w.get("device") or live_device_for(int(w["freq_hz"]))) == "trx")
+            if not on_trx:
+                if _yield_done(y, now):
+                    LIVE_YIELD.unlink(missing_ok=True)
+                y = None
+        if y is not None:
             why = (f"Zeitplan „{y.get('name') or ''}“" if y.get("why") == "schedule" else
-                   "Scan (MeshCore)" if y.get("why") == "scan" else y.get("sat"))
+                   "Scan (MeshCore)" if y.get("why") == "scan" else "Bakenrunde" if y.get("why") == "beacon" else y.get("sat"))
             done = _yield_done(y, now)
-            if running and not done:
+            if running and not done and (y.get("why") != "beacon" or getattr(_live, "device", None) == "trx"):
                 with _live_lock:
                     if _live:
                         _watch["resume"] = {"freq_hz": int(_live.active_hz or _live.freq_hz), "mode": _live.mode,
@@ -5744,6 +5894,9 @@ def live_start(data, log_fail=True, if_idle=False):
         settings = load_settings()
         freq = int(float(data.get("freq_hz", 145500000)))
         device = data.get("device") or live_device_for(freq, settings)
+        if device == "trx" and _beacon["running"]:  # Bakenrunde (1.8.242)
+            raise ValueError("Gerade läuft die Bakenrunde (bis " + time.strftime("%H:%M", time.localtime(_beacon["end"] or time.time()))
+                             + ") – danach ist das Funkgerät wieder frei")
         if device != "trx":                          # 1.8.229: das Funkgerät braucht weder Stick noch PMSDR
             if scan_running() and data.get("stop_scan"):
                 stop_scan_or_pass()
@@ -6757,6 +6910,24 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(HAT.status(read_json(SETTINGS, {})))
             if path == "/api/live/pool":                         # Frequenzpool (1.8.228)
                 return self.send_json(pool_info())
+            if path == "/api/beacons":                           # Baken-Monitor (1.8.242): Monatsmatrix
+                return self.send_json(beacons_info(str(qs.get("month") or "")))
+            if path == "/api/beacons/detail":
+                import beacons as BC
+                return self.send_json(BC.detail(str(qs.get("call") or "").upper(), _beacon_month(str(qs.get("month") or ""))))
+            if path == "/api/beacons.csv":
+                import beacons as BC
+                m, call = _beacon_month(str(qs.get("month") or "")), str(qs.get("call") or "").upper()
+                if call and call not in BC.CALLS:
+                    return self.send_json({"ok": False, "error": "Unbekannte Bake"}, 400)
+                body = BC.csv_text(m, call or None).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "text/csv; charset=utf-8")
+                self.send_header("Content-Disposition", f'attachment; filename="hesperosdx_baken_{m}{"_" + call if call else ""}.csv"')
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
             if path == "/api/trx/auto":                          # Automatikbetrieb (1.8.231)
                 return self.send_json(auto_info())
             if path == "/api/trx/qso.adi":                       # Logbuch der Automatik als ADIF
@@ -7800,6 +7971,42 @@ class Handler(BaseHTTPRequestHandler):
                     watch_follow(data.get("freq_hz"), data.get("mode"), gain=getattr(_live, "gain", None),
                                  keep_gain=data.get("gain") not in (None, ""))      # Dauerwache zieht mit (1.8.219)
                     return self.send_json({"ok": True, "live": _live.status(), **({"retuned": retuned} if retuned else {})})
+            if path == "/api/beacons":                           # Baken-Monitor (1.8.242)
+                import beacons as BC
+                act = str(data.get("action") or "")
+                if act == "settings":
+                    old = read_json(SETTINGS, {}).get("beacons")
+                    new = BC.validate(data, old if isinstance(old, dict) else {})
+                    SIO.update(SETTINGS, lambda st_: st_.__setitem__("beacons", new))
+                    APPLOG.log("INFO", "webapp", "beacon_settings", enabled=new["enabled"], interval_h=new["interval_h"],
+                               bands=",".join(new["bands"]), ip=self.client_ip())
+                    return self.send_json(dict(beacons_info(""), ok=True))
+                if act == "run":                                 # jetzt eine Runde (ab dem nächsten 3-min-Takt)
+                    if _beacon["running"]:
+                        raise ValueError("Die Bakenrunde läuft schon")
+                    c = BC.cfg(read_json(SETTINGS, {}))
+                    t0 = (int(time.time() + BEACON_LEAD_S) // BC.CYCLE_S + 1) * BC.CYCLE_S
+                    why = beacon_start(t0, c, "von Hand")
+                    if why:
+                        raise ValueError(why)
+                    return self.send_json(dict(beacons_info(""), ok=True))
+                if act == "stop":
+                    if _beacon["running"]:
+                        _beacon["stop"] = True
+                        APPLOG.log("INFO", "webapp", "beacon_round_stopped", ip=self.client_ip())
+                    return self.send_json(dict(beacons_info(""), ok=True))
+                if act == "send":                                # ans Postfach: CSV per Mail/Telegram
+                    m, call = _beacon_month(str(data.get("month") or "")), str(data.get("call") or "").upper()
+                    if call and call not in BC.CALLS:
+                        raise ValueError("Unbekannte Bake")
+                    nc = NOTIFY.cfg()
+                    if not (nc.get("enabled") or nc.get("push") == "telegram"):
+                        raise ValueError("Erst Mail oder Telegram einrichten (Einstellungen → Melden)")
+                    NOTIFY.send_document(f"Baken {call or 'alle'} {m}", f"hesperosdx_baken_{m}{'_' + call if call else ''}.csv",
+                                         BC.csv_text(m, call or None))
+                    APPLOG.log("INFO", "webapp", "beacon_sent", call=call or None, month=m, ip=self.client_ip())
+                    return self.send_json({"ok": True})
+                raise ValueError("Aktion: settings, run, stop oder send")
             if path == "/api/hat":                               # HAT an der Stiftleiste (1.8.234)
                 import hat as HAT
                 act = str(data.get("action") or "")
@@ -8521,6 +8728,7 @@ def main():
     threading.Thread(target=watch_loop, daemon=True).start()
     threading.Thread(target=watch_loop_live, daemon=True).start()
     threading.Thread(target=pool_loop, daemon=True, name="sstv-pool").start()   # Frequenzpool (1.8.228)
+    threading.Thread(target=beacon_loop, daemon=True, name="beacons").start()   # Baken-Monitor (1.8.242)
     threading.Thread(target=watchdog_loop, args=(port,), daemon=True).start()
     threading.Thread(target=stall_loop, args=(port,), daemon=True).start()
     threading.Thread(target=trim_loop, daemon=True).start()

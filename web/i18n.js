@@ -686,6 +686,25 @@
     'Gilt überall: Dashboard, Hinweise, Mail, Telegram, Webseite. Jede Zeit trägt ihre Kennung. Die Uhr oben rechts zeigt immer beides.':
       'Applies everywhere: dashboard, notices, mail, Telegram, website. Every time carries its label. The clock top right always shows both.',
     'Eingespielt wird, sobald kein Scan und kein Überflug läuft. Der bisherige Stand von Einstellungen und Datenbeständen wird vorher nach': 'It is restored as soon as no scan and no pass is running. The previous state of settings and data is first moved to',
+    // 1.8.242 – Baken-Monitor
+    'Baken': 'Beacons',
+    'Die 18 Baken des internationalen Bakennetzes (NCDXF/IARU) senden reihum auf 14,100 · 18,110 · 21,150 · 24,930 · 28,200 MHz, jede alle 3 Minuten je Band 10 Sekunden lang. Hesperos hört sie über das Funkgerät (USB) ab, misst die Stärke über dem Rauschen und bildet Tages- und Monatsmittel. Eine Runde dauert je Band 3 Minuten. Läuft Live auf dem Funkgerät, hält es dafür an und läuft danach weiter.':
+      'The 18 beacons of the International Beacon Project (NCDXF/IARU) take turns on 14.100 · 18.110 · 21.150 · 24.930 · 28.200 MHz, each for 10 seconds every 3 minutes per band. Hesperos listens to them through the radio (USB), measures the strength above the noise and forms daily and monthly means. A round takes 3 minutes per band. If Live runs on the radio, it pauses for the round and carries on afterwards.',
+    'Bakenrunde': 'Beacon round', 'Abstand': 'Interval', 'alle 2 Stunden': 'every 2 hours', 'alle 3 Stunden': 'every 3 hours', 'alle 4 Stunden': 'every 4 hours',
+    'Jetzt eine Runde': 'Run a round now', 'Runde abbrechen': 'Stop the round', 'Monat': 'Month', '↓ Monat als CSV': '↓ Month as CSV', '✉ Monat ans Postfach': '✉ Month to the mailbox',
+    'Zahl = Mittel der Tagesmittel in dB über dem Rauschen (nur gehörte Messungen), darunter wie oft gehört. Eine Bake antippen zeigt alles über ihre Signale.':
+      'Number = mean of the daily means in dB above the noise (heard measurements only), below it how often heard. Tap a beacon for everything about its signals.',
+    'Baken: Runde gestartet': 'Beacons: round started', 'Baken: Runde fertig': 'Beacons: round done', 'Baken: Runde fehlgeschlagen': 'Beacons: round failed',
+    'Baken: Runde ausgelassen': 'Beacons: round skipped', 'Baken: Runde von Hand abgebrochen': 'Beacons: round stopped by hand', 'Baken: Einstellung geändert': 'Beacons: setting changed',
+    'Baken: CSV verschickt': 'Beacons: CSV sent', 'Baken: Fehler im Zeitplan': 'Beacons: error in the schedule',
+    'gehört': 'heard', 'Messungen': 'Measurements', 'Abstand in Stunden': 'Interval in hours', 'eingeschaltet': 'switched on',
+    'Abstand: 1, 2, 3 oder 4 Stunden': 'Interval: 1, 2, 3 or 4 hours', 'Mindestens ein Band wählen': 'Choose at least one band', 'Unbekanntes Band': 'Unknown band',
+    'Die Bakenrunde läuft schon': 'The beacon round is already running', 'Unbekannte Bake': 'Unknown beacon',
+    'Erst Mail oder Telegram einrichten (Einstellungen → Melden)': 'Set up mail or Telegram first (Settings → Alerts)',
+    'Funkgerät nicht eingerichtet (Live → Senden mit dem Funkgerät: CAT und Soundkarte)': 'Radio not set up (Live → Transmit with the radio: CAT and sound card)',
+    'Das Funkgerät sendet gerade': 'The radio is transmitting', 'Gerade läuft die Bakenrunde – danach senden': 'The beacon round is running – transmit afterwards',
+    'Live auf dem Funkgerät ließ sich nicht anhalten': 'Live on the radio could not be paused',
+    'Soundkarte des Funkgeräts liefert nichts (belegt oder abgezogen?)': 'The sound card of the radio delivers nothing (busy or unplugged?)',
     // 1.8.241 – Room-Server auf dem HAT
     'Der Room-Server (schwarzes Brett) kann vom USB-Gerät auf den HAT umziehen: Identität, Name, Position, Gast-Passwort, „nur lesen“ und Advert-Abstände kommen mit, die alten Beiträge nicht. Das Admin-Passwort legst du hier neu fest – damit meldet sich der Bot einmal als Admin an, danach ohne Passwort. Angezeigt oder gespeichert wird es nur in openHop.':
       'The room server (notice board) can move from the USB device to the HAT: identity, name, position, guest password, read-only and advert intervals come along, the old posts do not. You set the admin password anew here – the bot logs in with it once as admin, afterwards without a password. It is shown or stored only in openHop.',
@@ -747,6 +766,7 @@
 
   // Textteile mit eingesetzten Werten (Reihenfolge zählt)
   const P = [
+    [/^(Fehler: )?Gerade läuft die Bakenrunde \(bis (\d\d:\d\d)\) – danach ist das Funkgerät wieder frei$/, (m, f, t) => (f ? 'Error: ' : '') + `The beacon round is running (until ${t}) – the radio is free again afterwards`],
     [/^(POTA|SOTA): (antwortet mit \d+|nicht erreichbar.*|keine gültige Antwort)$/, (m, a, b) => a + ': ' + b.replace('antwortet mit', 'answers with').replace('nicht erreichbar', 'not reachable').replace('keine gültige Antwort', 'no valid answer')],
     [/^Gewünscht ist (\S+), er verbindet sich seit (\d+) min nicht\. Hesperos DX versucht es alle 5 min wieder\.$/, 'Wanted is $1, it has not connected for $2 min. Hesperos DX tries again every 5 min.'],
     [/^Schlüssel ohne die nötigen Rechte – in Wavelog noch (.+) ankreuzen$/, (m, x) => 'Key lacks the required rights – also tick ' + x.replace(/ und /g, ' and ') + ' in Wavelog'],

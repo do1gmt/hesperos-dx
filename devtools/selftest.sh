@@ -5331,7 +5331,7 @@ assert 'id="subTabs"' in html
 def view(v):
     i = html.index(f'<section class="view" data-view="{v}"'); j = html.find('<section class="view"', i + 10)
     return html[i:j if j > 0 else len(html)]
-for v, subs in (("scan", {"scan", "sat", "termine"}), ("stations", {"stationen", "rundfunk", "logbuch"}), ("system", {"zustand", "geraete", "wartung"})):
+for v, subs in (("scan", {"scan", "sat", "termine", "baken"}), ("stations", {"stationen", "rundfunk", "logbuch"}), ("system", {"zustand", "geraete", "wartung"})):
     body = view(v)
     ids = re.findall(r'<section class="panel[^"]*" id="(panel-[\w-]+)"([^>]*)>', body)
     missing = [i for i, rest in ids if "data-sub=" not in rest]
@@ -17145,5 +17145,319 @@ console.log('ok');
 JS
 fi
 rm -rf "$F293" /tmp/hsp_set293.json
+echo "== 294 Baken-Monitor: NCDXF-Sendeplan, Messung im Suchfenster (USB-Versatz), Runde über den Tonstrom, Tages- und Monatsmittel, Funkgerät für die Runde freigeben, Seite „Baken“ (1.8.242)"
+(cd bin && timeout 300 python3 - <<'PY') && ok "Messung: getastete Bake über der Schwelle gehört (Stärke stimmt auf wenige dB), Rauschen und Dauerträger nicht, Ton bis ±300 Hz neben der Sollage gefunden, weiter weg nicht; Sendeplan wie bei NCDXF; Runde: Funkgerät je Band 700 Hz unter der Bakenfrequenz kurz vor Beginn gestimmt, jede Messung der richtigen Bake zugeordnet (auch bei krummen Blockgrößen); Tagesmittel = Mittel der gehörten, Monat = Mittel der Tagesmittel; Rohdaten nach 90 Tagen weg, Tageswerte bleiben; CSV" || bad "Baken: Messung und Runde"
+import math, tempfile, time
+import numpy as np
+import beacons as B
+rate = 48000
+rng = np.random.default_rng(7)
+def cw(snr_db, tone=780.0, keyed=True, secs=8.8):
+    n = int(secs * rate); t = np.arange(n) / rate
+    x = rng.normal(0, 0.05, n)
+    a = math.sqrt(2 * 0.0025 / 24000 * 24 * 10 ** (snr_db / 10))
+    env = ((t * 1000 // 55).astype(int) % 3 != 0).astype(float) if keyed else np.ones(n)
+    return x + a * env * np.sin(2 * np.pi * tone * t)
+for want in (10, 20, 30):
+    m = B.measure(cw(want), rate)
+    assert m["heard"] and abs(m["snr"] - want) < 3 and abs(m["tone"] - 780) < 10, (want, m)
+m = B.measure(cw(20), rate); assert m["stages"] == 2, m                # 100 W und 10 W über 3 dB
+assert not B.measure(cw(-60), rate)["heard"]
+assert not B.measure(cw(25, keyed=False), rate)["heard"]                # Dauerträger ist keine Bake
+m = B.measure(cw(15, tone=990), rate); assert m["heard"] and abs(m["tone"] - 990) < 10, m
+assert not B.measure(cw(15, tone=1080), rate)["heard"]
+assert B.measure(np.zeros(1000), rate) is None
+# Sendeplan (ncdxf.org): 4U1UN zur vollen Stunde auf 14,100; YV5B 02:50 auf 14,100 und 00:00 auf 18,110; CS3B 00:00 auf 28,200; W6WX 00:40 auf 21,150
+h = 3600 * 500000
+assert B.beacon_at(0, h) == "4U1UN" and B.beacon_at(0, h + 170) == "YV5B" and B.beacon_at(1, h) == "YV5B"
+assert B.beacon_at(4, h) == "CS3B" and B.beacon_at(2, h + 40) == "W6WX" and B.beacon_at(3, h + 180 + 90) == "JA2IGY"
+assert len(B.BEACONS) == 18 and len(set(B.CALLS)) == 18 and set(B.OFF_AIR) <= set(B.CALLS)
+assert B.next_round(h + 10, 1) == h + 3600 and B.next_round(h + 10, 4) % (4 * 3600) == 0 and B.next_round(h - 1, 2) % 7200 == 0
+assert B.round_seconds(["20m", "15m"]) == 360
+# Runde über einen künstlichen Tonstrom: starke Baken an bekannter Stelle, krumme Blockgröße
+t0 = h + 3600
+strong = {"OH2B": 25, "CS3B": 12, "4X6TU": 9}
+tuned, tunes = {"hz": None}, []
+def tune(hz):
+    tunes.append((hz, round(clock["t"] - t0, 1))); tuned["hz"] = hz
+clock = {"t": t0 - 4.0}
+def blocks():
+    n = 6577
+    while True:
+        t = clock["t"]; tt = t + np.arange(n) / rate
+        x = rng.normal(0, 0.05, n)
+        if tuned["hz"]:
+            bi = [i for i, (b, f) in enumerate(B.BANDS) if f - B.TONE_HZ == tuned["hz"]][0]
+            for k in (0, n - 1):
+                c = B.beacon_at(bi, tt[k])
+                if c in strong:
+                    a = math.sqrt(2 * 0.0025 / 1000 * 10 ** (strong[c] / 10))
+                    sel = np.array([B.beacon_at(bi, u) == c for u in tt[:: 600]]).repeat(600)[:n]
+                    x = x + a * sel * ((tt * 1000 // 55).astype(int) % 3 != 0) * np.sin(2 * np.pi * 760 * tt)
+                    break
+        yield t, x.astype(np.float32)
+        clock["t"] = t + n / rate
+st = {}
+rows = B.run_round(["20m", "15m"], tune, blocks(), t0, rate, st)
+import threading
+for th in threading.enumerate():
+    if th.name == "beacon-tune":
+        th.join(5)
+assert len(rows) == 36 and st["done"] == 36 and st["band"] == "15m", (len(rows), st)
+assert [hz for hz, _ in tunes] == [14_099_300, 21_149_300] and all(-1.0 <= when - k * 180 <= 0.2 for k, (_, when) in enumerate(tunes)), tunes
+heard = {(r["band"], r["call"]) for r in rows if r["heard"]}
+assert heard == {("20m", "OH2B"), ("20m", "CS3B"), ("20m", "4X6TU"), ("15m", "OH2B"), ("15m", "CS3B"), ("15m", "4X6TU")}, heard
+assert all(abs(r["snr"] - strong[r["call"]]) < 4 for r in rows if r["heard"]), [(r["call"], r["snr"]) for r in rows if r["heard"]]
+assert [r["t"] for r in rows if r["band"] == "20m"] == [t0 + 10 * i for i in range(18)]
+# abbrechen
+try:
+    B.run_round(["20m"], lambda hz: None, blocks(), clock["t"] + 1, rate, {"stop": True}); raise SystemExit("kein Abbruch")
+except RuntimeError as e:
+    assert "abgebrochen" in str(e)
+# Datenbank: Tagesmittel, Monatsmittel, Rohdaten 90 Tage
+db = tempfile.mktemp(suffix=".db")
+day = lambda d, hh=12: int(time.mktime(time.strptime(d, "%Y-%m-%d"))) - time.timezone + hh * 3600
+mk = lambda t, call, band, snr, heard: {"t": t, "call": call, "band": band, "snr": snr, "tone": 760.0, "heard": heard, "stages": 1 if heard else 0}
+now = int(time.time())
+B.save([mk(now - 200 * 86400, "OH2B", "20m", 30, True)], db)         # alt: Rohwert gleich weg, Tageswert bleibt
+m0 = time.strftime("%Y-%m", time.gmtime(now))
+rows2 = [mk(now - 60, "OH2B", "20m", 10, True), mk(now - 50, "OH2B", "20m", 20, True), mk(now - 40, "OH2B", "20m", 3, False),
+         mk(now - 30, "ZS6DN", "15m", 2, False)]
+B.save(rows2, db)
+mx = B.matrix(m0, db)
+assert mx["OH2B"]["20m"] == {"mean": 15.0, "best": 20.0, "heard": 2, "n": 3, "days": 1}, mx
+assert mx["ZS6DN"]["15m"]["mean"] is None and mx["ZS6DN"]["15m"]["heard"] == 0
+old_m = time.strftime("%Y-%m", time.gmtime(now - 200 * 86400))
+assert B.matrix(old_m, db)["OH2B"]["20m"]["mean"] == 30.0 and m0 in B.months(db) and old_m in B.months(db)
+assert "\n" + time.strftime("%Y-%m-%d", time.gmtime(now - 200 * 86400)) in B.csv_text(old_m, "OH2B", db)
+assert "OH2B;20m;14.100" not in B.csv_text(old_m, "OH2B", db).split("\n\n")[0]       # Rohwert gelöscht
+d = B.detail("OH2B", m0, db)
+assert d["bands"]["20m"]["last_heard"]["snr"] == 20 and len(d["bands"]["20m"]["recent"]) == 3 and d["bands"]["20m"]["days"][0]["mean"] == 15.0
+assert B.detail("XX1XX", m0, db)["bands"] == {} and B.matrix("2001-01", db) == {}
+csv = B.csv_text(m0, None, db)
+assert csv.startswith("zeit_utc;bake;band;mhz;snr_db;gehoert;stufen;ton_hz\n") and "ZS6DN;15m;21.150;2.0;nein;0;760" in csv and "OH2B;20m;15.0;20.0;2;3" in csv, csv
+# Einstellung
+assert B.cfg({}) == {"enabled": False, "interval_h": 2, "bands": list(B.BAND_NAMES)}
+assert B.validate({"enabled": True, "interval_h": 3, "bands": ["10m", "20m"]}, {}) == {"enabled": True, "interval_h": 3, "bands": ["20m", "10m"]}
+for bad, msg in (({"interval_h": 5}, "Abstand"), ({"bands": []}, "Mindestens"), ({"bands": ["40m"]}, "Unbekanntes")):
+    try:
+        B.validate(bad, {}); raise SystemExit("angenommen: " + repr(bad))
+    except ValueError as e:
+        assert msg in str(e)
+bl = {x["call"]: x for x in B.beacon_list("AB12cd")}
+assert bl["OH2B"]["km"] > 0 and 0 <= bl["OH2B"]["az"] < 360 and bl["4U1UN"]["off"] and not bl["OH2B"]["off"] and "km" not in B.beacon_list("")[0]
+print("ok")
+PY
+(cd bin && timeout 300 python3 - <<'PY') && ok "Pi-Seite: Runde zur vollen Stunde nach Abstand; Live auf dem Funkgerät hält an (wie beim Überflug) und läuft danach weiter, Live auf dem Stick läuft durch; während der Runde kein Live, kein Senden und kein Pool über das Funkgerät; ohne eingerichtetes Funkgerät ausgelassen mit Grund; Routen: Matrix, Details, CSV, Einstellung, jetzt eine Runde (nächster 3-min-Takt), abbrechen, ans Postfach" || bad "Baken: Pi-Seite"
+import json, math, threading, time, urllib.request, urllib.error
+import numpy as np
+import webapp as W, beacons as B, trx as TRX, notify as NF
+logs = []
+orig = W.APPLOG.log
+W.APPLOG.log = lambda lv, comp, ev, **kw: (logs.append((ev, kw)), orig(lv, comp, ev, **kw))[1]
+s0 = W.read_json(W.SETTINGS, {}); s0["my_locator"] = "AB12cd"; s0.pop("trx", None); W.write_json(W.SETTINGS, s0)
+# ohne Funkgerät: ausgelassen mit Grund
+c = B.cfg({"beacons": {"enabled": True, "interval_h": 1, "bands": ["20m"]}})
+assert "nicht eingerichtet" in W.beacon_start(3600 * 100, c, "Zeitplan") and not W._beacon["running"] and logs[-1][0] == "beacon_round_skipped"
+# Zeitplan: zur vollen Stunde, nicht zweimal
+started = []
+orig_start = W.beacon_start
+W.beacon_start = lambda t0, c_, why: started.append((t0, why))
+W.SIO.update(W.SETTINGS, lambda st: st.__setitem__("beacons", {"enabled": True, "interval_h": 2, "bands": ["20m", "15m"]}))
+hh = 7200 * 300000
+W.beacon_tick(hh - 100); assert not started and W._beacon["next"] == hh
+W.beacon_tick(hh - 20); W._beacon["last_t0"] = hh; W.beacon_tick(hh - 15)
+assert started == [(hh, "Zeitplan")], started
+W.beacon_start = orig_start
+# Runde mit nachgebautem Funkgerät und Tonstrom; Live läuft auf dem Funkgerät und hält an
+W.SIO.update(W.SETTINGS, lambda st: st.__setitem__("trx", {"enabled": True, "model": 1, "audio": "plughw:CARD=X,DEV=0"}))
+tuned = []
+TRX.tune = lambda c_, hz, mode: tuned.append((hz, mode))
+TRX.status = lambda c_: {"freq_hz": 14_230_000, "mode": "USB"}
+TRX.apply_rx_level = lambda c_: None
+TRX.tx_state = lambda: {}
+t0 = 180 * 10_000_000
+def fake_blocks(audio, rate=48000, block_s=0.1, stop=lambda: False):
+    t, n = t0 - 2.0, 4800
+    while not stop():
+        yield t, np.random.default_rng(int(t * 10) % 1000).normal(0, 0.05, n).astype(np.float32)
+        t += n / rate
+B.arecord_blocks = fake_blocks
+class L:
+    device, running, freq_hz, active_hz, mode = "trx", True, 14_230_000, 14_230_000, "usb"
+    def stop(self): self.running = False
+W._live = L()
+def stopper():                                               # spielt watch_tick: hält Live an, sobald die Bitte da ist
+    for _ in range(100):
+        if W.LIVE_YIELD.exists():
+            y = json.loads(W.LIVE_YIELD.read_text()); stopper.y = y; W._live.running = False; return
+        time.sleep(0.05)
+threading.Thread(target=stopper, daemon=True).start()
+W._beacon.update(running=True, stop=False, t0=t0, end=t0 + 180, total=18)
+try:
+    W.live_start({"freq_hz": 14_230_000, "mode": "usb", "device": "trx"}); raise SystemExit("Live trotz Runde")
+except ValueError as e:
+    assert "Bakenrunde" in str(e)
+assert not W._dev_can("trx", 14_230_000)
+W.beacon_run(t0, B.cfg({"beacons": {"bands": ["20m"]}}))
+assert stopper.y["why"] == "beacon" and stopper.y["until"] >= t0 + 180, stopper.y
+assert tuned == [(14_099_300, "usb")], tuned                 # vorher lief Live: keine Rückkehr auf die alte Frequenz durch die Runde
+assert W._beacon["last"]["slots"] == 18 and not W._beacon["running"] and logs[-1][0] == "beacon_round_done", (W._beacon, logs[-1])
+# danach: Live auf dem Funkgerät läuft weiter (watch_tick sieht die Runde als vorbei)
+assert W._yield_done(json.loads(W.LIVE_YIELD.read_text()), time.time())
+W.LIVE_YIELD.unlink()
+# Live auf dem Stick: Bitte der Bakenrunde betrifft ihn nicht
+class S(L):
+    device = "rtlsdr"
+W._live = S(); W._live.running = True
+W._beacon["running"] = True
+W.write_json(W.LIVE_YIELD, {"why": "beacon", "until": time.time() + 600, "t": time.time()})
+W.watch_tick()
+assert W._live and W._live.running and W.LIVE_YIELD.exists()
+W._beacon["running"] = False
+W.watch_tick()
+assert W._live.running and not W.LIVE_YIELD.exists()
+W._live = None
+# ohne Live vorher: Funkgerät danach wieder auf die alte Frequenz
+tuned.clear(); W._beacon.update(running=True, stop=False, t0=t0, end=t0 + 180, total=18)
+W.beacon_run(t0, B.cfg({"beacons": {"bands": ["20m"]}}))
+assert tuned == [(14_099_300, "usb"), (14_230_000, "usb")], tuned
+# Senden während der Runde
+W._beacon["running"] = True
+assert W.beacon_busy()
+W._beacon["running"] = False
+# Routen
+srv = W._Server(("127.0.0.1", 0), W.Handler); threading.Thread(target=srv.serve_forever, daemon=True).start()
+op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+base = f"http://127.0.0.1:{srv.server_address[1]}"
+def get(p):
+    return op.open(base + p, timeout=30)
+def post(body):
+    r = urllib.request.Request(base + "/api/beacons", data=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
+    try:
+        return json.load(op.open(r, timeout=30))
+    except urllib.error.HTTPError as e:
+        return json.load(e)
+d = json.load(get("/api/beacons"))
+assert d["cfg"]["bands"] == ["20m", "15m"] and len(d["beacons"]) == 18 and d["beacons"][13]["call"] == "OH2B" and "km" in d["beacons"][13]
+assert d["matrix"]["4U1UN"]["20m"]["n"] >= 1 and d["month"] in d["months"] and d["trx_why"] is None and [b["name"] for b in d["bands"]] == list(B.BAND_NAMES)
+assert "Abstand" in post({"action": "settings", "interval_h": 7})["error"]
+r = post({"action": "settings", "enabled": False, "bands": ["10m"]})
+assert r["ok"] and r["cfg"] == {"enabled": False, "interval_h": 2, "bands": ["10m"]} and logs[-1][0] == "beacon_settings", r["cfg"]
+x = json.load(get(f"/api/beacons/detail?call=4U1UN&month={d['month']}"))
+assert x["call"] == "4U1UN" and "20m" in x["bands"]
+h = get(f"/api/beacons.csv?month={d['month']}&call=4U1UN")
+assert "attachment" in h.headers["Content-Disposition"] and "_4U1UN.csv" in h.headers["Content-Disposition"] and h.read().decode().startswith("zeit_utc;bake")
+started2 = []
+W.beacon_start = lambda t0_, c_, why: started2.append((t0_, why))
+r = post({"action": "run"})
+assert r["ok"] and started2 and started2[0][0] % 180 == 0 and 0 < started2[0][0] - time.time() <= 180 + W.BEACON_LEAD_S and started2[0][1] == "von Hand", started2
+W._beacon["running"] = True
+assert "läuft schon" in post({"action": "run"})["error"]
+assert post({"action": "stop"})["ok"] and W._beacon["stop"] and logs[-1][0] == "beacon_round_stopped"
+W._beacon.update(running=False, stop=False)
+NF.cfg = lambda: {"enabled": False}
+assert "Mail oder Telegram" in post({"action": "send", "month": d["month"]})["error"]
+sent = []
+NF.cfg = lambda: {"enabled": True}
+NF.send_document = lambda subj, name, content, c=None: sent.append((subj, name, content[:9]))
+assert post({"action": "send", "month": d["month"], "call": "OH2B"})["ok"]
+assert sent == [(f"Baken OH2B {d['month']}", f"hesperosdx_baken_{d['month']}_OH2B.csv", "zeit_utc;")] and logs[-1][0] == "beacon_sent"
+assert "Unbekannte Bake" in post({"action": "send", "call": "XX9XX"})["error"]
+srv.shutdown()
+print("ok")
+PY
+(cd bin && python3 -c "import json, webapp as W; json.dump({'settings': W.load_settings(), 'bandplan': {'bands': W.bandplan(), 'modes': W.MODE_LABELS}}, open('/tmp/hsp_set294.json', 'w'))")
+if command -v node >/dev/null && node -e "require('jsdom')" 2>/dev/null; then
+    timeout 120 node - "$SRC" /tmp/hsp_set294.json <<'JS' | grep -q '^ok$' && ok "jsdom: Unterpunkt „Baken“ unter Empfang, Matrix Baken × Bänder mit Mittel und „gehört/gemessen“, außer Betrieb gekennzeichnet, Antippen öffnet Details mit Entfernung, Stunden, Tagesmitteln, CSV und Postfach; Einstellungen, Bänder, Jetzt-Runde, Abbrechen, Zustand – deutsch und englisch" || bad "Baken: Anzeige"
+const { JSDOM } = require('jsdom'); process.on('unhandledRejection', () => {});
+const fs = require('fs');
+const src = process.argv[2], all = JSON.parse(fs.readFileSync(process.argv[3], 'utf8'));
+const html = fs.readFileSync(src + '/web/index.html', 'utf8').replace(/<script[^>]*src=[^>]*><\/script>/g, '');
+const run = async lang => {
+  const dom = new JSDOM(html, { runScripts: 'outside-only', url: 'http://localhost/', pretendToBeVisual: true });
+  const w = dom.window, d = w.document, posts = [], gets = [];
+  const resp = o => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(o), text: () => Promise.resolve(JSON.stringify(o)), headers: { get: () => 'application/json' } });
+  const calls = ['4U1UN', 'VE8AT', 'W6WX', 'KH6RS', 'ZL6B', 'VK6RBP', 'JA2IGY', 'RR9O', 'VR2B', '4S7B', 'ZS6DN', '5Z4B', '4X6TU', 'OH2B', 'CS3B', 'LU4AA', 'OA4B', 'YV5B'];
+  const now = Math.floor(Date.now() / 1000);
+  const B = { cfg: { enabled: true, interval_h: 2, bands: ['20m', '15m'] }, trx_why: null,
+    state: { running: false, next: now + 1800, last: { t0: now - 3600, slots: 36, heard: 5, bands: ['20m', '15m'], top: [{ call: 'OH2B', band: '20m', snr: 24.5 }] } },
+    beacons: calls.map(c => ({ call: c, place: 'Ort ' + c, country: 'Land', country_en: 'Country', loc: 'AA00aa', off: c === '4U1UN', km: 2345, az: 33 })),
+    bands: [['20m', 14100000], ['17m', 18110000], ['15m', 21150000], ['12m', 24930000], ['10m', 28200000]].map(([name, hz]) => ({ name, hz })),
+    months: ['2026-12', '2026-11'], month: '2026-12', intervals: [1, 2, 3, 4],
+    matrix: { OH2B: { '20m': { mean: 18.2, best: 25.1, heard: 12, n: 20, days: 5 }, '15m': { mean: null, best: null, heard: 0, n: 4, days: 0 } } } };
+  const DET = { call: 'OH2B', month: '2026-12', bands: { '20m': { days: [{ day: '2026-12-18', mean: 18.2, heard: 6, n: 10 }], hours: { 14: { mean: 20, heard: 3, n: 4 } },
+    recent: [{ t: now - 3600, snr: 24.5, heard: true, stages: 3, tone: 760 }], last_heard: { t: now - 3600, snr: 24.5 } } } };
+  w.fetch = (u, o) => { const url = String(u);
+    if (o && o.method === 'POST') { const b = JSON.parse(o.body || '{}'); posts.push(b);
+      if (b.action === 'settings') Object.assign(B.cfg, b.enabled !== undefined ? { enabled: b.enabled } : {}, b.bands ? { bands: b.bands } : {}, b.interval_h ? { interval_h: b.interval_h } : {});
+      if (b.action === 'run') B.state = Object.assign({}, B.state, { running: true, t0: now + 100, end: now + 460, done: 0, total: 36 });
+      return resp(b.action === 'send' ? { ok: true } : Object.assign({ ok: true }, B)); }
+    gets.push(url);
+    if (url.startsWith('/api/beacons/detail')) return resp(DET);
+    if (url.startsWith('/api/beacons')) return resp(B);
+    if (url.startsWith('/api/settings')) return resp(all.settings);
+    if (url.startsWith('/api/bandplan')) return resp(all.bandplan);
+    if (url.startsWith('/api/status')) return resp({ state: 'idle', hardware: {} });
+    return resp({}); };
+  w.confirm = () => true; w.scrollTo = () => {}; w.Element.prototype.scrollIntoView = () => {};
+  w.matchMedia = q => ({ matches: false, addEventListener() {}, addListener() {} });
+  w.localStorage.setItem('lang', lang);
+  w.eval(fs.readFileSync(src + '/web/i18n.js', 'utf8'));
+  w.eval(fs.readFileSync(src + '/web/app.js', 'utf8'));
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const $ = id => d.getElementById(id);
+  const de = lang === 'de';
+  await sleep(500);
+  d.querySelector('.tabs-main [data-main="empfang"]').click(); await sleep(200);
+  const sub = [...d.querySelectorAll('#subTabs [data-sview]')].find(b => b.dataset.ssub === 'baken');
+  if (!sub || sub.textContent.trim() !== (de ? 'Baken' : 'Beacons')) throw new Error('Unterpunkt ' + (sub && sub.textContent));
+  sub.click(); await sleep(400);
+  if ($('panel-beacons').hidden || $('panel-beacons').classList.contains('sub-off')) throw new Error('Karte versteckt');
+  const rows = [...$('bcnMatrix').querySelectorAll('tr.bcn-row')];
+  if (rows.length !== 18 || $('bcnMatrix').querySelectorAll('thead th').length !== 6) throw new Error('Matrix ' + rows.length);
+  const oh = rows[13].querySelectorAll('td');
+  if (oh[1].textContent !== (de ? '18,212/20' : '18.212/20') || !oh[1].className.includes('bcn-3') || oh[3].textContent !== '·0/4' || oh[2].textContent !== '–') throw new Error('Zellen ' + [...oh].map(x => x.textContent).join('|'));
+  if (!rows[0].className.includes('off') || !rows[0].textContent.includes(de ? 'außer Betrieb' : 'off the air')) throw new Error('außer Betrieb');
+  if (!$('bcnState').textContent.includes(de ? 'nächste Runde' : 'next round') || !$('bcnState').textContent.includes(de ? '5 von 36 gehört – am stärksten OH2B 20 m 24,5 dB' : '5 of 36 heard – strongest OH2B 20 m 24.5 dB')) throw new Error('Zustand ' + $('bcnState').textContent);
+  if (!$('bcnOn').checked || $('bcnIv').value !== '2' || [...$('bcnBands').querySelectorAll('.chip.on')].map(b => b.dataset.bb).join() !== '20m,15m') throw new Error('Einstellung');
+  if ($('bcnCsv').getAttribute('href') !== '/api/beacons.csv?month=2026-12' || $('bcnMonth').options.length !== 2) throw new Error('Monat/CSV');
+  rows[13].click(); await sleep(300);
+  const det = $('bcnMatrix').querySelector('tr.bcn-detail td');
+  if (!det || !det.textContent.includes('2.345 km'.replace('.', de ? '.' : ',')) || !det.textContent.includes(de ? 'Richtung 33°' : 'bearing 33°')) throw new Error('Details ' + (det && det.textContent));
+  if (!det.textContent.includes(de ? 'Mittel 18,2 dB · bestes 25,1 dB · gehört 6 von 10' : 'mean 18.2 dB · best 25.1 dB · heard 6 of 10')) throw new Error('Band ' + det.textContent);
+  if (det.querySelectorAll('.bcn-hours span').length !== 24 || det.querySelectorAll('.bcn-days span').length !== 1) throw new Error('Stunden/Tage');
+  if (det.querySelector('a[download]').getAttribute('href') !== '/api/beacons.csv?month=2026-12&call=OH2B') throw new Error('CSV Bake');
+  det.querySelector('[data-bcsend]').click(); await sleep(150);
+  if (JSON.stringify(posts.at(-1)) !== '{"action":"send","month":"2026-12","call":"OH2B"}') throw new Error('Postfach ' + JSON.stringify(posts.at(-1)));
+  $('bcnBands').querySelector('[data-bb="10m"]').click(); await sleep(150);
+  if (JSON.stringify(posts.at(-1)) !== '{"action":"settings","bands":["20m","15m","10m"]}') throw new Error('Band ' + JSON.stringify(posts.at(-1)));
+  $('bcnIv').value = '4'; $('bcnIv').dispatchEvent(new w.Event('change')); await sleep(150);
+  if (JSON.stringify(posts.at(-1)) !== '{"action":"settings","interval_h":4}') throw new Error('Abstand');
+  $('bcnRun').click(); await sleep(250);
+  if (posts.at(-1).action !== 'run' || !$('bcnRun').hidden || $('bcnStop').hidden || !$('bcnState').textContent.includes(de ? 'Runde beginnt um' : 'Round starts at')) throw new Error('Jetzt ' + $('bcnState').textContent);
+  B.state.t0 = now - 20; B.state.band = '20m'; B.state.call = 'OH2B'; B.state.done = 3;
+  $('bcnMonth').dispatchEvent(new w.Event('change')); await sleep(250);
+  if (!$('bcnState').textContent.startsWith(de ? 'Runde läuft: 20 m · OH2B · 3 von 36 · bis ' : 'Round running: 20 m · OH2B · 3 of 36 · until ')) throw new Error('läuft ' + $('bcnState').textContent);
+  $('bcnStop').click(); await sleep(150);
+  if (posts.at(-1).action !== 'stop') throw new Error('Abbrechen');
+};
+(async () => { await run('de'); await run('en'); console.log('ok'); process.exit(0); })().catch(e => { console.log('FEHLER ' + e.message); process.exit(1); });
+JS
+    timeout 60 node - "$SRC" <<'JS' | grep -q '^ok$' && ok "Texte 1.8.242 auf Englisch (Karte, Protokoll, Fehler)" || bad "englische Texte 1.8.242"
+const fs = require('fs'), { JSDOM } = require('jsdom');
+const d = new JSDOM('<body></body>', { runScripts: 'outside-only', url: 'http://x/' });
+d.window.localStorage.setItem('lang', 'en'); d.window.fetch = () => Promise.reject(new Error('aus'));
+d.window.eval(fs.readFileSync(process.argv[2] + '/web/i18n.js', 'utf8'));
+const t = d.window.I18N.t, bad = [];
+for (const [k, v] of [['Bakenrunde', 'Beacon round'], ['Jetzt eine Runde', 'Run a round now'], ['Baken: Runde fertig', 'Beacons: round done'],
+  ['Gerade läuft die Bakenrunde – danach senden', 'The beacon round is running – transmit afterwards'],
+  ['Fehler: Gerade läuft die Bakenrunde (bis 12:15) – danach ist das Funkgerät wieder frei', 'Error: The beacon round is running (until 12:15) – the radio is free again afterwards']])
+  if (t(k) !== v) bad.push(k + ' → ' + t(k));
+if (bad.length) { console.log(bad.join('\n')); process.exit(1); }
+console.log('ok');
+JS
+fi
+rm -f /tmp/hsp_set294.json
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi
