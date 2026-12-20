@@ -872,7 +872,17 @@ class RtlNarrowDevice(RtlHfDevice):
         self.conj = bool(cfg.get("iq_conjugate", False))
 
 
+def _beacon_holds_stick():
+    """Bakenrunde mit dem Stick (1.8.243, data/beacon_stick.lock frisch)?"""
+    try:
+        return time.time() - (BASE / "data" / "beacon_stick.lock").stat().st_mtime < 60
+    except OSError:
+        return False
+
+
 def open_device(name, cfg):
+    if name in ("rtlhf", "rtlsdr", "rtlvhf") and _beacon_holds_stick():
+        raise RuntimeError("Stick belegt: die Bakenrunde läuft – der Scan startet danach")
     if name == "rtlhf":
         lk = BASE / "data" / "live.lock"
         if lk.exists() and (time.time() - lk.stat().st_mtime) < 120:

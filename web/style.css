@@ -1580,8 +1580,32 @@ p.node-telem { background: none; border-left-color: var(--line); padding: .2rem 
 .bcn-hours span { height: 14px; border-radius: 2px; background: rgba(127,127,127,.15); }
 .bcn-days { display: flex; align-items: flex-end; gap: 2px; height: 34px; max-width: 520px; }
 .bcn-days span { flex: 1; min-width: 3px; background: rgba(46,160,67,.6); border-radius: 2px 2px 0 0; }
+/* Bakenpool (1.8.243): Zeilen wie im SSTV-Pool */
+.bcn-h { margin: 14px 0 4px; font-size: 1em; }
+.bcn-prow .bcn-call { width: 6.2rem; text-transform: uppercase; }
+.bcn-prow .bcn-loc { width: 6rem; }
+.bcn-prow .bcn-bandl { font-weight: 600; font-size: .9em; white-space: nowrap; }
+.bcn-prow .bcn-kml { white-space: nowrap; }
+.bcn-prow .bcn-qth { max-width: 12rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .85em; }
+.bcn-add { align-items: flex-end; }
+.bcn-add .field { width: auto; flex: 0 0 auto; }
+.bcn-paste { margin: 6px 0; }
+.bcn-paste textarea { width: 100%; box-sizing: border-box; font-family: var(--mono, monospace); font-size: .9em; }
+.bcn-pooltab { margin-top: 10px; }
+.bcn-pooltab td:nth-child(2) small { display: block; color: var(--muted); font-size: .75em; }
 @media (max-width: 640px) {
   .bcn-matrix th, .bcn-matrix td { padding: 3px 2px; font-size: .9em; }
   .bcn-matrix td:first-child small { display: none; }
+  .bcn-pooltab td:first-child small { display: block; max-width: 9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .bcn-prow .bcn-qth { display: none; }
+  /* Handy: Haken, Rufzeichen, Frequenz und ✕ in die erste Zeile, Locator/Hörzeit/Band/Entfernung in die zweite,
+     das Zeitfenster in die dritte */
+  .bcn-prow > * { order: 5; }
+  .bcn-prow > .check { order: 1; }
+  .bcn-prow > .bcn-call { order: 2; width: 5.6rem; }
+  .bcn-prow > .pool-f { order: 3; width: 5.8rem; }
+  .bcn-prow > .muted:not(.bcn-kml):not(.bcn-qth) { order: 4; }
+  .bcn-prow > [data-bk-del] { order: 4; margin-left: auto; }
+  .bcn-prow > .pool-win { order: 9; }
 }
 

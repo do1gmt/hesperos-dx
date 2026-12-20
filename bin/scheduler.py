@@ -68,6 +68,16 @@ def live_active_now():
 BG_YIELD = BASE / "data" / "bg_yield.json"
 
 
+def beacon_active():
+    """Hat die Bakenrunde gerade den Stick (Webserver, data/beacon_stick.lock, 1.8.243)? Dann warten Scans; Überflüge
+    und der Scan zu Beginn eines Zeitplans bitten wie bei Live über live_yield.json – die Runde gibt ihn sofort her."""
+    lk = BASE / "data" / "beacon_stick.lock"
+    try:
+        return time.time() - lk.stat().st_mtime < 60
+    except OSError:
+        return False
+
+
 def bg_active():
     """Sucht der Frequenzpool gerade im Hintergrund mit PMSDR oder Stick (Webserver, 1.8.229)?"""
     for lk in (BASE / "data").glob("bg_*.lock"):
@@ -291,6 +301,8 @@ def manual_blocked():
     p = pass_within(90)
     if p:
         return f"Überflug {p.get('name') or ''} beginnt gleich".replace("  ", " ")
+    if beacon_active():
+        return "Bakenrunde läuft"
     return None
 
 
@@ -523,7 +535,11 @@ def _sched_save():
 def schedule_live_yield():
     """Live für den ersten Scan im Zeitfenster um den Stick bitten. True = Bitte steht (in 10 s erneut prüfen)."""
     yf = BASE / "data" / "live_yield.json"
-    if not yf.exists():
+    try:
+        mine = yf.exists() and json.loads(yf.read_text(encoding="utf-8")).get("why") == "beacon"   # Bakenrunde: geht vor (1.8.243)
+    except (OSError, ValueError):
+        mine = False
+    if not yf.exists() or mine:
         yf.write_text(json.dumps({"why": "schedule", "name": _sched["name"], "t": time.time()}), encoding="utf-8")
         _sched["yield_t"] = time.time()
         applog("INFO", "scheduler", "schedule_live_yield", name=_sched["name"])
@@ -876,8 +892,8 @@ def start_sat_pass(p):
     import satellites as SAT
     if p["key"] in _sat["started"]:
         return True
-    if live_active_now():
-        # Live (im Browser oder als Dauerwache): um den Stick bitten – der Webserver hält Live an und macht nach
+    if live_active_now() or beacon_active():
+        # Live (im Browser oder als Dauerwache) oder die Bakenrunde (1.8.243): um den Stick bitten – der Webserver hält Live an und macht nach
         # dem Überflug auf derselben Frequenz weiter. Rangfolge: Überflug > Zeitplan > Live > normaler Scan
         yf = BASE / "data" / "live_yield.json"
         try:
@@ -1091,7 +1107,7 @@ while True:
             try:
                 import sticks as STK
                 STK.sync()
-                if not sat_pass_active() and not live_active_now() and not scan_running():
+                if not sat_pass_active() and not live_active_now() and not scan_running() and not beacon_active():
                     STK.probe_tuners()
             except Exception as exc:
                 if not _sat.get("sticks_err"):
@@ -1236,8 +1252,9 @@ while True:
         live = live_lock.exists() and (time.time() - live_lock.stat().st_mtime) < 120
         trx_lock = BASE / "data" / "live_trx.lock"                # Live über das Funkgerät: Scans laufen weiter (1.8.229)
         live_trx = trx_lock.exists() and (time.time() - trx_lock.stat().st_mtime) < 120
+        beacon = beacon_active()                                  # Bakenrunde mit dem Stick (1.8.243): Scans warten
         # Systemupdates (bin/sysupdate.py): wöchentlich prüfen, auf Wunsch einspielen, wenn frei; nachts neu starten
-        su_running = sysupdate_tick(live or live_trx)
+        su_running = sysupdate_tick(live or live_trx or beacon)
         sstv_alert_tick()
         if su_running:
             due = False                                  # während des Updates keine neuen Scans (Überflüge laufen)
@@ -1251,15 +1268,15 @@ while True:
             except Exception:
                 full = False
             if not full:
-                if live:
-                    schedule_live_yield()                    # Live hält an – nächste Runde ist der Stick frei
+                if live or beacon:
+                    schedule_live_yield()                    # Live/Bakenrunde hält an – nächste Runde ist der Stick frei
                 elif bg_release("Zeitplan"):                 # Hintergrund-Suche gibt die Geräte her (1.8.229)
                     (BASE / "data" / "scan_postponed.json").unlink(missing_ok=True)
                     applog("INFO", "scheduler", "scan_start", reason="schedule", schedule=_sched["name"])
                     if run_scan(sched.get("id")):
                         schedule_scan_started()
                     due = False
-        if due and not scan_running() and not cycle_running() and not live and bg_release("Scan"):
+        if due and not scan_running() and not cycle_running() and not live and not beacon and bg_release("Scan"):
             (BASE / "data" / "scan_postponed.json").unlink(missing_ok=True)
             applog("INFO", "scheduler", "scan_start", reason="interval", interval_min=interval)
             run_scan(sched.get("id") if sched else None)

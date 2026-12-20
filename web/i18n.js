@@ -705,6 +705,28 @@
     'Das Funkgerät sendet gerade': 'The radio is transmitting', 'Gerade läuft die Bakenrunde – danach senden': 'The beacon round is running – transmit afterwards',
     'Live auf dem Funkgerät ließ sich nicht anhalten': 'Live on the radio could not be paused',
     'Soundkarte des Funkgeräts liefert nichts (belegt oder abgezogen?)': 'The sound card of the radio delivers nothing (busy or unplugged?)',
+    // 1.8.243 – Bakenpool, Stick
+    'Hesperos hört Baken reihum ab, misst ihre Stärke über dem Rauschen und bildet Tages- und Monatsmittel. Ab 24 MHz hört der Stick (10 m bis 23 cm), darunter das Funkgerät. Solange die Runde den Stick hat, warten Scans; Überflüge und Zeitplan-Scans gehen vor, die Runde macht danach weiter. Live auf dem Empfänger der Runde hält an und läuft danach weiter.':
+      'Hesperos listens to beacons in turn, measures their strength above the noise and forms daily and monthly means. From 24 MHz up the stick listens (10 m to 23 cm), below that the radio. While the round has the stick, scans wait; passes and schedule scans come first, the round carries on afterwards. Live on the round’s receiver pauses and carries on afterwards.',
+    'Internationales Bakennetz NCDXF/IARU – 18 Baken, jede alle 3 Minuten je Band 10 Sekunden; 12 und 10 m mit dem Stick, 20, 17 und 15 m über das Funkgerät':
+      'International Beacon Project NCDXF/IARU – 18 beacons, each for 10 seconds every 3 minutes per band; 12 and 10 m with the stick, 20, 17 and 15 m through the radio',
+    'Bakenpool': 'Beacon pool', '+ Bake': '+ Beacon', 'Umkreis': 'Radius', 'Baken im Umkreis eintragen': 'Add the beacons nearby', 'Liste einfügen': 'Paste a list',
+    'Eine Bake pro Zeile: Frequenz, Rufzeichen und – wenn bekannt – Locator, getrennt durch Leerzeichen, Tab oder Semikolon, z. B. „144,486 DL0PR JO44JH“. Fehlt der Locator, kommt er aus der Bakenliste der IARU Region 1.':
+      'One beacon per line: frequency, call sign and – if known – locator, separated by spaces, tabs or semicolons, e.g. “144.486 DL0PR JO44JH”. If the locator is missing, it comes from the IARU Region 1 beacon list.',
+    'Bakenliste': 'Beacon list', 'Übernehmen': 'Apply',
+    'Baken: Runde pausiert (Vorrang)': 'Beacons: round paused (priority)', 'Baken: Runde geht weiter': 'Beacons: round carries on',
+    'Baken: eine Bake ausgelassen (Empfänger)': 'Beacons: one beacon skipped (receiver)', 'Baken: Baken im Umkreis eingetragen': 'Beacons: beacons nearby added',
+    'Baken: Liste eingefügt': 'Beacons: list pasted', 'gefunden': 'found', 'eingetragen': 'added', 'kein Platz mehr': 'no room left', 'schon da': 'already there',
+    'nicht verstanden': 'not understood', 'Baken aus dem Pool': 'beacons from the pool', 'ausgelassen': 'skipped', 'NCDXF-Baken': 'NCDXF beacons', 'Umkreis (km)': 'Radius (km)',
+    'Funkgerät nicht eingerichtet (Live → Senden mit dem Funkgerät: CAT-Anschluss und Soundkarte)': 'Radio not set up (Live → Transmit with the radio: CAT port and sound card)',
+    'unter 24 MHz nur über das Funkgerät': 'below 24 MHz only through the radio',
+    'Keine Bake eingeschaltet': 'No beacon switched on', 'Live hält an': 'Live is pausing', 'Vorrang': 'priority',
+    'Live auf dem Stick ließ sich nicht anhalten': 'Live on the stick could not be paused', 'rtl_sdr beendet – Stick belegt oder abgezogen?': 'rtl_sdr ended – stick busy or unplugged?',
+    'Hörzeit: 20, 30, 60 oder 90 s': 'Listening time: 20, 30, 60 or 90 s', 'Höchstens 40 Baken': 'At most 40 beacons', 'Baken: falsches Format': 'Beacons: wrong format',
+    'Umkreis: 50, 100, 150, 200, 300, 400, 500 km': 'Radius: 50, 100, 150, 200, 300, 400, 500 km',
+    'Liste zu lang (höchstens 20 000 Zeichen)': 'List too long (at most 20,000 characters)', 'Frequenz fehlt': 'frequency missing', 'Rufzeichen fehlt': 'call sign missing',
+    'Aktion: settings, nearby, paste, run, stop oder send': 'Action: settings, nearby, paste, run, stop or send',
+    'Bakenrunde läuft': 'beacon round running', 'Stick belegt: die Bakenrunde läuft – der Scan startet danach': 'Stick busy: the beacon round is running – the scan starts afterwards',
     // 1.8.241 – Room-Server auf dem HAT
     'Der Room-Server (schwarzes Brett) kann vom USB-Gerät auf den HAT umziehen: Identität, Name, Position, Gast-Passwort, „nur lesen“ und Advert-Abstände kommen mit, die alten Beiträge nicht. Das Admin-Passwort legst du hier neu fest – damit meldet sich der Bot einmal als Admin an, danach ohne Passwort. Angezeigt oder gespeichert wird es nur in openHop.':
       'The room server (notice board) can move from the USB device to the HAT: identity, name, position, guest password, read-only and advert intervals come along, the old posts do not. You set the admin password anew here – the bot logs in with it once as admin, afterwards without a password. It is shown or stored only in openHop.',
@@ -766,6 +788,14 @@
 
   // Textteile mit eingesetzten Werten (Reihenfolge zählt)
   const P = [
+    [/^(Fehler: )?Gerade läuft die Bakenrunde mit dem Stick \(bis (\d\d:\d\d)\) – danach ist er wieder frei$/, (m, f, t) => (f ? 'Error: ' : '') + `The beacon round is running with the stick (until ${t}) – it is free again afterwards`],
+    [/^Nichts zu hören: (.+)$/, (m, x) => 'Nothing to listen to: ' + x.split('; ').map(p => { const i = p.lastIndexOf(' – '); return i < 0 ? p : p.slice(0, i) + ' – ' + t(p.slice(i + 3)); }).join('; ')],
+    [/^Stick blieb belegt \((.+)\)$/, (m, w) => `The stick stayed busy (${t(w)})`], [/^Stick liefert keine Daten \((\d+) s\)$/, 'The stick delivers no data ($1 s)'],
+    [/^Speichern: (.+)$/, 'Saving: $1'], [/^Frequenz unklar: (.+)$/, 'Frequency unclear: $1'], [/^Frequenz außerhalb 1–1766 MHz: (.+)$/, 'Frequency outside 1–1766 MHz: $1'],
+    [/^Rufzeichen der Bake fehlt oder ist ungültig: (.+)$/, 'Call sign of the beacon missing or invalid: $1'], [/^Locator ungültig: (.+)$/, 'Invalid locator: $1'],
+    [/^(\S+) steht zweimal auf (\S+) in der Liste$/, '$1 is on $2 twice in the list'], [/^Überflug (.+) läuft$/, 'pass $1 running'], [/^Überflug (.+) beginnt gleich$/, 'pass $1 starting soon'],
+    [/^Wartet: (.+) – der Scan startet danach von selbst\.$/, (m, w) => `Waiting: ${t(w)} – the scan starts by itself afterwards.`],
+    [/^Zeitplan „(.*)“$/, 'Schedule “$1”'],
     [/^(Fehler: )?Gerade läuft die Bakenrunde \(bis (\d\d:\d\d)\) – danach ist das Funkgerät wieder frei$/, (m, f, t) => (f ? 'Error: ' : '') + `The beacon round is running (until ${t}) – the radio is free again afterwards`],
     [/^(POTA|SOTA): (antwortet mit \d+|nicht erreichbar.*|keine gültige Antwort)$/, (m, a, b) => a + ': ' + b.replace('antwortet mit', 'answers with').replace('nicht erreichbar', 'not reachable').replace('keine gültige Antwort', 'no valid answer')],
     [/^Gewünscht ist (\S+), er verbindet sich seit (\d+) min nicht\. Hesperos DX versucht es alle 5 min wieder\.$/, 'Wanted is $1, it has not connected for $2 min. Hesperos DX tries again every 5 min.'],

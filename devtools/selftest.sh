@@ -3704,7 +3704,8 @@ g = {"BASE": BASE, "time": time, "json": json, "datetime": datetime, "timezone":
      "applog": lambda lv, comp, ev, **d: logs.append(ev), "sat_pass_active": lambda: state["pass"],
      "pass_within": lambda sec: {"name": "SakhaCube"} if state["pass"] else None, "live_active_now": lambda: state["live"],
      "schedule_now": lambda: None, "run_scan": lambda sid=None: runs.append(sid),
-     "bg_release": lambda why: True}                           # Hintergrund-Suche des Pools (1.8.229): keine
+     "bg_release": lambda why: True,                           # Hintergrund-Suche des Pools (1.8.229): keine
+     "beacon_active": lambda: False}                           # Bakenrunde mit dem Stick (1.8.243): keine
 fns = [n for n in ast.parse(src).body if (isinstance(n, ast.FunctionDef) and n.name in
        ("manual_blocked", "_status_waiting", "manual_tick", "_status_back")) or
        (isinstance(n, ast.Assign) and getattr(n.targets[0], "id", "") in ("_manual", "MANUAL_WAIT_MAX_S"))]
@@ -17235,10 +17236,10 @@ d = B.detail("OH2B", m0, db)
 assert d["bands"]["20m"]["last_heard"]["snr"] == 20 and len(d["bands"]["20m"]["recent"]) == 3 and d["bands"]["20m"]["days"][0]["mean"] == 15.0
 assert B.detail("XX1XX", m0, db)["bands"] == {} and B.matrix("2001-01", db) == {}
 csv = B.csv_text(m0, None, db)
-assert csv.startswith("zeit_utc;bake;band;mhz;snr_db;gehoert;stufen;ton_hz\n") and "ZS6DN;15m;21.150;2.0;nein;0;760" in csv and "OH2B;20m;15.0;20.0;2;3" in csv, csv
+assert csv.startswith("zeit_utc;bake;band;mhz;snr_db;gehoert;stufen;ton_hz;ablage_hz;getastet;empfaenger\n") and "ZS6DN;15m;21.150;2.0;nein;0;760;60;;Funkgerät" in csv and "OH2B;20m;15.0;20.0;2;3" in csv, csv
 # Einstellung
-assert B.cfg({}) == {"enabled": False, "interval_h": 2, "bands": list(B.BAND_NAMES)}
-assert B.validate({"enabled": True, "interval_h": 3, "bands": ["10m", "20m"]}, {}) == {"enabled": True, "interval_h": 3, "bands": ["20m", "10m"]}
+assert B.cfg({}) == {"enabled": False, "interval_h": 2, "bands": list(B.BAND_NAMES), "ncdxf": True, "entries": [], "radius_km": 200}
+assert B.validate({"enabled": True, "interval_h": 3, "bands": ["10m", "20m"]}, {}) == {"enabled": True, "interval_h": 3, "bands": ["20m", "10m"], "ncdxf": True, "entries": [], "radius_km": 200}
 for bad, msg in (({"interval_h": 5}, "Abstand"), ({"bands": []}, "Mindestens"), ({"bands": ["40m"]}, "Unbekanntes")):
     try:
         B.validate(bad, {}); raise SystemExit("angenommen: " + repr(bad))
@@ -17343,7 +17344,7 @@ assert d["cfg"]["bands"] == ["20m", "15m"] and len(d["beacons"]) == 18 and d["be
 assert d["matrix"]["4U1UN"]["20m"]["n"] >= 1 and d["month"] in d["months"] and d["trx_why"] is None and [b["name"] for b in d["bands"]] == list(B.BAND_NAMES)
 assert "Abstand" in post({"action": "settings", "interval_h": 7})["error"]
 r = post({"action": "settings", "enabled": False, "bands": ["10m"]})
-assert r["ok"] and r["cfg"] == {"enabled": False, "interval_h": 2, "bands": ["10m"]} and logs[-1][0] == "beacon_settings", r["cfg"]
+assert r["ok"] and {k: r["cfg"][k] for k in ("enabled", "interval_h", "bands")} == {"enabled": False, "interval_h": 2, "bands": ["10m"]} and logs[-1][0] == "beacon_settings", r["cfg"]
 x = json.load(get(f"/api/beacons/detail?call=4U1UN&month={d['month']}"))
 assert x["call"] == "4U1UN" and "20m" in x["bands"]
 h = get(f"/api/beacons.csv?month={d['month']}&call=4U1UN")
@@ -17459,5 +17460,490 @@ console.log('ok');
 JS
 fi
 rm -f /tmp/hsp_set294.json
+echo "== 295 Bakenpool: Stick (I/Q) mit Suchfenster, Pool wie beim SSTV-Pool, Baken im Umkreis aus der IARU-Liste, Liste einfügen, Vorrang für Überflüge, Funkgerät ohne „Senden erlauben“ (1.8.243)"
+cat > /tmp/hsp_fake_rtl.py <<'PY'
+#!/usr/bin/env python3
+# rtl_sdr-Ersatz: I/Q (uint8) mit einer Bake FAKE_DF Hz neben der Sollfrequenz (= Abstimmung − 60 kHz), FAKE_SNR dB in
+# 24 Hz, getastet (FAKE_KEYED=1) oder Träger; FAKE_SECS Sekunden, FAKE_RT = so viel schneller als Echtzeit (0 = sofort)
+import os, sys, math, time
+import numpy as np
+a = sys.argv
+f = int(a[a.index("-f") + 1]); fs = int(a[a.index("-s") + 1])
+if os.environ.get("FAKE_LOG"):
+    open(os.environ["FAKE_LOG"], "a").write(" ".join(a[1:]) + "\n")
+df = float(os.environ.get("FAKE_DF", "0")); snr = float(os.environ.get("FAKE_SNR", "20"))
+keyed = os.environ.get("FAKE_KEYED", "1") == "1"; secs = float(os.environ.get("FAKE_SECS", "4")); rt = float(os.environ.get("FAKE_RT", "0"))
+noise = os.environ.get("FAKE_NOISE", "1") == "1"
+rng = np.random.default_rng(f % 1000)
+sig = 0.03
+amp = math.sqrt(2 * sig ** 2 / fs * 24 * 10 ** (snr / 10)) if noise else 0.5
+fo = -60000 + df
+n0, blk, t_start = 0, fs // 10, time.time()
+out = sys.stdout.buffer
+while n0 < secs * fs:
+    n = np.arange(n0, n0 + blk); t = n / fs
+    env = ((t * 1000 // 60).astype(int) % 3 != 0).astype(float) if keyed else np.ones(blk)
+    z = amp * env * np.exp(2j * np.pi * fo * t)
+    if noise:
+        z = z + rng.normal(0, sig, blk) + 1j * rng.normal(0, sig, blk)
+    u = np.empty(2 * blk, np.uint8)
+    u[0::2] = np.clip(np.round(z.real * 127.5 + 127.5), 0, 255); u[1::2] = np.clip(np.round(z.imag * 127.5 + 127.5), 0, 255)
+    try:
+        out.write(u.tobytes()); out.flush()
+    except BrokenPipeError:
+        break
+    n0 += blk
+    if rt:
+        time.sleep(max(0.0, t_start + n0 / fs / rt - time.time()))
+PY
+chmod +x /tmp/hsp_fake_rtl.py
+cat > /tmp/hsp_bcnlist.csv <<'CSV'
+# Testliste (Baken rund um AB12cd)
+call;khz;loc;qth;status;keying;mgm;src
+DL0AAA;144410;AB12ce;Nahort;O;A1A;;2024
+DL0BBB;432420;AB13aa;Mittelort;O;F1A;PI4;2026
+DL0CCC;1296900;AB12cd;Gleichort;M;A1A;;2024
+DL0DDD;50410;AB22aa;Fernort;O;A1A;;2024
+DL0EEE;2320900;AB12cd;Mikrowelle;O;A1A;;2024
+DL0FFF;144450;CD34ab;Weitweg;O;A1A;;2024
+CSV
+(cd bin && FAKE_LOG=/tmp/hsp_fake_rtl.log timeout 300 python3 - <<'PY') && ok "Messung im I/Q-Spektrum: Bake bei 0 Hz, Versatz bis 2 ppm (70 cm ±864 Hz, 23 cm ±2,6 kHz) gefunden, weiter weg nicht; Pool-Bake: getastet und Träger gehört (vermerkt), NCDXF nur getastet; Stick: rtl_sdr 60 kHz über der Bake mit ppm und Verstärkung, nahtlos heruntergerechnet (Träger ohne Einbrüche an den Stücken), Zeitachse stimmt; NCDXF 10 m über I/Q den richtigen Baken zugeordnet; Rundenplan: Stick ab 24 MHz, Funkgerät darunter, Gründe fürs Auslassen; Pool prüfen (Frequenz, Rufzeichen, Locator, Hörzeit, Zeitfenster, doppelt, höchstens 40); Liste einfügen (Leerzeichen, Semikolon mit Komma, Komma-Liste, kHz/Hz), ergänzt aus der IARU-Liste; Umkreis: nur in Betrieb, im Bereich des Sticks, nach Entfernung; alte Datenbank bekommt die neuen Spalten; CSV mit Ablage, getastet, Empfänger" || bad "Bakenpool: Messung, Plan, Liste"
+import math, os, sqlite3, tempfile, time
+import numpy as np
+import beacons as B
+FS = B.FS
+rng = np.random.default_rng(11)
+def iq(snr, df=0.0, keyed=True, secs=8.0):
+    n = int(secs * FS); t = np.arange(n) / FS
+    sig = 0.05
+    z = rng.normal(0, sig, n) + 1j * rng.normal(0, sig, n)
+    a = math.sqrt(2 * sig ** 2 / FS * 24 * 10 ** (snr / 10))
+    env = ((t * 1000 // 55).astype(int) % 3 != 0) if keyed else np.ones(n)
+    return z + a * env * np.exp(2j * np.pi * df * t)
+for want in (10, 20, 30):
+    m = B.measure(iq(want, 120), FS, 0.0, 300)
+    assert m["heard"] and abs(m["snr"] - want) < 3 and abs(m["tone"] - 120) < 10 and m["keyed"], (want, m)
+assert B.iq_win(144_400_000) == 300 and B.iq_win(432_400_000) == 865 and B.iq_win(1_296_900_000) == 2594
+m = B.measure(iq(15, -820), FS, 0.0, B.iq_win(432_400_000)); assert m["heard"] and abs(m["tone"] + 820) < 10, m
+m = B.measure(iq(15, 2500), FS, 0.0, B.iq_win(1_296_900_000)); assert m["heard"] and abs(m["tone"] - 2500) < 10, m
+assert not B.measure(iq(15, 900), FS, 0.0, 300)["heard"]                     # außerhalb des Fensters
+m = B.measure(iq(20, 0, keyed=False), FS, 0.0, 300, need_keyed=False); assert m["heard"] and not m["keyed"], m   # Träger zählt im Pool
+assert not B.measure(iq(20, 0, keyed=False), FS, 0.0, 300)["heard"]           # … bei NCDXF nicht
+assert not B.measure(iq(-40), FS, 0.0, 300, need_keyed=False)["heard"]
+# Stick über den nachgebauten rtl_sdr
+rtl = {"binary": "/tmp/hsp_fake_rtl.py", "d": "00000001", "ppm": 3, "gain": 38.6}
+os.environ.update(FAKE_SNR="20", FAKE_DF="700", FAKE_KEYED="1", FAKE_SECS="10")
+m = B.measure_entry(B.stick_blocks(432_400_000, rtl), FS, 6, 0.0, B.iq_win(432_400_000))
+assert m["heard"] and abs(m["snr"] - 20) < 3 and abs(m["tone"] - 700) < 10 and m["keyed"] and m["t"] > 0, m
+cmd = open("/tmp/hsp_fake_rtl.log").read().split("\n")[0]
+assert cmd == "-f 432460000 -s 240000 -d 00000001 -p 3 -g 38.6 -", cmd
+os.environ.update(FAKE_KEYED="0", FAKE_DF="-150")
+m = B.measure_entry(B.stick_blocks(144_400_000, rtl), FS, 6, 0.0, 300); assert m["heard"] and not m["keyed"] and abs(m["tone"] + 150) < 10, m
+os.environ.update(FAKE_KEYED="1", FAKE_DF="1500")
+m = B.measure_entry(B.stick_blocks(144_400_000, rtl), FS, 6, 0.0, 300); assert not m["heard"], m
+# nahtlos: reiner Träger ohne Rauschen → Hüllkurve flach über alle Stücke; Zeitachse = Zahl der Werte
+os.environ.update(FAKE_NOISE="0", FAKE_KEYED="0", FAKE_DF="40", FAKE_SECS="3")
+ts, parts = [], []
+try:
+    for t, y in B.stick_blocks(144_400_000, rtl):
+        ts.append(t); parts.append(y)
+except RuntimeError as e:
+    assert "rtl_sdr beendet" in str(e)
+y = np.concatenate(parts); env = np.abs(y[400:])
+assert len(parts) > 8 and 2.6 < len(y) / FS <= 3.0 and env.std() / env.mean() < 0.02, (len(parts), len(y), env.std() / env.mean())
+assert all(abs((ts[i + 1] - ts[i]) * FS - len(parts[i])) < 0.01 for i in range(len(parts) - 1))
+del os.environ["FAKE_NOISE"]
+# NCDXF 10 m über I/Q (künstliche Blöcke)
+t0 = 180 * 10_000_000
+bi = B.BAND_NAMES.index("10m")
+strong = {"OH2B": 22, "CS3B": 11}
+def blocks():
+    t, n = t0 - 3.0, 1999
+    while True:
+        tt = t + np.arange(n) / FS
+        z = rng.normal(0, 0.05, n) + 1j * rng.normal(0, 0.05, n)
+        calls = [B.beacon_at(bi, u) for u in tt[::100]]
+        for c, snr in strong.items():
+            sel = np.repeat([x == c for x in calls], 100)[:n].astype(float)
+            if sel.any():
+                z = z + math.sqrt(2 * 0.0025 / FS * 24 * 10 ** (snr / 10)) * sel * ((tt * 1000 // 55).astype(int) % 3 != 0) * np.exp(2j * np.pi * -210 * tt)
+        yield t, z.astype(np.complex64)
+        t += n / FS
+st = {"done0": 4, "rest": 6}
+rows = B.run_round(["10m"], None, blocks(), t0, FS, st, iq=True)
+heard = {r["call"]: r for r in rows if r["heard"]}
+assert len(rows) == 18 and set(heard) == {"OH2B", "CS3B"} and all(abs(r["tone"] + 210) < 10 and r["f"] == 28_200_000 for r in heard.values()), heard
+assert abs(heard["OH2B"]["snr"] - 22) < 4 and st["done"] == 22 and st["total"] == 28 and st["band"] == "10m", st
+# Rundenplan
+c = B.cfg({"beacons": {"bands": ["20m", "10m"], "entries": [
+    {"f": 144_410_000, "call": "DL0AAA", "on": True}, {"f": 10_144_000, "call": "DK0WCY", "on": True}, {"f": 432_420_000, "call": "DL0BBB", "on": False},
+    {"f": 50_410_000, "call": "DL0DDD", "on": True, "from": "10:00", "to": "11:00"}]}})
+noon = 86400 * 20000 + 10 * 3600 + 1800
+it, sk = B.round_items(c, noon, None, None)
+assert [(i["kind"], i["band"], i["call"], i["dev"]) for i in it] == [("ncdxf", "10m", None, "rtlsdr"), ("pool", "6m", "DL0DDD", "rtlsdr"),
+    ("pool", "2m", "DL0AAA", "rtlsdr"), ("ncdxf", "20m", None, "trx"), ("pool", "30m", "DK0WCY", "trx")] and not sk, it
+assert B.slot_count(it) == 39 and B.round_seconds(it) == 180 + 32 * 2 + 90 + 180 + 32 and B.round_seconds(["20m", "15m"]) == 360
+it, sk = B.round_items(c, noon + 3600, "Stick nicht angesteckt", "Funkgerät nicht eingerichtet")
+assert it == [] and [(x["what"], x["why"]) for x in sk] == [("NCDXF 20m", "Funkgerät nicht eingerichtet"), ("NCDXF 10m", "Stick nicht angesteckt"),
+    ("DK0WCY", "Funkgerät nicht eingerichtet"), ("DL0AAA", "Stick nicht angesteckt")], sk          # 6 m außerhalb des Zeitfensters
+it, sk = B.round_items(c, noon, "Stick nicht angesteckt", None)                    # ohne Stick: bis 56 MHz übers Funkgerät
+assert [(i["band"], i["dev"]) for i in it] == [("20m", "trx"), ("10m", "trx"), ("30m", "trx"), ("6m", "trx")] and [x["what"] for x in sk] == ["DL0AAA"], (it, sk)
+it, _ = B.round_items(dict(c, ncdxf=False), noon, None, None)
+assert all(i["kind"] == "pool" for i in it)
+# Pool prüfen
+ok_e = {"f": "144,410", "call": "dl0aaa", "loc": "ab12CE", "dwell": 60, "from": "06:00", "to": "09:30"}
+v = B.validate({"entries": [ok_e], "ncdxf": False, "radius_km": 100}, {})
+assert v["entries"] == [{"f": 144_410_000, "call": "DL0AAA", "loc": "AB12ce", "qth": "", "dwell": 60, "from": "06:00", "to": "09:30", "on": True}] and not v["ncdxf"] and v["radius_km"] == 100, v
+for bad, msg in ((dict(ok_e, f="0,5"), "außerhalb"), (dict(ok_e, f="abc"), "Frequenz unklar"), (dict(ok_e, call="XYZ"), "Rufzeichen"),
+                 (dict(ok_e, loc="ZZ99"), "Locator ungültig"), (dict(ok_e, dwell=45), "Hörzeit"), (dict(ok_e, to=""), "Zeitfenster"),
+                 (dict(ok_e, to="06:00"), "gleich")):
+    try:
+        B.validate({"entries": [bad]}, {}); raise SystemExit("angenommen: " + repr(bad))
+    except ValueError as e:
+        assert msg in str(e), (msg, str(e))
+for bad, msg in (({"entries": [ok_e, dict(ok_e, f="144.420")]}, "zweimal auf 2m"), ({"entries": [dict(ok_e, f=144.0 + i / 1000, call=f"DL{i % 10}A{chr(65 + i % 26)}") for i in range(41)]}, "Höchstens 40"),
+                 ({"radius_km": 250}, "Umkreis")):
+    try:
+        B.validate(bad, {}); raise SystemExit("angenommen")
+    except ValueError as e:
+        assert msg in str(e), (msg, str(e))
+assert B._freq("1296,9") == 1_296_900_000 and B._freq("1810") == 1_810_000 and B._freq("144486") == 144_486_000 and B._freq("432400000") == 432_400_000
+# Liste einfügen, ergänzt aus der (Test-)Liste
+L = "/tmp/hsp_bcnlist.csv"
+got, err = B.parse_paste("""Frequenz Rufzeichen Locator
+144.410 DL0AAA
+DL0BBB;432,420
+50410000, DL0DDD, AB22aa
+1296.9 DL0ZZZ JO40ab Gipfel
+# Kommentar
+145.0 nix
+DL0XYZ
+""", L)
+assert [(e["call"], e["f"], e["loc"], e["dwell"], e["qth"]) for e in got] == [("DL0AAA", 144_410_000, "AB12ce", 30, "Nahort"), ("DL0BBB", 432_420_000, "AB13aa", 60, "Mittelort"),
+    ("DL0DDD", 50_410_000, "AB22aa", 30, "Fernort"), ("DL0ZZZ", 1_296_900_000, "JO40ab", 30, "Gipfel")], got
+assert err == [(7, "Rufzeichen fehlt"), (8, "Frequenz fehlt")], err
+ents, added, dup, full = B.merge([], got)
+ents2, added2, dup2, full2 = B.merge(ents, got[:2] + [dict(got[0], call=f"DM{i}X", f=144_000_000 + i) for i in range(40)])
+assert added == 4 and (added2, dup2, full2) == (36, 2, 4) and len(ents2) == 40
+# Umkreis (Testliste um AB12cd): nur in Betrieb, im Bereich des Sticks, nach Entfernung
+nb = B.nearby("AB12cd", 200, L)
+assert [b["call"] for b in nb] == ["DL0AAA", "DL0DDD", "DL0BBB"] and nb[0]["km"] < nb[1]["km"] < nb[2]["km"] <= 200 and nb[0]["band"] == "2m", nb
+assert [b["call"] for b in B.nearby("AB12cd", 50, L)] == ["DL0AAA", "DL0DDD"] and [b["call"] for b in B.nearby("AB12cd", 30, L)] == ["DL0AAA"]
+try:
+    B.nearby("", 200, L); raise SystemExit("ohne Locator")
+except ValueError as e:
+    assert "Locator" in str(e)
+fl = B.from_list(nb[2]); assert fl["dwell"] == 60 and fl["loc"] == "AB13aa" and fl["on"]
+# mitgelieferte Liste der IARU Region 1
+il = B.iaru_list()
+assert len(il) >= 300 and all(B.STICK_MIN <= b["f"] <= B.STICK_MAX and B.loc_norm(b["loc"]) for b in il) and sum(b["status"] == "O" for b in il) >= 200
+assert {b["status"] for b in il} <= {"O", "M", "P", "T", "X", "?"} and B.band_of(144_486_000) == "2m" and B.band_of(1_296_900_000) == "23cm"
+# alte Datenbank (1.8.242) bekommt die neuen Spalten, Pool-Messungen speichern, Details, CSV
+db = tempfile.mktemp(suffix=".db")
+con = sqlite3.connect(db); con.execute("CREATE TABLE obs (t INTEGER, band TEXT, call TEXT, snr REAL, tone REAL, heard INTEGER, stages INTEGER)")
+now = int(time.time()); con.execute("INSERT INTO obs VALUES (?,?,?,?,?,?,?)", (now - 100, "20m", "OH2B", 12.0, 760.0, 1, 2)); con.commit(); con.close()
+B.save([{"t": now - 50, "call": "DL0AAA", "band": "2m", "snr": 14.2, "tone": -180.0, "heard": True, "keyed": False, "stages": 0, "f": 144_410_000, "dev": "rtlsdr"},
+        {"t": now - 40, "call": "DL0AAA", "band": "2m", "snr": 3.0, "tone": 12.0, "heard": False, "keyed": True, "stages": 0, "f": 144_410_000, "dev": "rtlsdr"},
+        {"t": now - 30, "call": "DRA5", "band": "60m", "snr": 9.0, "tone": 650.0, "heard": True, "keyed": True, "stages": 0, "f": 5_195_000, "dev": "trx"}], db)
+mo = time.strftime("%Y-%m", time.gmtime(now))
+mx = B.matrix(mo, db)
+assert mx["DL0AAA"]["2m"]["heard"] == 1 and mx["DL0AAA"]["2m"]["n"] == 2 and mx["DL0AAA"]["2m"]["mean"] == 14.2 and mx["DRA5"]["60m"]["mean"] == 9.0
+d = B.detail("DL0AAA", mo, db)
+assert list(d["bands"]) == ["2m"] and d["bands"]["2m"]["recent"][1]["keyed"] is False and d["bands"]["2m"]["recent"][1]["dev"] == "rtlsdr" and d["bands"]["2m"]["recent"][1]["f"] == 144_410_000
+csv = B.csv_text(mo, None, db)
+assert ";DL0AAA;2m;144.410;14.2;ja;0;;-180;nein;Stick\n" in csv and ";DRA5;60m;5.195;9.0;ja;0;650;-50;ja;Funkgerät\n" in csv and ";OH2B;20m;14.100;12.0;ja;2;760;60;;Funkgerät\n" in csv, csv
+assert B.detail("../x", mo, db)["bands"] == {}
+print("ok")
+PY
+(cd bin && timeout 600 python3 - <<'PY') && ok "Pi-Seite: Runde mit dem Stick (nachgebauter rtl_sdr): Stick-Sperre für den Zeitplaner, Live auf dem Stick hält an und läuft danach weiter, Live auf dem Funkgerät läuft durch; Überflug kommt dazwischen → Stick sofort frei, Runde pausiert und macht danach weiter (angefangene Bake neu); Überflug vorbei und Dauerwache auf dem Stick: Pause geht als Bakenrunde weiter; während der Stick-Runde kein Live und keine Hintergrund-Suche auf dem Stick, das Funkgerät bleibt frei; Funkgerät braucht nur CAT und Soundkarte; Zeitplaner: Scans warten, „Scan jetzt“ wartet, Zeitplan-Scan und Überflug bitten um den Stick; Scanner öffnet den Stick nicht; Routen: Pool speichern, Umkreis, Liste einfügen, Details/CSV für Pool-Baken, jetzt eine Runde (nur Pool: sofort)" || bad "Bakenpool: Pi-Seite"
+import json, os, threading, time, urllib.request, urllib.error
+import ast
+import webapp as W, beacons as B, trx as TRX, devices as DV
+# Zeitplaner: einzelne Funktionen (das Modul läuft beim Import als Endlosschleife)
+src = open("scheduler.py", encoding="utf-8").read()
+code = "\n".join(ast.get_source_segment(src, n) for n in ast.parse(src).body
+                 if isinstance(n, ast.FunctionDef) and n.name in ("beacon_active", "manual_blocked", "schedule_live_yield"))
+SCH = {"json": json, "time": time, "BASE": W.BASE, "sat_pass_active": lambda: False, "pass_within": lambda m: None,
+       "_sched": {"name": "Abend", "yield_t": 0.0, "kick": True, "id": None}, "applog": lambda *a, **k: None, "_sched_save": lambda: None}
+exec(code, SCH)
+logs = []
+orig = W.APPLOG.log
+W.APPLOG.log = lambda lv, comp, ev, **kw: (logs.append((ev, kw)), orig(lv, comp, ev, **kw))[1]
+s0 = W.read_json(W.SETTINGS, {}); s0["my_locator"] = "AB12cd"; s0.pop("trx", None); s0.pop("beacons", None); W.write_json(W.SETTINGS, s0)
+# Funkgerät: nur hören braucht CAT-Anschluss und Soundkarte, nicht „Senden erlauben“
+TRX.tx_state = lambda: {}
+assert "nicht eingerichtet" in W._beacon_trx_why({"trx": {"enabled": True, "model": 1027, "audio": "plughw:CARD=X,DEV=0"}})
+assert W._beacon_trx_why({"trx": {"enabled": False, "model": 1027, "port": "/dev/ttyUSB0", "audio": "plughw:CARD=X,DEV=0"}}) is None
+# Stick nachbauen
+W._beacon_stick_why = lambda: None
+W._beacon_rtl = lambda: {"binary": "/tmp/hsp_fake_rtl.py", "d": "0", "ppm": 0, "gain": 0}
+os.environ.update(FAKE_SNR="18", FAKE_DF="200", FAKE_KEYED="1", FAKE_SECS="40", FAKE_RT="0")
+ents = [{"f": 144_410_000, "call": "DL0AAA", "loc": "AB12ce", "dwell": 20, "on": True}, {"f": 432_420_000, "call": "DL0BBB", "loc": "AB13aa", "dwell": 20, "on": True}]
+W.SIO.update(W.SETTINGS, lambda st: st.__setitem__("beacons", B.validate({"ncdxf": False, "entries": ents}, {})))
+c = B.cfg(W.read_json(W.SETTINGS, {}))
+# Live auf dem Stick läuft und hält an (watch_tick nachgespielt), Live auf dem Funkgerät wäre nicht betroffen
+class L:
+    device, running, freq_hz, active_hz, mode = "rtlsdr", True, 145_500_000, 145_500_000, "nfm"
+    def stop(self): self.running = False
+W._live = L()
+seen = {}
+def stopper():
+    for _ in range(200):
+        if W.LIVE_YIELD.exists():
+            seen["y"] = json.loads(W.LIVE_YIELD.read_text()); W._live.running = False; return
+        time.sleep(0.05)
+threading.Thread(target=stopper, daemon=True).start()
+def lockwatch():
+    for _ in range(400):
+        if W.BEACON_STICK.exists():
+            seen["lock"] = True; seen["sched"] = SCH["beacon_active"](); seen["blocked"] = SCH["manual_blocked"]()
+            seen["dev_rtl"] = W._dev_can("rtlsdr", 145_000_000); seen["busy"] = W.beacon_busy()
+            try:
+                DV.open_device("rtlsdr", {}); seen["open"] = "geöffnet"
+            except RuntimeError as e:
+                seen["open"] = str(e)
+            try:
+                W.live_start({"freq_hz": 145_500_000, "mode": "nfm", "device": "rtlsdr"}); seen["live"] = "gestartet"
+            except ValueError as e:
+                seen["live"] = str(e)
+            return
+        time.sleep(0.02)
+threading.Thread(target=lockwatch, daemon=True).start()
+t0 = int(time.time())
+items, sk = W.beacon_plan(c, W.read_json(W.SETTINGS, {}), t0)
+assert [(i["call"], i["dev"]) for i in items] == [("DL0AAA", "rtlsdr"), ("DL0BBB", "rtlsdr")], items
+W._beacon.update(running=True, stop=False, t0=t0, end=t0 + B.round_seconds(items), done=0, total=2, dev="rtlsdr")
+W.beacon_run(t0, c, items)
+assert seen["y"]["why"] == "beacon" and seen["y"]["device"] == "rtlsdr", seen
+assert seen["lock"] and seen["sched"] and seen["blocked"] == "Bakenrunde läuft" and seen["dev_rtl"] is False and seen["busy"] is False, seen
+assert "Bakenrunde" in seen["open"] and "mit dem Stick" in seen["live"], seen
+assert not W.BEACON_STICK.exists() and not W._beacon["running"] and W._beacon["last"]["slots"] == 2 and W._beacon["last"]["heard"] == 2, W._beacon
+assert logs[-1][0] == "beacon_round_done" and logs[-1][1]["slots"] == 2, logs[-1]
+mo = time.strftime("%Y-%m", time.gmtime())
+mx = B.matrix(mo)
+assert mx["DL0AAA"]["2m"]["heard"] == 1 and abs(mx["DL0AAA"]["2m"]["mean"] - 18) < 3 and mx["DL0BBB"]["70cm"]["heard"] == 1, mx
+x = B.detail("DL0BBB", mo)["bands"]["70cm"]["recent"][0]
+assert x["dev"] == "rtlsdr" and abs(x["tone"] - 200) < 10 and x["keyed"] and x["f"] == 432_420_000, x
+assert W._yield_done(json.loads(W.LIVE_YIELD.read_text()), time.time())          # danach läuft Live weiter
+W.LIVE_YIELD.unlink()
+W._live = None
+# Bitte der Stick-Runde betrifft Live auf dem Funkgerät nicht
+class T(L):
+    device = "trx"
+W._live = T(); W._live.running = True
+W._beacon.update(running=True, dev="rtlsdr")
+W.write_json(W.LIVE_YIELD, {"why": "beacon", "device": "rtlsdr", "until": time.time() + 600, "t": time.time()})
+W.watch_tick()
+assert W._live.running and W.LIVE_YIELD.exists()
+assert W._dev_can("rtlsdr", 145_000_000) is False and not W.beacon_busy()
+W.SIO.update(W.SETTINGS, lambda st: st.__setitem__("trx", {"enabled": True, "rx": True, "model": 1, "audio": "plughw:CARD=X,DEV=0"}))
+W._pool_cache["st"] = None
+assert W._dev_can("trx", 14_230_000)                                            # Funkgerät bleibt frei
+W._beacon.update(running=False, dev=None); W.watch_tick(); W._live = None
+assert not W.LIVE_YIELD.exists()
+# Überflug mitten in der Runde: Stick sofort frei, Pause, danach weiter (angefangene Bake neu)
+os.environ.update(FAKE_RT="5", FAKE_SECS="60")
+logs.clear()
+W._beacon.update(running=True, stop=False, t0=int(time.time()), end=int(time.time()) + 60, done=0, total=2, dev="rtlsdr")
+th = threading.Thread(target=W.beacon_run, args=(int(time.time()), c, items), daemon=True); th.start()
+for _ in range(200):
+    if W.BEACON_STICK.exists() and W._beacon.get("call") == "DL0AAA":
+        break
+    time.sleep(0.05)
+time.sleep(1.0)
+W.write_json(W.LIVE_YIELD, {"why": "sat", "sat": "ISS", "until": time.time() + 600})
+for _ in range(100):
+    if W._beacon.get("paused"):
+        break
+    time.sleep(0.05)
+time.sleep(0.3)
+assert W._beacon["paused"] == "Überflug ISS" and not W.BEACON_STICK.exists() and not SCH["beacon_active"](), (W._beacon, W.BEACON_STICK.exists())
+assert any(e == "beacon_round_paused" and kw["reason"] == "Überflug ISS" and kw["call"] == "DL0AAA" for e, kw in logs), logs
+st_paused = W.beacon_state()
+assert st_paused["paused"] == "Überflug ISS" and st_paused["running"]
+W.LIVE_YIELD.unlink()                                                           # Überflug vorbei
+th.join(60)
+assert not th.is_alive() and any(e == "beacon_round_resumed" for e, kw in logs) and logs[-1][0] == "beacon_round_done" and logs[-1][1]["slots"] == 2, logs
+assert not W.BEACON_STICK.exists()
+W.LIVE_YIELD.unlink(missing_ok=True)
+os.environ.update(FAKE_RT="0", FAKE_SECS="40")
+# Überflug vorbei, Runde braucht den Stick noch, Dauerwache auf dem Stick: Pause geht als Bakenrunde weiter
+started = []
+W._watch_cfg = lambda: {"on": True, "freq_hz": 145_500_000, "mode": "nfm", "device": "rtlsdr"}
+W._watch_start = lambda w, log_fail=True: started.append(w) or True
+W.scan_running = lambda: False
+W.cycle_running = lambda: False
+W._beacon.update(running=True, dev="rtlsdr")
+W.write_json(W.LIVE_YIELD, {"why": "sat", "sat": "ISS", "until": time.time() - 5})
+W.watch_tick()
+y = json.loads(W.LIVE_YIELD.read_text())
+assert y["why"] == "beacon" and y["device"] == "rtlsdr" and not started, (y, started)
+W._beacon.update(running=False, dev=None)
+W.watch_tick()
+assert not W.LIVE_YIELD.exists() and started, started                          # Runde vorbei: Dauerwache läuft wieder
+# Zeitplaner: Zeitplan-Scan überschreibt die Bitte der Bakenrunde
+W.write_json(W.LIVE_YIELD, {"why": "beacon", "device": "rtlsdr", "until": time.time() + 600})
+assert SCH["schedule_live_yield"]() and json.loads(W.LIVE_YIELD.read_text())["why"] == "schedule"
+W.LIVE_YIELD.unlink()
+# Routen
+srv = W._Server(("127.0.0.1", 0), W.Handler); threading.Thread(target=srv.serve_forever, daemon=True).start()
+op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+base = f"http://127.0.0.1:{srv.server_address[1]}"
+def get(p_):
+    try:
+        return op.open(base + p_, timeout=30)
+    except urllib.error.HTTPError as e:
+        return e
+def post(body):
+    r = urllib.request.Request(base + "/api/beacons", data=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
+    try:
+        return json.load(op.open(r, timeout=30))
+    except urllib.error.HTTPError as e:
+        return json.load(e)
+d = json.load(get("/api/beacons"))
+assert [e["call"] for e in d["pool"]] == ["DL0AAA", "DL0BBB"] and d["pool"][0]["band"] == "2m" and d["pool"][0]["km"] < 50 and d["stick"] is True
+assert d["plan"]["n"] == 2 and d["plan"]["pool"] == 2 and d["plan"]["est_s"] == 44 and d["radii"] == list(B.RADII) and d["dwells"] == [20, 30, 60, 90] and d["max_entries"] == 40
+assert d["matrix"]["DL0AAA"]["2m"]["n"] == 2 and d["list_n"] >= 200
+B.LIST = __import__("pathlib").Path("/tmp/hsp_bcnlist.csv")
+r = post({"action": "nearby", "radius_km": 300})
+assert r["ok"] and r["found"] == 3 and r["added"] == 1 and r["dup"] == 2 and [e["call"] for e in r["pool"]] == ["DL0DDD", "DL0AAA", "DL0BBB"] and r["cfg"]["radius_km"] == 300, r
+assert logs[-1][0] == "beacon_nearby" and logs[-1][1]["added"] == 1 and "AB12" not in json.dumps(logs[-1][1]), logs[-1]
+r = post({"action": "paste", "text": "1296,9 DL0ZZZ JO40ab\n144.5 nix\n"})
+assert r["ok"] and r["added"] == 1 and r["errors"] == [{"line": 2, "why": "Rufzeichen fehlt"}] and logs[-1][0] == "beacon_paste", r
+r = post({"action": "settings", "entries": [dict(e, on=e["call"] != "DL0ZZZ") for e in r["cfg"]["entries"]]})
+assert r["ok"] and [e["on"] for e in r["cfg"]["entries"]] == [True, True, True, False] and logs[-1][1]["beacons"] == 4
+assert "Rufzeichen" in post({"action": "settings", "entries": [{"f": "144.4", "call": "?"}]})["error"]
+assert "Umkreis" in post({"action": "nearby", "radius_km": 77})["error"]
+x = json.load(get(f"/api/beacons/detail?call=DL0AAA&month={mo}"))
+assert x["call"] == "DL0AAA" and "2m" in x["bands"]
+assert get("/api/beacons/detail?call=%2E%2E").code == 400
+h = get(f"/api/beacons.csv?month={mo}&call=DL0AAA")
+assert "_DL0AAA.csv" in h.headers["Content-Disposition"] and ";DL0AAA;2m;144.410;" in h.read().decode()
+assert get(f"/api/beacons.csv?month={mo}&call=DL9QQQ").code == 400
+started2 = []
+W.beacon_start = lambda t0_, c_, why: started2.append((t0_, why))
+r = post({"action": "run"})
+assert r["ok"] and started2 and abs(started2[0][0] - time.time() - 3) < 2, started2           # nur Pool: gleich los
+srv.shutdown()
+s0 = W.read_json(W.SETTINGS, {}); s0["my_locator"] = ""; W.write_json(W.SETTINGS, s0)
+try:
+    B.nearby("", 200); raise SystemExit("ohne Locator")
+except ValueError:
+    pass
+print("ok")
+PY
+(cd bin && python3 -c "import json, webapp as W; json.dump({'settings': W.load_settings(), 'bandplan': {'bands': W.bandplan(), 'modes': W.MODE_LABELS}}, open('/tmp/hsp_set295.json', 'w'))")
+if command -v node >/dev/null && node -e "require('jsdom')" 2>/dev/null; then
+    timeout 120 node - "$SRC" /tmp/hsp_set295.json <<'JS' | grep -q '^ok$' && ok "jsdom: Bakenpool wie der SSTV-Pool (Haken, Rufzeichen, Frequenz, Locator, Hörzeit, Zeitfenster, Entfernung, entfernen), Umkreis wählen und eintragen, Liste einfügen mit Rückmeldung je Zeile, NCDXF an/aus, Plan der Runde mit Stick/Funkgerät und was fehlt, Tabelle der Pool-Baken mit Monatswerten, Details mit Ort, Locator, Frequenz, getastet/Träger und Ablage, Runde pausiert für einen Überflug – deutsch und englisch" || bad "Bakenpool: Anzeige"
+const { JSDOM } = require('jsdom'); process.on('unhandledRejection', () => {});
+const fs = require('fs');
+const src = process.argv[2], all = JSON.parse(fs.readFileSync(process.argv[3], 'utf8'));
+const html = fs.readFileSync(src + '/web/index.html', 'utf8').replace(/<script[^>]*src=[^>]*><\/script>/g, '');
+const run = async lang => {
+  const dom = new JSDOM(html, { runScripts: 'outside-only', url: 'http://localhost/', pretendToBeVisual: true });
+  const w = dom.window, d = w.document, posts = [];
+  const resp = o => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(o), text: () => Promise.resolve(JSON.stringify(o)), headers: { get: () => 'application/json' } });
+  const calls = ['4U1UN', 'VE8AT', 'W6WX', 'KH6RS', 'ZL6B', 'VK6RBP', 'JA2IGY', 'RR9O', 'VR2B', '4S7B', 'ZS6DN', '5Z4B', '4X6TU', 'OH2B', 'CS3B', 'LU4AA', 'OA4B', 'YV5B'];
+  const now = Math.floor(Date.now() / 1000);
+  const pool = [{ f: 144410000, call: 'DL0AAA', loc: 'AB12ce', qth: 'Nahort', dwell: 30, from: '', to: '', on: true, band: '2m', km: 12, az: 45 },
+    { f: 432420000, call: 'DL0BBB', loc: 'AB13aa', qth: 'Mittelort', dwell: 60, from: '06:00', to: '09:00', on: false, band: '70cm', km: 1234, az: 90 }];
+  const B = { cfg: { enabled: true, interval_h: 1, bands: ['20m', '15m', '12m', '10m'], ncdxf: true, entries: pool, radius_km: 200 }, trx_why: 'x', stick: true, has_loc: true, list_n: 269,
+    plan: { n: 4, est_s: 520, pool: 1, ncdxf: [{ band: '12m', dev: 'rtlsdr' }, { band: '10m', dev: 'rtlsdr' }], devs: ['rtlsdr'],
+      skipped: [{ what: 'NCDXF 20m', band: '20m', why: 'Funkgerät nicht eingerichtet (Live → Senden mit dem Funkgerät: CAT-Anschluss und Soundkarte)' }, { what: 'NCDXF 15m', band: '15m', why: 'Funkgerät nicht eingerichtet (Live → Senden mit dem Funkgerät: CAT-Anschluss und Soundkarte)' }] },
+    state: { running: false, next: now + 1800 }, pool, radii: [50, 100, 150, 200, 300, 400, 500], dwells: [20, 30, 60, 90], max_entries: 40,
+    beacons: calls.map(c => ({ call: c, place: 'Ort', country: 'Land', country_en: 'Country', loc: 'AA00aa', off: false })),
+    bands: [['20m', 14100000], ['17m', 18110000], ['15m', 21150000], ['12m', 24930000], ['10m', 28200000]].map(([name, hz]) => ({ name, hz })),
+    months: ['2026-12'], month: '2026-12', intervals: [1, 2, 3, 4],
+    matrix: { DL0AAA: { '2m': { mean: 14.2, best: 18, heard: 3, n: 4, days: 2 } }, DL0OLD: { '6m': { mean: null, best: null, heard: 0, n: 2, days: 0 } } } };
+  const DET = { call: 'DL0AAA', month: '2026-12', bands: { '2m': { days: [{ day: '2026-12-19', mean: 14.2, heard: 3, n: 4 }], hours: {},
+    recent: [{ t: now - 600, snr: 16.1, heard: true, keyed: false, dev: 'rtlsdr', tone: -180, f: 144410000 }, { t: now - 4200, snr: 12.3, heard: true, keyed: true, dev: 'rtlsdr', tone: 35, f: 144410000 }], last_heard: { t: now - 600, snr: 16.1 } } } };
+  let reply = null;
+  w.fetch = (u, o) => { const url = String(u);
+    if (o && o.method === 'POST') { const b = JSON.parse(o.body || '{}'); posts.push(b);
+      if (b.action === 'settings' && b.radius_km) B.cfg.radius_km = b.radius_km;
+      if (reply) { const r = reply; reply = null; return resp(Object.assign({}, B, r)); }
+      return resp(Object.assign({ ok: true }, B)); }
+    if (url.startsWith('/api/beacons/detail')) return resp(DET);
+    if (url.startsWith('/api/beacons')) return resp(B);
+    if (url.startsWith('/api/settings')) return resp(all.settings);
+    if (url.startsWith('/api/bandplan')) return resp(all.bandplan);
+    if (url.startsWith('/api/status')) return resp({ state: 'idle', hardware: {} });
+    return resp({}); };
+  w.confirm = () => true; w.scrollTo = () => {}; w.Element.prototype.scrollIntoView = () => {};
+  w.matchMedia = q => ({ matches: false, addEventListener() {}, addListener() {} });
+  w.localStorage.setItem('lang', lang);
+  w.eval(fs.readFileSync(src + '/web/i18n.js', 'utf8'));
+  w.eval(fs.readFileSync(src + '/web/app.js', 'utf8'));
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const $ = id => d.getElementById(id);
+  const de = lang === 'de';
+  await sleep(500);
+  d.querySelector('.tabs-main [data-main="empfang"]').click(); await sleep(200);
+  [...d.querySelectorAll('#subTabs [data-sview]')].find(b => b.dataset.ssub === 'baken').click(); await sleep(400);
+  const rows = [...$('bcnPool').querySelectorAll('.bcn-prow')];
+  if (rows.length !== 2) throw new Error('Poolzeilen ' + rows.length);
+  const g = (r, k) => r.querySelector(`[data-bk="${k}"]`);
+  if (g(rows[0], 'call').value !== 'DL0AAA' || g(rows[0], 'f').value !== (de ? '144,410' : '144.410') || g(rows[0], 'loc').value !== 'AB12ce' || g(rows[0], 'dwell').value !== '30' || !g(rows[0], 'on').checked) throw new Error('Zeile 1');
+  if (g(rows[1], 'on').checked || g(rows[1], 'from').value !== '06:00' || g(rows[1], 'dwell').value !== '60' || !rows[1].textContent.includes(de ? '1.234 km' : '1,234 km') || !rows[1].textContent.includes('70 cm')) throw new Error('Zeile 2 ' + rows[1].textContent);
+  if ($('bcnPoolSum').textContent !== (de ? '· 1 von 2 an (höchstens 40)' : '· 1 of 2 on (max. 40)')) throw new Error('Summe ' + $('bcnPoolSum').textContent);
+  if ($('bcnRadius').value !== '200' || $('bcnRadius').options.length !== 7 || !$('bcnNcdxf').checked) throw new Error('Umkreis/NCDXF');
+  const plan = $('bcnPlan').textContent;
+  if (!plan.startsWith(de ? 'Eine Runde jetzt: NCDXF 12 m, 10 m (Stick) und 1 Bake aus dem Pool · etwa 9 min · Nicht dabei: NCDXF 20 m, NCDXF 15 m – Funkgerät nicht eingerichtet'
+    : 'A round now: NCDXF 12 m, 10 m (stick) and 1 beacon from the pool · about 9 min · Not included: NCDXF 20 m, NCDXF 15 m – Radio not set up')) throw new Error('Plan ' + plan);
+  // Pool bearbeiten
+  g(rows[1], 'on').checked = true; g(rows[1], 'on').dispatchEvent(new w.Event('change', { bubbles: true })); await sleep(150);
+  let p = posts.at(-1);
+  if (p.action !== 'settings' || p.entries.length !== 2 || !p.entries[1].on || p.entries[1].f !== (de ? '432,420' : '432.420') || p.entries[1].dwell !== 60 || p.entries[1].qth !== 'Mittelort' || p.entries[0].call !== 'DL0AAA') throw new Error('speichern ' + JSON.stringify(p));
+  g(rows[0], 'from').value = '05:00'; g(rows[0], 'from').dispatchEvent(new w.Event('change', { bubbles: true })); await sleep(120);
+  if (posts.at(-1) !== p) throw new Error('halbes Zeitfenster gespeichert');
+  rows[0].querySelector('[data-bk-del]').click(); await sleep(150);
+  p = posts.at(-1); if (p.entries.length !== 1 || p.entries[0].call !== 'DL0BBB') throw new Error('entfernen ' + JSON.stringify(p));
+  $('bcnRadius').value = '100'; $('bcnRadius').dispatchEvent(new w.Event('change')); await sleep(120);
+  if (JSON.stringify(posts.at(-1)) !== '{"action":"settings","radius_km":100}') throw new Error('Umkreis ' + JSON.stringify(posts.at(-1)));
+  reply = { ok: true, found: 5, added: 3, dup: 2, full: 0 };
+  $('bcnNear').click(); await sleep(200);
+  if (JSON.stringify(posts.at(-1)) !== '{"action":"nearby","radius_km":100}' || !$('bcnNote').textContent.includes(de ? '✓ 5 in Betrieb im Umkreis von 100 km · 3 eingetragen · 2 schon da' : '✓ 5 operational within 100 km · 3 added · 2 already there')) throw new Error('Umkreis eintragen ' + $('bcnNote').textContent);
+  $('bcnPaste').value = '144,486 DL0PR JO44JH\n145 nix'; reply = { ok: true, added: 1, dup: 0, full: 0, errors: [{ line: 2, why: 'Rufzeichen fehlt' }], n_errors: 1 };
+  $('bcnPasteGo').click(); await sleep(200);
+  if (posts.at(-1).action !== 'paste' || posts.at(-1).text !== '144,486 DL0PR JO44JH\n145 nix' || !$('bcnNote').textContent.includes(de ? '✓ 1 eingetragen · Zeile 2: Rufzeichen fehlt' : '✓ 1 added · line 2: call sign missing')) throw new Error('Liste ' + $('bcnNote').textContent);
+  $('bcnNcdxf').checked = false; $('bcnNcdxf').dispatchEvent(new w.Event('change')); await sleep(120);
+  if (JSON.stringify(posts.at(-1)) !== '{"action":"settings","ncdxf":false}') throw new Error('NCDXF');
+  // Tabelle der Pool-Baken und Details
+  const pr = [...$('bcnPoolTab').querySelectorAll('tr.bcn-row')];
+  if ($('bcnPoolWrap').hidden || pr.length !== 3 || pr[0].dataset.bc !== 'DL0OLD' || !pr[0].className.includes('off') || !pr[0].textContent.includes(de ? 'nicht mehr im Pool' : 'no longer in the pool')) throw new Error('Pooltabelle ' + pr.map(r => r.textContent).join('|'));
+  const cells = pr[1].querySelectorAll('td');
+  if (pr[1].dataset.bc !== 'DL0AAA' || cells[2].textContent !== (de ? '14,23/4' : '14.23/4') || !cells[1].textContent.includes(de ? '2 m144,410' : '2 m144.410')) throw new Error('Zelle ' + pr[1].textContent);
+  pr[1].click(); await sleep(300);
+  const det = $('bcnPoolTab').querySelector('tr.bcn-detail td');
+  if (!det || !det.textContent.includes('DL0AAA – Nahort · Locator AB12ce · 12 km · ' + (de ? 'Richtung 45° · 144,410 MHz' : 'bearing 45° · 144.410 MHz'))) throw new Error('Details ' + (det && det.textContent));
+  if (!det.textContent.includes(de ? '16,1 dB Träger -180 Hz' : '16.1 dB carrier -180 Hz') || !det.textContent.includes(de ? '12,3 dB getastet +35 Hz' : '12.3 dB keyed +35 Hz')) throw new Error('Zuletzt ' + det.textContent);
+  if (det.querySelector('a[download]').getAttribute('href') !== '/api/beacons.csv?month=2026-12&call=DL0AAA') throw new Error('CSV');
+  // Runde pausiert für einen Überflug
+  B.state = { running: true, t0: now - 100, end: now + 400, done: 1, total: 4, dev: 'rtlsdr', paused: 'Überflug ISS', band: '2m', call: 'DL0AAA' };
+  $('bcnMonth').dispatchEvent(new w.Event('change')); await sleep(250);
+  if ($('bcnState').textContent !== (de ? 'Runde pausiert: Überflug ISS – geht danach weiter · 1 von 4 · mit dem Stick' : 'Round paused: Pass ISS – it carries on afterwards · 1 of 4 · with the stick')) throw new Error('Pause ' + $('bcnState').textContent);
+  if ($('bcnSum').textContent !== (de ? '· pausiert' : '· paused')) throw new Error('Summe Pause');
+};
+(async () => { await run('de'); await run('en'); console.log('ok'); process.exit(0); })().catch(e => { console.log('FEHLER ' + e.message); process.exit(1); });
+JS
+    timeout 60 node - "$SRC" <<'JS' | grep -q '^ok$' && ok "Texte 1.8.243 auf Englisch (Karte, Pool, Plan, Protokoll, Fehler)" || bad "englische Texte 1.8.243"
+const fs = require('fs'), { JSDOM } = require('jsdom');
+const d = new JSDOM('<body></body>', { runScripts: 'outside-only', url: 'http://x/' });
+d.window.localStorage.setItem('lang', 'en'); d.window.fetch = () => Promise.reject(new Error('aus'));
+d.window.eval(fs.readFileSync(process.argv[2] + '/web/i18n.js', 'utf8'));
+const t = d.window.I18N.t, bad = [];
+for (const [k, v] of [['Bakenpool', 'Beacon pool'], ['Baken im Umkreis eintragen', 'Add the beacons nearby'], ['Liste einfügen', 'Paste a list'], ['Baken: Runde pausiert (Vorrang)', 'Beacons: round paused (priority)'],
+  ['Baken: Baken im Umkreis eingetragen', 'Beacons: beacons nearby added'], ['Hörzeit: 20, 30, 60 oder 90 s', 'Listening time: 20, 30, 60 or 90 s'],
+  ['Fehler: Gerade läuft die Bakenrunde mit dem Stick (bis 12:15) – danach ist er wieder frei', 'Error: The beacon round is running with the stick (until 12:15) – it is free again afterwards'],
+  ['Nichts zu hören: NCDXF 20m – Stick nicht angesteckt', 'Nothing to listen to: NCDXF 20m – Stick not plugged in'], ['DL0AAA steht zweimal auf 2m in der Liste', 'DL0AAA is on 2m twice in the list'],
+  ['Wartet: Bakenrunde läuft – der Scan startet danach von selbst.', 'Waiting: beacon round running – the scan starts by itself afterwards.'],
+  ['Funkgerät nicht eingerichtet (Live → Senden mit dem Funkgerät: CAT-Anschluss und Soundkarte)', 'Radio not set up (Live → Transmit with the radio: CAT port and sound card)'],
+  ['Erst den eigenen Locator eintragen (Einstellungen → Station)', 'Enter your own locator first (Settings → Station)'], ['Stick belegt: die Bakenrunde läuft – der Scan startet danach', 'Stick busy: the beacon round is running – the scan starts afterwards']])
+  if (t(k) !== v) bad.push(k + ' → ' + t(k));
+if (bad.length) { console.log(bad.join('\n')); process.exit(1); }
+console.log('ok');
+JS
+fi
+rm -f /tmp/hsp_set295.json /tmp/hsp_fake_rtl.py /tmp/hsp_fake_rtl.log /tmp/hsp_bcnlist.csv
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

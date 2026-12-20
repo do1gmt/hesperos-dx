@@ -1,22 +1,37 @@
 #!/usr/bin/env python3
-"""Baken-Monitor (1.8.242): die 18 Baken des internationalen Bakennetzes von NCDXF und IARU.
+"""Baken-Monitor (1.8.242, Pool seit 1.8.243).
 
-Jede Bake sendet auf 14,100 / 18,110 / 21,150 / 24,930 / 28,200 MHz reihum je 10 s (Rufzeichen mit 100 W, dann Striche
-mit 100 W, 10 W, 1 W und 0,1 W); auf jedem Band kommt jede Bake alle 3 min dran, der Plan hängt an der vollen Stunde
-(UTC). Hesperos weiß damit auf die Sekunde, welche Bake gerade sendet – das Rufzeichen muss nicht dekodiert werden.
+Zwei Arten Baken:
 
-Eine Runde (alle 1/2/3/4 h, zur vollen Stunde) hört je gewähltem Band 3 min, also alle 18 Baken, über das Funkgerät in
-USB: Ablage TONE_HZ unter der Bakenfrequenz, der Ton liegt dann bei TONE_HZ. Weil das Funkgerät nicht genau auf der
-Frequenz liegt (Toms Hinweis: leichter Versatz), sucht die Messung den stärksten Ton in einem Fenster ±WIN_HZ darum.
-Gemessen wird die Stärke über dem Rauschen daneben (dB in 24 Hz Bandbreite); „gehört“ nur, wenn der Ton getastet ist
-(ein Dauerträger im Fenster ist keine Bake) und mindestens HEARD_DB über dem Rauschen liegt. Aus der Stärke beim
-100-W-Teil folgt, bis zu welcher Stufe die Bake hörbar wäre (−10 dB je Stufe).
+1. Die 18 Baken des internationalen Bakennetzes von NCDXF und IARU. Jede sendet auf 14,100 / 18,110 / 21,150 /
+   24,930 / 28,200 MHz reihum je 10 s (Rufzeichen mit 100 W, dann Striche mit 100 W, 10 W, 1 W und 0,1 W); auf jedem
+   Band kommt jede Bake alle 3 min dran, der Plan hängt an der vollen Stunde (UTC). Hesperos weiß damit auf die Sekunde,
+   welche Bake gerade sendet – das Rufzeichen muss nicht dekodiert werden. Je Band hört eine Runde 3 min, also alle 18.
+
+2. Der Bakenpool (1.8.243): bis zu 40 Baken mit Frequenz, Rufzeichen, Locator, Hörzeit, Zeitfenster – selbst
+   eingetragen, als Liste eingefügt oder aus der Liste der IARU Region 1 im Umkreis des eigenen Locators
+   (share/beacons/iaru_r1.csv, gerechnet auf dem Pi). Jede Bake wird einmal je Runde so lange abgehört (Vorgabe 30 s,
+   mit Digitalbetrieb wie PI4 60 s – dort wechseln Digitalteil, Rufzeichen und Träger innerhalb einer Minute).
+
+Empfänger: ab 24 MHz der Stick (I/Q, 240 kS/s, 60 kHz neben der Bake abgestimmt – kein Gleichanteil im Fenster –,
+heruntergerechnet auf 8 kHz mit der Bake bei 0 Hz), darunter das Funkgerät (USB, TONE_HZ unter der Bakenfrequenz,
+Ton bei TONE_HZ). Weil weder Funkgerät noch Stick genau auf der Frequenz liegen (Toms Hinweis: leichter Versatz),
+sucht die Messung den stärksten Ton in einem Fenster um die Sollage: ±300 Hz, beim Stick mindestens 2 ppm der
+Frequenz (70 cm ±864 Hz, 23 cm ±2,6 kHz); die PPM-Korrektur des Sticks rechnet rtl_sdr mit.
+
+Gemessen wird die Stärke über dem Rauschen daneben (dB in 24 Hz Bandbreite). NCDXF: „gehört“ nur, wenn der Ton
+getastet ist (ein Dauerträger im Fenster ist keine NCDXF-Bake) und mindestens HEARD_DB über dem Rauschen liegt; aus
+der Stärke beim 100-W-Teil folgt, bis zu welcher Stufe die Bake hörbar wäre (−10 dB je Stufe). Pool: gehört ab
+HEARD_DB, ob getastet oder Träger (viele Baken senden lange Träger) – vermerkt wird beides.
 
 Gespeichert wird jede Messung (data/beacons.db, 90 Tage) und je Tag das Mittel der gehörten Messungen je Bake und Band
-(bleibt). Die Monatsmatrix ist das Mittel der Tagesmittel."""
+(bleibt). Die Monatsmatrix ist das Mittel der Tagesmittel. Den Empfänger holt und gibt der Webserver
+(webapp.beacon_run): Scans warten, Überflüge und Zeitplan-Scans gehen vor, Live pausiert."""
 import csv
 import io
 import math
+import os
+import re
 import sqlite3
 import threading
 import time
@@ -24,6 +39,7 @@ from pathlib import Path
 
 BASE = Path(__file__).resolve().parent.parent
 DB = BASE / "data" / "beacons.db"
+LIST = BASE / "share" / "beacons" / "iaru_r1.csv"
 
 # Rufzeichen, Ort, Land (de, en), Locator – Reihenfolge = Sendeplan (ncdxf.org, Stand Dezember 2026)
 BEACONS = (("4U1UN", "New York", "Vereinte Nationen", "United Nations", "FN30as"),
@@ -51,12 +67,113 @@ BAND_NAMES = tuple(b for b, _ in BANDS)
 INTERVALS = (1, 2, 3, 4)
 CYCLE_S, SLOT_S = 180, 10
 TONE_HZ = 700                 # Funkgerät TONE_HZ unter der Bakenfrequenz (USB) → Ton bei TONE_HZ
-WIN_HZ = 300                  # Suchfenster ± um den Ton (Frequenzfehler des Funkgeräts)
+WIN_HZ = 300                  # Suchfenster ± um die Sollage (Frequenzfehler von Funkgerät und Bake)
+PPM_WIN = 2e-6                # Stick: Fenster mindestens 2 ppm der Frequenz (Restfehler nach der PPM-Korrektur)
 HEARD_DB = 6.0                # ab hier „gehört“ (dB über dem Rauschen in 24 Hz)
 KEYED_DB = 6.0                # getastet: laute und leise Zeitabschnitte im Ton liegen so weit auseinander
 GUARD_S = (0.8, 0.4)          # vom Zeitfenster vorn und hinten nicht auswerten (Abstimmen, Zeitversatz)
 RAW_DAYS = 90
-FS = 8000                     # Auswertung bei 8 kHz (48 kHz gemittelt)
+FS = 8000                     # Auswertung bei 8 kHz (Ton: 48 kHz gemittelt; Stick: I/Q heruntergerechnet)
+# Pool (1.8.243)
+STICK_MIN, STICK_MAX = 24_000_000, 1_766_000_000              # Stick (R820T): 24 MHz bis 1,766 GHz
+F_MIN, F_MAX = 1_000_000, STICK_MAX
+MAX_ENTRIES = 40
+DWELL_CHOICES = (20, 30, 60, 90)
+DWELL_DEFAULT, DWELL_MGM = 30, 60
+RADII = (50, 100, 150, 200, 300, 400, 500)
+IQ_WIDE, IQ_OFF = 240_000, 60_000                             # Stick: Abtastrate, Ablage der Abstimmung über der Bake
+NO_DATA_S = 6.0
+ENTRY_OVERHEAD_S = 2                                          # je Bake: rtl_sdr starten, einschwingen
+CALL_RE = re.compile(r"^[A-Z0-9]{1,3}[0-9][A-Z0-9]{0,4}[A-Z](/[A-Z0-9]{1,4})?$")
+LOC_RE = re.compile(r"^([A-R]{2})([0-9]{2})(?:([A-X]{2})([0-9]{2})?)?$", re.I)
+HM_RE = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
+# Bänder für Anzeige und Datenbank (Name, von, bis in Hz)
+BAND_TABLE = (("160m", 1_810_000, 2_000_000), ("80m", 3_500_000, 3_800_000), ("60m", 5_351_500, 5_366_500),
+              ("40m", 7_000_000, 7_200_000), ("30m", 10_100_000, 10_150_000), ("20m", 14_000_000, 14_350_000),
+              ("17m", 18_068_000, 18_168_000), ("15m", 21_000_000, 21_450_000), ("12m", 24_890_000, 24_990_000),
+              ("10m", 28_000_000, 29_700_000), ("8m", 40_660_000, 40_700_000), ("6m", 50_000_000, 54_000_000),
+              ("4m", 69_900_000, 70_500_000), ("2m", 144_000_000, 146_000_000), ("70cm", 430_000_000, 440_000_000),
+              ("23cm", 1_240_000_000, 1_300_000_000))
+
+
+class Interrupted(RuntimeError):
+    """Runde oder Messung unterbrochen (von Hand abgebrochen oder Vorrang für Überflug/Zeitplan) – rows = bis dahin
+    gemessen."""
+    def __init__(self, rows=None, why="abgebrochen"):
+        super().__init__(why)
+        self.rows = list(rows or [])
+
+
+def band_of(f):
+    f = int(f)
+    for name, lo, hi in BAND_TABLE:
+        if lo <= f <= hi:
+            return name
+    return f"{round(f / 1e6)} MHz"
+
+
+def band_rank(name):
+    """Sortierung der Bänder nach Frequenz (NCDXF-Bänder an ihrer Stelle)."""
+    for i, (n, lo, _) in enumerate(BAND_TABLE):
+        if n == name:
+            return lo
+    m = re.match(r"^(\d+) MHz$", name or "")
+    return int(m.group(1)) * 1_000_000 if m else 10 ** 12
+
+
+def iq_win(f):
+    return max(WIN_HZ, int(round(PPM_WIN * float(f))))
+
+
+def loc_norm(s):
+    m = LOC_RE.match(str(s or "").strip())
+    if not m:
+        return None
+    return m.group(1).upper() + m.group(2) + (m.group(3).lower() if m.group(3) else "")
+
+
+def _freq(v):
+    """14230 (kHz), „144,486“/„144.486“ (MHz) oder Hz → Hz."""
+    try:
+        f = float(str(v).strip().replace(",", ".").replace(" ", ""))
+    except ValueError:
+        raise ValueError(f"Frequenz unklar: {v}")
+    if f <= 1766.5:                   # MHz (bis 1,766 GHz – „1296,9“ ist 23 cm, nicht 160 m)
+        f *= 1e6
+    elif f < 2_000_000:               # kHz
+        f *= 1e3
+    f = int(round(f))
+    if not F_MIN <= f <= F_MAX:
+        raise ValueError(f"Frequenz außerhalb 1–1766 MHz: {v}")
+    return f
+
+
+def in_window(e, now):
+    a, b = e.get("from") or "", e.get("to") or ""
+    if not a:
+        return True
+    g = time.gmtime(now)
+    m = g.tm_hour * 60 + g.tm_min
+    ma, mb = int(a[:2]) * 60 + int(a[3:]), int(b[:2]) * 60 + int(b[3:])
+    return ma <= m < mb if ma < mb else (m >= ma or m < mb)          # über Mitternacht
+
+
+# ---------------------------------------------------------------- Einstellung
+def _entry_clean(e):
+    """Gespeicherten Eintrag lesen (ohne Fehler: Unbrauchbares fällt weg)."""
+    try:
+        f = int(e.get("f") or 0)
+    except (TypeError, ValueError):
+        return None
+    call = str(e.get("call") or "").upper()
+    if not F_MIN <= f <= F_MAX or not CALL_RE.match(call):
+        return None
+    a, b = str(e.get("from") or ""), str(e.get("to") or "")
+    if not (HM_RE.match(a) and HM_RE.match(b)):
+        a = b = ""
+    return {"f": f, "call": call, "loc": loc_norm(e.get("loc")) or "", "qth": str(e.get("qth") or "")[:40],
+            "dwell": e.get("dwell") if e.get("dwell") in DWELL_CHOICES else DWELL_DEFAULT, "from": a, "to": b,
+            "on": e.get("on", True) is not False}
 
 
 def cfg(settings):
@@ -66,7 +183,55 @@ def cfg(settings):
     except (TypeError, ValueError):
         iv = 2
     bands = [x for x in BAND_NAMES if x in (b.get("bands") or BAND_NAMES)]
-    return {"enabled": bool(b.get("enabled")), "interval_h": iv if iv in INTERVALS else 2, "bands": bands or list(BAND_NAMES)}
+    ents = [x for x in (_entry_clean(e) for e in (b.get("entries") if isinstance(b.get("entries"), list) else [])
+                        if isinstance(e, dict)) if x]
+    return {"enabled": bool(b.get("enabled")), "interval_h": iv if iv in INTERVALS else 2, "bands": bands or list(BAND_NAMES),
+            "ncdxf": b.get("ncdxf", True) is not False, "entries": sorted(ents, key=lambda e: (e["f"], e["call"])),
+            "radius_km": b.get("radius_km") if b.get("radius_km") in RADII else 200}
+
+
+def _entry(e):
+    """Eintrag aus dem Dashboard prüfen → dict oder ValueError mit verständlichem Grund."""
+    if not isinstance(e, dict):
+        raise ValueError("Baken: falsches Format")
+    f = _freq(e.get("f"))
+    call = str(e.get("call") or "").strip().upper()
+    if not CALL_RE.match(call):
+        raise ValueError(f"Rufzeichen der Bake fehlt oder ist ungültig: {call or '–'}")
+    loc = str(e.get("loc") or "").strip()
+    if loc and not loc_norm(loc):
+        raise ValueError(f"Locator ungültig: {loc}")
+    dw = e.get("dwell", DWELL_DEFAULT)
+    try:
+        dw = int(dw)
+    except (TypeError, ValueError):
+        dw = 0
+    if dw not in DWELL_CHOICES:
+        raise ValueError("Hörzeit: 20, 30, 60 oder 90 s")
+    a, b = str(e.get("from") or "").strip(), str(e.get("to") or "").strip()
+    if (a or b) and not (HM_RE.match(a) and HM_RE.match(b)):
+        raise ValueError("Zeitfenster: beide Zeiten als HH:MM (UTC) oder beide leer")
+    if a and a == b:
+        raise ValueError("Zeitfenster: Beginn und Ende gleich")
+    qth = re.sub(r"[\x00-\x1f<>]", "", str(e.get("qth") or "")).strip()[:40]
+    return {"f": f, "call": call, "loc": (loc_norm(loc) or "")[:6], "qth": qth, "dwell": dw, "from": a, "to": b,
+            "on": e.get("on", True) is not False}
+
+
+def check_entries(raw):
+    if not isinstance(raw, list):
+        raise ValueError("Baken: falsches Format")
+    if len(raw) > MAX_ENTRIES:
+        raise ValueError(f"Höchstens {MAX_ENTRIES} Baken")
+    out, seen = [], {}
+    for e in raw:
+        x = _entry(e)
+        k = (x["call"], band_of(x["f"]))
+        if k in seen:
+            raise ValueError(f"{x['call']} steht zweimal auf {k[1]} in der Liste")
+        seen[k] = True
+        out.append(x)
+    return sorted(out, key=lambda e: (e["f"], e["call"]))
 
 
 def validate(data, old):
@@ -89,6 +254,14 @@ def validate(data, old):
         if bad:
             raise ValueError("Unbekanntes Band")
         out["bands"] = [x for x in BAND_NAMES if x in data["bands"]]
+    if "ncdxf" in data:
+        out["ncdxf"] = data["ncdxf"] is True
+    if "entries" in data:
+        out["entries"] = check_entries(data["entries"])
+    if "radius_km" in data:
+        if data["radius_km"] not in RADII:
+            raise ValueError("Umkreis: " + ", ".join(map(str, RADII)) + " km")
+        out["radius_km"] = data["radius_km"]
     return out
 
 
@@ -106,26 +279,95 @@ def next_round(now, interval_h):
     return h * 3600
 
 
-def round_seconds(bands):
-    return len(bands) * CYCLE_S
+def next_cycle(t):
+    """Nächster Beginn eines 3-min-Takts der NCDXF-Baken ab t."""
+    return int(math.ceil(t / CYCLE_S) * CYCLE_S)
+
+
+# ---------------------------------------------------------------- Rundenplan
+def round_items(c, now, stick_why=None, trx_why=None):
+    """Was eine Runde jetzt hört und womit: [{kind, band, f, call, dwell, dev}], dazu was ausgelassen wird und warum.
+    Ab 24 MHz der Stick (stick_why = None heißt: steckt); darunter – oder ohne Stick bis 56 MHz – das Funkgerät
+    (trx_why = None heißt: eingerichtet). Reihenfolge: erst alles mit dem Stick, dann das Funkgerät; je Empfänger
+    zuerst die NCDXF-Bänder (an den 3-min-Takt gebunden), dann der Pool nach Frequenz."""
+    items, skipped = [], []
+
+    def dev_for(f):
+        if STICK_MIN <= f <= STICK_MAX and not stick_why:
+            return "rtlsdr", None
+        if f < 56_000_000 and not trx_why:
+            return "trx", None
+        if f < STICK_MIN:
+            return None, trx_why or "unter 24 MHz nur über das Funkgerät"
+        if f >= 56_000_000:
+            return None, stick_why or "Stick nicht angesteckt"
+        return None, stick_why or trx_why
+    if c.get("ncdxf", True):
+        for b in c["bands"]:
+            f = dict(BANDS)[b]
+            dev, why = dev_for(f)
+            if dev:
+                items.append({"kind": "ncdxf", "band": b, "f": f, "call": None, "dwell": CYCLE_S, "dev": dev})
+            else:
+                skipped.append({"what": "NCDXF " + b, "band": b, "why": why})
+    for e in c.get("entries") or []:
+        if not e.get("on") or not in_window(e, now):
+            continue
+        dev, why = dev_for(e["f"])
+        x = {"kind": "pool", "band": band_of(e["f"]), "f": e["f"], "call": e["call"], "dwell": e["dwell"], "dev": dev}
+        if dev:
+            items.append(x)
+        else:
+            skipped.append({"what": e["call"], "band": x["band"], "why": why})
+    order = {"rtlsdr": 0, "trx": 1}
+    items.sort(key=lambda i: (order[i["dev"]], i["kind"] != "ncdxf", i["f"]))
+    return items, skipped
+
+
+def slot_count(items):
+    return sum(len(CALLS) if i["kind"] == "ncdxf" else 1 for i in items)
+
+
+def round_seconds(items):
+    """Ungefähre Dauer einer Runde. Mit Bandnamen (1.8.242): 3 min je Band."""
+    if all(isinstance(i, str) for i in items):
+        return len(items) * CYCLE_S
+    s, first = 0, True
+    for dev in ("rtlsdr", "trx"):
+        its = [i for i in items if i["dev"] == dev]
+        if not its:
+            continue
+        nc = [i for i in its if i["kind"] == "ncdxf"]
+        s += len(nc) * CYCLE_S + (CYCLE_S // 2 if nc and not first else 0)
+        s += sum(i["dwell"] + ENTRY_OVERHEAD_S for i in its if i["kind"] == "pool")
+        first = False
+    return s
 
 
 # ---------------------------------------------------------------- Messung
-def measure(x, rate):
-    """Ein Zeitfenster Ton (float, ±1) → {snr, tone, heard, stages} oder None (zu kurz)."""
+def measure(x, rate, center=TONE_HZ, win=WIN_HZ, need_keyed=True):
+    """Ein Zeitfenster (Ton float ±1 oder I/Q komplex mit der Bake bei 0 Hz) → {snr, tone, heard, keyed, stages} oder
+    None (zu kurz). tone = Lage des stärksten Tons (Ton: Hz im Ton; I/Q: Abstand zur Sollfrequenz)."""
     import numpy as np
-    x = np.asarray(x, dtype=np.float64)
+    x = np.asarray(x)
+    iq = np.iscomplexobj(x)
+    if not iq:
+        x = x.astype(np.float64)
     d = max(1, int(rate // FS))
     n = len(x) // d * d
-    y = x[:n].reshape(-1, d).mean(axis=1)
+    y = x[:n].reshape(-1, d).mean(axis=1) if d > 1 else x[:n]
     fs = rate / d
     N, hop = 1024, 512
     if len(y) < N * 6:
         return None
     frames = np.lib.stride_tricks.sliding_window_view(y, N)[::hop] * np.hanning(N)
-    P = np.abs(np.fft.rfft(frames, axis=1)) ** 2
-    f = np.fft.rfftfreq(N, 1 / fs)
-    sel = (f >= TONE_HZ - WIN_HZ) & (f <= TONE_HZ + WIN_HZ)
+    if iq:
+        P = np.abs(np.fft.fftshift(np.fft.fft(frames, axis=1), axes=1)) ** 2
+        f = np.fft.fftshift(np.fft.fftfreq(N, 1 / fs))
+    else:
+        P = np.abs(np.fft.rfft(frames, axis=1)) ** 2
+        f = np.fft.rfftfreq(N, 1 / fs)
+    sel = (f >= center - win) & (f <= center + win)
     Pw, fw = P[:, sel], f[sel]
     k = int(np.argmax(np.percentile(Pw, 90, axis=0)))
     sig = Pw[:, max(0, k - 1):k + 2].sum(axis=1)                  # Ton kann zwischen zwei Bins liegen
@@ -137,12 +379,42 @@ def measure(x, rate):
     s90, s10 = float(np.percentile(sig, 90)), float(np.percentile(sig, 10))
     snr = 10 * math.log10(max(s90 - noise, noise * 1e-3) / noise)
     keyed = 10 * math.log10(s90 / max(s10, noise * 1e-6)) >= KEYED_DB
-    heard = bool(snr >= HEARD_DB and keyed)
-    return {"snr": round(snr, 1), "tone": round(float(fw[k]), 1), "heard": heard,
-            "stages": sum(1 for i in range(4) if snr - 10 * i >= 3) if heard else 0}
+    heard = bool(snr >= HEARD_DB and (keyed or not need_keyed))
+    return {"snr": round(snr, 1), "tone": round(float(fw[k]), 1), "heard": heard, "keyed": bool(keyed),
+            "stages": sum(1 for i in range(4) if snr - 10 * i >= 3) if heard and need_keyed else 0}
 
 
-# ---------------------------------------------------------------- Runde
+def measure_entry(blocks, rate, dwell_s, center=0.0, win=WIN_HZ, stop=lambda: False, settle_s=0.6, start_at=None):
+    """Eine Pool-Bake: dwell_s Sekunden aus dem Datenstrom (nach settle_s Einschwingen bzw. ab start_at) messen.
+    Getastet oder Träger – gehört ab HEARD_DB. → dict mit t (Beginn) oder None (Strom zu kurz)."""
+    import numpy as np
+    need = int(dwell_s * rate)
+    parts, n, t_start = [], 0, None
+    for t, x in blocks:
+        if stop():
+            raise Interrupted([])
+        if start_at is None:
+            start_at = t + settle_s
+        if t_start is None:
+            if t + len(x) / rate <= start_at:
+                continue
+            k = max(0, int(round((start_at - t) * rate)))
+            x, t_start = x[k:], t + k / rate
+        parts.append(x)
+        n += len(x)
+        if n >= need:
+            break
+    if n < need and stop():                                      # Datenstrom endete, weil abgebrochen wurde
+        raise Interrupted([])
+    if n < need // 2:
+        return None
+    m = measure(np.concatenate(parts)[:need], rate, center, win, need_keyed=False)
+    if m:
+        m["t"] = int(t_start)
+    return m
+
+
+# ---------------------------------------------------------------- Empfang
 def arecord_blocks(audio, rate=48000, block_s=0.1, stop=lambda: False):
     """Ton der Soundkarte als (Zeit des ersten Werts, float-Block). Die Zeit zählt über die Zahl der Werte – kein
     Zittern durch das Lesen."""
@@ -168,9 +440,82 @@ def arecord_blocks(audio, rate=48000, block_s=0.1, stop=lambda: False):
         p.wait()
 
 
-def run_round(bands, tune, blocks, t0, rate=48000, state=None, stop=lambda: False):
-    """Eine Runde: bands = Namen in Reihenfolge, tune(hz) stellt das Funkgerät (läuft in einem eigenen Faden, damit
-    der Ton weiterfließt), blocks liefert (Zeit, Werte), t0 = Beginn (auf 180 s ausgerichtet). → Liste der Messungen."""
+def _stop_proc(p):
+    import signal
+    import subprocess
+    for sig, wait in ((signal.SIGINT, 3), (signal.SIGKILL, 2)):
+        try:
+            p.send_signal(sig)
+            p.wait(timeout=wait)
+            return
+        except subprocess.TimeoutExpired:
+            continue
+        except Exception:
+            return
+
+
+def stick_blocks(f_hz, rtl, stop=lambda: False, block_s=0.25):
+    """I/Q vom Stick um f_hz als (Zeit des ersten Werts, komplexer Block bei FS) mit der Bake bei 0 Hz. rtl_sdr läuft
+    durchgehend, IQ_OFF über der Bake abgestimmt (der Gleichanteil des Sticks liegt so weit außerhalb des Fensters);
+    gemischt und heruntergerechnet wird Stück für Stück mit Überlappung, ohne Naht (Wert k gehört zur Zeit des
+    Rohwerts k·30). rtl = {binary, d, ppm, gain,
+    bias_t} (webapp._beacon_rtl)."""
+    import select
+    import subprocess
+    import numpy as np
+    from scipy.signal import resample_poly
+    W, down = IQ_WIDE, IQ_WIDE // FS
+    cmd = [rtl.get("binary") or "rtl_sdr", "-f", str(int(f_hz) + IQ_OFF), "-s", str(W), "-d", str(rtl.get("d", "0")),
+           "-p", str(int(rtl.get("ppm") or 0))]
+    if rtl.get("gain"):
+        cmd += ["-g", str(rtl["gain"])]
+    if rtl.get("bias_t"):
+        cmd += ["-T"]
+    cmd.append("-")
+    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    fd = p.stdout.fileno()
+    w = 2.0 * math.pi * IQ_OFF / W                                # Bake liegt IQ_OFF unter der Abstimmung → nach 0 Hz
+    H = 10 * down                                                 # halbe Länge des Filters von resample_poly
+    need = int(W * block_s) // down * down * 2
+    buf, tail, n_in, n_out, t0 = bytearray(), np.zeros(H, np.complex64), 0, 0, None
+    try:
+        while not stop():
+            r, _, _ = select.select([fd], [], [], NO_DATA_S)
+            if not r:
+                raise RuntimeError(f"Stick liefert keine Daten ({NO_DATA_S:.0f} s)")
+            chunk = os.read(fd, 1 << 17)
+            if not chunk:
+                raise RuntimeError("rtl_sdr beendet – Stick belegt oder abgezogen?")
+            if t0 is None:
+                t0 = time.time() - (len(chunk) // 2) / W
+            buf += chunk
+            if len(buf) < need:
+                continue
+            k = len(buf) // 2 * 2
+            u = np.frombuffer(bytes(buf[:k]), dtype=np.uint8).reshape(-1, 2)
+            del buf[:k]
+            z = ((u[:, 0].astype(np.float32) - 127.5) + 1j * (u[:, 1].astype(np.float32) - 127.5)) / 127.5
+            z = (z * np.exp(1j * np.mod(w * np.arange(n_in, n_in + len(z), dtype=np.float64), 2 * math.pi))).astype(np.complex64)
+            n_in += len(z)
+            zz = np.concatenate([tail, z])
+            # nur Werte ausgeben, deren Filter ganz in zz liegt – der Rest kommt mit dem nächsten Stück (keine Naht)
+            i0, i1 = H // down, (len(zz) - 1 - H) // down
+            if i1 < i0:
+                tail = zz
+                continue
+            y = resample_poly(zz, 1, down)[i0:i1 + 1].astype(np.complex64)
+            tail = zz[(i1 + 1) * down - H:]
+            yield t0 + n_out / FS, y
+            n_out += len(y)
+    finally:
+        _stop_proc(p)
+
+
+def run_round(bands, tune, blocks, t0, rate=48000, state=None, stop=lambda: False, iq=False):
+    """NCDXF-Bänder hören: bands = Namen in Reihenfolge, je Band 3 min ab t0 (auf 180 s ausgerichtet). Funkgerät:
+    tune(hz) stellt es kurz vor jedem Band (eigener Faden, der Ton fließt weiter). Stick (iq=True, tune=None): ein
+    Band je Aufruf, blocks liefert I/Q mit der Bake bei 0 Hz. → Liste der Messungen; unterbrochen: Interrupted mit dem
+    bis dahin Gemessenen. state bekommt band/call/done/total (done0, rest: was die Runde davor/danach zählt)."""
     import numpy as np
     state = state if state is not None else {}
     plan = []                                                    # (Fenster-Beginn, -Ende, Band, Bake, Slot-Beginn)
@@ -180,11 +525,15 @@ def run_round(bands, tune, blocks, t0, rate=48000, state=None, stop=lambda: Fals
             ts = t0 + j * CYCLE_S + s * SLOT_S
             g0 = GUARD_S[0] + (0.4 if s == 0 else 0)
             plan.append((ts + g0, ts + SLOT_S - GUARD_S[1], name, beacon_at(bi, ts), ts))
-    tunes = [(t0 + j * CYCLE_S - 0.5, dict(BANDS)[name] - TONE_HZ, name) for j, name in enumerate(bands)]
+    n_plan = len(plan)
+    done0, rest = int(state.get("done0") or 0), int(state.get("rest") or 0)
+    tunes = [] if tune is None else [(t0 + j * CYCLE_S - 0.5, dict(BANDS)[name] - TONE_HZ, name) for j, name in enumerate(bands)]
+    if tune is None and bands:
+        state["band"] = bands[0]
     out, chunks, nbuf, tb, threads = [], [], 0, None, []
     for t, x in blocks:
         if stop() or state.get("stop"):
-            raise RuntimeError("abgebrochen")
+            raise Interrupted(out)
         if tb is None:
             tb = t
         chunks.append(x)
@@ -202,10 +551,12 @@ def run_round(bands, tune, blocks, t0, rate=48000, state=None, stop=lambda: Fals
                 chunks = [np.concatenate(chunks)]
             a, b, name, call, ts = plan.pop(0)
             i0, i1 = int((a - tb) * rate), int((b - tb) * rate)
-            m = measure(chunks[0][max(0, i0):max(0, i1)], rate) if i1 > 0 else None
+            f = dict(BANDS)[name]
+            m = (measure(chunks[0][max(0, i0):max(0, i1)], rate, center=0.0 if iq else TONE_HZ,
+                         win=iq_win(f) if iq else WIN_HZ) if i1 > 0 else None)
             if m:
-                out.append(dict(m, t=int(ts), band=name, call=call))
-            state.update(call=call, done=len(out), total=len(out) + len(plan))
+                out.append(dict(m, t=int(ts), band=name, call=call, f=f))
+            state.update(call=call, done=done0 + n_plan - len(plan), total=done0 + n_plan + rest)
             measured = True
         if not plan:
             break
@@ -218,7 +569,141 @@ def run_round(bands, tune, blocks, t0, rate=48000, state=None, stop=lambda: Fals
                 chunks, nbuf, tb = [chunks[0][keep:]], nbuf - keep, tb + keep / rate
     for th in threads:
         th.join(timeout=10)
+    if plan and (stop() or state.get("stop")):                  # Datenstrom endete, weil abgebrochen wurde
+        raise Interrupted(out)
     return out
+
+
+# ---------------------------------------------------------------- Bakenliste der IARU, Umkreis, eingefügte Liste
+_list_cache = {"key": None, "rows": []}
+
+
+def iaru_list(path=None):
+    """share/beacons/iaru_r1.csv → [{call, f, loc, qth, status, keying, mgm}] (einmal gelesen, dann zwischengespeichert)."""
+    p = Path(path or LIST)
+    try:
+        key = (str(p), p.stat().st_mtime)
+    except OSError:
+        return []
+    if _list_cache["key"] == key:
+        return _list_cache["rows"]
+    rows = []
+    with open(p, encoding="utf-8") as fh:
+        for r in csv.DictReader((ln for ln in fh if not ln.startswith("#")), delimiter=";"):
+            try:
+                f = int(round(float(r["khz"]) * 1000))
+            except (KeyError, TypeError, ValueError):
+                continue
+            loc = loc_norm(r.get("loc"))
+            if not loc or not CALL_RE.match(r.get("call") or ""):
+                continue
+            rows.append({"call": r["call"], "f": f, "loc": loc, "qth": (r.get("qth") or "")[:40], "status": r.get("status") or "?",
+                         "keying": r.get("keying") or "", "mgm": r.get("mgm") or ""})
+    _list_cache.update(key=key, rows=rows)
+    return rows
+
+
+def dwell_for(b):
+    """Hörzeit für eine Bake aus der Liste: mit Digitalbetrieb (PI4, JT4 …) 60 s, sonst 30 s."""
+    return DWELL_MGM if (b.get("mgm") or "").strip() else DWELL_DEFAULT
+
+
+def _me(my_locator):
+    from satellites import locator_to_latlon
+    try:
+        return locator_to_latlon(my_locator) if my_locator else None
+    except ValueError:
+        return None
+
+
+def nearby(my_locator, radius_km, path=None, lo=STICK_MIN, hi=STICK_MAX):
+    """Baken der Liste in Betrieb, im Umkreis und im Bereich des Sticks, nach Entfernung. Rechnet nur hier – der
+    Locator geht nirgends hin."""
+    from satellites import locator_to_latlon
+    me = _me(my_locator)
+    if not me:
+        raise ValueError("Erst den eigenen Locator eintragen (Einstellungen → Station)")
+    out = []
+    for b in iaru_list(path):
+        if b["status"] != "O" or not lo <= b["f"] <= hi:
+            continue
+        km, az = _dist_az(me, locator_to_latlon(b["loc"]))
+        if km <= radius_km:
+            out.append(dict(b, km=km, az=az, band=band_of(b["f"])))
+    out.sort(key=lambda b: (b["km"], b["f"]))
+    return out
+
+
+def merge(entries, new):
+    """Neue Einträge an die Liste hängen: was (Rufzeichen, Band) schon hat, bleibt; höchstens MAX_ENTRIES.
+    → (Liste, hinzugefügt, schon da, kein Platz mehr)."""
+    have = {(e["call"], band_of(e["f"])) for e in entries}
+    out, added, dup, full = list(entries), 0, 0, 0
+    for e in new:
+        k = (e["call"], band_of(e["f"]))
+        if k in have:
+            dup += 1
+            continue
+        if len(out) >= MAX_ENTRIES:
+            full += 1
+            continue
+        have.add(k)
+        out.append(e)
+        added += 1
+    return sorted(out, key=lambda e: (e["f"], e["call"])), added, dup, full
+
+
+def from_list(b):
+    return {"f": b["f"], "call": b["call"], "loc": b["loc"][:6], "qth": b.get("qth") or "", "dwell": dwell_for(b),
+            "from": "", "to": "", "on": True}
+
+
+def parse_paste(text, path=None):
+    """Eingefügte Liste, eine Bake pro Zeile – Frequenz, Rufzeichen, Locator (optional), Trennzeichen Leerzeichen, Tab,
+    Semikolon oder Komma neben Buchstaben; Reihenfolge egal. Fehlt der Locator, kommt er aus der IARU-Liste (gleiches
+    Rufzeichen, Frequenz bis 10 kHz daneben), ebenso Ort und Hörzeit. → (Einträge, [(Zeile, Grund)])."""
+    known = iaru_list(path)
+    out, errors = [], []
+    for no, line in enumerate(str(text or "").splitlines(), 1):
+        s = line.strip()
+        if not s or s.startswith("#"):
+            continue
+        s = re.sub(r",(?=\s*[A-Za-z])|(?<=[A-Za-z]),", " ", s)
+        f = call = loc = None
+        rest = []
+        for tok in re.split(r"[\s;|]+", s):
+            if not tok:
+                continue
+            if loc is None and LOC_RE.match(tok) and not re.match(r"^\d", tok):
+                loc = loc_norm(tok)
+            elif f is None and re.match(r"^\d{1,10}([.,]\d+)?$", tok):
+                try:
+                    f = _freq(tok)
+                except ValueError as e:
+                    errors.append((no, str(e)))
+                    f = False
+            elif call is None and CALL_RE.match(tok.upper()):
+                call = tok.upper()
+            else:
+                rest.append(tok)
+        if f is False:
+            continue
+        if f is None and call is None:
+            if not re.search(r"\d", s):
+                continue                                         # Kopfzeile o. Ä.
+            errors.append((no, "nicht verstanden"))
+            continue
+        if f is None:
+            errors.append((no, "Frequenz fehlt"))
+            continue
+        if call is None:
+            errors.append((no, "Rufzeichen fehlt"))
+            continue
+        hit = next((b for b in known if b["call"].split("/")[0] == call.split("/")[0] and abs(b["f"] - f) <= 10_000), None)
+        e = {"f": f, "call": call, "loc": (loc or (hit["loc"] if hit else ""))[:6], "qth": (hit or {}).get("qth", "")
+             or " ".join(rest)[:40], "dwell": dwell_for(hit) if hit else DWELL_DEFAULT, "from": "", "to": "", "on": True}
+        out.append(e)
+    return out, errors
 
 
 # ---------------------------------------------------------------- Datenbank
@@ -231,6 +716,10 @@ def _db(path=None):
     db = sqlite3.connect(p, timeout=15)
     db.execute("PRAGMA journal_mode=WAL")
     db.execute("CREATE TABLE IF NOT EXISTS obs (t INTEGER, band TEXT, call TEXT, snr REAL, tone REAL, heard INTEGER, stages INTEGER)")
+    cols = {r[1] for r in db.execute("PRAGMA table_info(obs)")}
+    for c, typ in (("f", "INTEGER"), ("keyed", "INTEGER"), ("dev", "TEXT")):     # 1.8.243: Frequenz, getastet, Empfänger
+        if c not in cols:
+            db.execute(f"ALTER TABLE obs ADD COLUMN {c} {typ}")
     db.execute("CREATE INDEX IF NOT EXISTS obs_cbt ON obs (call, band, t)")
     db.execute("CREATE INDEX IF NOT EXISTS obs_t ON obs (t)")
     db.execute("CREATE TABLE IF NOT EXISTS daily (day TEXT, call TEXT, band TEXT, mean REAL, best REAL, heard INTEGER, n INTEGER, "
@@ -250,8 +739,9 @@ def save(rows, path=None):
     with _db_lock:
         db = _db(path)
         try:
-            db.executemany("INSERT INTO obs VALUES (?,?,?,?,?,?,?)",
-                           [(r["t"], r["band"], r["call"], r["snr"], r["tone"], 1 if r["heard"] else 0, r["stages"]) for r in rows])
+            db.executemany("INSERT INTO obs (t, band, call, snr, tone, heard, stages, f, keyed, dev) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                           [(r["t"], r["band"], r["call"], r["snr"], r["tone"], 1 if r["heard"] else 0, r.get("stages") or 0,
+                             r.get("f"), None if r.get("keyed") is None else (1 if r["keyed"] else 0), r.get("dev")) for r in rows])
             for d in days:
                 a = _day_start(d)
                 db.execute("DELETE FROM daily WHERE day=?", (d,))
@@ -266,6 +756,12 @@ def save(rows, path=None):
 def _day_start(d):
     import calendar
     return calendar.timegm(time.strptime(d, "%Y-%m-%d"))
+
+
+def _month_range(month):
+    a = _day_start(month + "-01")
+    y, m = int(month[:4]), int(month[5:7])
+    return a, _day_start(f"{y + (m == 12):04d}-{m % 12 + 1:02d}-01")
 
 
 def months(path=None):
@@ -300,14 +796,14 @@ def matrix(month, path=None):
 def detail(call, month, path=None):
     """Alles zu einer Bake im Monat: je Band Tagesmittel, Stundenprofil (UTC), zuletzt gehört, letzte Messungen."""
     out = {"call": call, "month": month, "bands": {}}
-    if call not in CALLS or not Path(path or DB).exists():
+    if not CALL_RE.match(call or "") or not Path(path or DB).exists():
         return out
-    a = _day_start(month + "-01")
-    y, m = int(month[:4]), int(month[5:7])
-    b = _day_start(f"{y + (m == 12):04d}-{m % 12 + 1:02d}-01")
+    a, b = _month_range(month)
     db = _db(path)
     try:
-        for band in BAND_NAMES:
+        bands = {r[0] for r in db.execute("SELECT DISTINCT band FROM daily WHERE call=? AND substr(day,1,7)=?", (call, month))}
+        bands |= {r[0] for r in db.execute("SELECT DISTINCT band FROM obs WHERE call=? AND t>=? AND t<?", (call, a, b))}
+        for band in sorted(bands, key=band_rank):
             days = [{"day": d, "mean": round(mn, 1) if mn is not None else None, "heard": h, "n": n}
                     for d, mn, h, n in db.execute("SELECT day, mean, heard, n FROM daily WHERE call=? AND band=? AND substr(day,1,7)=? "
                                                   "ORDER BY day", (call, band, month))]
@@ -315,9 +811,11 @@ def detail(call, month, path=None):
                      for h, mn, hd, n in db.execute("SELECT (t % 86400) / 3600 h, AVG(CASE WHEN heard THEN snr END), SUM(heard), COUNT(*) "
                                                     "FROM obs WHERE call=? AND band=? AND t>=? AND t<? GROUP BY h", (call, band, a, b))}
             last = db.execute("SELECT t, snr FROM obs WHERE call=? AND band=? AND heard=1 ORDER BY t DESC LIMIT 1", (call, band)).fetchone()
-            recent = [{"t": t, "snr": s, "heard": bool(hd), "stages": st, "tone": tn} for t, s, hd, st, tn in db.execute(
-                "SELECT t, snr, heard, stages, tone FROM obs WHERE call=? AND band=? AND t>=? AND t<? ORDER BY t DESC LIMIT 12",
-                (call, band, a, b))]
+            recent = [{"t": t, "snr": s, "heard": bool(hd), "stages": st, "tone": tn, "keyed": None if ky is None else bool(ky),
+                       "dev": dv, "f": fq}
+                      for t, s, hd, st, tn, ky, dv, fq in db.execute(
+                          "SELECT t, snr, heard, stages, tone, keyed, dev, f FROM obs WHERE call=? AND band=? AND t>=? AND t<? "
+                          "ORDER BY t DESC LIMIT 12", (call, band, a, b))]
             if days or hours or recent:
                 out["bands"][band] = {"days": days, "hours": hours, "recent": recent,
                                       "last_heard": {"t": last[0], "snr": last[1]} if last else None}
@@ -327,20 +825,24 @@ def detail(call, month, path=None):
 
 
 def csv_text(month, call=None, path=None):
-    """Messungen des Monats als CSV (Semikolon, Zeit UTC) – eine Bake oder alle."""
-    a = _day_start(month + "-01")
-    y, m = int(month[:4]), int(month[5:7])
-    b = _day_start(f"{y + (m == 12):04d}-{m % 12 + 1:02d}-01")
+    """Messungen des Monats als CSV (Semikolon, Zeit UTC) – eine Bake oder alle. ablage_hz = Abstand des Tons zur
+    Sollfrequenz (Funkgerät: Ton − 700 Hz)."""
+    a, b = _month_range(month)
     f = io.StringIO()
     w = csv.writer(f, delimiter=";", lineterminator="\n")
-    w.writerow(["zeit_utc", "bake", "band", "mhz", "snr_db", "gehoert", "stufen", "ton_hz"])
+    w.writerow(["zeit_utc", "bake", "band", "mhz", "snr_db", "gehoert", "stufen", "ton_hz", "ablage_hz", "getastet", "empfaenger"])
     if Path(path or DB).exists():
         db = _db(path)
         try:
-            q = "SELECT t, call, band, snr, heard, stages, tone FROM obs WHERE t>=? AND t<?" + (" AND call=?" if call else "") + " ORDER BY t, band"
-            for t, c, band, snr, heard, stages, tone in db.execute(q, (a, b, call) if call else (a, b)):
-                w.writerow([time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(t)), c, band, f"{dict(BANDS)[band] / 1e6:.3f}",
-                            f"{snr:.1f}", "ja" if heard else "nein", stages, f"{tone:.0f}"])
+            q = ("SELECT t, call, band, snr, heard, stages, tone, f, keyed, dev FROM obs WHERE t>=? AND t<?" + (" AND call=?" if call else "")
+                 + " ORDER BY t, band")
+            for t, c, band, snr, heard, stages, tone, fq, keyed, dev in db.execute(q, (a, b, call) if call else (a, b)):
+                stick = dev == "rtlsdr"
+                fq = fq or dict(BANDS).get(band) or 0
+                w.writerow([time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(t)), c, band, f"{fq / 1e6:.3f}", f"{snr:.1f}",
+                            "ja" if heard else "nein", stages, "" if stick else f"{tone:.0f}",
+                            f"{tone:.0f}" if stick else f"{tone - TONE_HZ:.0f}", "" if keyed is None else ("ja" if keyed else "nein"),
+                            "Stick" if stick else "Funkgerät"])
             w.writerow([])
             w.writerow(["tag_utc", "bake", "band", "mittel_db", "bester_db", "gehoert", "messungen"])
             q = "SELECT day, call, band, mean, best, heard, n FROM daily WHERE substr(day,1,7)=?" + (" AND call=?" if call else "") + " ORDER BY day, call, band"
@@ -352,19 +854,27 @@ def csv_text(month, call=None, path=None):
 
 
 def beacon_list(my_locator=""):
-    """Bakenliste fürs Dashboard: Ort, Land, Locator, außer Betrieb, Entfernung und Richtung vom eigenen Locator."""
-    try:
-        from satellites import locator_to_latlon
-        me = locator_to_latlon(my_locator) if my_locator else None
-    except ValueError:
-        me = None
+    """NCDXF-Bakenliste fürs Dashboard: Ort, Land, Locator, außer Betrieb, Entfernung und Richtung vom eigenen Locator."""
+    me = _me(my_locator)
     out = []
     for call, place, de, en, loc in BEACONS:
         x = {"call": call, "place": place, "country": de, "country_en": en, "loc": loc, "off": call in OFF_AIR}
         if me:
             from satellites import locator_to_latlon
-            la, lo = locator_to_latlon(loc)
-            x["km"], x["az"] = _dist_az(me, (la, lo))
+            x["km"], x["az"] = _dist_az(me, locator_to_latlon(loc))
+        out.append(x)
+    return out
+
+
+def pool_list(entries, my_locator=""):
+    """Pool-Einträge fürs Dashboard mit Band und – mit Locator – Entfernung und Richtung."""
+    from satellites import locator_to_latlon
+    me = _me(my_locator)
+    out = []
+    for e in entries:
+        x = dict(e, band=band_of(e["f"]))
+        if me and e.get("loc"):
+            x["km"], x["az"] = _dist_az(me, locator_to_latlon(e["loc"]))
         out.append(x)
     return out
 

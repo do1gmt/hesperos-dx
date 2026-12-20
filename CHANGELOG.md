@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.8.243 – 2026-12-20
+
+- **Beacon pool** (*Reception → Beacons*): up to 40 beacons of your own, kept like the SSTV pool (tick, call sign,
+  frequency, locator, listening time, time window). *Add the beacons nearby* takes the operational beacons of the
+  IARU Region 1 list within 50–500 km of your locator (computed on the Pi, the list ships with Hesperos);
+  *Paste a list* takes one beacon per line and completes it from the list. Beacons with a digital mode get 60 s.
+- **Stick as beacon receiver:** from 24 MHz up the round listens with the RTL-SDR stick (I/Q, beacon searched in a
+  window of at least ±300 Hz or 2 ppm), below that with the radio. NCDXF 12/10 m now run on the stick, 20/17/15 m on
+  the radio. Scans wait while the round has the stick; satellite passes and schedule scans come first, the round
+  pauses and carries on afterwards. Live on the round's receiver pauses and carries on.
+- **Radio without *allow transmitting*:** listening to beacons needs only CAT port and sound card.
+- Page: plan of the next round with what is left out and why, table of the pool beacons, details with keyed/carrier
+  and offset; CSV with offset, keyed and receiver; the NCDXF network can be switched off.
+- Self-test 295.
+
 ## 1.8.242 – 2026-12-20
 
 - **Beacon monitor** (*Reception → Beacons*): every 1/2/3/4 hours a round through the radio hears the 18 NCDXF/IARU

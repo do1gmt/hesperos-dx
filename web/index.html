@@ -233,12 +233,26 @@ window.addEventListener('load', function () { setTimeout(function () { try { ses
       </section>
       <section class="panel" id="panel-beacons" data-sub="baken">
         <h2>Baken <small class="muted" id="bcnSum"></small></h2>
-        <p class="hint">Die 18 Baken des internationalen Bakennetzes (NCDXF/IARU) senden reihum auf 14,100 · 18,110 · 21,150 · 24,930 · 28,200 MHz, jede alle 3 Minuten je Band 10 Sekunden lang. Hesperos hört sie über das Funkgerät (USB) ab, misst die Stärke über dem Rauschen und bildet Tages- und Monatsmittel. Eine Runde dauert je Band 3 Minuten. Läuft Live auf dem Funkgerät, hält es dafür an und läuft danach weiter.</p>
+        <p class="hint">Hesperos hört Baken reihum ab, misst ihre Stärke über dem Rauschen und bildet Tages- und Monatsmittel. Ab 24 MHz hört der Stick (10 m bis 23 cm), darunter das Funkgerät. Solange die Runde den Stick hat, warten Scans; Überflüge und Zeitplan-Scans gehen vor, die Runde macht danach weiter. Live auf dem Empfänger der Runde hält an und läuft danach weiter.</p>
         <div class="actions bcn-set">
           <label class="check"><input type="checkbox" id="bcnOn"> Bakenrunde</label>
           <label class="field"><span>Abstand</span><select id="bcnIv"><option value="1">jede Stunde</option><option value="2">alle 2 Stunden</option><option value="3">alle 3 Stunden</option><option value="4">alle 4 Stunden</option></select></label>
         </div>
+        <label class="check check-long"><input type="checkbox" id="bcnNcdxf"> <span>Internationales Bakennetz NCDXF/IARU – 18 Baken, jede alle 3 Minuten je Band 10 Sekunden; 12 und 10 m mit dem Stick, 20, 17 und 15 m über das Funkgerät</span></label>
         <div class="chips" id="bcnBands" role="group" aria-label="Bänder"></div>
+        <h3 class="bcn-h">Bakenpool <small class="muted" id="bcnPoolSum"></small></h3>
+        <div class="pool-list bcn-pool" id="bcnPool"></div>
+        <div class="actions bcn-add">
+          <button type="button" class="btn btn-small" id="bcnAdd">+ Bake</button>
+          <label class="field"><span>Umkreis</span><select id="bcnRadius"></select></label>
+          <button type="button" class="btn btn-small" id="bcnNear">Baken im Umkreis eintragen</button>
+        </div>
+        <details class="bcn-paste" id="bcnPasteBox"><summary>Liste einfügen</summary>
+          <p class="hint">Eine Bake pro Zeile: Frequenz, Rufzeichen und – wenn bekannt – Locator, getrennt durch Leerzeichen, Tab oder Semikolon, z. B. „144,486 DL0PR JO44JH“. Fehlt der Locator, kommt er aus der Bakenliste der IARU Region 1.</p>
+          <textarea id="bcnPaste" rows="5" spellcheck="false" aria-label="Bakenliste"></textarea>
+          <div class="actions"><button type="button" class="btn btn-small" id="bcnPasteGo">Übernehmen</button></div>
+        </details>
+        <p class="hint" id="bcnPlan"></p>
         <p class="hint" id="bcnState"></p>
         <div class="actions"><button type="button" class="btn btn-small" id="bcnRun">Jetzt eine Runde</button><button type="button" class="btn btn-small" id="bcnStop" hidden>Runde abbrechen</button></div>
         <div class="actions bcn-head">
@@ -246,7 +260,8 @@ window.addEventListener('load', function () { setTimeout(function () { try { ses
           <a class="btn btn-small" id="bcnCsv" href="/api/beacons.csv" download>↓ Monat als CSV</a>
           <button type="button" class="btn btn-small" id="bcnSend">✉ Monat ans Postfach</button>
         </div>
-        <div class="table-wrap"><table class="bcn-matrix" id="bcnMatrix"></table></div>
+        <div class="table-wrap" id="bcnNcWrap"><table class="bcn-matrix" id="bcnMatrix"></table></div>
+        <div class="table-wrap" id="bcnPoolWrap" hidden><table class="bcn-matrix bcn-pooltab" id="bcnPoolTab"></table></div>
         <p class="hint">Zahl = Mittel der Tagesmittel in dB über dem Rauschen (nur gehörte Messungen), darunter wie oft gehört. Eine Bake antippen zeigt alles über ihre Signale.</p>
         <div class="save-note" id="bcnNote" aria-live="polite"></div>
       </section>

@@ -1232,25 +1232,61 @@ of the web server it carries on. Tuning by hand (dashboard, favourite, `!live`) 
 continuous watch; *■ End pool*, Live → Stop or `!stop` end everything. Log: `pool_on`, `pool_park`, `pool_image`,
 `pool_resume`, `pool_off`.
 
-**Beacon monitor** (since 1.8.242, *Reception → Beacons*): the 18 beacons of the International Beacon Project (NCDXF/IARU)
-take turns on 14.100, 18.110, 21.150, 24.930 and 28.200 MHz – each beacon transmits for 10 s every 3 minutes per band
-(call sign at 100 W, then dashes at 100 W, 10 W, 1 W and 0.1 W), on a fixed schedule tied to the full hour (UTC). So
-Hesperos knows to the second which beacon is on the air and does not need to decode the call sign. A *beacon round*
-runs every 1, 2, 3 or 4 hours at the full hour (choose the bands; 3 minutes per band, all five bands 15 minutes) through
-the radio (CAT and sound card as for *Listen to Live through the radio*): the radio is tuned 700 Hz below the beacon
-frequency in USB, so the beacon's tone lies at 700 Hz; because the radio is never exactly on frequency, the strongest
-tone is searched for in a window of ±300 Hz around it. Measured is the strength above the noise next to it (dB in
-24 Hz); a beacon counts as heard from 6 dB on and only if the tone is keyed (a steady carrier in the window is not a
-beacon). From the 100-W strength follows down to which power step it would be audible (−10 dB per step). If Live runs
-on the radio (the SSTV pool too), it pauses for the round like for a satellite pass and carries on afterwards on the
-same frequency; Live on stick or PMSDR keeps running. During the round Live, sending and the pool cannot use the radio.
-Every measurement goes into `data/beacons.db` (kept 90 days, part of the backup), the daily mean of the heard measurements per beacon and
-band is kept for good; the **matrix** shows beacons × bands for a chosen month (mean of the daily means, below it how
-often heard, coloured by strength, beacons that NCDXF lists as off the air greyed). Tapping a beacon opens below it
-distance and bearing from your locator, per band mean, best value, how often heard, when last heard, the hour profile
-(UTC), the daily means and the latest measurements, with *↓ CSV* and *✉ to the mailbox* (mail and/or Telegram like the
-log). *Run a round now* starts at the next 3-minute step. Log: `beacon_round_started`, `beacon_round_done`,
-`beacon_round_failed`, `beacon_round_skipped`, `beacon_round_stopped`, `beacon_settings`, `beacon_sent`.
+**Beacon monitor** (since 1.8.242, beacon pool and stick since 1.8.243, *Reception → Beacons*): a *beacon round* runs
+every 1, 2, 3 or 4 hours at the full hour and listens to two kinds of beacons, measures their strength above the noise
+and keeps daily and monthly means.
+
+1. **NCDXF/IARU:** the 18 beacons of the International Beacon Project take turns on 14.100, 18.110, 21.150, 24.930 and
+   28.200 MHz – each beacon transmits for 10 s every 3 minutes per band (call sign at 100 W, then dashes at 100 W, 10 W,
+   1 W and 0.1 W) on a fixed schedule tied to the full hour (UTC). So Hesperos knows to the second which beacon is on
+   the air and does not need to decode the call sign; 3 minutes per band hear all 18. A beacon counts as heard from
+   6 dB on and only if the tone is keyed (a steady carrier in the window is not an NCDXF beacon); from the 100-W
+   strength follows down to which power step it would be audible (−10 dB per step). Switch the whole network off or
+   choose the bands.
+2. **Beacon pool:** up to 40 beacons of your own, kept like the SSTV pool – one row each with tick, call sign,
+   frequency, locator, listening time (20/30/60/90 s, default 30 s) and an optional time window (UTC). *+ Beacon* takes
+   one line, *Paste a list* takes one beacon per line (frequency, call sign and – if known – locator, separated by
+   spaces, tabs or semicolons, e.g. `144.486 DL0PR JO44JH`; kHz and Hz work too) and reports lines it could not read.
+   *Add the beacons nearby* takes every beacon of the IARU Region 1 list (`share/beacons/iaru_r1.csv`, built from
+   [github.com/IARU-R1-C5/beacons](https://github.com/IARU-R1-C5/beacons)) that is marked as operational, lies within
+   the chosen radius of your locator (50–500 km, default 200 km) and within the range of the stick – the distance is
+   computed on the Pi, the locator is not sent anywhere. Beacons with a digital mode such as PI4 get 60 s (digital part,
+   call sign and carrier take turns within a minute); pasted lines are completed from the list (locator, place,
+   listening time). A pool beacon counts as heard from 6 dB on, keyed or carrier – both are noted.
+
+**Receivers:** from 24 MHz up the RTL-SDR stick (12 and 10 m of the NCDXF network, pool beacons on 10, 6, 4 and 2 m,
+70 cm and 23 cm), below that the radio (20, 17 and 15 m of the NCDXF network, pool beacons below 24 MHz; without a stick
+the radio takes everything up to 56 MHz). The round first does everything on the stick, then the radio; NCDXF bands
+start on their 3-minute step. The stick records I/Q at 240 kS/s tuned 60 kHz above the beacon (its DC spike stays far
+outside) and brings it down to 8 kHz with the beacon at 0 Hz; the radio is tuned 700 Hz below in USB, so the tone lies
+at 700 Hz. Neither receiver is exactly on frequency, so the strongest tone is searched for in a window around the
+nominal position: ±300 Hz, on the stick at least 2 ppm of the frequency (±864 Hz on 70 cm, ±2.6 kHz on 23 cm); the ppm
+correction of the stick is applied by rtl_sdr. Measured is the strength above the noise next to it (dB in 24 Hz); the
+details show the offset. For the radio, CAT port and sound card are enough – *allow transmitting* is not needed.
+
+**Sharing the receivers:** while the round has the stick (`data/beacon_stick.lock`), the scheduler starts no scan; a
+requested scan (*Scan now*) waits and starts by itself afterwards. Satellite passes and the scan at the start of a
+schedule come first: they ask for the stick like they ask Live (`data/live_yield.json`), the round hands it over at
+once, pauses (shown with the reason) and carries on afterwards – a beacon that was interrupted is heard again, an
+interrupted NCDXF band keeps what was measured. Live on the round's receiver (the SSTV pool and the continuous watch
+too) pauses like for a satellite pass and carries on afterwards on the same frequency; the other receivers keep
+running. The background search of the SSTV pool gives up the stick for the round. During the stick part, Live and the
+background search cannot use the stick; during the radio part, Live, sending and the pool cannot use the radio.
+
+Every measurement goes into `data/beacons.db` (kept 90 days, part of the backup; frequency, keyed/carrier and receiver
+since 1.8.243), the daily mean of the heard measurements per beacon and band is kept for good. The page shows what a
+round would hear now and how long it takes, and what is left out and why (radio not set up, stick not plugged in). The
+**matrix** shows the NCDXF beacons × bands for a chosen month (mean of the daily means, below it how often heard,
+coloured by strength, beacons that NCDXF lists as off the air greyed); a second table lists the pool beacons (and
+beacons with measurements that are no longer in the pool). Tapping a beacon opens below it distance and bearing from
+your locator, per band mean, best value, how often heard, when last heard, the hour profile (UTC), the daily means and
+the latest measurements (pool: keyed or carrier and the offset), with *↓ CSV* and *✉ to the mailbox* (mail and/or
+Telegram like the log). The CSV has the columns `zeit_utc;bake;band;mhz;snr_db;gehoert;stufen;ton_hz;ablage_hz;getastet;empfaenger`
+(time, beacon, band, MHz, dB, heard, steps, tone of the radio, offset from the nominal frequency, keyed, receiver).
+*Run a round now* starts at once, or at the next 3-minute step if it begins with an NCDXF band. Log:
+`beacon_round_started`, `beacon_round_done`, `beacon_round_failed`, `beacon_round_skipped`, `beacon_round_stopped`,
+`beacon_round_paused`, `beacon_round_resumed`, `beacon_item_failed`, `beacon_settings`, `beacon_nearby`,
+`beacon_paste`, `beacon_sent`.
 
 **Watch against stuck reception** (since 1.8.235): sometimes the stick stops delivering data while rtl_sdr keeps
 running. Before, Live simply waited – for minutes up to hours: nothing was decoded, the waterfall stood still and the
@@ -1520,6 +1556,10 @@ these locators too.
 - TMC traffic messages: *Location Code List* LCL 22.0 and *Event Code List* ECL 4.01 of the
   Bundesanstalt für Straßenwesen (BASt), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/);
   converted to `share/tmc/` (see the README there).
+- Beacon list for the beacon pool: the VHF & up beacon database of the IARU Region 1 VHF beacon coordinator
+  ([github.com/IARU-R1-C5/beacons](https://github.com/IARU-R1-C5/beacons), new table and the list as of 2024), reduced to
+  call, frequency, locator, place, status, keying and digital mode in `share/beacons/` (see the README there; rebuilt
+  with `devtools/beacon_list.py`). Nothing is fetched at run time.
 
 ### Parks & summits (POTA/SOTA, optional)
 
