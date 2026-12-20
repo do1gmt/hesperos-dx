@@ -1582,19 +1582,68 @@ p.node-telem { background: none; border-left-color: var(--line); padding: .2rem 
 .bcn-days span { flex: 1; min-width: 3px; background: rgba(46,160,67,.6); border-radius: 2px 2px 0 0; }
 /* Bakenpool (1.8.243): Zeilen wie im SSTV-Pool */
 .bcn-h { margin: 14px 0 4px; font-size: 1em; }
-.bcn-prow .bcn-call { width: 6.2rem; text-transform: uppercase; }
-.bcn-prow .bcn-loc { width: 6rem; }
-.bcn-prow .bcn-bandl { font-weight: 600; font-size: .9em; white-space: nowrap; }
-.bcn-prow .bcn-kml { white-space: nowrap; }
+/* Bakenpool als Tabelle (1.8.247): feste Spalten, die bei allen Baken untereinander stehen, Kopfzeile einmal oben.
+   Breite der Karte entscheidet (Container-Abfrage): halbe Breite = eine Zeile + Band/Entfernung/Ort darunter,
+   volle Breite = alles in einer Zeile, schmal (Handy) = zwei Zeilen. */
+.bcn-pool { container-type: inline-size; }
+.bcn-prow, .bcn-phead { display: grid; grid-template-columns: 1.6rem 6.6rem 6rem 5.4rem 5.4rem auto minmax(0, 1fr) auto;
+  column-gap: .45rem; row-gap: .2rem; align-items: center; }
+.bcn-prow { padding: .35rem 0; }
+.bcn-phead { font-size: .78rem; padding: .1rem 0 .15rem; border-bottom: 1px solid var(--line); }
+.bcn-phead > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bcn-phead .ph-call { grid-column: 2; } .bcn-phead .ph-f { grid-column: 3; } .bcn-phead .ph-loc { grid-column: 4; }
+.bcn-phead .ph-dw { grid-column: 5; } .bcn-phead .ph-meta { display: none; }
+.bcn-prow > .check { grid-column: 1; grid-row: 1; min-height: 0; }
+.bcn-prow > .bcn-call { grid-column: 2; grid-row: 1; text-transform: uppercase; }
+.bcn-prow > .pool-f { grid-column: 3; grid-row: 1; width: 100%; }
+.bcn-prow > .bcn-loc { grid-column: 4; grid-row: 1; }
+.bcn-prow > select { grid-column: 5; grid-row: 1; width: 100%; }
+.bcn-prow > .bcn-winbtn { grid-column: 6; grid-row: 1; white-space: nowrap; }
+.bcn-prow > .bcn-winbtn.on { border-color: var(--accent); }
+.bcn-prow > .bcn-del { grid-column: 8; grid-row: 1; justify-self: end; }
+.bcn-prow > .bcn-meta { grid-column: 2 / -1; grid-row: 2; font-size: .82rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bcn-prow > .bcn-meta:empty { display: none; }
+.bcn-prow > .bcn-win { grid-column: 2 / -1; grid-row: 3; display: flex; align-items: center; gap: .35rem; flex-wrap: wrap; font-size: .85rem; }
+.bcn-prow > .bcn-win[hidden] { display: none; }
+.bcn-prow > .bcn-choice { grid-column: 2 / -1; grid-row: 4; display: flex; gap: 4px; flex-wrap: wrap; }
+.bcn-prow > .bcn-choice:empty { display: none; }
+.bcn-prow .bcn-bandl { font-weight: 600; color: var(--text); }
+/* Felder so hoch wie die kleinen Knöpfe und in der Schrift der Karte – am PC; mit dem Finger bleiben sie groß */
+.bcn-prow input[type=text], .bcn-prow input[type=time], .bcn-prow select { min-height: 34px; padding: .2rem .45rem; font-size: .9rem; }
+.bcn-prow .btn-small { min-height: 34px; padding: .2rem .55rem; }
+@media (pointer: coarse) {
+  .bcn-prow input[type=text], .bcn-prow input[type=time], .bcn-prow select, .bcn-prow .btn-small { min-height: 40px; }
+}
 .bcn-prow .bcn-call::-webkit-calendar-picker-indicator { display: none !important; }   /* Vorschläge ohne Pfeil (Platz) */
-.bcn-prow .bcn-choice:empty { display: none; }
-.bcn-prow .bcn-choice { display: inline-flex; gap: 4px; flex-wrap: wrap; }
 .bcn-prow[data-bi="new"] { outline: 1px dashed var(--accent, #4a90d9); outline-offset: 2px; }
-.bcn-prow .bcn-qth { max-width: 12rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .85em; }
+/* volle Breite (⤢ oder leere Nachbarspalte): Band · Entfernung · Ort als Spalte in derselben Zeile */
+@container (min-width: 860px) {
+  .bcn-prow, .bcn-phead { grid-template-columns: 1.6rem 6.6rem 6rem 5.4rem 5.4rem 8.6rem minmax(0, 1fr) auto; }   /* 🕒 fest breit: Ort-Spalte steht überall gleich */
+  .bcn-prow > .bcn-winbtn { justify-self: start; }
+  .bcn-phead .ph-meta { display: block; grid-column: 7; }
+  .bcn-prow > .bcn-meta { grid-column: 7; grid-row: 1; }
+  .bcn-prow > .bcn-win { grid-row: 2; }
+  .bcn-prow > .bcn-choice { grid-row: 3; }
+}
+/* schmal (Handy): Haken, Rufzeichen, MHz, ✕ – darunter Locator, Hörzeit, 🕒 – darunter Band · Entfernung · Ort */
+@container (max-width: 499px) {
+  .bcn-prow, .bcn-phead { grid-template-columns: 1.5rem minmax(0, 1fr) minmax(0, 1fr) 2.7rem; column-gap: .35rem; }
+  .bcn-prow > .bcn-winbtn, .bcn-prow > .bcn-del { width: 100%; padding-left: 0; padding-right: 0; }
+  .bcn-prow .bcn-wintime { display: none; }   /* gesetztes Fenster: Rahmen in Akzentfarbe, Zeiten beim Antippen */
+  .bcn-phead .ph-call { grid-column: 2; grid-row: 1; } .bcn-phead .ph-f { grid-column: 3; grid-row: 1; }
+  .bcn-phead .ph-loc { grid-column: 2; grid-row: 2; } .bcn-phead .ph-dw { grid-column: 3; grid-row: 2; }
+  .bcn-prow > .bcn-del { grid-column: 4; grid-row: 1; }
+  .bcn-prow > .bcn-loc { grid-column: 2; grid-row: 2; }
+  .bcn-prow > select { grid-column: 3; grid-row: 2; }
+  .bcn-prow > .bcn-winbtn { grid-column: 4; grid-row: 2; }
+  .bcn-prow > .bcn-meta { grid-column: 2 / -1; grid-row: 3; }
+  .bcn-prow > .bcn-win { grid-column: 2 / -1; grid-row: 4; }
+  .bcn-prow > .bcn-choice { grid-column: 2 / -1; grid-row: 5; }
+}
 .bcn-add { align-items: flex-end; }
-.bcn-head { align-items: flex-end; }
+.bcn-head { align-items: flex-end; }   /* CSV und Postfach so hoch wie die Knöpfe, nicht wie die Monatswahl mit Beschriftung */
 .bcn-dhead { display: flex; align-items: flex-start; justify-content: space-between; gap: .5rem; }   /* Details: Kopf mit „▲ zuklappen“ */
-.bcn-dhead > .btn { flex: 0 0 auto; }   /* CSV und Postfach so hoch wie die Knöpfe, nicht wie die Monatswahl mit Beschriftung */
+.bcn-dhead > .btn { flex: 0 0 auto; }
 .bcn-add .field { width: auto; flex: 0 0 auto; }
 .bcn-paste { margin: 6px 0; }
 .bcn-paste textarea { width: 100%; box-sizing: border-box; font-family: var(--mono, monospace); font-size: .9em; }
@@ -1604,16 +1653,5 @@ p.node-telem { background: none; border-left-color: var(--line); padding: .2rem 
   .bcn-matrix th, .bcn-matrix td { padding: 3px 2px; font-size: .9em; }
   .bcn-matrix td:first-child small { display: none; }
   .bcn-pooltab td:first-child small { display: block; max-width: 9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .bcn-prow .bcn-qth { display: none; }
-  /* Handy: Haken, Rufzeichen, Frequenz und ✕ in die erste Zeile, Locator/Hörzeit/Band/Entfernung in die zweite,
-     das Zeitfenster in die dritte */
-  .bcn-prow > * { order: 5; }
-  .bcn-prow > .check { order: 1; }
-  .bcn-prow > .bcn-call { order: 2; width: 6.4rem; }
-  .bcn-prow > .pool-f { order: 3; width: 5.8rem; }
-  .bcn-prow > .muted:not(.bcn-kml):not(.bcn-qth) { order: 4; }
-  .bcn-prow > [data-bk-del] { order: 4; margin-left: auto; }
-  .bcn-prow > .pool-win { order: 9; }
-  .bcn-prow > .bcn-choice { order: 6; flex-basis: 100%; }
 }
 

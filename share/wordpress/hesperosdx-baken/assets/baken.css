@@ -1,47 +1,113 @@
-/* Hesperos DX Baken – bewusst schlicht: Schrift und Farben kommen vom Theme. Anpassen über die Variablen, z. B.
-   .hsp-bcn { --hsp-bcn-4: #0a7d2c; --hsp-bcn-line: #ccc; } – oder in Einstellungen → Baken das Plugin-CSS abschalten. */
+/* Hesperos DX Baken 1.1 – Farben, Kästen und Breite kommen vom Theme, wenn es die üblichen Variablen setzt
+ * (--accent bzw. --green, --ink, --muted, --panel, --line, --radius, --shadow, --max) – sonst Schrift und Hintergrund
+ * der Seite. Alles lässt sich überschreiben (Einstellungen → Baken → eigenes CSS oder im Theme), z. B.
+ *   .hsp-bcn { --hsp-bcn-accent: #0a7d2c; --hsp-bcn-max: 1100px; --hsp-bcn-col: 4.4rem; }
+ * Stärkestufen einzeln: --hsp-bcn-1 … --hsp-bcn-4. Plugin-CSS ganz abschalten: Einstellungen → Baken. */
 .hsp-bcn {
-  --hsp-bcn-0: transparent;
-  --hsp-bcn-1: rgba(46, 160, 67, .18);
-  --hsp-bcn-2: rgba(46, 160, 67, .38);
-  --hsp-bcn-3: rgba(46, 160, 67, .6);
-  --hsp-bcn-4: rgba(46, 160, 67, .85);
-  --hsp-bcn-line: rgba(127, 127, 127, .3);
-  --hsp-bcn-muted: inherit;
-  --hsp-bcn-bar: rgba(46, 160, 67, .8);
-  margin: 1em 0;
+  --hsp-bcn-accent: var(--accent, var(--green, #2e9e43));
+  --hsp-bcn-text: var(--ink, inherit);
+  --hsp-bcn-muted: var(--muted, color-mix(in srgb, currentColor 62%, transparent));
+  --hsp-bcn-card: var(--panel, color-mix(in srgb, currentColor 4%, transparent));
+  --hsp-bcn-line: var(--line, color-mix(in srgb, currentColor 16%, transparent));
+  --hsp-bcn-radius: var(--radius, 10px);
+  --hsp-bcn-shadow: var(--shadow, 0 6px 20px rgba(0, 0, 0, .12));
+  --hsp-bcn-1: color-mix(in srgb, var(--hsp-bcn-accent) 16%, transparent);
+  --hsp-bcn-2: color-mix(in srgb, var(--hsp-bcn-accent) 34%, transparent);
+  --hsp-bcn-3: color-mix(in srgb, var(--hsp-bcn-accent) 56%, transparent);
+  --hsp-bcn-4: color-mix(in srgb, var(--hsp-bcn-accent) 82%, transparent);
+  --hsp-bcn-bar: var(--hsp-bcn-accent);
+  --hsp-bcn-col: 4.6rem;                       /* Breite einer Band-/Monatsspalte */
+  color: var(--hsp-bcn-text);
+  box-sizing: border-box;
+  /* nie breiter als der Inhaltsbereich des Themes und am Handy mit Rand – auch wenn der Kurzcode außerhalb eines
+     Inhaltsrahmens steht (wie bei der SSTV-Galerie); eigene Breite: --hsp-bcn-max */
+  width: min(100%, var(--hsp-bcn-max, var(--max, var(--wp--style--global--wide-size, 1180px))), calc(100vw - 32px));
+  margin: 1.5rem auto 2.5rem;
 }
-.hsp-bcn-head { display: flex; flex-wrap: wrap; gap: .5em 1em; align-items: center; margin-bottom: .6em; }
-.hsp-bcn-station { font-weight: 600; }
+.hsp-bcn *, .hsp-bcn *::before, .hsp-bcn *::after { box-sizing: border-box; }
+.hsp-bcn-sr { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* Kopfleiste: Station und Stand links, Monat und CSV rechts */
+.hsp-bcn-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .6rem 1.2rem; margin: 0 0 1rem; }
+.hsp-bcn-title { display: flex; flex-direction: column; gap: .1rem; }
+.hsp-bcn-station { font-weight: 700; font-size: 1.15rem; line-height: 1.2; }
+.hsp-bcn-asof { font-size: .85rem; color: var(--hsp-bcn-muted); }
+.hsp-bcn-tools { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
 .hsp-bcn-monthform { margin: 0; }
-.hsp-bcn-monthform select { margin-left: .4em; font: inherit; }
-.hsp-bcn-wrap { overflow-x: auto; margin: 0 0 1em; }
-.hsp-bcn-matrix { border-collapse: collapse; width: 100%; font-size: .95em; }
-.hsp-bcn-matrix caption { text-align: left; font-weight: 600; padding: .3em 0; }
-.hsp-bcn-matrix th, .hsp-bcn-matrix td { border-bottom: 1px solid var(--hsp-bcn-line); padding: .35em .45em; text-align: center; vertical-align: middle; }
-.hsp-bcn-matrix tbody th { text-align: left; font-weight: normal; }
-.hsp-bcn-matrix th small, .hsp-bcn-matrix td small { display: block; opacity: .7; font-size: .8em; color: var(--hsp-bcn-muted); }
+.hsp-bcn-monthname { font-weight: 600; }
+/* viele Themes gestalten jedes select/button/a – hier gilt unser Aussehen */
+.hsp-bcn .hsp-bcn-month, .hsp-bcn .hsp-bcn-btn, .hsp-bcn .hsp-bcn-close {
+  font: inherit; font-size: .9rem; line-height: 1.3; min-height: 2.3rem; margin: 0; padding: .4rem .9rem; width: auto;
+  color: var(--hsp-bcn-text); background: var(--hsp-bcn-card); border: 1px solid var(--hsp-bcn-line);
+  border-radius: 999px; box-shadow: none; cursor: pointer; text-transform: none; letter-spacing: normal;
+}
+.hsp-bcn .hsp-bcn-month { padding-right: 2rem; }
+.hsp-bcn .hsp-bcn-btn { display: inline-flex; align-items: center; gap: .35rem; font-weight: 600; text-decoration: none;
+  color: var(--hsp-bcn-accent); border-color: var(--hsp-bcn-accent); }
+.hsp-bcn .hsp-bcn-btn:hover, .hsp-bcn .hsp-bcn-btn:focus-visible { background: var(--hsp-bcn-accent); color: #fff; }
+.hsp-bcn .hsp-bcn-close { min-height: 2rem; padding: .2rem .8rem; font-size: .85rem; }
+
+/* Kästen: nebeneinander, wenn Platz ist, sonst untereinander */
+.hsp-bcn-cards { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.2rem; align-items: start; }
+.hsp-bcn-cards > .hsp-bcn-card:only-child { max-width: 46rem; }
+@media (min-width: 900px) {   /* beide Tabellen: NCDXF (6 Spalten) bekommt mehr Platz als die weiteren Baken (3 Spalten) */
+  .hsp-bcn-cards.hsp-bcn-two { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
+}
+.hsp-bcn-card { background: var(--hsp-bcn-card); border: 1px solid var(--hsp-bcn-line); border-radius: var(--hsp-bcn-radius);
+  box-shadow: var(--hsp-bcn-shadow); padding: .9rem 1rem 1rem; min-width: 0; }
+.hsp-bcn .hsp-bcn-h { margin: 0 0 .6rem; padding: 0; font-size: 1.1rem; line-height: 1.3; letter-spacing: normal; text-transform: none; }
+.hsp-bcn-h small { font-size: .8rem; font-weight: 400; color: var(--hsp-bcn-muted); margin-left: .3rem; }
+.hsp-bcn-wrap { overflow-x: auto; }
+
+/* Tabellen: Spalte „Bake“ nimmt den Rest, Bänder gleich breit */
+.hsp-bcn .hsp-bcn-matrix { border-collapse: collapse; width: 100%; margin: 0; font-size: .95rem; font-variant-numeric: tabular-nums; border: 0; background: none; }
+.hsp-bcn .hsp-bcn-matrix th, .hsp-bcn .hsp-bcn-matrix td { border: 0; border-bottom: 1px solid var(--hsp-bcn-line); padding: .38rem .45rem;
+  text-align: center; vertical-align: middle; background: none; }
+.hsp-bcn .hsp-bcn-matrix thead th { font-size: .82rem; font-weight: 600; color: var(--hsp-bcn-muted); padding-top: .2rem; white-space: nowrap; }
+.hsp-bcn .hsp-bcn-matrix thead th:first-child, .hsp-bcn .hsp-bcn-matrix tbody th { text-align: left; }
+.hsp-bcn .hsp-bcn-matrix .hsp-bcn-bandcol { width: var(--hsp-bcn-col); }
+.hsp-bcn .hsp-bcn-matrix tbody th { font-weight: 400; }
+.hsp-bcn .hsp-bcn-matrix tbody th b { font-weight: 700; }
+.hsp-bcn .hsp-bcn-matrix th small, .hsp-bcn .hsp-bcn-matrix td small { display: block; font-size: .76rem; color: var(--hsp-bcn-muted); line-height: 1.25; }
+.hsp-bcn .hsp-bcn-matrix tbody tr:last-child > * { border-bottom: 0; }
 .hsp-bcn-row { cursor: pointer; }
-.hsp-bcn-row:hover, .hsp-bcn-row:focus { outline: 1px solid var(--hsp-bcn-line); outline-offset: -1px; }
-.hsp-bcn-off { opacity: .55; }
-.hsp-bcn-cell b { display: block; }
-.hsp-bcn-0 { background: var(--hsp-bcn-0); }
-.hsp-bcn-1 { background: var(--hsp-bcn-1); }
-.hsp-bcn-2 { background: var(--hsp-bcn-2); }
-.hsp-bcn-3 { background: var(--hsp-bcn-3); }
-.hsp-bcn-4 { background: var(--hsp-bcn-4); }
-.hsp-bcn-detail > td { text-align: left !important; padding: .6em .5em 1em !important; }
-.hsp-bcn-dhead { display: flex; justify-content: space-between; gap: 1em; align-items: flex-start; }
-.hsp-bcn-close { font: inherit; cursor: pointer; background: none; border: 1px solid var(--hsp-bcn-line); border-radius: 4px; padding: .1em .6em; }
-.hsp-bcn-band { margin-top: .7em; }
-.hsp-bcn-hours { display: grid; grid-template-columns: repeat(24, 1fr); gap: 1px; margin: .2em 0; }
-.hsp-bcn-hours span { height: 14px; border: 1px solid var(--hsp-bcn-line); }
-.hsp-bcn-days { display: flex; align-items: flex-end; gap: 2px; height: 38px; margin: .2em 0; }
-.hsp-bcn-days span { flex: 1 1 0; max-width: 14px; background: var(--hsp-bcn-bar); }
-.hsp-bcn-legend { font-size: .85em; opacity: .85; }
-.hsp-bcn-scale { display: inline-flex; gap: 2px; margin: 0 .5em; }
-.hsp-bcn-scale span { padding: 0 .4em; }
-@media (max-width: 480px) {
-  .hsp-bcn-matrix th, .hsp-bcn-matrix td { padding: .3em .2em; font-size: .9em; }
-  .hsp-bcn-matrix:not(.hsp-bcn-pool) tbody th small { display: none; }
+.hsp-bcn .hsp-bcn-row:hover > *, .hsp-bcn .hsp-bcn-row[aria-expanded="true"] > * { background-color: color-mix(in srgb, var(--hsp-bcn-accent) 7%, transparent); }
+.hsp-bcn-row:focus { outline: none; }
+.hsp-bcn-row:focus-visible { outline: 2px solid var(--hsp-bcn-accent); outline-offset: -2px; }   /* nur mit der Tastatur */
+.hsp-bcn-off { opacity: .5; }
+/* Zellen als Kacheln: farbig nach Stärke, mit kleinem Abstand zueinander */
+.hsp-bcn .hsp-bcn-matrix td.hsp-bcn-cell { box-shadow: inset 0 0 0 2px var(--hsp-bcn-card); border-radius: 6px; }
+.hsp-bcn .hsp-bcn-matrix td.hsp-bcn-0 { box-shadow: none; border-radius: 0; color: var(--hsp-bcn-muted); }
+.hsp-bcn-cell b { display: block; font-weight: 700; line-height: 1.2; }
+.hsp-bcn .hsp-bcn-matrix td.hsp-bcn-1, .hsp-bcn .hsp-bcn-scale .hsp-bcn-1 { background-color: var(--hsp-bcn-1); }
+.hsp-bcn .hsp-bcn-matrix td.hsp-bcn-2, .hsp-bcn .hsp-bcn-scale .hsp-bcn-2 { background-color: var(--hsp-bcn-2); }
+.hsp-bcn .hsp-bcn-matrix td.hsp-bcn-3, .hsp-bcn .hsp-bcn-scale .hsp-bcn-3 { background-color: var(--hsp-bcn-3); }
+.hsp-bcn .hsp-bcn-matrix td.hsp-bcn-4, .hsp-bcn .hsp-bcn-scale .hsp-bcn-4 { background-color: var(--hsp-bcn-4); }
+
+/* Details unter einer Bake */
+.hsp-bcn .hsp-bcn-detail > td { text-align: left; padding: .7rem .6rem 1rem; background-color: color-mix(in srgb, var(--hsp-bcn-accent) 4%, transparent); }
+.hsp-bcn-dhead { display: flex; justify-content: space-between; gap: 1rem; align-items: flex-start; }
+.hsp-bcn-band { margin-top: .8rem; font-size: .9rem; }
+.hsp-bcn-band > div:not([class]) { font-size: .78rem; color: var(--hsp-bcn-muted); margin-top: .35rem; }
+.hsp-bcn-hours { display: grid; grid-template-columns: repeat(24, 1fr); gap: 2px; margin: .2rem 0; }
+.hsp-bcn-hours span { height: 14px; border-radius: 2px; background: color-mix(in srgb, currentColor 8%, transparent); }
+.hsp-bcn-days { display: flex; align-items: flex-end; gap: 2px; height: 38px; margin: .2rem 0; }
+.hsp-bcn-days span { flex: 1 1 0; max-width: 14px; background: var(--hsp-bcn-bar); border-radius: 2px 2px 0 0; }
+
+/* Erklärung und Farbstufen */
+.hsp-bcn-legend { font-size: .85rem; color: var(--hsp-bcn-muted); margin: 1rem 0 0; display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .8rem; }
+.hsp-bcn-scale { display: inline-flex; gap: 3px; }
+.hsp-bcn-scale span { padding: .1rem .5rem; border-radius: 5px; color: var(--hsp-bcn-text); font-size: .8rem; }
+
+/* noch keine Daten */
+.hsp-bcn.hsp-bcn-empty { padding: 1.1rem 1.3rem; text-align: center; color: var(--hsp-bcn-muted); background: var(--hsp-bcn-card);
+  border: 1px dashed var(--hsp-bcn-line); border-radius: var(--hsp-bcn-radius); }
+
+@media (max-width: 560px) {
+  .hsp-bcn { --hsp-bcn-col: 3.1rem; }
+  .hsp-bcn-card { padding: .7rem .6rem .8rem; }
+  .hsp-bcn .hsp-bcn-matrix { font-size: .88rem; }
+  .hsp-bcn .hsp-bcn-matrix th, .hsp-bcn .hsp-bcn-matrix td { padding: .32rem .25rem; }
+  .hsp-bcn .hsp-bcn-matrix:not(.hsp-bcn-pool) tbody th small { display: none; }
+  .hsp-bcn-head { align-items: flex-start; }
 }

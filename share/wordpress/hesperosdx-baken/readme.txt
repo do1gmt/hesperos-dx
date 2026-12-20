@@ -1,7 +1,7 @@
 === Hesperos DX Baken ===
 Requires at least: 5.6
 Requires PHP: 7.4
-Stable tag: 1.0.0
+Stable tag: 1.1.0
 License: GPL-3.0-or-later
 
 Empfängt die Bakenmessungen von Hesperos DX und zeigt sie als Monatsmatrix.
@@ -26,7 +26,10 @@ Empfängt die Bakenmessungen von Hesperos DX und zeigt sie als Monatsmatrix.
 
 == Anpassen ==
 * Einstellungen → Baken: Tabellen, Stundenprofil und Tagesmittel, Plugin-CSS aus, eigenes CSS.
-* CSS-Variablen im Theme: .hsp-bcn { --hsp-bcn-1 … --hsp-bcn-4 (Stärke), --hsp-bcn-line, --hsp-bcn-bar }
+* Aussehen: Farben, Kästen und Breite kommen vom Theme, wenn es die üblichen Variablen setzt (--accent bzw. --green,
+  --ink, --muted, --panel, --line, --radius, --shadow, --max). Eigene Werte: .hsp-bcn { --hsp-bcn-accent, --hsp-bcn-max,
+  --hsp-bcn-col (Breite der Band-Spalten), --hsp-bcn-1 … --hsp-bcn-4 (Stärke), --hsp-bcn-card, --hsp-bcn-line,
+  --hsp-bcn-radius, --hsp-bcn-shadow, --hsp-bcn-bar }
 * Vorlage: templates/baken.php ins Theme kopieren nach <theme>/hesperosdx-baken/baken.php.
 * Filter hsp_bcn_data: Monatsdaten vor der Ausgabe ändern.
 
@@ -44,5 +47,13 @@ the beacons and not its own locator. Access: the SSTV gallery user (role SSTV re
 "Baken-Melder", each with an application password; in Hesperos DX: Settings → SSTV export → "Beacons to the website".
 
 == Changelog ==
+= 1.1.0 =
+* Aufgeräumt: Breite wie der Inhaltsbereich des Themes (auch ohne Inhaltsrahmen), Kopfleiste mit Station, Stand,
+  Monatswahl und CSV-Knopf, NCDXF und weitere Baken in zwei Kästen (nebeneinander, wenn Platz ist), kompakte
+  Tabellen mit gleich breiten Band-Spalten, Farben aus dem Theme (--accent bzw. --green), Hinweis ohne Daten gestaltet.
+* Tidied up: width of the theme's content area (also without a content frame), header bar with station, time,
+  month selector and CSV button, NCDXF and more beacons in two boxes (side by side when there is room), compact
+  tables with equal band columns, colours from the theme (--accent or --green), styled notice without data.
+
 = 1.0.0 =
 * Erste Fassung (Hesperos DX 1.8.246).

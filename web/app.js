@@ -3091,22 +3091,35 @@
       $('bcnKnownList').innerHTML = bcnKnown.map(b => `<option value="${esc(bcnOptVal(b))}" label="${esc([bcnBand(b.band), b.loc, b.qth, b.status !== 'O' ? bcnStatus(b.status) : ''].filter(Boolean).join(' · '))}"></option>`).join('');
     } catch (e) { bcnKnown = null; }
   }
+  // Pool-Zeile (1.8.247): feste Spalten wie eine Tabelle – Haken, Rufzeichen, MHz, Locator, Hörzeit, 🕒, ✕; darunter
+  // klein Band · Entfernung · Ort. Das Zeitfenster steht hinter 🕒 (zeigt es an, wenn gesetzt); die Uhrzeitfelder
+  // bleiben im Dokument (versteckt), damit Speichern und Prüfen gleich bleiben. Aufgeklappte Fenster überstehen das
+  // Neuzeichnen nach dem Speichern (bcnWinOpen, je Zeile).
+  const bcnWinOpen = new Set();
+  const bcnWinTxt = e => e.from && e.to ? `🕒<span class="bcn-wintime"> ${e.from}–${e.to}</span>` : '🕒';
   function bcnRowHtml(e, i, dw) {
-    return `<div class="pool-row bcn-prow" data-bi="${i}"${i === 'new' ? ' data-qth=""' : ''}>
-      <label class="check" title="${EN ? 'listen to this beacon' : 'diese Bake abhören'}"><input type="checkbox" data-bk="on"${e.on ? ' checked' : ''}></label>
-      <input type="text" data-bk="call" class="bcn-call no-i18n" value="${esc(e.call || '')}" maxlength="24" spellcheck="false" autocapitalize="characters" autocomplete="off" list="bcnKnownList" placeholder="${EN ? 'call sign' : 'Rufzeichen'}" aria-label="${EN ? 'call sign' : 'Rufzeichen'}">
-      <input type="text" data-bk="f" class="pool-f no-i18n" value="${e.f ? bcnMhz(e.f) : ''}" inputmode="decimal" aria-label="${EN ? 'frequency (MHz)' : 'Frequenz (MHz)'}"> <span class="muted">MHz</span>
-      <input type="text" data-bk="loc" class="bcn-loc no-i18n" value="${esc(e.loc || '')}" maxlength="6" placeholder="Locator" spellcheck="false" aria-label="Locator">
-      <select data-bk="dwell" aria-label="${EN ? 'listening time' : 'Hörzeit'}">${dw.map(x => `<option value="${x}"${x === e.dwell ? ' selected' : ''}>${x} s</option>`).join('')}</select>
-      <span class="pool-win"><input type="time" data-bk="from" value="${esc(e.from || '')}" aria-label="${EN ? 'from (UTC)' : 'von (UTC)'}">–<input type="time" data-bk="to" value="${esc(e.to || '')}" aria-label="${EN ? 'to (UTC)' : 'bis (UTC)'}"> <span class="muted">UTC</span></span>
-      ${e.band ? `<span class="bcn-bandl">${bcnBand(e.band)}</span>` : ''}${e.km != null ? ` <span class="muted bcn-kml">${e.km.toLocaleString(EN ? 'en' : 'de')} km</span>` : ''}${e.qth ? ` <span class="muted bcn-qth no-i18n">${esc(e.qth)}</span>` : ''}
-      <span class="bcn-choice"></span>
-      <button type="button" class="btn btn-small" data-bk-del title="${EN ? 'remove' : 'entfernen'}">✕</button></div>`;
+    const open = bcnWinOpen.has(String(i));
+    const meta = [e.band ? `<b class="bcn-bandl">${bcnBand(e.band)}</b>` : '', e.km != null ? `<span class="bcn-kml">${e.km.toLocaleString(EN ? 'en' : 'de')} km</span>` : '',
+      e.qth ? `<span class="bcn-qth no-i18n">${esc(e.qth)}</span>` : ''].filter(Boolean).join(' · ');
+    return `<div class="pool-row bcn-prow" data-bi="${i}"${i === 'new' ? ' data-qth=""' : ''}>`
+      + `<label class="check" title="${EN ? 'listen to this beacon' : 'diese Bake abhören'}"><input type="checkbox" data-bk="on"${e.on ? ' checked' : ''}></label>`
+      + `<input type="text" data-bk="call" class="bcn-call no-i18n" value="${esc(e.call || '')}" maxlength="24" spellcheck="false" autocapitalize="characters" autocomplete="off" list="bcnKnownList" placeholder="${EN ? 'call sign' : 'Rufzeichen'}" aria-label="${EN ? 'call sign' : 'Rufzeichen'}">`
+      + `<input type="text" data-bk="f" class="pool-f no-i18n" value="${e.f ? bcnMhz(e.f) : ''}" inputmode="decimal" placeholder="MHz" aria-label="${EN ? 'frequency (MHz)' : 'Frequenz (MHz)'}">`
+      + `<input type="text" data-bk="loc" class="bcn-loc no-i18n" value="${esc(e.loc || '')}" maxlength="6" placeholder="Locator" spellcheck="false" aria-label="Locator">`
+      + `<select data-bk="dwell" aria-label="${EN ? 'listening time' : 'Hörzeit'}">${dw.map(x => `<option value="${x}"${x === e.dwell ? ' selected' : ''}>${x} s</option>`).join('')}</select>`
+      + `<button type="button" class="btn btn-small bcn-winbtn${e.from && e.to ? ' on' : ''}" data-bk-win aria-expanded="${open}" title="${EN ? 'Time window (UTC): listen only between these times' : 'Zeitfenster (UTC): nur in dieser Zeit abhören'}">${bcnWinTxt(e)}</button>`
+      + `<button type="button" class="btn btn-small bcn-del" data-bk-del title="${EN ? 'remove' : 'entfernen'}">✕</button>`
+      + `<span class="bcn-meta muted">${meta}</span>`
+      + `<span class="pool-win bcn-win"${open ? '' : ' hidden'}><span class="muted">${EN ? 'only between' : 'nur von'}</span><input type="time" data-bk="from" value="${esc(e.from || '')}" aria-label="${EN ? 'from (UTC)' : 'von (UTC)'}">–<input type="time" data-bk="to" value="${esc(e.to || '')}" aria-label="${EN ? 'to (UTC)' : 'bis (UTC)'}"><span class="muted">UTC</span></span>`
+      + `<span class="bcn-choice"></span></div>`;
   }
+  // Kopfzeile über den Spalten (einmal statt „MHz“/„UTC“ in jeder Zeile)
+  const bcnHeadHtml = () => `<div class="bcn-phead muted" aria-hidden="true"><span class="ph-call">${EN ? 'Call sign' : 'Rufzeichen'}</span><span class="ph-f">MHz</span>`
+    + `<span class="ph-loc">Locator</span><span class="ph-dw">${EN ? 'Listen' : 'Hörzeit'}</span><span class="ph-meta">${EN ? 'Band · distance · place' : 'Band · Entfernung · Ort'}</span></div>`;
   function bcnPoolRows(d) {
     const ents = d.pool || [], dw = d.dwells || [20, 30, 60, 90];
-    $('bcnPool').innerHTML = ents.map((e, i) => bcnRowHtml(e, i, dw)).join('')
-      || `<div class="muted bcn-empty">${EN ? 'No beacons yet – add one, paste a list or add the beacons nearby.' : 'Noch keine Bake – eine eintragen, eine Liste einfügen oder die Baken im Umkreis eintragen.'}</div>`;
+    $('bcnPool').innerHTML = ents.length ? bcnHeadHtml() + ents.map((e, i) => bcnRowHtml(e, i, dw)).join('')
+      : `<div class="muted bcn-empty">${EN ? 'No beacons yet – add one, paste a list or add the beacons nearby.' : 'Noch keine Bake – eine eintragen, eine Liste einfügen oder die Baken im Umkreis eintragen.'}</div>`;
   }
   function bcnCell(x) {
     if (!x || !x.n) return '<td class="bcn-cell bcn-0">–</td>';
@@ -3306,7 +3319,15 @@
       if (b) { bcnApply(r, b, false); bcnSave({ entries: bcnCollect() }); }
       return;
     }
+    const wb = e.target.closest('[data-bk-win]');
+    if (wb) {                                                 // Zeitfenster auf/zu (1.8.247)
+      const r = wb.closest('.bcn-prow'), box = r.querySelector('.bcn-win'), open = box.hidden;
+      box.hidden = !open; wb.setAttribute('aria-expanded', String(open));
+      if (open) { bcnWinOpen.add(r.dataset.bi); r.querySelector('[data-bk="from"]').focus(); } else bcnWinOpen.delete(r.dataset.bi);
+      return;
+    }
     if (!e.target.closest('[data-bk-del]')) return;
+    bcnWinOpen.clear();
     const r = e.target.closest('.bcn-prow');
     if (r.dataset.bi === 'new') { r.remove(); if (!$('bcnPool').querySelector('.bcn-prow')) bcnPoolRows(bcn); return; }
     const all = bcnCollect(); all.splice([...document.querySelectorAll('#bcnPool .bcn-prow')].filter(bcnRowOk).indexOf(r), 1);
@@ -3332,6 +3353,7 @@
   $('bcnClear').addEventListener('click', () => {
     const n = ((bcn && bcn.pool) || []).length; if (!n) return;
     if (!confirm(EN ? `Remove all ${n} beacons from the pool? The measurements stay.` : `Alle ${n} Baken aus dem Pool löschen? Die Messungen bleiben.`)) return;
+    bcnWinOpen.clear();
     bcnSave({ entries: [] }, EN ? '✓ pool cleared' : '✓ Pool geleert');
   });
   $('bcnAdd').addEventListener('click', () => {             // neue Zeile oben, Cursor im Rufzeichen (1.8.245)
@@ -3339,7 +3361,8 @@
     let r = $('bcnPool').querySelector('[data-bi="new"]');
     if (!r) {
       const ph = $('bcnPool').querySelector('.bcn-empty'); if (ph) ph.remove();
-      $('bcnPool').insertAdjacentHTML('afterbegin', bcnRowHtml({ on: true, dwell: 30 }, 'new', bcn.dwells || [20, 30, 60, 90]));
+      if (!$('bcnPool').querySelector('.bcn-phead')) $('bcnPool').insertAdjacentHTML('afterbegin', bcnHeadHtml());
+      $('bcnPool').querySelector('.bcn-phead').insertAdjacentHTML('afterend', bcnRowHtml({ on: true, dwell: 30 }, 'new', bcn.dwells || [20, 30, 60, 90]));
       r = $('bcnPool').querySelector('[data-bi="new"]');
     }
     bcnLoadKnown();

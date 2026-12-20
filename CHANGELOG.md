@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.8.247 – 2026-12-20
+
+- **Beacon pool like a table:** a header line (call sign · MHz · locator · listening time) once at the top, fixed
+  columns that line up for all beacons, compact fields on a PC (finger-sized on a phone), band · distance · place in
+  small type below each row, no more *MHz*/*UTC* in every row. The time window sits behind *🕒* (shows it when set)
+  and opens the two time fields; an opened window stays open after saving. At full width band, distance and place
+  move into the row; on a phone locator, listening time and *🕒* take a second line.
+- **Website plugin Hesperos DX Baken 1.1.0, tidied up:** width of the theme's content area (also when the shortcode
+  sits outside a content frame), header bar with station, time, month selector and CSV button, NCDXF matrix and the
+  other beacons in two boxes with a heading and count (side by side on a PC), compact tables with equal band columns,
+  colours, boxes and strength steps from the theme variables (`--accent`/`--green`, `--panel`, `--line`, `--radius`,
+  `--shadow`), robust against theme styles for tables, buttons and selects, styled notice without data (now with CSS),
+  keyboard outline only with the keyboard. Download in the dashboard as before; update by uploading the new ZIP.
+- Self-test 301 (beacon pool as a table, styles of pool and plugin 1.1.0); 298 checks the new plugin layout too.
+
 ## 1.8.246 – 2026-12-20
 
 - **Beacons on your website:** new WordPress plugin **Hesperos DX Baken** (shortcode `[hesperos_baken]`): monthly

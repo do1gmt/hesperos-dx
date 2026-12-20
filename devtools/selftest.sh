@@ -18115,7 +18115,7 @@ const run = async lang => {
   const type = (el, v) => { el.focus(); el.value = v; el.dispatchEvent(new w.Event('input', { bubbles: true })); el.dispatchEvent(new w.Event('change', { bubbles: true })); };
   // ein Band
   $('bcnAdd').click(); await sleep(100);
-  if (!newRow() || $('bcnPool').firstElementChild !== newRow() || d.activeElement !== g(newRow(), 'call') || g(newRow(), 'call').getAttribute('list') !== 'bcnKnownList') throw new Error('neue Zeile');
+  if (!newRow() || $('bcnPool').querySelector('.bcn-prow') !== newRow() || d.activeElement !== g(newRow(), 'call') || g(newRow(), 'call').getAttribute('list') !== 'bcnKnownList') throw new Error('neue Zeile');
   let n = posts.length;
   type(g(newRow(), 'call'), 'dl0aaa'); await sleep(200);
   let p = posts.at(-1);
@@ -18353,9 +18353,18 @@ if (strpos($html, 'nicht mehr') !== false) {} // Text kommt aus dem Skript
 if (strpos($html, 'class="hsp-bcn-row hsp-bcn-off" data-call="DL0OLD"') === false || strpos($html, 'Internationales Bakennetz NCDXF/IARU') === false) $fail('Pool/NCDXF');
 if (!in_array('hsp-bcn:css', $GLOBALS['ENQ']) || !in_array('hsp-bcn:js', $GLOBALS['ENQ'])) $fail('CSS/JS');
 if (strpos($html, '"km"') !== false || strpos($html, 'AB12cd') !== false) $fail('Standort');
+// aufgeräumte Ansicht (Plugin 1.1.0): Kopfleiste, zwei Kästen mit Überschrift und Zahl, gleich breite Band-Spalten
+foreach (array('class="hsp-bcn-head"', 'class="hsp-bcn-title"', 'class="hsp-bcn-asof">Stand ', 'class="hsp-bcn-tools"', 'class="hsp-bcn-csv hsp-bcn-btn"',
+               'class="hsp-bcn-cards hsp-bcn-two"', '<h3 class="hsp-bcn-h">Internationales Bakennetz NCDXF/IARU <small>18 Baken · 5 Bänder</small></h3>',
+               'aria-label="Internationales Bakennetz NCDXF/IARU"', 'aria-label="Weitere Baken"') as $want) {
+    if (strpos($html, $want) === false) $fail('Ansicht 1.1: ' . $want);
+}
+if (substr_count($html, '<section class="hsp-bcn-card">') !== 2 || substr_count($html, 'class="hsp-bcn-bandcol"') !== 5 + 2 || !preg_match('~Weitere Baken <small>\d+ Baken</small>~', $html)) $fail('Kästen/Spalten');
+if (strpos($html, '<caption') !== false || strpos($html, 'hsp-bcn-legend"><span class="hsp-bcn-scale"') === false) $fail('Überschrift statt caption, Legende');
 file_put_contents('/tmp/hsp_bcn298_de.html', $html);
 $ncdxf = call_user_func($GLOBALS['SC']['hesperos_baken'], array('baken' => 'ncdxf'));
 if (strpos($ncdxf, 'data-call="DL0AAA"') !== false || strpos($ncdxf, 'data-call="OH2B"') === false) $fail('nur NCDXF');
+if (strpos($ncdxf, 'class="hsp-bcn-cards"') === false || substr_count($ncdxf, '<section class="hsp-bcn-card">') !== 1) $fail('nur NCDXF: ein Kasten');
 $_GET['hsp_bcn_monat'] = '2026-01'; $jan = call_user_func($GLOBALS['SC']['hesperos_baken'], array()); unset($_GET['hsp_bcn_monat']);
 if (strpos($jan, 'data-month="2026-01"') === false) $fail('Monat aus der Adresse');
 $GLOBALS['O']['hsp_bcn_opts'] = array('css' => 0, 'hours' => 0); $GLOBALS['ENQ'] = array();
@@ -18365,19 +18374,21 @@ $GLOBALS['O']['hsp_bcn_opts'] = array();
 $GLOBALS['LOCALE'] = 'en_US';
 $en = call_user_func($GLOBALS['SC']['hesperos_baken'], array());
 if (strpos($en, '<b>18.4</b>') === false || strpos($en, '>Beacon<') === false || strpos($en, 'International Beacon Project NCDXF/IARU') === false) $fail('englisch');
+if (strpos($en, '<small>18 beacons · 5 bands</small>') === false || strpos($en, 'class="hsp-bcn-asof">As of ') === false || !preg_match('~More beacons <small>\d+ beacons</small>~', $en)) $fail('englisch 1.1');
 file_put_contents('/tmp/hsp_bcn298_en.html', $en);
 $GLOBALS['LOCALE'] = 'de_DE';
 $csv = hsp_bcn_csv($stored);
 $lines = explode("\n", $csv);
 if ($lines[0] !== 'tag_utc;bake;band;mittel_db;gehoert;messungen' || strpos($csv, ';OH2B;10m;18.4;1;1') === false || strpos($csv, "\nmonat;bake;band;mittel_db;bester_db;gehoert;messungen;tage\n") === false) $fail('CSV ' . $csv);
 // leer
-$GLOBALS['P'] = array(); $GLOBALS['M'] = array();
-if (strpos(call_user_func($GLOBALS['SC']['hesperos_baken'], array()), 'Noch keine Bakendaten') === false) $fail('leer');
+$GLOBALS['P'] = array(); $GLOBALS['M'] = array(); $GLOBALS['ENQ'] = array();
+if (strpos(call_user_func($GLOBALS['SC']['hesperos_baken'], array()), 'class="hsp-bcn hsp-bcn-empty">Noch keine Bakendaten') === false) $fail('leer');
+if (!in_array('hsp-bcn:css', $GLOBALS['ENQ'])) $fail('leer ohne CSS');
 echo "ok\n";
 PHPT
 php -l share/wordpress/hesperosdx-baken/hesperosdx-baken.php >/dev/null 2>&1 && php -l share/wordpress/hesperosdx-baken/includes/baken-plugin.php >/dev/null 2>&1 \
   && php -l share/wordpress/hesperosdx-baken/templates/baken.php >/dev/null 2>&1 && php /tmp/hsp_wptest.php "$SRC" | grep -q '^ok$' \
-  && ok "Plugin (PHP mit nachgebildetem WordPress): Rollen (Baken-Melder, SSTV-Melder darf auch), nur mit Recht senden, Monat anlegen und ersetzen (nicht doppelt), falscher Monat abgelehnt, Text gesäubert, Monate lesen, Matrix (NCDXF und Pool, nicht mehr im Pool grau), Zelle mit Mittel und gehört, Monatswahl auch über die Adresse, nur NCDXF, CSS aus, englische Seite, CSV, ohne Daten freundlicher Hinweis" || bad "Baken-Plugin (PHP)"
+  && ok "Plugin (PHP mit nachgebildetem WordPress): Rollen (Baken-Melder, SSTV-Melder darf auch), nur mit Recht senden, Monat anlegen und ersetzen (nicht doppelt), falscher Monat abgelehnt, Text gesäubert, Monate lesen, Matrix (NCDXF und Pool, nicht mehr im Pool grau), Zelle mit Mittel und gehört, Monatswahl auch über die Adresse, nur NCDXF, CSS aus, englische Seite, CSV, ohne Daten freundlicher Hinweis; seit 1.1.0 Kopfleiste (Station, Stand, Monat, CSV-Knopf), zwei Kästen mit Überschrift und Zahl (nur NCDXF: einer), gleich breite Band-Spalten, Hinweis ohne Daten mit CSS" || bad "Baken-Plugin (PHP)"
 fi
 if command -v node >/dev/null && node -e "require('jsdom')" 2>/dev/null && [ -s /tmp/hsp_bcn298_de.html ]; then
     timeout 60 node - "$SRC" <<'JS' | grep -q '^ok$' && ok "Plugin-Skript (jsdom): Bake antippen klappt die Details auf (Ort, Land, Locator, je Band Mittel, bestes, gehört, zuletzt gehört, Stunden, Tagesmittel), nochmal antippen und „▲ zuklappen“ klappen zu, nur eine offen, Eingabetaste, Monatswahl schickt das Formular – deutsch und englisch" || bad "Baken-Plugin (Skript)"
@@ -18612,5 +18623,97 @@ const run = async lang => {
 JS
 fi
 rm -f /tmp/hsp_set300.json
+echo "== 301 Bakenpool wie eine Tabelle (Kopfzeile, feste Spalten, Zeitfenster hinter 🕒) und aufgeräumtes Webseiten-Plugin 1.1.0 (1.8.247)"
+(cd bin && python3 -c "import json, webapp as W; json.dump({'settings': W.load_settings(), 'bandplan': {'bands': W.bandplan(), 'modes': W.MODE_LABELS}}, open('/tmp/hsp_set301.json', 'w'))")
+if command -v node >/dev/null && node -e "require('jsdom')" 2>/dev/null; then
+    timeout 120 node - "$SRC" /tmp/hsp_set301.json <<'JS' | grep -q '^ok$' && ok "jsdom: Kopfzeile Rufzeichen · MHz · Locator · Hörzeit einmal über dem Pool; je Bake ☑, Rufzeichen, MHz, Locator, Hörzeit, 🕒, ✕, darunter Band · Entfernung · Ort, kein „MHz“/„UTC“ je Zeile; Zeitfenster versteckt, 🕒 zeigt ein gesetztes Fenster, klappt die Uhrzeiten auf (bleibt nach dem Speichern offen) und zu; leerer Pool ohne Kopfzeile, „+ Bake“ unter die Kopfzeile – deutsch und englisch" || bad "Bakenpool als Tabelle"
+const { JSDOM } = require('jsdom'); process.on('unhandledRejection', () => {});
+const fs = require('fs');
+const src = process.argv[2], all = JSON.parse(fs.readFileSync(process.argv[3], 'utf8'));
+const html = fs.readFileSync(src + '/web/index.html', 'utf8').replace(/<script[^>]*src=[^>]*><\/script>/g, '');
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const run = async lang => {
+  const de = lang === 'de';
+  const dom = new JSDOM(html, { runScripts: 'outside-only', url: 'http://localhost/', pretendToBeVisual: true });
+  const w = dom.window, d = w.document, posts = [];
+  const resp = o => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(JSON.parse(JSON.stringify(o))), text: () => Promise.resolve(JSON.stringify(o)), headers: { get: () => 'application/json' } });
+  const B = { cfg: { enabled: true, interval_h: 2, bands: ['20m'], ncdxf: true, radius_km: 200 }, stick: true, has_loc: true, list_n: 269, trx_why: null,
+    plan: { n: 0, est_s: 0, pool: 0, ncdxf: [], skipped: [] }, state: { running: false }, radii: [50, 100, 200], dwells: [20, 30, 60, 90], max_entries: 40,
+    pool: [{ f: 144410000, call: 'DL0AAA', loc: 'AB12ce', qth: 'Nahort', dwell: 30, from: '', to: '', on: true, band: '2m', km: 5 },
+           { f: 432420000, call: 'DL0BBB', loc: 'AB13aa', qth: 'Mittelort', dwell: 60, from: '06:00', to: '09:00', on: false, band: '70cm', km: 1234 }],
+    beacons: [], bands: [{ name: '20m', hz: 14100000 }], months: ['2026-12'], month: '2026-12', intervals: [1, 2, 3, 4], matrix: {} };
+  const toHz = v => Math.round(parseFloat(String(v).replace(',', '.')) * 1e6);
+  w.fetch = (u, o) => { const url = String(u);
+    if (o && o.method === 'POST') { const b = JSON.parse(o.body || '{}'); if (b.action) posts.push(b);          // nur Baken-Aktionen
+      if (b.action === 'settings' && b.entries) B.pool = b.entries.map((e, i) => Object.assign({}, B.pool[i] || {}, e, { f: toHz(e.f) }));
+      return resp(Object.assign({ ok: true }, B)); }
+    if (url.startsWith('/api/beacons/known')) return resp({ beacons: [] });
+    if (url.startsWith('/api/beacons')) return resp(B);
+    if (url.startsWith('/api/settings')) return resp(all.settings);
+    if (url.startsWith('/api/bandplan')) return resp(all.bandplan);
+    if (url.startsWith('/api/status')) return resp({ state: 'idle', hardware: {} });
+    return resp({}); };
+  w.confirm = () => true; w.scrollTo = () => {}; w.Element.prototype.scrollIntoView = () => {};
+  w.matchMedia = q => ({ matches: false, addEventListener() {}, addListener() {} });
+  w.localStorage.setItem('lang', lang);
+  w.eval(fs.readFileSync(src + '/web/i18n.js', 'utf8'));
+  w.eval(fs.readFileSync(src + '/web/app.js', 'utf8'));
+  const $ = id => d.getElementById(id), g = (r, k) => r.querySelector(`[data-bk="${k}"]`);
+  await sleep(500);
+  d.querySelector('.tabs-main [data-main="empfang"]').click(); await sleep(200);
+  [...d.querySelectorAll('#subTabs [data-sview]')].find(b => b.dataset.ssub === 'baken').click(); await sleep(400);
+  const head = $('bcnPool').firstElementChild;
+  if (!head || !head.classList.contains('bcn-phead') || [...head.children].map(x => x.textContent).join('|') !== (de ? 'Rufzeichen|MHz|Locator|Hörzeit|Band · Entfernung · Ort' : 'Call sign|MHz|Locator|Listen|Band · distance · place')) throw new Error('Kopfzeile ' + (head && head.textContent));
+  let R = () => [...$('bcnPool').querySelectorAll('.bcn-prow')];
+  if (R().length !== 2) throw new Error('Zeilen');
+  const kids = r => [...r.children].map(x => x.matches('label.check') ? 'on' : x.dataset.bk || (x.hasAttribute('data-bk-win') ? 'win' : x.hasAttribute('data-bk-del') ? 'del'
+    : ['bcn-meta', 'bcn-win', 'bcn-choice'].find(c => x.classList.contains(c)) || x.className)).join(',');
+  if (kids(R()[0]) !== 'on,call,f,loc,dwell,win,del,bcn-meta,bcn-win,bcn-choice') throw new Error('Spalten ' + kids(R()[0]));
+  const meta = r => r.querySelector('.bcn-meta').textContent;
+  if (meta(R()[0]) !== (de ? '2 m · 5 km · Nahort' : '2 m · 5 km · Nahort') || meta(R()[1]) !== (de ? '70 cm · 1.234 km · Mittelort' : '70 cm · 1,234 km · Mittelort')) throw new Error('Band · km · Ort ' + meta(R()[1]));
+  const vis = r => [...r.childNodes].filter(n => !(n.nodeType === 1 && n.hidden)).map(n => n.textContent).join(' ');
+  if (/MHz|UTC/.test(vis(R()[0]))) throw new Error('MHz/UTC je Zeile ' + vis(R()[0]));
+  const wb = r => r.querySelector('[data-bk-win]'), box = r => r.querySelector('.bcn-win');
+  if (!box(R()[0]).hidden || !box(R()[1]).hidden || wb(R()[0]).textContent !== '🕒' || wb(R()[1]).textContent !== '🕒 06:00–09:00' || !wb(R()[1]).classList.contains('on') || g(R()[1], 'from').value !== '06:00') throw new Error('Zeitfenster versteckt ' + wb(R()[1]).textContent);
+  // 🕒 auf, Fenster setzen, gespeichert, bleibt offen; 🕒 zu
+  wb(R()[0]).click(); await sleep(50);
+  if (box(R()[0]).hidden || wb(R()[0]).getAttribute('aria-expanded') !== 'true' || d.activeElement !== g(R()[0], 'from')) throw new Error('auf');
+  g(R()[0], 'from').value = '18:00'; g(R()[0], 'from').dispatchEvent(new w.Event('change', { bubbles: true })); await sleep(120);
+  if (posts.length) throw new Error('halbes Fenster gespeichert');
+  g(R()[0], 'to').value = '20:00'; g(R()[0], 'to').dispatchEvent(new w.Event('change', { bubbles: true })); await sleep(200);
+  const p = posts.at(-1);
+  if (!p || p.entries[0].from !== '18:00' || p.entries[0].to !== '20:00') throw new Error('gespeichert ' + JSON.stringify(p));
+  if (box(R()[0]).hidden || wb(R()[0]).textContent !== '🕒 18:00–20:00') throw new Error('nach dem Speichern zu ' + wb(R()[0]).textContent);
+  wb(R()[0]).click(); await sleep(50);
+  if (!box(R()[0]).hidden || wb(R()[0]).getAttribute('aria-expanded') !== 'false') throw new Error('zu');
+  // leerer Pool: keine Kopfzeile; „+ Bake“ legt Kopfzeile und Zeile an
+  $('bcnClear').click(); await sleep(200);
+  if ($('bcnPool').querySelector('.bcn-phead') || !$('bcnPool').querySelector('.bcn-empty')) throw new Error('leer');
+  $('bcnAdd').click(); await sleep(50);
+  const f = $('bcnPool').firstElementChild;
+  if (!f || !f.classList.contains('bcn-phead') || f.nextElementSibling.dataset.bi !== 'new') throw new Error('+ Bake ' + $('bcnPool').innerHTML.slice(0, 120));
+};
+(async () => { await run('de'); await run('en'); console.log('ok'); process.exit(0); })().catch(e => { console.log('FEHLER ' + e.message); process.exit(1); });
+JS
+fi
+rm -f /tmp/hsp_set301.json
+(cd "$SRC" && python3 - <<'PY') && ok "Stylesheet: Pool-Zeilen als Raster mit festen Spalten, volle Breite und Handy über die Kartenbreite, kleine Felder nur mit der Maus; Plugin 1.1.0 (Kopf, Konstante, readme): Breite wie das Theme (--max, am Handy Rand), Farben und Kästen aus den Theme-Variablen, Stärkestufen aus der Theme-Farbe, zwei Kästen nebeneinander, Zellfarben gegen Theme-Tabellen abgesichert" || bad "Stile Pool und Plugin 1.1.0"
+import re
+css = open("web/style.css").read()
+assert ".bcn-pool { container-type: inline-size; }" in css and "@container (min-width: 860px)" in css and "@container (max-width: 499px)" in css
+assert re.search(r"\.bcn-prow, \.bcn-phead \{ display: grid; grid-template-columns: 1\.6rem 6\.6rem 6rem 5\.4rem 5\.4rem auto minmax\(0, 1fr\) auto;", css)
+assert ".bcn-prow > .bcn-win[hidden] { display: none; }" in css and "@media (pointer: coarse) {\n  .bcn-prow input[type=text]" in css
+assert ".bcn-prow > .muted:not(.bcn-kml)" not in css            # alte Flex-Reihenfolge weg
+pc = open("share/wordpress/hesperosdx-baken/assets/baken.css").read()
+assert "calc(100vw - 32px)" in pc and "var(--hsp-bcn-max, var(--max, var(--wp--style--global--wide-size, 1180px)))" in pc and "margin: 1.5rem auto 2.5rem;" in pc
+for v in ("var(--accent, var(--green,", "var(--panel,", "var(--line,", "var(--radius,", "var(--shadow,", "var(--ink,", "var(--muted,"):
+    assert v in pc, v
+assert "color-mix(in srgb, var(--hsp-bcn-accent) 82%, transparent)" in pc and ".hsp-bcn-cards.hsp-bcn-two { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }" in pc
+assert ".hsp-bcn .hsp-bcn-matrix td.hsp-bcn-4" in pc and ".hsp-bcn-row:focus-visible" in pc
+main = open("share/wordpress/hesperosdx-baken/hesperosdx-baken.php").read(); rd = open("share/wordpress/hesperosdx-baken/readme.txt").read()
+assert " * Version:           1.1.0" in main and "define('HSP_BCN_VERSION', '1.1.0');" in main and "Stable tag: 1.1.0" in rd and "= 1.1.0 =" in rd
+js = open("share/wordpress/hesperosdx-baken/assets/baken.js").read()
+assert "rgba(46,160,67" not in js and "var(--hsp-bcn-accent, #2e9e43)" in js
+PY
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

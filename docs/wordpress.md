@@ -135,9 +135,15 @@ Rufzeichen. **Nie:** Entfernung oder Richtung zu den Baken (aus mehreren Entfern
 zurückrechnen), der eigene Locator, einzelne Messungen, IP-Adressen, Zugangsdaten. Je Station und Monat ein Eintrag
 (WordPress-Menü „Baken-Monate“, dort auch löschen).
 
-**Aussehen:** Einstellungen → Baken (Tabellen, Stundenprofil und Tagesmittel, Plugin-CSS aus, eigenes CSS);
-CSS-Variablen `--hsp-bcn-1` … `--hsp-bcn-4` (Stärke), `--hsp-bcn-line`, `--hsp-bcn-bar`; Vorlage
-`templates/baken.php` ins Theme nach `hesperosdx-baken/baken.php` kopieren; Filter `hsp_bcn_data`.
+**Aussehen (seit 1.1.0):** Breite wie der Inhaltsbereich des Themes – auch wenn der Kurzcode ohne Inhaltsrahmen steht
+(`--max` bzw. die weite Breite aus theme.json, am Handy mit Rand); oben eine Leiste mit Station, Stand, Monatswahl und
+„↓ Monat als CSV“; NCDXF-Matrix und weitere Baken in zwei Kästen (am PC nebeneinander, die Matrix breiter), Band-Spalten
+gleich breit; Farben, Kästen und Stärkestufen aus den Theme-Variablen (`--accent` bzw. `--green`, `--ink`, `--muted`,
+`--panel`, `--line`, `--radius`, `--shadow`). Einstellungen → Baken (Tabellen, Stundenprofil und Tagesmittel,
+Plugin-CSS aus, eigenes CSS); eigene Werte über `--hsp-bcn-accent`, `--hsp-bcn-max`, `--hsp-bcn-col` (Breite der
+Band-Spalten), `--hsp-bcn-1` … `--hsp-bcn-4` (Stärke), `--hsp-bcn-card`, `--hsp-bcn-line`, `--hsp-bcn-radius`,
+`--hsp-bcn-shadow`, `--hsp-bcn-bar`; Vorlage `templates/baken.php` ins Theme nach `hesperosdx-baken/baken.php`
+kopieren (bei einer eigenen Vorlage aus 1.0 die neue Vorlage übernehmen); Filter `hsp_bcn_data`.
 
 **Schnittstelle:** `POST /wp-json/hsp-bcn/v1/month` (Recht `hsp_bcn_send`, JSON eines Monats, höchstens 1 MB),
 `GET /wp-json/hsp-bcn/v1/month?station=&month=` (öffentlich), `GET /wp-json/hsp-bcn/v1/ping` (Recht `hsp_bcn_send`),

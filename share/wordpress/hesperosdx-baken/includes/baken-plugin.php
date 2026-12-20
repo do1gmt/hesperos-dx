@@ -426,15 +426,15 @@ add_shortcode('hesperos_baken', function ($atts) {
     $month = isset($_GET['hsp_bcn_monat']) ? preg_replace('/[^0-9-]/', '', (string) $_GET['hsp_bcn_monat']) : $a['monat'];
     list($hit, $months) = hsp_bcn_pick(hsp_bcn_txt($a['station'], 40), $month);
     $d = $hit ? apply_filters('hsp_bcn_data', hsp_bcn_load($hit['id'])) : null;
-    if (!$d) {
-        return '<div class="hsp-bcn hsp-bcn-empty">' . esc_html(hsp_bcn_t('Noch keine Bakendaten – sie kommen nach der nächsten Bakenrunde von Hesperos DX.',
-                                                                           'No beacon data yet – it arrives after the next beacon round of Hesperos DX.')) . '</div>';
-    }
-    if (!empty($o['css'])) {
+    if (!empty($o['css'])) {                                   // auch für den Hinweis „noch keine Daten“ (1.1.0)
         wp_enqueue_style('hsp-bcn', HSP_BCN_URL . 'assets/baken.css', array(), HSP_BCN_VERSION);
         if (trim((string) $o['custom_css']) !== '') {
             wp_add_inline_style('hsp-bcn', wp_strip_all_tags((string) $o['custom_css']));
         }
+    }
+    if (!$d) {
+        return '<div class="hsp-bcn hsp-bcn-empty">' . esc_html(hsp_bcn_t('Noch keine Bakendaten – sie kommen nach der nächsten Bakenrunde von Hesperos DX.',
+                                                                           'No beacon data yet – it arrives after the next beacon round of Hesperos DX.')) . '</div>';
     }
     wp_enqueue_script('hsp-bcn', HSP_BCN_URL . 'assets/baken.js', array(), HSP_BCN_VERSION, true);
     $ctx = array('d' => $d, 'view' => hsp_bcn_view($d, $tables), 'months' => $months, 'month' => $d['month'], 'opts' => $o,

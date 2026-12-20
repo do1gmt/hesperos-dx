@@ -38,7 +38,7 @@
           var hrs = '';
           for (var h = 0; h < 24; h++) {
             var o = (v.hours || {})[String(h)], a = o && o.heard ? Math.min(1, 0.15 + (o.mean || 0) / 30) : 0;
-            hrs += '<span title="' + pad(h) + ' UTC: ' + (o ? (o.heard ? num(o.mean) + ' dB, ' : '') + o.heard + '/' + o.n : '–') + '"' + (a ? ' style="background:rgba(46,160,67,' + a.toFixed(2) + ')"' : '') + '></span>';
+            hrs += '<span title="' + pad(h) + ' UTC: ' + (o ? (o.heard ? num(o.mean) + ' dB, ' : '') + o.heard + '/' + o.n : '–') + '"' + (a ? ' style="background:color-mix(in srgb, var(--hsp-bcn-accent, #2e9e43) ' + Math.round(a * 100) + '%, transparent)"' : '') + '></span>';
           }
           out += '<div>' + T('Stunden (UTC) 0 … 23', 'Hours (UTC) 0 … 23') + '</div><div class="hsp-bcn-hours">' + hrs + '</div>';
         }

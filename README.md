@@ -957,7 +957,10 @@ table of the pool beacons, mean of the daily means in dB above the noise and how
 tapping a beacon opens per band mean, best value, how often heard, when last heard, the hour profile (UTC) and the
 daily means (*▲ collapse* or tapping the beacon again closes them); a month selector and *↓ Month as CSV*. Shortcode
 `[hesperos_baken]` with `baken="alle|ncdxf|pool"`, `monat="YYYY-MM"`, `station="…"`. The look is taken from the
-theme (CSS variables `--hsp-bcn-…`, plugin CSS can be switched off, template can be copied into the theme); German
+theme (since plugin 1.1.0: the width of the theme's content area even without a content frame, a header bar with
+station, time, month selector and CSV button, the NCDXF matrix and the other beacons in two boxes side by side when
+there is room, compact tables with equal band columns, strength colours from the theme colour `--accent`/`--green`;
+CSS variables `--hsp-bcn-…`, plugin CSS can be switched off, template can be copied into the theme); German
 on German sites, English otherwise. Tick *Beacons to the website* in *SSTV export*: after every beacon round the Pi
 sends the current month (on a new month also the last one) with the same user and application password as the
 gallery (role SSTV reporter, or a user with the role beacon reporter); without internet the month stays marked and
@@ -1260,7 +1263,12 @@ and keeps daily and monthly means.
    strength follows down to which power step it would be audible (−10 dB per step). Switch the whole network off or
    choose the bands.
 2. **Beacon pool:** up to 40 beacons of your own, kept like the SSTV pool – one row each with tick, call sign,
-   frequency, locator, listening time (20/30/60/90 s, default 30 s) and an optional time window (UTC).
+   frequency, locator, listening time (20/30/60/90 s, default 30 s) and an optional time window (UTC). Since 1.8.247
+   the pool reads like a table: a header line (call sign · MHz · locator · listening time) once at the top, fixed
+   columns that line up for all beacons, compact fields on a PC (finger-sized on a phone), band · distance · place in
+   small type below each row; the time window sits behind *🕒* (which shows it when set, e.g. *🕒 06:00–09:00*) and
+   opens the two time fields. At full width (⤢) band, distance and place move into the row; on a phone locator,
+   listening time and *🕒* take a second line.
    *+ Beacon* adds an empty row at the top with the cursor in the call sign: while typing, the field suggests the
    beacons of the IARU Region 1 list (call sign · MHz, with band, locator, place and status – one suggestion per band).
    Picking one, or typing a call sign the list has on one band only (or on one band in operation), fills in frequency,
