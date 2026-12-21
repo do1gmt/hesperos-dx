@@ -327,7 +327,7 @@ def round_items(c, now, stick_why=None, trx_why=None):
             continue
         dev, why = dev_for(e["f"])
         x = {"kind": "pool", "band": band_of(e["f"]), "f": e["f"], "call": e["call"], "dwell": e["dwell"], "dev": dev,
-             "mgm": e.get("mgm") or ""}
+             "mgm": e.get("mgm") or "", "loc": e.get("loc") or ""}             # loc: PI4 sucht auch den Locator (1.8.257)
         if dev:
             items.append(x)
         else:
@@ -450,11 +450,13 @@ def measure_entry(blocks, rate, dwell_s, center=0.0, win=WIN_HZ, stop=lambda: Fa
     return m
 
 
-def measure_pi4(blocks, rate, minute, call, center=0.0, win=WIN_HZ, stop=lambda: False):
+def measure_pi4(blocks, rate, minute, call, center=0.0, win=WIN_HZ, stop=lambda: False, loc=None):
     """Eine PI4-Bake (1.8.254): die Minute ab minute + PI4_FROM bis minute + PI4_TO aus dem Datenstrom (Ton bei rate mit
     dem Träger bei center Hz oder I/Q bei FS mit dem Träger bei 0 Hz). Pegel nur im CW- und Trägerteil (ab 25,5 s), die
     genaue Lage des Trägers aus dem Trägerteil, die Tonfolge des Rufzeichens im PI4-Teil. Gehört: Träger über HEARD_DB
-    oder Tonfolge gefunden. → dict (wie measure, dazu mgm, pi4 = dB in 2,5 kHz oder None, pi4_dt, off_hz) oder None."""
+    oder Tonfolge gefunden. → dict (wie measure, dazu mgm, pi4 = dB in 2,5 kHz oder None, pi4_dt, off_hz) oder None.
+    1.8.257: loc = Locator der Bake – auch „ /Locator“ zählt als erkannt; pi4_msg = „call“, „loc“ oder der Code einer
+    Alarm-/Zustandsmeldung (pi4.STATUS – gehört, aber nicht erkannt: pi4 bleibt None)."""
     import numpy as np
     import pi4
     start_at, need = minute + PI4_FROM, int((PI4_TO - PI4_FROM) * rate)
@@ -484,15 +486,19 @@ def measure_pi4(blocks, rate, minute, call, center=0.0, win=WIN_HZ, stop=lambda:
     if not m:
         return None
     z = pi4.baseband(x, rate, center)
-    d = pi4.detect(z, call, t0, win) or {}
+    d = pi4.detect(z, call, t0, win, loc=loc) or {}
+    st = d.get("status")                                         # Zustandsmeldung statt Kennung (1.8.257)
     off = None
     if m["heard"]:
         off = pi4.carrier(z, t0, near=m["tone"] - center)
-    elif d.get("found"):                                         # Träger zu schwach: dort messen, wo die Tonfolge war
-        m = measure(x[a:], rate, center, win, need_keyed=False, at=center + d["df"]) or m
-        off = d["df"]
-    return dict(m, heard=bool(m["heard"] or d.get("found")), keyed=False, stages=0, t=int(minute), mgm="PI4",
-                pi4=d["snr"] if d.get("found") else None, pi4_dt=d["dt"] if d.get("found") else None,
+    elif d.get("found") or st:                                   # Träger zu schwach: dort messen, wo die Tonfolge war
+        df = d["df"] if d.get("found") else d["status_df"]
+        m = measure(x[a:], rate, center, win, need_keyed=False, at=center + df) or m
+        off = df
+    return dict(m, heard=bool(m["heard"] or d.get("found") or st), keyed=False, stages=0, t=int(minute), mgm="PI4",
+                pi4=d["snr"] if d.get("found") else None,
+                pi4_dt=d["dt"] if d.get("found") else (d["status_dt"] if st else None),
+                pi4_msg=d["kind"] if d.get("found") else st,
                 off_hz=off if off is not None else (round(m["tone"] - center, 1) if m["heard"] else None))
 
 
@@ -833,7 +839,8 @@ def _db(path=None):
     db.execute("CREATE TABLE IF NOT EXISTS obs (t INTEGER, band TEXT, call TEXT, snr REAL, tone REAL, heard INTEGER, stages INTEGER)")
     cols = {r[1] for r in db.execute("PRAGMA table_info(obs)")}
     for c, typ in (("f", "INTEGER"), ("keyed", "INTEGER"), ("dev", "TEXT"),      # 1.8.243: Frequenz, getastet, Empfänger
-                   ("mgm", "TEXT"), ("pi4", "REAL"), ("pi4_dt", "REAL"), ("off_hz", "REAL")):   # 1.8.254: PI4
+                   ("mgm", "TEXT"), ("pi4", "REAL"), ("pi4_dt", "REAL"), ("off_hz", "REAL"),   # 1.8.254: PI4
+                   ("pi4_msg", "TEXT")):                                               # 1.8.257: call/loc/Statuscode
         if c not in cols:
             db.execute(f"ALTER TABLE obs ADD COLUMN {c} {typ}")
     db.execute("CREATE INDEX IF NOT EXISTS obs_cbt ON obs (call, band, t)")
@@ -855,11 +862,11 @@ def save(rows, path=None):
     with _db_lock:
         db = _db(path)
         try:
-            db.executemany("INSERT INTO obs (t, band, call, snr, tone, heard, stages, f, keyed, dev, mgm, pi4, pi4_dt, off_hz) "
-                           "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            db.executemany("INSERT INTO obs (t, band, call, snr, tone, heard, stages, f, keyed, dev, mgm, pi4, pi4_dt, off_hz, pi4_msg) "
+                           "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                            [(r["t"], r["band"], r["call"], r["snr"], r["tone"], 1 if r["heard"] else 0, r.get("stages") or 0,
                              r.get("f"), None if r.get("keyed") is None else (1 if r["keyed"] else 0), r.get("dev"),
-                             r.get("mgm") or None, r.get("pi4"), r.get("pi4_dt"), r.get("off_hz")) for r in rows])
+                             r.get("mgm") or None, r.get("pi4"), r.get("pi4_dt"), r.get("off_hz"), r.get("pi4_msg") or None) for r in rows])
             for d in days:
                 a = _day_start(d)
                 db.execute("DELETE FROM daily WHERE day=?", (d,))
@@ -950,18 +957,23 @@ def detail(call, month, path=None):
                                                     "FROM obs WHERE call=? AND band=? AND t>=? AND t<? GROUP BY h", (call, band, a, b))}
             last = db.execute("SELECT t, snr FROM obs WHERE call=? AND band=? AND heard=1 ORDER BY t DESC LIMIT 1", (call, band)).fetchone()
             recent = [{"t": t, "snr": s, "heard": bool(hd), "stages": st, "tone": tn, "keyed": None if ky is None else bool(ky),
-                       "dev": dv, "f": fq, "mgm": mg, "pi4": p4, "pi4_dt": pdt, "off_hz": oh}
-                      for t, s, hd, st, tn, ky, dv, fq, mg, p4, pdt, oh in db.execute(
-                          "SELECT t, snr, heard, stages, tone, keyed, dev, f, mgm, pi4, pi4_dt, off_hz FROM obs "
+                       "dev": dv, "f": fq, "mgm": mg, "pi4": p4, "pi4_dt": pdt, "off_hz": oh, "pi4_msg": pm}
+                      for t, s, hd, st, tn, ky, dv, fq, mg, p4, pdt, oh, pm in db.execute(
+                          "SELECT t, snr, heard, stages, tone, keyed, dev, f, mgm, pi4, pi4_dt, off_hz, pi4_msg FROM obs "
                           "WHERE call=? AND band=? AND t>=? AND t<? ORDER BY t DESC LIMIT 12", (call, band, a, b))]
             p4n, p4f, p4b = db.execute("SELECT COUNT(*), COUNT(pi4), MAX(pi4) FROM obs WHERE call=? AND band=? AND t>=? AND t<? "
                                        "AND mgm='PI4'", (call, band, a, b)).fetchone()
             p4l = db.execute("SELECT t, pi4 FROM obs WHERE call=? AND band=? AND pi4 IS NOT NULL ORDER BY t DESC LIMIT 1",
                              (call, band)).fetchone()
+            p4loc = db.execute("SELECT COUNT(*) FROM obs WHERE call=? AND band=? AND t>=? AND t<? AND pi4_msg='loc'",
+                               (call, band, a, b)).fetchone()[0]          # 1.8.257: davon über den Locator
+            p4st = [{"t": t_, "code": c_} for t_, c_ in db.execute(      # 1.8.257: Alarm-/Zustandsmeldungen im Monat
+                "SELECT t, pi4_msg FROM obs WHERE call=? AND band=? AND t>=? AND t<? AND mgm='PI4' AND pi4_msg IS NOT NULL "
+                "AND pi4_msg NOT IN ('call', 'loc') ORDER BY t DESC LIMIT 5", (call, band, a, b))]
             if days or hours or recent:
                 out["bands"][band] = {"days": days, "hours": hours, "recent": recent,
                                       "last_heard": {"t": last[0], "snr": last[1]} if last else None,
-                                      "pi4": {"n": p4n, "found": p4f, "best": p4b,
+                                      "pi4": {"n": p4n, "found": p4f, "best": p4b, "loc": p4loc, "status": p4st,
                                               "last": {"t": p4l[0], "snr": p4l[1]} if p4l else None} if p4n else None}
     finally:
         db.close()
@@ -975,13 +987,13 @@ def csv_text(month, call=None, path=None):
     f = io.StringIO()
     w = csv.writer(f, delimiter=";", lineterminator="\n")
     w.writerow(["zeit_utc", "bake", "band", "mhz", "snr_db", "gehoert", "stufen", "ton_hz", "ablage_hz", "getastet", "empfaenger",
-                "pi4_db", "pi4_zeitversatz_s", "traeger_ablage_hz"])
+                "pi4_db", "pi4_zeitversatz_s", "traeger_ablage_hz", "pi4_nachricht"])
     if Path(path or DB).exists():
         db = _db(path)
         try:
-            q = ("SELECT t, call, band, snr, heard, stages, tone, f, keyed, dev, mgm, pi4, pi4_dt, off_hz FROM obs WHERE t>=? AND t<?"
+            q = ("SELECT t, call, band, snr, heard, stages, tone, f, keyed, dev, mgm, pi4, pi4_dt, off_hz, pi4_msg FROM obs WHERE t>=? AND t<?"
                  + (" AND call=?" if call else "") + " ORDER BY t, band")
-            for t, c, band, snr, heard, stages, tone, fq, keyed, dev, mgm, p4, pdt, oh in db.execute(q, (a, b, call) if call else (a, b)):
+            for t, c, band, snr, heard, stages, tone, fq, keyed, dev, mgm, p4, pdt, oh, pm in db.execute(q, (a, b, call) if call else (a, b)):
                 stick = dev == "rtlsdr"
                 fq = fq or dict(BANDS).get(band) or 0
                 w.writerow([time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(t)), c, band, f"{fq / 1e6:.3f}", f"{snr:.1f}",
@@ -989,7 +1001,8 @@ def csv_text(month, call=None, path=None):
                             f"{tone:.0f}" if stick else f"{tone - TONE_HZ:.0f}", "" if keyed is None else ("ja" if keyed else "nein"),
                             "Stick" if stick else "Funkgerät",
                             "" if mgm != "PI4" else ("–" if p4 is None else f"{p4:.0f}"), "" if pdt is None else f"{pdt:.2f}",
-                            "" if oh is None else f"{oh:.1f}"])
+                            "" if oh is None else f"{oh:.1f}",
+                            {"call": "rufzeichen", "loc": "locator", None: ""}.get(pm, pm or "")])   # 1.8.257
             w.writerow([])
             w.writerow(["tag_utc", "bake", "band", "mittel_db", "bester_db", "gehoert", "messungen"])
             q = "SELECT day, call, band, mean, best, heard, n FROM daily WHERE substr(day,1,7)=?" + (" AND call=?" if call else "") + " ORDER BY day, call, band"

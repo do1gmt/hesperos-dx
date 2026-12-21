@@ -17,6 +17,13 @@ Je Symbol zählt die Energie im erwarteten Ton gegen die drei anderen Töne dess
 CW-Nachbarn heben sich dabei auf). Das geht tiefer ins Rauschen als das Dekodieren (dort ist bei etwa −22 dB in
 2,5 kHz Schluss), weil nichts erraten werden muss.
 
+Statt des Rufzeichens kann eine Bake auch ihren Locator („ /JO55WM“, Leerzeichen und Schrägstrich vorweg) oder eine
+Zustandsmeldung senden („/ GPSERR“ – in der Spezifikation steht „_“ für das Leerzeichen). Seit 1.8.257 sucht der Pi
+neben dem Rufzeichen auch den Locator aus dem Bakenpool (zählt wie das Rufzeichen: die Bake ist erkannt) und die
+sechs Alarm- und Zustandsmeldungen der Spezifikation (STATUS). Eine solche Meldung trägt kein Rufzeichen; sie gilt für
+die Bake, deren Frequenz und Minute der Pi gerade hört, und zählt nicht als „erkannt“. Messwerte (/ PS13V8 …) und die
+QMessage bräuchten echte Dekodierung – nicht gesucht.
+
 Pi schonen: eine Minute I/Q bei 8 kHz, Kurzzeit-FFT über 29 s (etwa 700 Fenster à 4096 Punkte, in Stücken), Suche als
 Matrixprodukt – auf einem PC 0,1–0,3 s je nach Suchfenster (der Pi braucht ein paar Mal so lange), nur für PI4-Baken,
 einmal je Runde."""
@@ -38,6 +45,10 @@ DT_MAX = 2.5                                      # Suche im Zeitversatz ±
 NFFT = 4096                                       # bei 8 kHz: 1,953125 Hz je Bin, die Töne liegen auf ganzen Bins (±60, 180, 300)
 FOUND_T = 6.5                                     # gefunden ab diesem z-Wert (und ebenso weit über dem Rauschen des Suchgitters)
 FOUND_PURE = 0.75                                 # … und wenn so viel der Energie der vier Töne im erwarteten Ton steckt
+# Alarm- und Zustandsmeldungen (1.8.257, OZ2M: „/_UNLOCK“ … mit „_“ = Leerzeichen): Code → (deutsch, englisch)
+STATUS = {"UNLOCK": ("etwas nicht eingerastet", "something unlocked"), "VCOULK": ("VCO nicht eingerastet", "VCO unlocked"),
+          "GPSERR": ("GPS-Fehler", "GPS error"), "ERROR": ("Bake meldet Fehler", "beacon in error"),
+          "PROTEC": ("Schutzmodus", "protected mode"), "INTRUD": ("Eindringen am Standort", "intrusion at the site")}
 
 
 def message(call):
@@ -176,6 +187,19 @@ def _score(P, g, call):
             "s_dt": round(float(g["first"] + sync[1] * SYM_S / 4), 2)}
 
 
+def status_message(code):
+    """Code → gesendete Nachricht: „/“, Leerzeichen, Code (ERROR mit Leerzeichen dahinter, „/_ERROR_“)."""
+    return message("/ " + code)
+
+
+def loc_message(loc):
+    """Locator → gesendete Nachricht „ /JO55WM“ (Leerzeichen, Schrägstrich, Locator) oder None."""
+    x = str(loc or "").strip().upper()
+    if len(x) < 4 or not (x[:2].isalpha() and x[2:4].isdigit()):
+        return None
+    return message(" /" + x[:6])
+
+
 def candidates(call):
     """Rufzeichen, unter denen eine Bake PI4 senden kann: wie in der Liste, ohne Zusatz (/B …) und mit /B."""
     c = message(call).strip()
@@ -187,27 +211,48 @@ def candidates(call):
     return out
 
 
-def detect(z, call, t0, win_hz, fs=8000, dt_max=DT_MAX):
+def _passes(r):
+    """Treffer? z-Wert und Reinheit hoch genug – und keine viel stärkere PI4-Aussendung, deren Töne sich mit unseren
+    überdecken (Synchronwort woanders im Gitter): dann kann der Treffer ein Abfall ihrer Seitenbänder sein."""
+    here = abs(r["s_df"] - r["df"]) <= 5 and abs(r["s_dt"] - r["dt"]) <= 0.1
+    foreign = not here and r["s_max"] > 4 * max(r["s"], 1.0) and abs(r["s_df"] - r["df"]) <= 3 * 234.375 + 20
+    return bool(r["t"] >= FOUND_T and r["z"] >= FOUND_T and r["pure"] >= FOUND_PURE and not foreign)
+
+
+def detect(z, call, t0, win_hz, fs=8000, dt_max=DT_MAX, loc=None):
     """PI4 von dieser Bake in z suchen. z = komplexes Basisband bei fs mit dem Sollträger bei 0 Hz; t0 = Zeit von z[0]
     zur vollen Minute (s, z. B. −0,3); win_hz = Suchfenster ± für die Frequenzablage; call = Rufzeichen (geprüft werden
-    auch die Formen ohne und mit /B). → {found, call, snr, t, z, pure, dt, df} – snr in 2,5 kHz (wie WSJT, etwa),
-    dt = Zeitversatz der Bake (s, + = später), df = Ablage (Hz) – oder None (Aufnahme zu kurz)."""
+    auch die Formen ohne und mit /B), loc = Locator der Bake (1.8.257: auch „ /Locator“). → {found, kind, call, snr, t,
+    z, pure, dt, df, status} – found = Rufzeichen oder Locator gefunden (kind „call“ bzw. „loc“), snr in 2,5 kHz (wie
+    WSJT, etwa), dt = Zeitversatz der Bake (s, + = später), df = Ablage (Hz); status = Code einer Alarm-/Zustandsmeldung
+    (STATUS), wenn statt der Kennung sie gefunden wurde (dann found False) – oder None (Aufnahme zu kurz)."""
     gr = _grid(z, t0, win_hz, fs, dt_max)
     if gr is None:
         return None
     P, g = gr
+    ident = [(c, "call") for c in candidates(call)]
+    lm = loc_message(loc)
+    if lm:
+        ident.append((lm, "loc"))
     best = None
-    for c in candidates(call):
+    for c, kind in ident:
         r = _score(P, g, c)
         if r and (best is None or (r["t"], r["pure"]) > (best["t"], best["pure"])):
-            best = r
+            best = dict(r, kind=kind)
     if best is None:
         return None
-    # Eine viel stärkere PI4-Aussendung, deren Töne sich mit unseren überdecken (Synchronwort woanders im Gitter):
-    # dann kann der Treffer ein Abfall ihrer Seitenbänder sein – lieber nicht melden.
-    here = abs(best["s_df"] - best["df"]) <= 5 and abs(best["s_dt"] - best["dt"]) <= 0.1
-    foreign = not here and best["s_max"] > 4 * max(best["s"], 1.0) and abs(best["s_df"] - best["df"]) <= 3 * 234.375 + 20
-    best["found"] = bool(best["t"] >= FOUND_T and best["z"] >= FOUND_T and best["pure"] >= FOUND_PURE and not foreign)
+    best["found"] = _passes(best)
+    best["status"] = None
+    if not best["found"]:                         # keine Kennung: vielleicht eine Zustandsmeldung
+        st = None
+        for code in STATUS:
+            r = _score(P, g, status_message(code))
+            if r and _passes(r) and (st is None or r["t"] > st[1]["t"]):
+                st = (code, r)
+        if st:
+            best.update(status=st[0], status_snr=st[1]["snr"], status_dt=st[1]["dt"], status_df=st[1]["df"])
+    if best["kind"] == "loc":
+        best["call"] = message(call).strip()
     return best
 
 

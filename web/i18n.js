@@ -834,7 +834,7 @@
     'Eine Aufsteckplatine auf den 40 Stiften des Pi, etwa LoRa mit GPS. Die meisten haben keinen Kennungsspeicher – dann hier das Modell wählen. Eingerichtet wird nur auf Knopfdruck, gesendet wird dabei nichts.':
       'An add-on board on the 40 pins of the Pi, for example LoRa with GPS. Most have no ID memory – then choose the model here. Setup only happens at the press of a button, nothing is transmitted.',
     'Eingerichtet. Jetzt einmal neu starten – erst dann gelten SPI und die serielle Schnittstelle.': 'Set up. Now restart once – only then do SPI and the serial port take effect.',
-    'Pi neu starten': 'Restart Pi', 'Pi herunterfahren': 'Shut down Pi', 'Herunterfahren angefordert': 'Shutdown requested', 'Standort': 'Location', 'Standort vom GPS': 'Location from GPS', 'Eigene Koordinaten': 'Own coordinates',
+    'Pi neu starten': 'Restart Pi', 'PI4-Bake meldet einen Zustand': 'PI4 beacon reports a state', 'Meldung': 'Message', 'Pi herunterfahren': 'Shut down Pi', 'Herunterfahren angefordert': 'Shutdown requested', 'Standort': 'Location', 'Standort vom GPS': 'Location from GPS', 'Eigene Koordinaten': 'Own coordinates',
     '48.1234, 11.5678 oder Locator': '48.1234, 11.5678 or locator', 'Koordinaten entfernen': 'Remove coordinates', 'Position im Advert senden': 'Send position in the advert',
     'Gilt für Repeater und Room-Server auf dem HAT, Vorgabe aus. Ohne Haken kennt niemand im Mesh den Standort.':
       'Applies to repeater and room server on the HAT, off by default. Without the tick nobody in the mesh knows the location.',

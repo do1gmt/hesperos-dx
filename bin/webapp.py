@@ -5166,6 +5166,13 @@ def beacon_start(t0, c, why):
     return None
 
 
+def _pi4_status_log(m, it):
+    """PI4-Bake meldet einen Zustand statt ihrer Kennung (1.8.257): nur ins Protokoll – keine Benachrichtigung."""
+    code = (m or {}).get("pi4_msg")
+    if code and code not in ("call", "loc"):
+        APPLOG.log("INFO", "beacons", "beacon_pi4_status", call=it.get("call"), band=it.get("band"), code=code)
+
+
 def beacon_run(t0, c, items=None):
     import beacons as BC
     if items is None:
@@ -5360,7 +5367,8 @@ def _beacon_stick(its, t0, acc):
                     blocks = BC.stick_blocks(it["f"], rtl, stop=_stick_stop)
                     try:
                         if minute:
-                            m = BC.measure_pi4(blocks, BC.FS, minute, it["call"], 0.0, BC.iq_win(it["f"]), _stick_stop)
+                            m = BC.measure_pi4(blocks, BC.FS, minute, it["call"], 0.0, BC.iq_win(it["f"]), _stick_stop, loc=it.get("loc"))
+                            _pi4_status_log(m, it)
                         else:
                             m = BC.measure_entry(blocks, BC.FS, it["dwell"], 0.0, BC.iq_win(it["f"]), _stick_stop)
                     finally:
@@ -5450,7 +5458,8 @@ def _beacon_trx(its, t0, acc):
             if minute:                                           # der Ton läuft weiter: bis zur Minute lesen und verwerfen
                 _beacon["wait_until"] = minute + BC.PI4_FROM if minute + BC.PI4_FROM - time.time() > 3 else None
                 try:
-                    m = BC.measure_pi4(blocks, 48000, minute, it["call"], BC.TONE_HZ, BC.WIN_HZ, stop)
+                    m = BC.measure_pi4(blocks, 48000, minute, it["call"], BC.TONE_HZ, BC.WIN_HZ, stop, loc=it.get("loc"))
+                    _pi4_status_log(m, it)
                 finally:
                     _beacon["wait_until"] = None
             else:

@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.8.257 – 2026-12-21
+
+- **PI4: locator and state messages.** Besides the call sign the Pi now also searches for the beacon's locator from
+  the pool (` /JO55WM`) – a find counts as decoded (*PI4 ✓*, also on the website), the details say how many came from
+  the locator – and for the six alarm and state messages of the OZ2M specification (`/_UNLOCK`, `/_VCOULK`, `/_GPSERR`,
+  `/_ERROR_`, `/_PROTEC`, `/_INTRUD`; `_` = space). A state message counts as heard, not as decoded, and is shown in the
+  details with ⚠ and the time, logged as `beacon_pi4_status` (no notification) and written to the new CSV column
+  `pi4_nachricht`. Same search method as for the call sign (no blind decoding); in 60 noise minutes, with a call sign
+  below the limit, a foreign locator or a strong foreign beacon nothing is reported. Measured values and the QMessage
+  are not searched for.
+- Database: column `pi4_msg` (added by itself).
+- Self-test 311; 294, 295 and 308 follow the new CSV column, 308 also checks the locator count and the state line in
+  the details.
+
 ## 1.8.256 – 2026-12-21
 
 - **MeshCore commands without waiting:** a command from the dashboard (sending, reading, settings) now reaches the node

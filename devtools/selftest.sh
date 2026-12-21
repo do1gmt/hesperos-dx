@@ -17248,7 +17248,7 @@ d = B.detail("OH2B", m0, db)
 assert d["bands"]["20m"]["last_heard"]["snr"] == 20 and len(d["bands"]["20m"]["recent"]) == 3 and d["bands"]["20m"]["days"][0]["mean"] == 15.0
 assert B.detail("XX1XX", m0, db)["bands"] == {} and B.matrix("2001-01", db) == {}
 csv = B.csv_text(m0, None, db)
-assert csv.startswith("zeit_utc;bake;band;mhz;snr_db;gehoert;stufen;ton_hz;ablage_hz;getastet;empfaenger;pi4_db;pi4_zeitversatz_s;traeger_ablage_hz\n") and "ZS6DN;15m;21.150;2.0;nein;0;760;60;;Funkgerät" in csv and "OH2B;20m;15.0;20.0;2;3" in csv, csv
+assert csv.startswith("zeit_utc;bake;band;mhz;snr_db;gehoert;stufen;ton_hz;ablage_hz;getastet;empfaenger;pi4_db;pi4_zeitversatz_s;traeger_ablage_hz;pi4_nachricht\n") and "ZS6DN;15m;21.150;2.0;nein;0;760;60;;Funkgerät" in csv and "OH2B;20m;15.0;20.0;2;3" in csv, csv
 # Einstellung
 assert B.cfg({}) == {"enabled": False, "interval_h": 2, "bands": list(B.BAND_NAMES), "ncdxf": True, "entries": [], "radius_km": 200}
 assert B.validate({"enabled": True, "interval_h": 3, "bands": ["10m", "20m"]}, {}) == {"enabled": True, "interval_h": 3, "bands": ["20m", "10m"], "ncdxf": True, "entries": [], "radius_km": 200}
@@ -17663,7 +17663,7 @@ assert mx["DL0AAA"]["2m"]["heard"] == 1 and mx["DL0AAA"]["2m"]["n"] == 2 and mx[
 d = B.detail("DL0AAA", mo, db)
 assert list(d["bands"]) == ["2m"] and d["bands"]["2m"]["recent"][1]["keyed"] is False and d["bands"]["2m"]["recent"][1]["dev"] == "rtlsdr" and d["bands"]["2m"]["recent"][1]["f"] == 144_410_000
 csv = B.csv_text(mo, None, db)
-assert ";DL0AAA;2m;144.410;14.2;ja;0;;-180;nein;Stick;;;\n" in csv and ";DRA5;60m;5.195;9.0;ja;0;650;-50;ja;Funkgerät;;;\n" in csv and ";OH2B;20m;14.100;12.0;ja;2;760;60;;Funkgerät;;;\n" in csv, csv
+assert ";DL0AAA;2m;144.410;14.2;ja;0;;-180;nein;Stick;;;;\n" in csv and ";DRA5;60m;5.195;9.0;ja;0;650;-50;ja;Funkgerät;;;;\n" in csv and ";OH2B;20m;14.100;12.0;ja;2;760;60;;Funkgerät;;;;\n" in csv, csv   # 1.8.257: pi4_nachricht
 assert B.detail("../x", mo, db)["bands"] == {}
 print("ok")
 PY
@@ -20026,8 +20026,8 @@ assert d["pi4"]["n"] == 4 and d["pi4"]["found"] == 3 and d["pi4"]["best"] == -17
 assert d["recent"][0]["mgm"] == "PI4" and d["recent"][0]["pi4"] is None and d["recent"][1]["pi4"] == -19.0 and d["recent"][1]["off_hz"] == 29.0 and d["recent"][1]["pi4_dt"] == 0.3, d["recent"]
 assert B.detail("DL0CWA", mo, db)["bands"]["2m"]["pi4"] is None
 csv = B.csv_text(mo, None, db)
-assert ";OZ7IGY;2m;144.471;12.0;ja;0;;23;nein;Stick;-19;0.30;29.0\n" in csv and ";OZ7IGY;2m;144.471;3.0;nein;0;;0;nein;Stick;–;;\n" in csv, csv
-assert ";DL0CWA;2m;144.410;9.0;ja;0;;-180;ja;Stick;;;\n" in csv, csv
+assert ";OZ7IGY;2m;144.471;12.0;ja;0;;23;nein;Stick;-19;0.30;29.0;\n" in csv and ";OZ7IGY;2m;144.471;3.0;nein;0;;0;nein;Stick;–;;;\n" in csv, csv   # 1.8.257: pi4_nachricht (alte Zeilen leer)
+assert ";DL0CWA;2m;144.410;9.0;ja;0;;-180;ja;Stick;;;;\n" in csv, csv
 pp = B.pi4_ppm(db, now)
 assert pp["n"] == 3 and pp["beacons"] == 1 and abs(pp["ppm"] - 29.5 / 144.471) < 0.01 and pp["days"] == 7, pp
 B.save([dict(rows[0], dev="trx")], db)
@@ -20105,9 +20105,9 @@ const run = async lang => {
     beacons: [], bands: [{ name: '20m', hz: 14100000 }], months: ['2026-12'], month: '2026-12', intervals: [1, 2, 3, 4],
     matrix: { OZ7IGY: { '2m': { mean: 12, best: 14, heard: 3, n: 4, days: 1 } } }, pi4_ppm: { ppm: -1.6, n: 9, beacons: 3, days: 7 }, ppm_set: 2 };
   const DET = { call: 'OZ7IGY', month: '2026-12', bands: { '2m': { days: [{ day: '2026-12-21', mean: 12, heard: 3, n: 4 }], hours: {}, last_heard: { t: t1, snr: 12 },
-    recent: [{ t: t1, snr: 12.3, heard: true, stages: 0, tone: 23, keyed: false, dev: 'rtlsdr', f: 144471000, mgm: 'PI4', pi4: -19, pi4_dt: 0.3, off_hz: 23.44 },
+    recent: [{ t: t1, snr: 12.3, heard: true, stages: 0, tone: 23, keyed: false, dev: 'rtlsdr', f: 144471000, mgm: 'PI4', pi4: -19, pi4_dt: 0.3, off_hz: 23.44, pi4_msg: 'loc' },
              { t: t1 - 7200, snr: 2, heard: false, stages: 0, tone: 0, keyed: false, dev: 'rtlsdr', f: 144471000, mgm: 'PI4', pi4: null, pi4_dt: null, off_hz: null }],
-    pi4: { n: 4, found: 3, best: -17, last: { t: t1, snr: -19 } } } } };
+    pi4: { n: 4, found: 3, best: -17, loc: 1, status: [{ t: t1 - 7200, code: 'GPSERR' }], last: { t: t1, snr: -19 } } } } };   // loc/status: 1.8.257
   const toHz = v => Math.round(parseFloat(String(v).replace(',', '.')) * 1e6);
   w.fetch = (u, o) => { const url = String(u);
     if (o && o.method === 'POST') { const b = JSON.parse(o.body || '{}'); posts.push(b);
@@ -20157,8 +20157,9 @@ const run = async lang => {
   const row = [...$('bcnPoolTab').querySelectorAll('tr.bcn-row')].find(r => r.dataset.bc === 'OZ7IGY');
   row.click(); await sleep(400);
   const det = $('bcnPoolTab').querySelector('tr.bcn-detail').textContent;
-  for (const s of de ? ['PI4 (Tonfolge von OZ7IGY gefunden): 3 von 4', 'bestes -17,0 dB', 'dB in 2,5 kHz wie bei WSJT', '12,3 dB +23,4 Hz · PI4 -19,0 dB', '– · PI4 –']
-    : ['PI4 (tone sequence of OZ7IGY found): 3 of 4', 'best -17.0 dB', 'dB in 2.5 kHz like WSJT', '12.3 dB +23.4 Hz · PI4 -19.0 dB', '– · PI4 –']) if (!det.includes(s)) throw new Error('Details ' + s + ' | ' + det);
+  for (const s of de ? ['PI4 (Tonfolge von OZ7IGY gefunden): 3 von 4 (davon 1 über den Locator) · bestes -17,0 dB', 'dB in 2,5 kHz wie bei WSJT', '12,3 dB +23,4 Hz · PI4 -19,0 dB (Locator)', '– · PI4 –', 'PI4: Bake meldet ⚠ GPS-Fehler (/ GPSERR) ']
+    : ['PI4 (tone sequence of OZ7IGY found): 3 of 4 (1 of them by the locator) · best -17.0 dB', 'dB in 2.5 kHz like WSJT', '12.3 dB +23.4 Hz · PI4 -19.0 dB (locator)', '– · PI4 –', 'PI4: the beacon reports ⚠ GPS error (/ GPSERR) ']) if (!det.includes(s)) throw new Error('Details ' + s + ' | ' + det);
+  if (!$('bcnPoolTab').querySelector('tr.bcn-detail .hint.warn-text')) throw new Error('Zustand nicht als Warnung');
   if (det.includes('Träger') || det.includes('carrier')) throw new Error('Träger-Wort bei PI4 ' + det);
   return true;
 };
@@ -20487,6 +20488,111 @@ const run = async lang => {
   if (!fs.readFileSync(src + '/web/app.js', 'utf8').includes("'shutdown_requested': 'Herunterfahren angefordert'") || (en && w.I18N.t('Herunterfahren angefordert') !== 'Shutdown requested')) throw new Error('Protokoll-Text');
 };
 (async () => { await run('de'); await run('en'); console.log('ok'); })().catch(e => { console.log('FEHLER ' + e.message); process.exit(1); });
+JS
+fi
+echo "== 311 PI4: Locator der Bake zählt wie das Rufzeichen, Alarm- und Zustandsmeldungen (/_UNLOCK, /_GPSERR …) erkannt und angezeigt, ohne Benachrichtigung (1.8.257)"
+(cd bin && timeout 600 python3 - <<'PY') && ok "PI4-Nachrichten: „/ GPSERR“, „/ ERROR “ (Leerzeichen dahinter), Locator „ /AB12CD“ (4-stellig aufgefüllt, Unsinn → keiner); gesucht: Rufzeichen und Locator der Bake (zählt als erkannt, kind loc), alle sechs Zustandsmeldungen mit Ablage und Zeitversatz (nicht erkannt); 60 Rauschminuten, Rufzeichen unter der Grenze, fremder Locator, starke fremde Bake → nichts; mit erkanntem Rufzeichen kein Zustand; Runde bekommt den Locator; measure_pi4: Locator-Minute erkannt, Zustandsminute gehört ohne PI4-Wert, Rauschen nichts; alte Datenbank bekommt pi4_msg; Details (davon über den Locator, Zustandsmeldungen), CSV-Spalte pi4_nachricht" || bad "PI4: Locator und Zustandsmeldungen"
+import sqlite3, tempfile, time
+import pi4, beacons as B
+assert pi4.status_message("GPSERR") == "/ GPSERR" and pi4.status_message("ERROR") == "/ ERROR " and pi4.loc_message("ab12cd") == " /AB12CD"
+assert pi4.loc_message("AB12") == " /AB12  " and pi4.loc_message("12AB") is None and pi4.loc_message("") is None and pi4.loc_message(None) is None
+assert list(pi4.STATUS) == ["UNLOCK", "VCOULK", "GPSERR", "ERROR", "PROTEC", "INTRUD"]
+for s in range(60):                                                   # Rauschen: weder Kennung noch Zustand
+    r = pi4.detect(pi4.synth("DL0ABC", snr_db=-70, seed=3100 + s), "DL0ABC", -0.3, 300, loc="AB12CD")
+    assert not r["found"] and r["status"] is None, (s, r)
+for s in range(12):                                                   # Rufzeichen zu schwach: nie ein Zustand
+    r = pi4.detect(pi4.synth("DL0ABC", snr_db=-29, seed=3300 + s, df=31), "DL0ABC", -0.3, 300, loc="AB12CD")
+    assert r["status"] is None, (s, r)
+for code in pi4.STATUS:
+    r = pi4.detect(pi4.synth(pi4.status_message(code), snr_db=-20, df=-55.0, dt=-0.6, seed=11), "DL0ABC", -0.3, 300, loc="AB12CD")
+    assert not r["found"] and r["status"] == code and abs(r["status_df"] + 55) < 1.5 and abs(r["status_dt"] + 0.6) < 0.1 and r["status_snr"] < -15, (code, r)
+r = pi4.detect(pi4.synth(pi4.loc_message("AB12CD"), snr_db=-22, df=20, seed=12), "DL0ABC", -0.3, 300, loc="AB12CD")
+assert r["found"] and r["kind"] == "loc" and r["call"] == "DL0ABC" and r["status"] is None and abs(r["df"] - 20) < 1.5, r
+r = pi4.detect(pi4.synth(pi4.loc_message("AB12CD"), snr_db=-15, df=20, seed=12), "DL0ABC", -0.3, 300)          # ohne Locator im Pool
+assert not r["found"] and r["status"] is None, r
+r = pi4.detect(pi4.synth("DL0ABC", snr_db=-18, seed=13), "DL0ABC", -0.3, 300, loc="AB12CD")
+assert r["found"] and r["kind"] == "call" and r["status"] is None, r
+for z in (pi4.synth(pi4.loc_message("AB34EF"), snr_db=-12, df=20, seed=14), pi4.synth("DL0XYZ", snr_db=-10, df=20, seed=15)):
+    r = pi4.detect(z, "DL0ABC", -0.3, 300, loc="AB12CD")              # fremder Locator, starke fremde Bake
+    assert not r["found"] and r["status"] is None, r
+# Runde: Locator am Eintrag
+c = B.cfg({"beacons": B.validate({"entries": [{"f": "144.480", "call": "DL0ABC", "loc": "AB12cd", "mgm": "PI4"}], "ncdxf": False}, {})})
+items, _ = B.round_items(c, time.time())
+it = [x for x in items if x["kind"] == "pool"][0]
+assert it["loc"] == "AB12cd" and it["mgm"] == "PI4", it
+# measure_pi4 über einen Datenstrom (wie 308)
+def blocks(z, t_first, rate, bs=0.25):
+    n = int(rate * bs)
+    for i in range(0, len(z), n):
+        yield t_first + i / rate, z[i:i + n]
+M = int(time.time()) // 60 * 60 - 600
+z = pi4.synth(pi4.loc_message("AB12CD"), t0=-1.2, dur=60.0, snr_db=-21, df=23.4, carrier_db=-40, seed=16)
+m = B.measure_pi4(blocks(z, M - 1.2, 8000), 8000, M, "DL0ABC", 0.0, 300, loc="AB12cd")
+assert m["heard"] and m["pi4"] is not None and m["pi4_msg"] == "loc" and abs(m["off_hz"] - 23.4) < 1.0, m
+z = pi4.synth(pi4.status_message("GPSERR"), t0=-1.2, dur=60.0, snr_db=-20, df=-12.0, carrier_db=-40, seed=17)
+m = B.measure_pi4(blocks(z, M - 1.2, 8000), 8000, M, "DL0ABC", 0.0, 300, loc="AB12cd")
+assert m["heard"] and m["pi4"] is None and m["pi4_msg"] == "GPSERR" and abs(m["off_hz"] + 12) < 1.0 and m["pi4_dt"] is not None, m
+z = pi4.synth("DL0XYZ", t0=-1.2, dur=60.0, snr_db=-70, seed=18)
+m = B.measure_pi4(blocks(z, M - 1.2, 8000), 8000, M, "DL0ABC", 0.0, 300, loc="AB12cd")
+assert not m["heard"] and m["pi4"] is None and m["pi4_msg"] is None, m
+m = B.measure_pi4(blocks(pi4.synth("DL0ABC", t0=-1.2, dur=60.0, snr_db=-20, seed=19), M - 1.2, 8000), 8000, M, "DL0ABC", 0.0, 300)
+assert m["pi4_msg"] == "call" and m["pi4"] is not None, m                        # ohne Locator wie bisher
+# Datenbank von 1.8.256 (ohne pi4_msg), Details, CSV
+db = tempfile.mktemp(suffix=".db")
+con = sqlite3.connect(db)
+con.execute("CREATE TABLE obs (t INTEGER, band TEXT, call TEXT, snr REAL, tone REAL, heard INTEGER, stages INTEGER, f INTEGER, keyed INTEGER, dev TEXT, mgm TEXT, pi4 REAL, pi4_dt REAL, off_hz REAL)")
+con.commit(); con.close()
+now = time.time()
+base = dict(tone=0.0, keyed=False, stages=0, mgm="PI4", call="DL0ABC", band="2m", f=144_480_000, dev="rtlsdr")
+B.save([dict(base, t=int(now) - 900, snr=5.0, heard=True, pi4=-20.0, pi4_dt=0.3, off_hz=21.0, pi4_msg="call"),
+        dict(base, t=int(now) - 600, snr=4.0, heard=True, pi4=-22.0, pi4_dt=0.3, off_hz=21.2, pi4_msg="loc"),
+        dict(base, t=int(now) - 300, snr=3.0, heard=True, pi4=None, pi4_dt=0.2, off_hz=21.1, pi4_msg="GPSERR"),
+        dict(base, t=int(now) - 100, snr=2.0, heard=False, pi4=None, pi4_dt=None, off_hz=None)], db)
+assert "pi4_msg" in {r[1] for r in sqlite3.connect(db).execute("PRAGMA table_info(obs)")}
+mo = time.strftime("%Y-%m", time.gmtime(now - 100))
+d = B.detail("DL0ABC", mo, db)["bands"]["2m"]
+p = d["pi4"]
+assert p["n"] == 4 and p["found"] == 2 and p["loc"] == 1 and p["status"] == [{"t": int(now) - 300, "code": "GPSERR"}] and p["best"] == -20.0, p
+assert [r["pi4_msg"] for r in d["recent"]] == [None, "GPSERR", "loc", "call"], d["recent"]
+csv = B.csv_text(mo, None, db)
+head = csv.splitlines()[0]
+assert head.endswith(";pi4_db;pi4_zeitversatz_s;traeger_ablage_hz;pi4_nachricht"), head
+assert ";DL0ABC;2m;144.480;5.0;ja;0;;0;nein;Stick;-20;0.30;21.0;rufzeichen\n" in csv and ";Stick;-22;0.30;21.2;locator\n" in csv \
+       and ";Stick;–;0.20;21.1;GPSERR\n" in csv and ";DL0ABC;2m;144.480;2.0;nein;0;;0;nein;Stick;–;;;\n" in csv, csv
+print("ok")
+PY
+(cd bin && timeout 120 python3 - <<'PY') && ok "Webserver: Zustandsmeldung einer PI4-Bake nur ins Protokoll (beacon_pi4_status mit Rufzeichen, Band, Code), keine Benachrichtigung; Rufzeichen/Locator/nichts → kein Eintrag; Stick- und Funkgerät-Runde geben den Locator an measure_pi4" || bad "PI4-Zustand: Webserver"
+import webapp as W
+logs = []
+W.APPLOG.log = lambda lv, comp, ev, **kw: logs.append((lv, comp, ev, kw))
+sent = []
+import notify as N
+for name in dir(N):
+    if name.startswith("send") or name in ("notify", "push", "event"):
+        setattr(N, name, lambda *a, **k: sent.append(a))
+W._pi4_status_log({"pi4_msg": "GPSERR"}, {"call": "DL0ABC", "band": "2m"})
+for m in ({"pi4_msg": "call"}, {"pi4_msg": "loc"}, {"pi4_msg": None}, None):
+    W._pi4_status_log(m, {"call": "DL0ABC", "band": "2m"})
+assert logs == [("INFO", "beacons", "beacon_pi4_status", {"call": "DL0ABC", "band": "2m", "code": "GPSERR"})] and not sent, (logs, sent)
+src = open("webapp.py", encoding="utf-8").read()
+assert src.count('loc=it.get("loc"))\n') == 2 and src.count("_pi4_status_log(m, it)\n") == 2
+print("ok")
+PY
+if command -v node >/dev/null && node -e "require('jsdom')" 2>/dev/null; then
+    timeout 60 node - "$SRC" <<'JS' | grep -q '^ok$' && ok "Dashboard: Zustandsmeldungen auf Deutsch und Englisch (wie pi4.STATUS), Protokoll-Text und Feld „Meldung“ übersetzt" || bad "PI4-Zustand: Dashboard-Texte"
+const fs = require('fs'), { JSDOM } = require('jsdom');
+const src = process.argv[2], app = fs.readFileSync(src + '/web/app.js', 'utf8'), py = fs.readFileSync(src + '/bin/pi4.py', 'utf8');
+const m = app.match(/const PI4ST = (\{[\s\S]*?\});/); if (!m) { console.log('PI4ST fehlt'); process.exit(1); }
+const st = eval('(' + m[1] + ')');
+for (const [k, [de, en]] of Object.entries(st)) if (!py.includes(`"${k}": ("${de}", "${en}")`)) { console.log('anders als pi4.py: ' + k); process.exit(1); }
+if (Object.keys(st).join() !== 'UNLOCK,VCOULK,GPSERR,ERROR,PROTEC,INTRUD') { console.log('Codes'); process.exit(1); }
+if (!app.includes("'beacon_pi4_status': 'PI4-Bake meldet einen Zustand'") || !app.includes("code: 'Meldung'")) { console.log('Protokoll-Text'); process.exit(1); }
+const d = new JSDOM('<body></body>', { runScripts: 'outside-only', url: 'http://x/' });
+d.window.localStorage.setItem('lang', 'en'); d.window.fetch = () => Promise.reject(new Error('aus'));
+d.window.eval(fs.readFileSync(src + '/web/i18n.js', 'utf8'));
+const t = d.window.I18N.t;
+if (t('PI4-Bake meldet einen Zustand') !== 'PI4 beacon reports a state' || t('Meldung') !== 'Message') { console.log('englisch'); process.exit(1); }
+console.log('ok');
 JS
 fi
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt

@@ -1375,6 +1375,18 @@ and keeps daily and monthly means.
    the carrier level is measured where the sequence was). Results per measurement: PI4 level (dB in 2.5 kHz like WSJT,
    approximate), time offset of the beacon and exact carrier offset. The search runs once per PI4 beacon and round
    (on a PC 0.1–0.3 s depending on the window, a Pi takes a few times longer).
+   **Locator and state messages (since 1.8.257):** instead of its call sign a PI4 beacon may send its locator
+   (` /JO55WM` – space, slash, locator) or a state message (`/ GPSERR` – the specification writes the space as `_`).
+   The Pi also searches the locator from the pool (counts like the call sign: decoded, *PI4 ✓* on the website; the
+   details say how many of them came from the locator) and the six alarm and state messages of the specification:
+   `/_UNLOCK` (something unlocked), `/_VCOULK` (VCO unlocked), `/_GPSERR` (GPS error), `/_ERROR_` (beacon in error),
+   `/_PROTEC` (protected mode), `/_INTRUD` (intrusion at the site). Such a message carries no call sign; it is taken
+   for the beacon whose frequency and minute the Pi is listening to, with the same checks against foreign PI4 signals.
+   It counts as heard but not as decoded, is shown in the beacon's details (⚠ with the time), goes into the log
+   (`beacon_pi4_status`, no notification) and into the CSV column `pi4_nachricht` (`rufzeichen`, `locator` or the code).
+   Measured values (`/_PS13V8` …) and the QMessage would need real decoding and are not searched for. Beacons send such
+   messages rarely (OZ2M suggests e.g. the last minute of the hour), and the round hears a PI4 beacon for one minute,
+   so a state message is only caught by chance.
 
 **Receivers:** from 24 MHz up the RTL-SDR stick (12 and 10 m of the NCDXF network, pool beacons on 10, 6, 4 and 2 m,
 70 cm and 23 cm), below that the radio (20, 17 and 15 m of the NCDXF network, pool beacons below 24 MHz; without a stick
