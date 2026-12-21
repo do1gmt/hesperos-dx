@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.8.261 – 2026-12-21
+
+- **WordPress plugin "DO1GMT LoRa Monitor" now in the repository** (`share/wordpress/do1gmt-lora-monitor`) and in the
+  self-test. **Version 0.10.3:** text packets with one of the answer bot's secret commands (`!mesh`, `!sys` …, also
+  with the sender in front like `DO1GMT: !mesh`) are not stored any more, from the Pi or over MQTT, and the ones already
+  stored are no longer shown in the packet list, the live update and the stats bar, nor counted. Nothing is deleted;
+  the backend diagnostics still show everything. `!ping` and other normal text stay visible.
+- Self-test 315 (command list the same as the bot's, recognition, importer, the queries of the page and the SQL
+  pattern).
+
 ## 1.8.260 – 2026-12-21
 
 - **Secret commands off the website:** a channel message that is one of the answer bot's secret commands (`!mesh`,

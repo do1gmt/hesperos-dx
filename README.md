@@ -1587,7 +1587,10 @@ MQTT server needed. You choose what goes out, as a fixed set of choices:
 
 Direct messages, private channels and notice board posts are never sent – and since 1.8.260 no channel message that is
 one of the answer bot's secret commands (`!mesh`, `!sys` …, sent or received; they only work as direct messages
-anyway, but typed into a public channel they would have shown up on the website). The packets use the JSON format of the
+anyway, but typed into a public channel they would have shown up on the website). Since 1.8.261 the plugin itself
+is in this repository (`share/wordpress/do1gmt-lora-monitor`, version 0.10.3): it does not store such text packets
+either – also from MQTT or an older Pi – and no longer shows or counts the ones already stored (nothing is deleted;
+the backend diagnostics still show everything). The packets use the JSON format of the
 Meshtastic MQTT bridge (`from`, `to`, `type`, `payload`, `rxRssi`, `rxSnr`), and the topic ends in `!<ID>` of the
 device on the Pi. In the plugin, enter these IDs as node IDs (match mode "gateway"). Access is the same as for the
 website card *Website (WordPress)* (address, user, application password). Packets are collected in RAM and sent once a minute in batches

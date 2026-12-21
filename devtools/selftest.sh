@@ -20986,5 +20986,64 @@ const run = async (lang, n) => {
 (async () => { await run('de', 15); await run('en', 15); await run('de', 5); console.log('ok'); })().catch(e => { console.log('FEHLER ' + e.message); process.exit(1); });
 JS
 fi
+echo "== 315 LoRa-Monitor-Plugin 0.10.3 im Repo: geheime Befehle des Antwortbots weder gespeichert noch angezeigt (1.8.261)"
+if command -v php >/dev/null; then
+(cd "$SRC" && timeout 120 python3 - <<'PY') && ok "Plugin 0.10.3 (PHP): Befehlsliste wie meshbot.OWNER_COMMANDS; Erkennung „!mesh“, „!Mesh rep“, „  !reboot“, „DO1GMT: !sys“, aber nicht „!ping“, „!meshx“, „wer kann !mesh?“; der Importer speichert solche Textpakete nicht (andere schon, auch Telemetrie mit gleichem Text); Paketliste, Zähler und letzte Zeit fragen mit der Bedingung ab, die in SQL dasselbe ergibt; Version überall 0.10.3; alle PHP-Dateien fehlerfrei" || bad "LoRa Monitor 0.10.3"
+import os, re, subprocess, sys, tempfile
+sys.path.insert(0, "bin")
+import meshbot as MB
+P = "share/wordpress/do1gmt-lora-monitor"
+for root, _, files in os.walk(P):
+    for f in files:
+        if f.endswith(".php"):
+            r = subprocess.run(["php", "-l", os.path.join(root, f)], capture_output=True, text=True)
+            assert r.returncode == 0, (f, r.stdout, r.stderr)
+main = open(f"{P}/do1gmt-lora-monitor.php", encoding="utf-8").read()
+assert " * Version: 0.10.3" in main and "define('D1LM_VERSION', '0.10.3');" in main and "## 0.10.3" in open(f"{P}/CHANGELOG.md", encoding="utf-8").read()
+CASES = {"!mesh": True, "!Mesh rep": True, "  !reboot": True, "DO1GMT: !sys": True, "!live 14.230 usb": True, "!ja": True,
+         "!ping": False, "!meshx": False, "wer kann !mesh?": False, "David: Test ausm Zug": False, "DO1GMT: !pingx": False, "": False}
+T = r"""<?php
+define('ABSPATH', '/tmp/');
+function wp_json_encode($d, $f = 0) { return json_encode($d, $f); } function current_time($a, $b = false) { return '2026-12-21 18:00:00'; }
+function add_action() {} function add_filter() {} function add_shortcode() {} function get_option($k, $d = false) { return $d; }
+class FakeDb { public $prefix = 'wp_'; public $q = []; public $ins = [];
+  function prepare($sql, ...$a) { if (count($a) === 1 && is_array($a[0])) $a = $a[0]; $i = 0;
+    return preg_replace_callback('/%[sd]/', function ($m) use (&$i, $a) { $v = $a[$i++]; return $m[0] === '%d' ? (int)$v : "'" . addslashes((string)$v) . "'"; }, $sql); }
+  function get_results($sql) { $this->q[] = $sql; return []; } function get_var($sql) { $this->q[] = $sql; return 0; } function get_row($sql) { $this->q[] = $sql; return null; }
+  function insert($t, $row) { $this->ins[] = $row; return 1; } }
+$GLOBALS['wpdb'] = new FakeDb();
+require $argv[1] . '/includes/Plugin.php'; require $argv[1] . '/includes/Importer.php'; require $argv[1] . '/includes/Frontend.php';
+use Do1Gmt\LoraMonitor\Plugin; use Do1Gmt\LoraMonitor\Importer; use Do1Gmt\LoraMonitor\Frontend;
+$out = ['cmds' => Plugin::SECRET_CMDS, 'sql' => Plugin::secret_sql(), 'is' => []];
+foreach (json_decode($argv[2], true) as $t => $_) $out['is'][$t] = Plugin::is_secret_text($t);
+$sp = new ReflectionMethod(Importer::class, 'store_packet'); $sp->setAccessible(true);
+$pk = function ($type, $text) { return json_encode(['from' => 1, 'to' => 4294967295, 'type' => $type, 'payload' => $type === 'text' ? ['text' => $text] : ['voltage' => 4.1, 'text_x' => $text]]); };
+$out['store'] = [
+  'secret' => $sp->invoke(null, 'msh/!64b572467f1e', $pk('text', 'DO1GMT: !mesh'), '!64b572467f1e', ['node' => '!64b572467f1e', 'gateway' => null, 'role' => 'gateway', 'from' => null, 'to' => null]),
+  'normal' => $sp->invoke(null, 'msh/!64b572467f1e', $pk('text', 'DO1GMT: !ping'), '!64b572467f1e', ['node' => '!64b572467f1e', 'gateway' => null, 'role' => 'gateway', 'from' => null, 'to' => null]),
+  'tele'   => $sp->invoke(null, 'msh/!64b572467f1e', $pk('telemetry', '!mesh'), '!64b572467f1e', ['node' => '!64b572467f1e', 'gateway' => null, 'role' => 'gateway', 'from' => null, 'to' => null]),
+  'inserted' => array_column($GLOBALS['wpdb']->ins, 'text_content')];
+foreach (['rows' => [[50, null, []], [50, 'text', []], [50, null, ['!a']]], 'packet_count' => [[null, []], ['text', []], [null, ['!a']]], 'last_packet_time' => [[[]], [['!a']]]] as $fn => $calls) {
+  $m = new ReflectionMethod(Frontend::class, $fn); $m->setAccessible(true);
+  foreach ($calls as $c) { $GLOBALS['wpdb']->q = []; $m->invokeArgs(null, $c); $out['q'][] = [$fn, end($GLOBALS['wpdb']->q)]; } }
+echo json_encode($out);
+"""
+d = tempfile.mkdtemp(); open(f"{d}/t.php", "w").write(T)
+import json
+r = subprocess.run(["php", f"{d}/t.php", P, json.dumps(CASES)], capture_output=True, text=True, timeout=60)
+assert r.returncode == 0, (r.stdout[-800:], r.stderr[-800:])
+o = json.loads(r.stdout)
+assert o["cmds"] == list(MB.OWNER_COMMANDS), (o["cmds"], MB.OWNER_COMMANDS)          # dieselbe Liste wie der Bot
+assert o["is"] == CASES, o["is"]
+assert all(bool(MB.parse_owner(t.split(": ", 1)[1] if ": " in t else t)) == v for t, v in CASES.items() if t), "anders als der Bot"
+assert o["store"]["secret"] is False and o["store"]["normal"] is True and o["store"]["tele"] is True and len(o["store"]["inserted"]) == 2 and o["store"]["inserted"][0] == "DO1GMT: !ping" and o["store"]["inserted"][1].startswith("Spannung"), o["store"]
+sql = o["sql"]
+assert len(o["q"]) == 8 and all(sql in q for _, q in o["q"]), o["q"]
+m = re.search(r"REGEXP '(.+)'\)$", sql); rx = re.compile(m.group(1))                       # SQL-Muster, wie MariaDB/MySQL es lesen
+for t, v in CASES.items():
+    assert bool(rx.search(t.strip().lower())) == v, (t, v)
+print("ok")
+PY
+fi
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi
