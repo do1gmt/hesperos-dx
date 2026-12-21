@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.8.259 – 2026-12-21
+
+- **Room server on the HAT: tab *Members*** (between *Notice board* and *⚙ Settings*, only to look at). It lists every
+  node in the room's access list and board sync from openHop: name (or *unknown*), key prefix, role, last login, last
+  activity, open posts and delivery failures; the Pi's own bot is marked *this Pi (bot)*, nodes that never logged in
+  are greyed out, and the tab says how many are active. The root helper (`lora-room members`) hands out only the key
+  prefix, never the full key or a password; the list is read only while the tab is open. Managing members stays in the
+  room server's user administration.
+- Self-test 313.
+
 ## 1.8.258 – 2026-12-21
 
 - **PI4 state on the website (beacons plugin 1.4.0):** the Pi sends the state messages of a PI4 beacon (code and time,

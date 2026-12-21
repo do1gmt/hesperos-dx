@@ -1714,6 +1714,30 @@ def hat_room_board():
             **(hat_room_card() or {})}
 
 
+def hat_room_members():
+    """Mitglieder des Rooms auf dem HAT (1.8.259, nur zum Ansehen): Zugriffsliste und Abgleich des Bretts aus openHop –
+    Schlüsselanfang, Name, Rolle, zuletzt angemeldet/aktiv, offene Beiträge; der eigene Bot ist markiert (Schlüsselanfang
+    des verbundenen Companions). Verwalten bleibt in der Benutzerverwaltung des Room-Servers."""
+    import hat as HAT
+    st = read_json(SETTINGS, {})
+    rm = HAT.lora_cfg(st)["room"] or {}
+    if len(str(rm.get("key") or "")) != 64:
+        raise ValueError("Auf dem HAT läuft noch kein Room-Server")
+    r = HAT.room_api("members")
+    if not r.get("ok"):
+        return {"ok": False, "error": r.get("error") or "openHop antwortet nicht", "members": []}
+    me = str((MESH.status().get("self") or {}).get("key") or "").lower()[:8]
+    out = []
+    for m in r.get("members") or []:
+        pf = str(m.get("prefix") or "")[:8]
+        out.append({"prefix": pf, "name": str(m.get("name") or "")[:32], "type": str(m.get("type") or "")[:16],
+                    "role": m.get("role") if m.get("role") in ("guest", "read_only", "read_write", "admin") else "",
+                    "stored": bool(m.get("stored")), "login": m.get("login"), "active": m.get("active"), "acl": bool(m.get("acl")),
+                    "unsynced": int(m.get("unsynced") or 0), "failures": int(m.get("failures") or 0), "pending": bool(m.get("pending")),
+                    "bot": bool(me) and pf == me})
+    return {"ok": True, "members": out, "store_error": bool(r.get("errors"))}
+
+
 def _room_pw(v):
     """Admin-Passwort des Rooms auf dem HAT: 1–15 Zeichen ohne Leer- und Steuerzeichen (nie gespeichert außer in openHop)."""
     v = str(v or "")
@@ -7418,6 +7442,11 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/hat":                               # HAT an der Stiftleiste (1.8.234) – ohne genaue Position
                 import hat as HAT
                 return self.send_json(HAT.status(read_json(SETTINGS, {})))
+            if path == "/api/hat/room/members":                  # Mitglieder des Rooms auf dem HAT (1.8.259, nur ansehen)
+                try:
+                    return self.send_json(hat_room_members())
+                except ValueError as e:
+                    return self.send_json({"ok": False, "error": str(e)}, 400)
             if path == "/api/hat/room":                          # Brett des Rooms auf dem HAT (1.8.249)
                 try:
                     return self.send_json(hat_room_board())

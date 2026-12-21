@@ -557,7 +557,11 @@ members and active ones, plus the older posts from the USB room that are still i
 stay on the USB device). *Post as the server* (1–151 bytes) goes to all members – openHop sends it under the room's own
 key, so it needs *Allow transmitting*. *🧹 Tidy up* deletes selected posts or all of them **on the room server**
 (members who already have a post keep it) and the older ones from the Pi's list. *Report new posts* and the login line
-with *Log the bot in again* work as on USB. Tab *⚙ Settings*: name, guest password (set or remove, never shown),
+with *Log the bot in again* work as on USB. Tab *Members* (since 1.8.259, only to look at): every node in the room's
+access list or in its board sync – name (if heard, otherwise *unknown*), key prefix, role (guest, read only, read and
+write, admin), last login and last activity, open posts and delivery failures, the Pi's own bot marked *this Pi (bot)*,
+nodes that never logged in greyed out; read through the root helper only while the tab is open (key prefix only, never
+the full key). Who may log in is managed in the room server's own user administration. Tab *⚙ Settings*: name, guest password (set or remove, never shown),
 read-only guests without password, flood and direct advert intervals, new admin password – each saved into the openHop
 configuration through the root helper, so openHop restarts (asked first; repeater and room are off the air for about
 half a minute). Position and *Send position in the advert* stay in the HAT card. The board is read through the root

@@ -13,7 +13,8 @@
 #   hesperosdx-hat lora-status      Zustand als JSON: Dienst, Speicher, Schreiblast, Funkzähler – ohne Schlüssel und Passwörter
 #   hesperosdx-hat lora-advert      ein Advert des Repeaters senden (nur mit erlaubtem Senden; 1.8.239)
 #   hesperosdx-hat lora-room <was>  Room-Server auf dem HAT (1.8.249): board (Beiträge und Zahlen), post (Text auf stdin,
-#                                   als Server – nur mit erlaubtem Senden), delete (IDs auf stdin), clear
+#                                   als Server – nur mit erlaubtem Senden), delete (IDs auf stdin), clear,
+#                                   members (1.8.259: Mitglieder nur zum Ansehen – Schlüsselanfang, Name, Rolle, Zeiten)
 #
 # Modelle: waveshare_sx1262_gnss (Waveshare SX1262 LoRaWAN/GNSS HAT: SX1262 an SPI0 CE0 oder GPIO21, RESET GPIO18, BUSY GPIO20,
 #          DIO1 GPIO16, TXEN GPIO6, RXEN über DIO2 – wie im Beispielcode von Waveshare; GPS L76K an GPIO14/15, 9600 Bd)
@@ -342,7 +343,7 @@ PYADVERT_END
 read -r -d '' LROOM_PY <<'PYROOM_END'
 # Room-Server auf dem HAT über die Schnittstelle von openHop (nur 127.0.0.1, Anmeldung wie beim Advert). Heraus gehen nur
 # Beiträge (öffentlicher Inhalt des Raums), Absendername bzw. Schlüsselanfang und Zahlen – keine Schlüssel der Mitglieder,
-# keine Passwörter. Nichts davon kommt ins Protokoll.
+# keine Passwörter. Nichts davon kommt ins Protokoll. Mitglieder (1.8.259): ebenso nur Schlüsselanfang, Name, Rolle, Zeiten.
 import json, os, sys, urllib.error, urllib.parse, urllib.request
 cfgp, jwtp, port, what = sys.argv[1:5]
 def done(o):
@@ -371,8 +372,8 @@ elif what == "delete":
     ids = [int(x) for x in (inp.get("ids") or []) if str(x).isdigit()][:200]
     if not ids:
         done({"ok": False, "error": "Keine Beiträge gewählt"})
-elif what not in ("board", "clear"):
-    done({"ok": False, "error": "Aktion: board, post, delete oder clear"})
+elif what not in ("board", "clear", "members"):
+    done({"ok": False, "error": "Aktion: board, members, post, delete oder clear"})
 q = lambda **kw: urllib.parse.urlencode(dict(room_name=room, **kw))
 def call(path, data=None, tok=None, method=None, timeout=6):
     h = {"Content-Type": "application/json"}
@@ -413,6 +414,32 @@ for attempt in (0, 1):
                               "author": str(x.get("author_name") or "")[:40], "prefix": pk[:8]})
             out = {"ok": True, "room": room, "posts": posts, "total": m.get("total"),
                    "stats": {k: s.get(k) for k in ("total_messages", "total_clients", "active_clients", "max_posts", "sync_running")}}
+        elif what == "members":                          # 1.8.259: nur ansehen – Zugriffsliste und Abgleich des Bretts
+            a = ok(call("/api/acl_clients?" + urllib.parse.urlencode({"identity_name": room}), tok=tok))
+            s = ok(call("/api/room_stats?" + q(), tok=tok))
+            num = lambda v: float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and v > 1e9 else None
+            txt = lambda v, n: "".join(c for c in str(v or "") if c.isprintable())[:n]
+            mem = {}
+            for c in a.get("clients") or []:
+                pk = str(c.get("public_key_full") or "").lower()
+                if len(pk) != 64:
+                    continue
+                mem[pk] = {"prefix": pk[:8], "name": txt(c.get("client_name"), 32), "type": txt(c.get("client_type"), 16),
+                           "role": txt(c.get("permissions"), 16), "stored": bool(c.get("persisted")),
+                           "login": num(c.get("last_login_success")), "active": num(c.get("last_activity")), "acl": True}
+            for c in s.get("clients") or []:
+                pk = str(c.get("pubkey") or "").lower()
+                if len(pk) != 64:
+                    continue
+                m = mem.setdefault(pk, {"prefix": pk[:8], "name": "", "type": "", "role": "", "stored": False, "login": None,
+                                        "active": None, "acl": False})
+                act = num(c.get("last_activity"))
+                if act and (m["active"] or 0) < act:
+                    m["active"] = act
+                m.update(unsynced=int(c.get("unsynced_count") or 0), failures=int(c.get("push_failures") or 0),
+                         pending=bool(c.get("pending_ack")), synced=True)
+            out = {"ok": True, "room": room, "members": sorted(mem.values(), key=lambda m: -(m["active"] or m["login"] or 0)),
+                   "errors": bool(a.get("store_errors"))}
         elif what == "post":
             d = ok(call("/api/room_post_message", {"room_name": room, "message": text, "author_pubkey": "server"}, tok, timeout=10))
             out = {"ok": True, "id": d.get("message_id")}

@@ -20776,5 +20776,160 @@ h.shutdown()
 print("ok")
 PY
 rm -rf "$FS"
+echo "== 313 Room-Server auf dem HAT: Reiter „Mitglieder“ nur zum Ansehen (Zugriffsliste und Abgleich aus openHop, eigener Bot markiert) (1.8.259)"
+(cd bin && timeout 150 python3 - "$SRC/share/root/hesperosdx-hat" <<'PY') && ok "Helfer: Mitglieder aus der Zugriffsliste (Name, Art, Rolle, zuletzt angemeldet/aktiv, gespeichert) und dem Abgleich des Bretts (offene Beiträge, Zustellfehler, auch ohne Eintrag in der Zugriffsliste) zusammengeführt, nach letzter Aktivität sortiert; nur der Schlüsselanfang verlässt den Helfer, keine Passwörter; Steuerzeichen im Namen weg, kaputte Schlüssel übergangen, unsinnige Zeiten als keine; Lesefehler von openHop gemeldet; ohne Room-Server ein Hinweis" || bad "Mitglieder: Helfer"
+import json, os, subprocess, sys, tempfile, threading, urllib.parse
+from http.server import BaseHTTPRequestHandler, HTTPServer
+import yaml
+H = sys.argv[1]
+L = tempfile.mkdtemp(); os.makedirs(f"{L}/etc")
+A, B, C = "11" * 32, "22" * 32, "33" * 32
+S = {"acl_err": {}}
+ACL = [{"public_key_full": A, "public_key": "x", "client_name": "DL0ABC Handy\x07", "client_type": "companion", "permissions": "read_write",
+        "persisted": False, "last_activity": 1765000100, "last_login_success": 1765000000, "identity_name": "hesperos-room"},
+       {"public_key_full": B, "client_name": None, "client_type": None, "permissions": "admin", "persisted": True,
+        "last_activity": 0, "last_login_success": 0},
+       {"public_key_full": "kaputt", "client_name": "X", "permissions": "admin"}]
+SYNC = [{"pubkey": A, "pubkey_prefix": A[:8], "unsynced_count": 2, "push_failures": 1, "pending_ack": True, "last_activity": 1765000300.5},
+        {"pubkey": C, "unsynced_count": 0, "push_failures": 0, "pending_ack": False, "last_activity": 1765000200}]
+class F(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+    def _send(self, code, obj):
+        b = json.dumps(obj).encode(); self.send_response(code); self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
+        if self.path == "/auth/login":
+            return self._send(200, {"success": True, "token": "tok-9"} if body.get("password") == "Adm1n" else {"success": False})
+        self._send(404, {})
+    def do_GET(self):
+        u = urllib.parse.urlparse(self.path); q = {k: v[0] for k, v in urllib.parse.parse_qs(u.query).items()}
+        if self.headers.get("Authorization") != "Bearer tok-9":
+            return self._send(401, {})
+        if u.path == "/api/acl_clients":
+            if q.get("identity_name") != "hesperos-room":
+                return self._send(200, {"success": False, "error": "Identity not found"})
+            return self._send(200, {"success": True, "data": {"clients": ACL, "count": len(ACL), "store_errors": S["acl_err"]}})
+        if u.path == "/api/room_stats":
+            return self._send(200, {"success": True, "data": {"total_clients": 2, "active_clients": 2, "clients": SYNC}})
+        self._send(404, {})
+srv = HTTPServer(("127.0.0.1", 0), F); threading.Thread(target=srv.serve_forever, daemon=True).start()
+env = dict(os.environ, HSP_LORA_STATE=f"{L}/st.json", HSP_LORA_LOG=f"{L}/log", HSP_LORA_OPT=f"{L}/opt", HSP_LORA_ETC=f"{L}/etc",
+           HSP_LORA_VAR=f"{L}/var", HSP_LORA_JWT=f"{L}/jwt", HSP_HAT_DRY="1", HSP_LORA_PORT=str(srv.server_address[1]))
+cfg = lambda spec: subprocess.run(["bash", H, "lora-config"], input=json.dumps(spec), capture_output=True, text=True, env=env, timeout=60)
+def room(what):
+    r = subprocess.run(["bash", H, "lora-room", what], input="{}", capture_output=True, text=True, env=env, timeout=60)
+    return json.loads(r.stdout.strip().splitlines()[-1]), r.stdout + r.stderr
+assert cfg({"tx": False}).returncode == 0
+d, _ = room("members"); assert d == {"ok": False, "error": "Auf dem HAT läuft noch kein Room-Server"}, d
+assert cfg({"room": {"key": "CD" * 64, "name": "N0CALL Room", "admin_password": "Roomadmin", "guest_password": "Gast1"}}).returncode == 0
+c = yaml.safe_load(open(f"{L}/etc/config.yaml")); c["repeater"]["security"]["admin_password"] = "Adm1n"; yaml.safe_dump(c, open(f"{L}/etc/config.yaml", "w"))
+d, raw = room("members")
+assert d["ok"] and d["room"] == "hesperos-room" and d["errors"] is False, d
+m = d["members"]
+assert [x["prefix"] for x in m] == ["11111111", "33333333", "22222222"], m                 # nach letzter Aktivität
+a, cc, b = m
+assert a == {"prefix": "11111111", "name": "DL0ABC Handy", "type": "companion", "role": "read_write", "stored": False, "login": 1765000000.0,
+             "active": 1765000300.5, "acl": True, "unsynced": 2, "failures": 1, "pending": True, "synced": True}, a
+assert b == {"prefix": "22222222", "name": "", "type": "", "role": "admin", "stored": True, "login": None, "active": None, "acl": True}, b
+assert cc["acl"] is False and cc["role"] == "" and cc["active"] == 1765000200.0 and cc["unsynced"] == 0, cc
+for secret in (A, B, C, "Adm1n", "Roomadmin", "Gast1", "tok-9", "cd" * 64):
+    assert secret not in raw, secret
+S["acl_err"] = {"hesperos-room": "unreadable"}
+d, _ = room("members"); assert d["ok"] and d["errors"] is True
+d, _ = room("quatsch"); assert d["ok"] is False and "members" in d["error"]
+print("ok")
+srv.shutdown()
+PY
+(cd bin && timeout 120 python3 - <<'PY') && ok "Route /api/hat/room/members: Mitglieder mit Rolle (nur bekannte), Zeiten, offenen Beiträgen; der eigene Bot am Schlüsselanfang des verbundenen Companions markiert; Fehler von openHop als ok=false mit Grund; ohne Room-Server 400; nichts ändert sich dabei (keine POST-Aktion, kein Protokolleintrag)" || bad "Mitglieder: Route"
+import json, threading, urllib.request, urllib.error
+import hat as HAT, webapp as W, mesh as M
+logs, calls = [], []
+orig = W.APPLOG.log
+W.APPLOG.log = lambda lv, comp, ev, **kw: (logs.append(ev), orig(lv, comp, ev, **kw))[1]
+room = {"key": "cd" * 32, "name": "N0CALL Room"}
+HAT.lora_cfg = lambda st: {"room": room}
+R = {"ok": True, "room": "hesperos-room", "errors": False, "members": [
+    {"prefix": "11111111", "name": "DL0ABC Handy", "type": "companion", "role": "read_write", "stored": False, "login": 1765000000.0, "active": 1765000300.5, "acl": True, "unsynced": 2, "failures": 1, "pending": True},
+    {"prefix": "abcdef01", "name": "Hesperos Bot", "type": "companion", "role": "admin", "stored": True, "login": 1765000100.0, "active": 1765000200.0, "acl": True},
+    {"prefix": "22222222", "name": "", "type": "", "role": "root<script>", "stored": True, "login": None, "active": None, "acl": True}]}
+HAT.room_api = lambda what, data=None, runner=None: (calls.append(what), R)[1]
+M.STATUS["self"] = {"key": "abcdef01" + "00" * 28}
+srv = W._Server(("127.0.0.1", 0), W.Handler); threading.Thread(target=srv.serve_forever, daemon=True).start()
+op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+def get():
+    try:
+        r = op.open(f"http://127.0.0.1:{srv.server_address[1]}/api/hat/room/members", timeout=30); return r.status, json.load(r)
+    except urllib.error.HTTPError as e:
+        return e.code, json.load(e)
+c, d = get()
+assert c == 200 and d["ok"] and calls == ["members"] and d["store_error"] is False, d
+ms = d["members"]
+assert [x["bot"] for x in ms] == [False, True, False] and ms[0]["unsynced"] == 2 and ms[0]["failures"] == 1 and ms[2]["role"] == "" and ms[2]["unsynced"] == 0, ms
+assert set(ms[0]) == {"prefix", "name", "type", "role", "stored", "login", "active", "acl", "unsynced", "failures", "pending", "bot"}
+R = {"ok": False, "error": "openHop läuft nicht"}
+c, d = get(); assert c == 200 and d == {"ok": False, "error": "openHop läuft nicht", "members": []}, d
+room = {}
+c, d = get(); assert c == 400 and "noch kein Room-Server" in d["error"], d
+assert not [e for e in logs if "room" in e or "member" in e], logs
+srv.shutdown()
+print("ok")
+PY
+if command -v node >/dev/null && node -e "require('jsdom')" 2>/dev/null; then
+    timeout 120 node - "$SRC" <<'JS' | grep -q '^ok$' && ok "jsdom: Reiter „Mitglieder“ zwischen Brett und Einstellungen, lädt erst beim Öffnen und bleibt gemerkt; Zeile mit Name (oder „unbekannt“), Schlüsselanfang, Rolle, zuletzt angemeldet/aktiv, „dieser Pi (Bot)“, offene Beiträge und Zustellfehler, nie angemeldete grau, Name maskiert; Zahl der Mitglieder und aktiven; Hinweis auf die Benutzerverwaltung des Room-Servers, keine Knöpfe zum Ändern; Fehler mit Grund – Deutsch und Englisch" || bad "Mitglieder: Dashboard"
+const { JSDOM } = require('jsdom'); process.on('unhandledRejection', () => {});
+const fs = require('fs'), src = process.argv[2];
+const html = fs.readFileSync(src + '/web/index.html', 'utf8').replace(/<script[^>]*src=[^>]*><\/script>/g, '');
+const run = async lang => {
+  const dom = new JSDOM(html, { runScripts: 'outside-only', url: 'http://localhost/', pretendToBeVisual: true });
+  const w = dom.window, d = w.document, gets = [], de = lang === 'de';
+  const resp = (o, st = 200) => Promise.resolve({ ok: st < 400, status: st, json: () => Promise.resolve(o), text: () => Promise.resolve(JSON.stringify(o)), headers: { get: () => 'application/json' } });
+  const now = Date.now() / 1000;
+  const board = { ok: true, active: true, tx: true, name: 'N0CALL Room', key: 'abababababab', login: { logged_in: true, admin: true }, stats: { total_messages: 0, total_clients: 3, active_clients: 2 }, posts: [], old: [], cfg: { name: 'N0CALL Room' } };
+  let mem = { ok: true, store_error: false, members: [
+    { prefix: '11111111', name: 'DL0ABC <i>Handy</i>', type: 'companion', role: 'read_write', stored: false, login: now - 3600, active: now - 60, acl: true, unsynced: 2, failures: 1, pending: true, bot: false },
+    { prefix: 'abcdef01', name: 'Hesperos Bot', type: 'companion', role: 'admin', stored: true, login: now - 7200, active: now - 120, acl: true, unsynced: 0, failures: 0, pending: false, bot: true },
+    { prefix: '22222222', name: '', type: '', role: 'admin', stored: true, login: null, active: null, acl: true, unsynced: 0, failures: 0, pending: false, bot: false }] };
+  w.fetch = (u, o) => { const url = String(u);
+    if (o && o.method === 'POST') return resp({ ok: true });
+    if (url.startsWith('/api/hat/room/members')) { gets.push(url); return resp(mem); }
+    if (url.startsWith('/api/hat/room')) return resp(board);
+    if (url.startsWith('/api/mesh')) return resp({ status: { state: 'disconnected', servers: [] }, total: 0, nodes_total: 0, port_setting: 'auto', board: [], hat_room: { name: 'N0CALL Room', key: 'abababababab', login: { logged_in: true, admin: true } } });
+    if (url.startsWith('/api/settings')) return resp({ watchlist: [] });
+    if (url.startsWith('/api/status')) return resp({ state: 'idle', hardware: {} });
+    return resp({}); };
+  w.confirm = () => true; w.scrollTo = () => {}; w.Element.prototype.scrollIntoView = () => {};
+  w.matchMedia = q => ({ matches: false, addEventListener() {}, addListener() {} });
+  w.CSS = { escape: x => String(x) };
+  w.localStorage.setItem('lang', lang); w.sessionStorage.setItem('view', 'mesh');
+  w.eval(fs.readFileSync(src + '/web/i18n.js', 'utf8'));
+  w.eval(fs.readFileSync(src + '/web/app.js', 'utf8'));
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  await sleep(900);
+  const el = d.querySelector('#meshServers .hat-room'); if (!el) throw new Error('Karte fehlt');
+  const q = s => el.querySelector(s);
+  const tabs = [...el.querySelectorAll('[data-hrtab]')].map(b => b.dataset.hrtab + ':' + b.textContent).join('|');
+  if (tabs !== (de ? 'board:Schwarzes Brett|members:Mitglieder|set:⚙ Einstellungen' : 'board:Notice board|members:Members|set:⚙ Settings')) throw new Error('Reiter ' + tabs);
+  if (gets.length) throw new Error('Mitglieder vor dem Öffnen geladen');
+  q('[data-hrtab="members"]').click(); await sleep(300);
+  if (!gets.length || q('[data-hrpane="members"]').hidden || !q('[data-hrpane="board"]').hidden || w.localStorage.getItem('f.mesh.srvtab.hat') !== 'members') throw new Error('Reiter öffnet nicht');
+  const rows = [...el.querySelectorAll('.hr-members tbody tr')];
+  if (rows.length !== 3) throw new Error('Zeilen ' + rows.length);
+  const t0 = rows[0].textContent, t1 = rows[1].textContent, t2 = rows[2].textContent;
+  if (!t0.includes('DL0ABC <i>Handy</i>') || rows[0].innerHTML.includes('<i>') || !t0.includes('11111111') || !t0.includes(de ? 'lesen und schreiben' : 'read and write')
+      || !t0.includes(de ? 'noch 2 Beiträge offen' : '2 posts still open') || !t0.includes(de ? '1 Zustellfehler' : '1 delivery failure') || !t0.includes('companion')) throw new Error('Zeile 1 ' + t0);
+  if (!t1.includes(de ? 'dieser Pi (Bot)' : 'this Pi (bot)') || !t1.includes('Admin') || !rows[1].classList.contains('hr-bot')) throw new Error('Bot ' + t1);
+  if (!t2.includes(de ? 'unbekannt' : 'unknown') || !t2.includes(de ? 'nie' : 'never') || !rows[2].classList.contains('hr-old') || rows[0].classList.contains('hr-old')) throw new Error('nie angemeldet ' + t2);
+  if (q('.hr-minfo').textContent !== (de ? '3 Mitglieder · 2 aktiv' : '3 members · 2 active')) throw new Error('Info ' + q('.hr-minfo').textContent);
+  const pane = q('[data-hrpane="members"]');
+  if (pane.querySelector('button, input, select') || !pane.textContent.includes(de ? 'Benutzerverwaltung des Room-Servers' : 'user administration of the room server')) throw new Error('nur ansehen');
+  mem = { ok: false, error: 'openHop läuft nicht', members: [] };
+  q('[data-hrtab="board"]').click(); await sleep(100); q('[data-hrtab="members"]').click(); await sleep(300);
+  if (q('.hr-minfo').textContent !== (de ? 'Mitglieder nicht lesbar: openHop läuft nicht' : 'Members not readable: openHop is not running') || el.querySelectorAll('.hr-members tbody tr').length !== 1) throw new Error('Fehler ' + q('.hr-minfo').textContent);
+};
+(async () => { await run('de'); await run('en'); console.log('ok'); })().catch(e => { console.log('FEHLER ' + e.message); process.exit(1); });
+JS
+fi
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

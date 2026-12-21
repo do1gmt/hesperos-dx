@@ -5693,7 +5693,7 @@
     if (!el) {
       el = hatRoom.el = document.createElement('div'); el.className = 'mesh-server hat-room'; el.dataset.key = 'hat';
       el.innerHTML = `<b class="sv-title"></b><div class="hint sv-info hr-info"></div>
-        <div class="chips mesh-tabs sv-tabs" role="tablist"><button type="button" class="chip" role="tab" data-hrtab="board">${EN ? 'Notice board' : 'Schwarzes Brett'}</button><button type="button" class="chip" role="tab" data-hrtab="set">⚙ ${EN ? 'Settings' : 'Einstellungen'}</button></div>
+        <div class="chips mesh-tabs sv-tabs" role="tablist"><button type="button" class="chip" role="tab" data-hrtab="board">${EN ? 'Notice board' : 'Schwarzes Brett'}</button><button type="button" class="chip" role="tab" data-hrtab="members">${EN ? 'Members' : 'Mitglieder'}</button><button type="button" class="chip" role="tab" data-hrtab="set">⚙ ${EN ? 'Settings' : 'Einstellungen'}</button></div>
         <div data-hrpane="board">
           <div class="sv-boardhead"><p class="hint hr-login"></p><button type="button" class="btn btn-small" data-hr="relogin">${EN ? 'Log the bot in again' : 'Bot neu anmelden'}</button><button type="button" class="btn btn-small sv-edit hr-edit" aria-pressed="false">🧹 ${EN ? 'Tidy up' : 'Aufräumen'}</button></div>
           <div class="mesh-set-row hr-loginbox" hidden><label class="field"><span>${EN ? 'Admin password of the room' : 'Admin-Passwort des Rooms'}</span><input type="password" class="hr-lpw" maxlength="15" autocomplete="new-password" spellcheck="false"></label><button type="button" class="btn" data-hr="login">${EN ? 'Log in' : 'Anmelden'}</button></div>
@@ -5703,6 +5703,11 @@
           <label class="check"><input type="checkbox" class="hr-notify"> ${EN ? 'Report new posts by mail / push / Telegram' : 'Neue Beiträge per Mail / Push / Telegram melden'}</label>
           <div class="mesh-set-row"><label class="field"><span>${EN ? 'Post as the server (goes to all members)' : 'Beitrag als Server schreiben (geht an alle Mitglieder)'}</span><input type="text" class="hr-post" maxlength="151" autocomplete="off"></label><button type="button" class="btn" data-hr="post">${EN ? 'Post' : 'Posten'}</button></div>
           <p class="hint hr-txhint"></p>
+        </div>
+        <div data-hrpane="members" hidden>
+          <p class="hint hr-minfo"></p>
+          <div class="table-wrap"><table class="table hr-members"><thead><tr><th>${EN ? 'Member' : 'Mitglied'}</th><th>${EN ? 'Role' : 'Rolle'}</th><th>${EN ? 'Last login' : 'Zuletzt angemeldet'}</th><th>${EN ? 'Last active' : 'Zuletzt aktiv'}</th></tr></thead><tbody></tbody></table></div>
+          <p class="hint">${EN ? 'Only shown here – who may log in is managed in the user administration of the room server.' : 'Nur zum Ansehen – wer sich anmelden darf, verwaltest du in der Benutzerverwaltung des Room-Servers.'}</p>
         </div>
         <div data-hrpane="set" hidden>
           <p class="hint warn-text">${EN ? 'Saving restarts openHop – repeater and room are unreachable for about half a minute.' : 'Speichern startet openHop neu – Repeater und Room sind dann etwa eine halbe Minute nicht erreichbar.'}</p>
@@ -5721,7 +5726,7 @@
         <div class="save-note sv-note hr-note" aria-live="polite"></div>`;
       box.prepend(el);
       const tkey = 'f.mesh.srvtab.hat';
-      const tab = t => { t = t === 'set' ? 'set' : 'board';
+      const tab = t => { t = t === 'set' || t === 'members' ? t : 'board';       // Mitglieder: 1.8.259
         el.querySelectorAll('[data-hrtab]').forEach(b => { const on = b.dataset.hrtab === t; b.classList.toggle('on', on); b.setAttribute('aria-selected', on ? 'true' : 'false'); });
         el.querySelectorAll('[data-hrpane]').forEach(p => { p.hidden = p.dataset.hrpane !== t; }); return t; };
       let t0 = null; try { t0 = localStorage.getItem(tkey); } catch (e) { /* ohne Speicher */ }
@@ -5764,6 +5769,23 @@
     hatRoom.busy = true; hatRoom.t = Date.now();
     try { hatRoom.data = await api('/api/hat/room'); hatRoomDraw(); } catch (e) { note(el.querySelector('.hr-note'), (EN ? 'Error: ' : 'Fehler: ') + I18N.t(e.message), true); }
     finally { hatRoom.busy = false; }
+    if (!el.querySelector('[data-hrpane="members"]').hidden) hatRoomMembers();   // Mitglieder nur bei offenem Reiter
+  }
+  // Mitglieder (1.8.259): nur ansehen – Zugriffsliste und Abgleich des Bretts aus openHop, der eigene Bot markiert
+  const hrRole = r => ({ admin: 'Admin', read_write: EN ? 'read and write' : 'lesen und schreiben', read_only: EN ? 'read only' : 'nur lesen', guest: EN ? 'guest' : 'Gast' })[r] || '–';
+  async function hatRoomMembers() {
+    const el = hatRoom.el; if (!el) return;
+    let d; try { d = await api('/api/hat/room/members'); } catch (e) { d = { ok: false, error: e.message, members: [] }; }
+    const ms = d.members || [];
+    el.querySelector('.hr-minfo').textContent = !d.ok ? (EN ? 'Members not readable: ' : 'Mitglieder nicht lesbar: ') + I18N.t(d.error || '?')
+      : (EN ? `${ms.length} members · ${ms.filter(m => m.active).length} active` : `${ms.length} Mitglieder · ${ms.filter(m => m.active).length} aktiv`)
+        + (d.store_error ? (EN ? ' · openHop could not read its stored list – entries may be missing' : ' · openHop konnte seine gespeicherte Liste nicht lesen – es können Einträge fehlen') : '');
+    el.querySelector('.hr-members tbody').innerHTML = ms.map(m => {
+      const sub = [m.bot ? (EN ? 'this Pi (bot)' : 'dieser Pi (Bot)') : '', m.type, m.unsynced ? (EN ? `${m.unsynced} post${m.unsynced === 1 ? '' : 's'} still open` : `noch ${m.unsynced} ${m.unsynced === 1 ? 'Beitrag' : 'Beiträge'} offen`) : '',
+        m.failures ? (EN ? `${m.failures} delivery failure${m.failures === 1 ? '' : 's'}` : `${m.failures} Zustellfehler`) : ''].filter(Boolean).join(' · ');
+      return `<tr class="${m.login || m.active ? '' : 'hr-old'}${m.bot ? ' hr-bot' : ''}"><td><b class="no-i18n">${esc(m.name || (EN ? 'unknown' : 'unbekannt'))}</b> <small class="muted mono no-i18n">${esc(m.prefix)}</small>${sub ? `<br><small class="muted">${esc(sub)}</small>` : ''}</td>`
+        + `<td>${esc(hrRole(m.role))}</td><td class="mono-num">${m.login ? fmtTime(m.login) : (EN ? 'never' : 'nie')}</td><td class="mono-num">${m.active ? fmtTime(m.active) : '–'}</td></tr>`;
+    }).join('') || `<tr><td colspan="4" class="muted">${d.ok ? (EN ? 'No members yet.' : 'Noch keine Mitglieder.') : '–'}</td></tr>`;
   }
   function hatRoomDraw() {
     const el = hatRoom.el, d = hatRoom.data; if (!el || !d) return;
