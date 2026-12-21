@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.8.253 – 2026-12-21
+
+- **SSTV frequency pool and Send SSTV (radio) moved under Reception → SSTV** as their own cards (below the SSTV
+  images); *Live listening* is shorter and says where they went. On top of the SSTV page a narrow **Live line** shows
+  what Live is doing (frequency, mode, level/SNR) with ■ Stop and → Live, so transmitting or watching the pool needs no
+  switching. Both cards load when opened and only ask the Pi while open (or while sending / while the pool runs).
+  *↩ Reply* on a Live image opens the reply card under SSTV.
+- Self-test 307; 282 opens the SSTV page first.
+
 ## 1.8.252 – 2026-12-21
 
 - **Callsign of the other station on the website (SSTV gallery 1.6.0):** the callsign entered for the listeners log

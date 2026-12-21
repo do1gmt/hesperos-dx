@@ -14413,6 +14413,9 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const $ = id => d.getElementById(id);
 (async () => {
   await sleep(600);
+  // seit 1.8.253 eigene Karte unter Empfang → SSTV (fragt nur bei offener Karte nach)
+  d.querySelector('.tabs-main [data-main="empfang"]').click(); await sleep(150);
+  [...d.querySelectorAll('#subTabs [data-sview]')].find(b => b.dataset.ssub === 'sstv').click(); await sleep(300);
   // Pegelregler
   $('trxBox').open = true; $('trxBox').dispatchEvent(new w.Event('toggle')); $('trxSetup').open = true; await sleep(300);
   if ($('trxTxDb').value !== '-30' || $('trxTxDbV').textContent !== '−30 dB') throw new Error('Sendepegel ' + $('trxTxDb').value + ' ' + $('trxTxDbV').textContent);
@@ -19823,5 +19826,88 @@ const run = async pos => {
 (async () => { for (const p of [null, 'below', 'above', 'off']) await run(p); console.log('ok'); process.exit(0); })().catch(e => { console.log('FEHLER ' + e.message); process.exit(1); });
 JS
 fi
+echo "== 307 SSTV-Frequenzpool und SSTV senden als eigene Karten unter Empfang → SSTV, Live-Zeile oben (1.8.253)"
+(cd "$SRC" && timeout 30 python3 - <<'PY') && ok "Pool und Senden in eigenen Karten unter SSTV (ohne eigenes Aufklappen, Stand in der Überschrift), nicht mehr in „Live hören“ – dort ein Hinweis; Live-Zeile als schmale Karte oben; Pool und Senden fragen nur bei offener Karte nach (außer beim Senden/laufenden Pool)" || bad "Pool und Senden unter SSTV: Aufbau (1.8.253)"
+import re
+html = open("web/index.html", encoding="utf-8").read(); js = open("web/app.js", encoding="utf-8").read(); css = open("web/style.css", encoding="utf-8").read()
+def sec(pid):
+    i = html.index(f'id="{pid}"'); j = html.index("\n      </section>", i) if pid != "panel-live" else html.index("\n  </section>", i)
+    return html[i:j]
+pool, trx, live = sec("panel-sstvpool"), sec("panel-sstvtrx"), sec("panel-live")
+assert 'data-sub="sstv"' in pool and '<div class="pool-box sv-inpanel" id="poolBox">' in pool and '<h2>SSTV-Frequenzpool <small class="muted" id="poolSum"></small></h2>' in pool and 'id="poolStart"' in pool
+assert 'data-sub="sstv"' in trx and '<div class="trx-box sv-inpanel" id="trxBox">' in trx and '<h2>SSTV senden (Funkgerät) <small class="muted" id="trxSum"></small></h2>' in trx and 'id="trxAutoBox"' in trx and 'id="trxCardBox"' in trx
+assert 'id="poolBox"' not in live and 'id="trxBox"' not in live and "stehen unter Empfang → SSTV" in live
+assert re.search(r'<section class="panel panel-mini sv-live" id="panel-sstvlive" data-sub="sstv">', html) and 'id="svLiveStop"' in html and 'id="svLiveGo"' in html
+assert html.index('id="panel-sstvimg"') < html.index('id="panel-sstvpool"') < html.index('id="panel-sstvtrx"')
+assert "if (on || panelOpen('panel-sstvpool')) poolTimer" in js and "if (on || panelOpen('panel-sstvtrx')) trxTimer" in js
+assert "[['panel-sstvpool'], () => poolLoad(), 1], [['panel-sstvtrx'], () => { trxLoad(); autoLoad(); }, 1]" in js and "showView('scan', 'sstv');" in js
+assert ".panel:has(> .trx-box.sending) h2 { color: var(--red); }" in css and ".panel:has(> .pool-box.pool-on) h2" in css
+print("ok")
+PY
+(cd bin && python3 -c "import json, webapp as W; json.dump({'settings': W.load_settings(), 'bandplan': {'bands': W.bandplan(), 'modes': W.MODE_LABELS}}, open('/tmp/hsp_set307.json', 'w'))")
+if command -v node >/dev/null && node -e "require('jsdom')" 2>/dev/null; then
+    timeout 120 node - "$SRC" /tmp/hsp_set307.json <<'JS' | grep -q '^ok$' && ok "jsdom: unter SSTV Live-Zeile, Bilder, Pool, Senden, Termine, Hörer-Log; Pool und Senden laden beim Öffnen; Live-Zeile mit Frequenz, Betriebsart, Pegel und Stopp, „→ Live“; „↩ Antworten“ an einem Live-Bild öffnet die Antwortkarte unter SSTV – deutsch und englisch" || bad "Pool und Senden unter SSTV: Dashboard (1.8.253)"
+const { JSDOM } = require('jsdom'); process.on('unhandledRejection', () => {});
+const fs = require('fs');
+const src = process.argv[2], all = JSON.parse(fs.readFileSync(process.argv[3], 'utf8'));
+const html = fs.readFileSync(src + '/web/index.html', 'utf8').replace(/<script[^>]*src=[^>]*><\/script>/g, '');
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const run = async lang => {
+  const de = lang === 'de';
+  const dom = new JSDOM(html, { runScripts: 'outside-only', url: 'http://localhost/', pretendToBeVisual: true });
+  const w = dom.window, d = w.document, posts = [], gets = [];
+  const resp = o => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(JSON.parse(JSON.stringify(o))), text: () => Promise.resolve(JSON.stringify(o)), headers: { get: () => 'application/json' } });
+  let live = { active: false };
+  const trx = { config: { enabled: true, model: 1027, port: '', baud: 4800, audio: '', max_w: 50, bands: ['20m'], tx_mode: 'keep', sstv_mode: 'martin1', rx: true, name: '', qth: '', loc: '', tx_db: -30 },
+    models: [{ id: 1027, name: 'Yaesu FT-450' }], bauds: [4800], bands: ['20m'], ports: [], audio: [], sstv_modes: [{ id: 'martin1', name: 'Martin 1', secs: 115 }], tx: { active: false }, image: true, card: false, call: 'N0CALL', password: true };
+  const LIVE = { images: [{ name: 'live_sstv_9.png', kind: 'sstv', t: Date.now() / 1000 - 60, size: 1000, mtime: 1, keep: false, freq_hz: 14230000, image_mode: 'Martin 1', complete: 0.5, fsk_call: 'OK1XYZ', call: '' }], publish: false, keep_days: 30, trx: true };
+  w.fetch = (u, o) => { const url = String(u);
+    if (o && o.method === 'POST') { posts.push([url, JSON.parse(o.body || '{}')]); if (url === '/api/live/stop') live = { active: false }; return resp({ ok: true }); }
+    gets.push(url);
+    if (url.startsWith('/api/live/status')) return resp(live);
+    if (url.startsWith('/api/live/pool')) return resp({ config: { entries: [], park_min: 5, dwell_s: 8, events: true, push: false, bg: false }, active: false, cands: [], hour_hits: {}, events: [], bg: [], tx_ok: {} });
+    if (url.startsWith('/api/trx/auto')) return resp({ state: 'off', config: {}, log: [] });
+    if (url.startsWith('/api/trx')) return resp(trx);
+    if (url.startsWith('/api/live/images')) return resp(LIVE);
+    if (url.startsWith('/api/sstv/images')) return resp({ items: [], total: 0, counts: { all: 0 }, publish: false, trx: true });
+    if (url.startsWith('/api/sstv/log')) return resp({ total: 0, calls: [] });
+    if (url.startsWith('/api/settings')) return resp(all.settings);
+    if (url.startsWith('/api/bandplan')) return resp(all.bandplan);
+    if (url.startsWith('/api/status')) return resp({ state: 'idle', hardware: {} });
+    return resp({}); };
+  w.confirm = () => true; w.scrollTo = () => {}; w.Element.prototype.scrollIntoView = () => {};
+  w.matchMedia = q => ({ matches: false, addEventListener() {}, addListener() {} });
+  w.CSS = { escape: x => String(x) };
+  w.localStorage.setItem('lang', lang);
+  w.eval(fs.readFileSync(src + '/web/i18n.js', 'utf8'));
+  w.eval(fs.readFileSync(src + '/web/app.js', 'utf8'));
+  const $ = id => d.getElementById(id);
+  await sleep(500);
+  if (gets.some(u => u.startsWith('/api/live/pool') || u === '/api/trx')) throw new Error('zu früh geladen');
+  d.querySelector('.tabs-main [data-main="empfang"]').click(); await sleep(150);
+  [...d.querySelectorAll('#subTabs [data-sview]')].find(b => b.dataset.ssub === 'sstv').click(); await sleep(600);
+  for (const id of ['panel-sstvlive', 'panel-sstvimg', 'panel-sstvpool', 'panel-sstvtrx', 'panel-sstvev', 'panel-sstvlog']) if ($(id).classList.contains('sub-off')) throw new Error('nicht sichtbar ' + id);
+  if (!gets.some(u => u.startsWith('/api/live/pool')) || !gets.includes('/api/trx')) throw new Error('nicht geladen ' + gets.filter(u => /pool|trx/.test(u)).join(' '));
+  if ($('svLiveText').textContent !== (de ? 'Live aus' : 'Live off') || !$('svLiveStop').hidden) throw new Error('Live aus ' + $('svLiveText').textContent);
+  live = { active: true, text: 'läuft', active_hz: 14230000, mode: 'usb', level_db: -40, snr_db: 12.4 }; await sleep(1300);
+  if ($('svLiveText').textContent !== (de ? 'Live: 14,2300 MHz · USB' : 'Live: 14.2300 MHz · USB') || $('svLiveStop').hidden || $('svLiveLvlWrap').hidden || $('svLiveLvlVal').textContent !== '12 dB SNR') throw new Error('Live an ' + $('svLiveText').textContent + ' ' + $('svLiveLvlVal').textContent);
+  if (!$('panel-sstvlive').classList.contains('on') || $('svLiveLvl').style.width !== '40%') throw new Error('Pegel ' + $('svLiveLvl').style.width);
+  $('svLiveStop').click(); await sleep(200);
+  if (!posts.some(p => p[0] === '/api/live/stop') || !$('svLiveStop').hidden) throw new Error('Stopp');
+  $('svLiveGo').click(); await sleep(200);
+  if (d.querySelector('section.view[data-view="live"]').hidden) throw new Error('→ Live');
+  // „↩ Antworten“ an einem Live-Bild
+  await sleep(700);
+  const fig = $('liveImgList').querySelector('[data-li="live_sstv_9.png"] [data-li-act="reply"]');
+  if (!fig) throw new Error('Antworten fehlt');
+  fig.click(); await sleep(500);
+  if (d.querySelector('section.view[data-view="scan"]').hidden || $('panel-sstvtrx').classList.contains('sub-off') || !$('trxCardBox').open || $('trxCCall').value !== 'OK1XYZ') throw new Error('Antwortkarte ' + $('trxCCall').value);
+  if ($('panel-live').querySelector('.live-sv-hint').textContent !== (de ? 'SSTV-Frequenzpool und SSTV senden (Funkgerät) stehen unter Empfang → SSTV.' : 'SSTV frequency pool and Send SSTV (radio) are under Reception → SSTV.')) throw new Error('Hinweis');
+  if ($('panel-sstvpool').querySelector('h2').firstChild.textContent.trim() !== (de ? 'SSTV-Frequenzpool' : 'SSTV frequency pool')) throw new Error('Titel');
+};
+(async () => { await run('de'); await run('en'); console.log('ok'); process.exit(0); })().catch(e => { console.log('FEHLER ' + e.message); process.exit(1); });
+JS
+fi
+rm -f /tmp/hsp_set307.json
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

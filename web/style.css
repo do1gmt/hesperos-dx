@@ -1692,3 +1692,17 @@ p.node-telem { background: none; border-left-color: var(--line); padding: .2rem 
   .bcn-pooltab td:first-child small { display: block; max-width: 9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 }
 
+
+/* Pool und Senden als eigene Karten unter Empfang → SSTV (1.8.253): Kasten immer offen, Kopf nur noch in der Überschrift */
+.sv-inpanel { margin: 0; }
+.panel:has(> .pool-box.pool-on) h2 { color: var(--accent); }
+.panel:has(> .trx-box.sending) h2 { color: var(--red); }
+.live-sv-hint { margin: .4rem 0; }
+/* Live-Zeile oben unter SSTV */
+.sv-liveline { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .7rem; padding-right: 1.4rem; }   /* rechts Platz für den Ziehgriff */
+.sv-livedot { width: .7rem; height: .7rem; border-radius: 50%; background: var(--muted); flex: none; }
+.sv-live.on .sv-livedot { background: var(--green, #2bb673); box-shadow: 0 0 0 3px color-mix(in srgb, var(--green, #2bb673) 25%, transparent); }
+.sv-livetext { flex: 1 1 14em; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+.sv-livelvl { display: inline-flex; align-items: center; gap: .4rem; }
+.sv-smeter { width: 7rem; display: inline-block; vertical-align: middle; margin-top: 0; }
+.sv-smeter .smeter-bar { display: block; }

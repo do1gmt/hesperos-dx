@@ -768,6 +768,9 @@
       'All SSTV images with a callsign entered – from scans, satellites and Live. The ADIF is for your logging program or the certificate of a marathon (times in it in UTC).',
     'Bild nicht gefunden': 'Image not found', 'Nur bei SSTV-Bildern': 'Only for SSTV images', 'Aktion: keep, unkeep, call oder publish': 'Action: keep, unkeep, call or publish',
     'SSTV-Bild: behalten (★)': 'SSTV image: kept (★)', 'SSTV-Bild: nicht mehr behalten': 'SSTV image: no longer kept',
+    // 1.8.253 – Pool und Senden unter Empfang → SSTV, Live-Zeile
+    'SSTV-Frequenzpool': 'SSTV frequency pool', 'SSTV senden (Funkgerät)': 'Send SSTV (radio)', 'Live aus': 'Live off', '■ Stopp': '■ Stop', '→ Live': '→ Live',
+    'SSTV-Frequenzpool und SSTV senden (Funkgerät) stehen unter Empfang → SSTV.': 'SSTV frequency pool and Send SSTV (radio) are under Reception → SSTV.',
     // 1.8.252 – Rufzeichen auf der Webseite
     'Webseite: Rufzeichen zum Nachtragen vorgemerkt': 'Website: callsign queued for updating', 'Webseite: Rufzeichen nachgetragen': 'Website: callsign updated',
     'Webseite: Rufzeichen verworfen (Bild nicht auf der Seite)': 'Website: callsign dropped (image not on the site)',

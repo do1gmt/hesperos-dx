@@ -1754,6 +1754,7 @@
     const direct = !!(on && st.direct);
     $('liveGain').hidden = direct; $('liveGainHf').hidden = !direct;   // gleich groß, gewählter Wert bleibt erhalten
     $('liveGainField').title = direct ? (EN ? 'Shortwave with the stick (direct sampling): the tuner is bypassed, the gain has no effect here.' : 'Kurzwelle mit dem Stick (Direktabtastung): der Tuner ist umgangen, die Verstärkung wirkt hier nicht.') : '';
+    svLiveLine(st);
     renderRds(on ? st.rds : null);
     try { favStarUpdate(); } catch (e) { }
     renderLiveDec(on ? st.decode : null);
@@ -1763,6 +1764,21 @@
     }
     liveListenUI();
   }
+  // Live-Zeile oben unter Empfang → SSTV (1.8.253): was Live gerade tut, Pegel, Stopp – zum Senden und für den Pool
+  // nicht zwischen Live und SSTV wechseln müssen
+  function svLiveLine(st) {
+    const on = !!st.active;
+    $('panel-sstvlive').classList.toggle('on', on);
+    const f = st.active_hz ? `${(st.active_hz / 1e6).toFixed(4).replace('.', DS)} MHz` : '';
+    $('svLiveText').textContent = on ? `Live: ${[st.text && st.text !== 'läuft' ? I18N.t(st.text) : '', f, String(st.mode || '').toUpperCase()].filter(Boolean).join(' · ')}`
+      : st.paused ? (EN ? 'Live paused for ' : 'Live pausiert für ') + whyText(st.paused.why) : (EN ? 'Live off' : 'Live aus');
+    const lv = on && st.level_db != null && st.level_db > -119;
+    $('svLiveLvlWrap').hidden = !lv;
+    if (lv) { $('svLiveLvl').style.width = Math.max(0, Math.min(100, (Number(st.level_db) + 60) * 2)) + '%'; $('svLiveLvlVal').textContent = st.snr_db != null ? `${Math.round(st.snr_db)} dB SNR` : `${Math.round(st.level_db)} dBFS`; }
+    $('svLiveStop').hidden = !on;
+  }
+  $('svLiveStop').addEventListener('click', liveStop);
+  $('svLiveGo').addEventListener('click', () => showView('live'));
   // „Hier mithören“ (1.8.221): lief Live schon (Dauerwache, anderes Gerät), zeigte das Dashboard nur „Stopp“ – zum Ton
   // kam man nur über Stopp + Hören, und das beendete die Dauerwache. Ein Tipp verbindet jetzt nur den Ton; Browser
   // spielen Ton erst nach einem Tipp ab, darum geht es nicht von allein.
@@ -2504,7 +2520,8 @@
     [['panel-stations-3'], () => loadFm()], [['panel-stations-2'], () => loadInterf()],
     [['panel-logbook'], () => loadLogbook()], [['panel-prop'], () => loadProp()], [['panel-awards'], () => loadAwards()], [['panel-sat'], () => loadSatPasses()], [['panel-eibi'], () => eibiList(), 1], [['panel-liveimg'], () => loadLiveImgs(), 1],
     [['panel-eibiscan'], () => loadEibiScan(), 1], [['panel-beacons', 'panel-bcnlist'], () => loadBeacons(), 1],
-    [['panel-sstvimg'], () => loadSstvImgs(), 1], [['panel-sstvlog'], () => loadSstvLog(), 1]
+    [['panel-sstvimg'], () => loadSstvImgs(), 1], [['panel-sstvlog'], () => loadSstvLog(), 1],
+    [['panel-sstvpool'], () => poolLoad(), 1], [['panel-sstvtrx'], () => { trxLoad(); autoLoad(); }, 1]
   ];   // 1 = Kopfzeile zeigt eine Zusammenfassung: einmal je Öffnen des Reiters laden, auch zugeklappt
   let lazyDone = new Set();
   function lazyRun(again) {
@@ -4011,7 +4028,7 @@
       const a = act.dataset.svact || 'publish';
       if (a === 'close') { sv.open = null; renderSstvImgs(); return; }
       if (a === 'hit') { filter.id = String(x.peak_id); $('hits').innerHTML = ''; showView('hits'); loadHits(); return; }
-      if (a === 'reply') { showView('live'); trxReply({ name: x.file, t: x.t, fsk_call: x.fsk_call, image_mode: x.mode }); return; }
+      if (a === 'reply') { trxReply({ name: x.file, t: x.t, fsk_call: x.fsk_call, image_mode: x.mode }); return; }
       act.disabled = true;
       try {
         if (a === 'publish' && x.peak_id) await post('/api/publish/hit', { peak_id: x.peak_id });
@@ -5941,7 +5958,7 @@
       note($('trxNote'), tx.ok ? (EN ? '✓ sent' : '✓ gesendet') : (EN ? 'Ended: ' : 'Beendet: ') + I18N.t(tx.why || ''), !tx.ok);
     }
     clearTimeout(trxTimer);
-    if (on || $('trxBox').open) trxTimer = setTimeout(trxLoad, on ? 1000 : (pk != null && $('trxSetup').open ? 2000 : 15000));
+    if (on || panelOpen('panel-sstvtrx')) trxTimer = setTimeout(trxLoad, on ? 1000 : (pk != null && $('trxSetup').open ? 2000 : 15000));
   }
   async function trxLoad() { try { trxRender(await api('/api/trx')); } catch (e) { } }
   $('trxBox').addEventListener('toggle', () => { if ($('trxBox').open) trxLoad(); });
@@ -6015,6 +6032,7 @@
     return ({ martin1: 'martin1', robot36: 'robot36', scottie1: 'scottie1', pd120: 'pd120' })[k] || '';
   }
   async function trxReply(x) {                      // aus „Bilder aus Live“: alles für die Antwort eintragen
+    showView('scan', 'sstv');                       // seit 1.8.253 eigene Karte unter Empfang → SSTV
     $('trxBox').open = true; $('trxCardBox').open = true;
     await trxLoad();                                // erst die Auswahl (Betriebsarten) füllen
     trxTheir = x.name; $('trxCTheir').src = '/files/' + encodeURIComponent(x.name); $('trxCTheirName').textContent = tfmt(x.t, { date: true });
@@ -6123,7 +6141,7 @@
     $('poolBox').classList.toggle('pool-on', on);
     $('poolStart').hidden = on; $('poolStop').hidden = !on;
     clearTimeout(poolTimer);
-    if ($('poolBox').open) poolTimer = setTimeout(poolLoad, on ? 2000 : 15000);
+    if (on || panelOpen('panel-sstvpool')) poolTimer = setTimeout(poolLoad, on ? 2000 : 15000);   // eigene Karte unter SSTV (1.8.253): nur offen fragen
   }
   async function poolLoad() { try { poolRender(await api('/api/live/pool')); } catch (e) { } }
   $('poolBox').addEventListener('toggle', () => { if ($('poolBox').open) poolLoad(); });

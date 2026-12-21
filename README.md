@@ -1242,7 +1242,13 @@ settings; now only the field you change is saved). Messages the node hands over 
 
 <img src="docs/screenshots/sstv-radio.png" width="560" alt="Live card with the radio (Yaesu FT-450): SSTV frequency pool with listen-only frequencies, Send SSTV with CQ image, reply card, attended automatic mode and the set-up with transmit and receive level and the level test">
 
-**Send SSTV with your radio** (since 1.8.226, first block): *📻 Send SSTV (radio)* in the Live card connects a
+**Since 1.8.253 the SSTV frequency pool and Send SSTV (radio) are their own cards under Reception → SSTV** (below the
+SSTV images), with a narrow **Live line** on top of that page: what Live is doing (frequency, mode, level or SNR),
+■ Stop and → Live – so you do not have to switch between Live and SSTV to transmit or to watch the pool. Both cards
+only ask the Pi while they are open (and while transmitting or while the pool runs); *Live listening* is shorter and
+points there. *↩ Reply* on a Live image opens the reply card under SSTV.
+
+**Send SSTV with your radio** (since 1.8.226, first block): *Send SSTV (radio)* (in the Live card until 1.8.252) connects a
 transceiver via CAT (Hamlib `rigctl`, package `libhamlib-utils`, installed by the update) and a USB sound card (the Pi
 has no audio input – Pi 4 only an output, Pi 5 no jack). Set up: radio (Yaesu FT-450 = Hamlib model 1027, FT-450D
 1046, or *test without radio* = Hamlib dummy), CAT port (serial devices only, the MeshCore node is left out), speed
@@ -1281,7 +1287,7 @@ card* is enabled only for the card as built – change a field and it has to be 
 through the same checks as the CQ image. Name, QTH and locator are left out of diagnostic packages. Next block: the
 attended automatic QSO and reading the callsign from the picture text.
 
-**SSTV frequency pool** (since 1.8.228): *🎯 SSTV frequency pool* in the Live card keeps a list of frequencies (MHz or
+**SSTV frequency pool** (since 1.8.228): *SSTV frequency pool* (in the Live card until 1.8.252) keeps a list of frequencies (MHz or
 kHz, USB/LSB/FM/AM, an optional time window in UTC – across midnight works, empty = always; up to 40). Prefilled with
 common SSTV frequencies (14.230, 14.233, 21.340, 28.680, 7.165 and 3.730 only 16:00–08:00 UTC). *▶ Start pool* starts
 Live and listens to each frequency for the listening time (6–15 s, default 8) plus 2 s to settle. SSTV is recognised

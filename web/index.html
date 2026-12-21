@@ -135,6 +135,11 @@ window.addEventListener('load', function () { setTimeout(function () { try { ses
       <div class="stat-wrap" id="ssNextWrap"><button type="button" class="stat stat-next" data-go="sat" title="Zur Überflugliste"><b id="ssNext">–</b><span id="ssNextLbl">nächster Überflug</span></button><button type="button" class="track-btn" id="ssNextTrack" title="Flugbahn ansehen" aria-label="Flugbahn ansehen" hidden>🛰</button></div>
     </div>
   </section>
+  <section class="panel panel-mini sv-live" id="panel-sstvlive" data-sub="sstv">
+    <div class="sv-liveline" aria-live="polite"><span class="sv-livedot" id="svLiveDot"></span><span class="sv-livetext" id="svLiveText">Live aus</span>
+      <span class="sv-livelvl" id="svLiveLvlWrap" hidden><span class="smeter sv-smeter"><span class="smeter-bar" id="svLiveLvl"></span></span><small id="svLiveLvlVal" class="mono-num"></small></span>
+      <button type="button" class="btn btn-small" id="svLiveStop" hidden>■ Stopp</button><button type="button" class="btn btn-small" id="svLiveGo">→ Live</button></div>
+  </section>
   <div class="two-col">
     <div class="col">
       <section class="panel" id="panel-scan" data-sub="scan">
@@ -211,6 +216,129 @@ window.addEventListener('load', function () { setTimeout(function () { try { ses
         <div class="actions" id="svMoreRow" hidden><button type="button" class="btn" id="svMore">Weitere laden</button></div>
         <div class="save-note" id="svNote" aria-live="polite"></div>
         <p class="hint">Alle SSTV-Bilder aus Scan, Satellitenüberflug und Live, neueste zuerst. Antippen zeigt das Bild groß mit allen Angaben – dort trägst du das Rufzeichen fürs Hörer-Log ein (das Bild wird dann behalten). Bilder aus Live bleiben 30 Tage, mit ★ dauerhaft; Treffer räumt „Aufräumen“ (System → Wartung) weg, mit ★ sind sie geschützt.</p>
+      </section>
+      <section class="panel" id="panel-sstvpool" data-sub="sstv">
+        <h2>SSTV-Frequenzpool <small class="muted" id="poolSum"></small></h2>
+    <div class="pool-box sv-inpanel" id="poolBox">
+          <div class="pool-status" id="poolStatus" aria-live="polite"></div>
+          <div class="muted pool-bg" id="poolBg" aria-live="polite"></div>
+          <div class="row"><button type="button" class="btn btn-primary" id="poolStart">▶ Pool starten</button>
+            <button type="button" class="btn" id="poolStop" hidden>■ Pool beenden</button></div>
+          <div class="pool-list" id="poolList"></div>
+          <div class="row"><button type="button" class="btn btn-small" id="poolAdd">+ Frequenz</button></div>
+          <div class="mesh-set-row">
+            <label class="field"><span>Lauerzeit nach dem letzten Bild</span><select id="poolPark"></select></label>
+            <label class="field"><span>Hörzeit je Frequenz</span><select id="poolDwell"></select></label>
+          </div>
+          <label class="check check-long"><input type="checkbox" id="poolEvents"> <span>Frequenzen laufender SSTV-Termine mit absuchen (zuerst)</span></label>
+          <label class="check check-long"><input type="checkbox" id="poolPush"> <span>Jedes Bild als Push mit Bild schicken (ab einem Drittel der Zeilen)</span></label>
+          <label class="check check-long"><input type="checkbox" id="poolBgOn"> <span>Hintergrund-Suche: PMSDR und Stick, die Live gerade nicht braucht, suchen mit (Stick auch 2 m/70 cm; Scans und Überflüge gehen vor)</span></label>
+          <div class="muted" id="poolEv"></div>
+          <p class="hint">Live hört die Frequenzen reihum ab und erkennt SSTV am Zeilentakt – auch mitten im Bild, Sprache, CW, FT8 und RTTY zählen nicht. Wo SSTV läuft, bleibt Live, bis die Lauerzeit lang kein Bild mehr kam. Das Bild, in das Live hineinkommt, fehlt meist (der Dekoder braucht den Bildanfang), ab dem nächsten kommt alles. Zeitfenster in UTC, leer = immer; Frequenzen mit Bildern zu dieser Stunde kommen öfter dran, die eines laufenden SSTV-Termins dreimal so oft. Empfangen wird mit dem Gerät, das Live für die Frequenz nimmt (unter 56 MHz das Funkgerät, wenn eingerichtet). Der Pool läuft als Dauerwache: Überflüge unterbrechen kurz, nach einem Neustart geht es weiter. Von Hand umstimmen beendet den Pool, Live bleibt. Hintergrund-Suche: findet PMSDR oder Stick SSTV auf einer Frequenz, die Live hören kann, und Live sucht gerade (oder lauert seit 90 s ohne SSTV), übernimmt Live – sonst lauert das Gerät selbst und dekodiert. Läuft Live über das Funkgerät, laufen Scans und Überflüge nebenher; die Hintergrund-Suche hält dafür an. Nie mit dem Funkgerät auf einer Antenne senden, an der ein Stick hängt.</p>
+          <div class="save-note" id="poolNote" aria-live="polite"></div>
+        </div>
+      </section>
+      <section class="panel" id="panel-sstvtrx" data-sub="sstv">
+        <h2>SSTV senden (Funkgerät) <small class="muted" id="trxSum"></small></h2>
+    <div class="trx-box sv-inpanel" id="trxBox">
+          <div id="trxReady" class="hint warn-text" hidden></div>
+          <div class="trx-send">
+            <div class="trx-img"><img id="trxImg" alt="" hidden><span class="muted" id="trxNoImg">noch kein Bild</span></div>
+            <div class="trx-ctl">
+              <label class="field"><span>Bild (PNG/JPEG)</span><input type="file" id="trxFile" accept="image/png,image/jpeg"></label>
+              <label class="field"><span>SSTV-Betriebsart</span><select id="trxMode"></select></label>
+              <div class="trx-rig muted" id="trxRig" aria-live="polite"></div>
+              <div class="row"><button type="button" class="btn" id="trxCheck">CAT prüfen</button>
+                <button type="button" class="btn btn-primary" id="trxSend">▶ Senden</button>
+                <button type="button" class="btn btn-danger" id="trxStop" hidden>■ STOPP</button></div>
+              <div class="trx-prog" id="trxProg" hidden><i id="trxBar"></i></div>
+            </div>
+          </div>
+          <details class="trx-card" id="trxCardBox"><summary>Antwortkarte / 73-Karte</summary>
+            <div class="trx-send">
+              <div class="trx-img"><img id="trxCImg" alt="" hidden><span class="muted" id="trxCNoImg">noch keine Karte</span></div>
+              <div class="trx-ctl">
+                <div class="mesh-set-row">
+                  <label class="field"><span>Karte</span><select id="trxCKind"><option value="reply">Antwort (mit RSV)</option><option value="73">73 – Danke fürs QSO</option></select></label>
+                  <label class="field"><span>Rufzeichen der Gegenstation</span><input type="text" id="trxCCall" maxlength="14" autocomplete="off" spellcheck="false" autocapitalize="characters"></label>
+                  <label class="field"><span>RSV</span><input type="text" id="trxCRsv" maxlength="3" inputmode="numeric" value="595"></label>
+                  <label class="field"><span>Senden in</span><select id="trxCMode"></select></label>
+                </div>
+                <div class="muted" id="trxCFsk" aria-live="polite"></div>
+                <label class="check check-long"><input type="checkbox" id="trxCOk"> <span>Rufzeichen stimmt (selbst geprüft)</span></label>
+                <div class="trx-bg"><img id="trxBgImg" alt="" hidden><span class="muted" id="trxBgTxt"></span>
+                  <label class="btn btn-small">Eigenen Hintergrund wählen<input type="file" id="trxBgFile" accept="image/png,image/jpeg" hidden></label>
+                  <button type="button" class="btn btn-small" id="trxBgDel" hidden>✕ wieder das CQ-Bild</button></div>
+                <div class="trx-their" id="trxCTheirBox" hidden><img id="trxCTheir" alt=""><span class="muted" id="trxCTheirName"></span> <button type="button" class="btn btn-small" id="trxCTheirX" title="ohne Bild der Gegenstation">✕</button></div>
+                <div class="row"><button type="button" class="btn" id="trxCBuild">Karte bauen</button>
+                  <button type="button" class="btn btn-primary" id="trxCSend" disabled>▶ Karte senden</button></div>
+              </div>
+            </div>
+            <p class="hint">Hintergrund ist das eigene Bild der gewählten Karte (Antwort oder 73), sonst dein Bild aus „Bild (PNG/JPEG)“; unten stehen Rufzeichen, RSV, Name/QTH/Locator (unter Einrichten), Datum/Zeit UTC und die Frequenz, oben rechts klein das Bild der Gegenstation. Unter „Bilder aus Live“ füllt „↩ Antworten“ alles aus: Rufzeichen aus der FSK-ID, Bild und Betriebsart der Gegenstation. Das Rufzeichen bestätigst immer du.</p>
+          </details>
+          <details class="trx-card trx-auto" id="trxAutoBox"><summary>🤖 Automatikbetrieb (begleitet) <small class="muted" id="trxAutoSum"></small></summary>
+            <div class="pool-status" id="trxAutoState" aria-live="polite"></div>
+            <div class="muted" id="trxAutoWd"></div>
+            <div class="row">
+              <button type="button" class="btn btn-primary" id="trxAutoStart">▶ Automatik starten</button>
+              <button type="button" class="btn" id="trxAutoHere" hidden>👋 Bin da</button>
+              <button type="button" class="btn btn-danger" id="trxAutoStop" hidden>■ Automatik stoppen</button>
+            </div>
+            <div class="trx-send trx-auto-confirm" id="trxAutoConfirm" hidden>
+              <div class="trx-img"><img id="trxAutoImg" alt=""></div>
+              <div class="trx-ctl">
+                <div class="muted" id="trxAutoFsk"></div>
+                <div class="mesh-set-row">
+                  <label class="field"><span>Rufzeichen der Gegenstation</span><input type="text" id="trxAutoCall" maxlength="14" autocomplete="off" spellcheck="false" autocapitalize="characters"></label>
+                  <label class="field"><span>RSV</span><input type="text" id="trxAutoRsv" maxlength="3" inputmode="numeric" value="595"></label>
+                </div>
+                <div class="row"><button type="button" class="btn btn-primary" id="trxAutoOk">✓ Bestätigen und antworten</button>
+                  <button type="button" class="btn" id="trxAutoIgnore">Ignorieren</button></div>
+              </div>
+            </div>
+            <div class="mesh-set-row">
+              <label class="field"><span>CQ-Pause</span><select id="trxAutoGap"></select></label>
+              <label class="field"><span>Watchdog</span><select id="trxAutoWdSel"></select></label>
+              <label class="field"><span>Bestätigen binnen</span><select id="trxAutoConf"></select></label>
+              <label class="field"><span>Wiederholungen der Antwort</span><select id="trxAutoRep"></select></label>
+            </div>
+            <div id="trxAutoQsos"></div>
+            <p class="hint">Begleiteter Automatikbetrieb wie bei WSJT-X: Hesperos hört 10 s hinein, ruft mit deinem CQ-Bild in der gewählten SSTV-Betriebsart CQ auf der Frequenz, auf der das Funkgerät steht, und wartet die CQ-Pause auf eine Antwort. Kommt ein Bild, bestätigst du hier Rufzeichen und RSV (vorgeschlagen aus der FSK-ID) – dann geht die Antwortkarte in der Betriebsart der Gegenstation raus. Kommt deren Karte, sendet er 73 und trägt das QSO ins Logbuch (ADIF); sonst wiederholt er die Antwort. Du musst an der Station sein: ohne Klick hört der Watchdog auf zu senden. Stopp: dieser Knopf, ■ STOPP, Live umstimmen, die Frequenz am Funkgerät verstellen oder !stop. Nach einem Neustart des Pi ist die Automatik aus.</p>
+            <div class="save-note" id="trxAutoNote" aria-live="polite"></div>
+          </details>
+          <details class="trx-setup" id="trxSetup"><summary>Einrichten</summary>
+            <label class="check check-long"><input type="checkbox" id="trxOn"> <span>Funkgerät eingerichtet – Senden erlauben (nur mit Dashboard-Passwort, nur aus dem Heimnetz)</span></label>
+            <div class="mesh-set-row">
+              <label class="field"><span>Funkgerät</span><select id="trxModel"></select></label>
+              <label class="field"><span>CAT-Anschluss</span><select id="trxPort"></select></label>
+              <label class="field"><span>Geschwindigkeit</span><select id="trxBaud"></select></label>
+              <label class="field"><span>Soundkarte (Ton zum Funkgerät)</span><select id="trxAudio"></select></label>
+              <label class="field"><span>Leistung beim Senden (W)</span><input type="number" id="trxMaxW" min="5" max="100" step="5"></label>
+              <label class="field"><span>Betriebsart beim Senden</span><select id="trxTxMode"><option value="keep">wie am Funkgerät eingestellt</option><option value="ssb">LSB unter 10 MHz, sonst USB</option><option value="data">DATA (PKT-LSB/USB)</option></select></label>
+            </div>
+            <div class="check-list" id="trxBands"></div>
+            <div class="trx-level">
+              <label class="field"><span>Sendepegel <b id="trxTxDbV" class="no-i18n"></b></span><input type="range" id="trxTxDb" min="-50" max="0" step="1" aria-label="Sendepegel (dB)"></label>
+              <label class="field" id="trxRxBox" hidden><span>Empfangspegel (Soundkarte) <b id="trxRxPctV" class="no-i18n"></b></span><input type="range" id="trxRxPct" min="0" max="100" step="1" aria-label="Empfangspegel (%)"></label>
+            </div>
+            <div class="row trx-test">
+              <button type="button" class="btn" id="trxTest">🔊 Pegel testen (10 s Ton)</button>
+              <button type="button" class="btn btn-danger" id="trxTestStop" hidden>■ Stoppen</button>
+              <span class="muted" id="trxTestState" aria-live="polite"></span>
+            </div>
+            <div class="save-note" id="trxTestNote" aria-live="polite"></div>
+            <div class="muted" id="trxPeak" aria-live="polite"></div>
+            <p class="hint">Sendepegel: beim Probesenden in die Dummy Load so einstellen, dass sich die ALC-Anzeige am Funkgerät kaum bewegt – zu laut macht das Signal breit. Empfangspegel: so, dass der Eingang bei lauten Signalen unter −6 dBFS bleibt (die Anzeige läuft, solange Live über das Funkgerät hört); die automatische Verstärkung der Soundkarte schaltet Hesperos dabei aus.</p>
+            <label class="check check-long"><input type="checkbox" id="trxRx"> <span>Live unter 56 MHz über das Funkgerät hören (Soundkarte des Funkgeräts als Eingang, Abstimmen per CAT)</span></label>
+            <div class="mesh-set-row">
+              <label class="field"><span>Name (für die Karten)</span><input type="text" id="trxName" maxlength="24" autocomplete="off"></label>
+              <label class="field"><span>QTH (für die Karten)</span><input type="text" id="trxQth" maxlength="32" autocomplete="off"></label>
+              <label class="field"><span>Locator (4 oder 6 Stellen)</span><input type="text" id="trxLoc" maxlength="6" autocomplete="off" spellcheck="false"></label>
+            </div>
+            <p class="hint">Sendebänder: nur die Bänder deiner Zeugnisklasse ankreuzen (AFuV Anlage 1) – außerhalb wird nie gesendet. Gesendet wird auf der Frequenz, auf der das Funkgerät steht. Jede Sendung trägt dein Rufzeichen auch digital (FSK-ID). Die Sendung läuft in einem eigenen Prozess: STOPP, eine harte Höchstdauer (Bilddauer + 8 s) und ein Absturz des Webservers lassen die Sendetaste in jedem Fall los; beim Start des Webservers wird sie sicherheitshalber losgelassen. Als letzte Notbremse den Zeitbegrenzer (TOT) im Funkgerät einschalten. SSTV ist Dauerstrich für die ganze Bilddauer – lieber mit halber Leistung. Nur senden, wenn du an der Station bist: mit Klasse E ist Remote-Betrieb nicht erlaubt, ein unbesetzter Automatikbetrieb braucht ein eigenes Rufzeichen. Erst mit Dummy Load ausprobieren. Notfall auf dem Pi: python3 bin/trx.py off</p>
+          </details>
+          <div class="save-note" id="trxNote" aria-live="polite"></div>
+        </div>
       </section>
       <section class="panel" id="panel-beacons" data-sub="baken">
         <h2>Baken <small class="muted" id="bcnSum"></small></h2>
@@ -791,123 +919,7 @@ window.addEventListener('load', function () { setTimeout(function () { try { ses
     <div class="eibi-now data-now" id="liveData" hidden></div>
     <div class="eibi-now" id="liveEibi" hidden></div>
     <div class="hint" id="liveSsbHint" hidden>SSB: Sprache unter 10 MHz meist <b>LSB</b>, darüber <b>USB</b> – FT8 und andere Digitalbetriebsarten immer USB. Klingt es wie „Gequake“, ist meist das Seitenband falsch.</div>
-    <details class="fav-manage pool-box" id="poolBox"><summary>🎯 SSTV-Frequenzpool <small class="muted" id="poolSum"></small></summary>
-      <div class="pool-status" id="poolStatus" aria-live="polite"></div>
-      <div class="muted pool-bg" id="poolBg" aria-live="polite"></div>
-      <div class="row"><button type="button" class="btn btn-primary" id="poolStart">▶ Pool starten</button>
-        <button type="button" class="btn" id="poolStop" hidden>■ Pool beenden</button></div>
-      <div class="pool-list" id="poolList"></div>
-      <div class="row"><button type="button" class="btn btn-small" id="poolAdd">+ Frequenz</button></div>
-      <div class="mesh-set-row">
-        <label class="field"><span>Lauerzeit nach dem letzten Bild</span><select id="poolPark"></select></label>
-        <label class="field"><span>Hörzeit je Frequenz</span><select id="poolDwell"></select></label>
-      </div>
-      <label class="check check-long"><input type="checkbox" id="poolEvents"> <span>Frequenzen laufender SSTV-Termine mit absuchen (zuerst)</span></label>
-      <label class="check check-long"><input type="checkbox" id="poolPush"> <span>Jedes Bild als Push mit Bild schicken (ab einem Drittel der Zeilen)</span></label>
-      <label class="check check-long"><input type="checkbox" id="poolBgOn"> <span>Hintergrund-Suche: PMSDR und Stick, die Live gerade nicht braucht, suchen mit (Stick auch 2 m/70 cm; Scans und Überflüge gehen vor)</span></label>
-      <div class="muted" id="poolEv"></div>
-      <p class="hint">Live hört die Frequenzen reihum ab und erkennt SSTV am Zeilentakt – auch mitten im Bild, Sprache, CW, FT8 und RTTY zählen nicht. Wo SSTV läuft, bleibt Live, bis die Lauerzeit lang kein Bild mehr kam. Das Bild, in das Live hineinkommt, fehlt meist (der Dekoder braucht den Bildanfang), ab dem nächsten kommt alles. Zeitfenster in UTC, leer = immer; Frequenzen mit Bildern zu dieser Stunde kommen öfter dran, die eines laufenden SSTV-Termins dreimal so oft. Empfangen wird mit dem Gerät, das Live für die Frequenz nimmt (unter 56 MHz das Funkgerät, wenn eingerichtet). Der Pool läuft als Dauerwache: Überflüge unterbrechen kurz, nach einem Neustart geht es weiter. Von Hand umstimmen beendet den Pool, Live bleibt. Hintergrund-Suche: findet PMSDR oder Stick SSTV auf einer Frequenz, die Live hören kann, und Live sucht gerade (oder lauert seit 90 s ohne SSTV), übernimmt Live – sonst lauert das Gerät selbst und dekodiert. Läuft Live über das Funkgerät, laufen Scans und Überflüge nebenher; die Hintergrund-Suche hält dafür an. Nie mit dem Funkgerät auf einer Antenne senden, an der ein Stick hängt.</p>
-      <div class="save-note" id="poolNote" aria-live="polite"></div>
-    </details>
-    <details class="fav-manage trx-box" id="trxBox"><summary>📻 SSTV senden (Funkgerät) <small class="muted" id="trxSum"></small></summary>
-      <div id="trxReady" class="hint warn-text" hidden></div>
-      <div class="trx-send">
-        <div class="trx-img"><img id="trxImg" alt="" hidden><span class="muted" id="trxNoImg">noch kein Bild</span></div>
-        <div class="trx-ctl">
-          <label class="field"><span>Bild (PNG/JPEG)</span><input type="file" id="trxFile" accept="image/png,image/jpeg"></label>
-          <label class="field"><span>SSTV-Betriebsart</span><select id="trxMode"></select></label>
-          <div class="trx-rig muted" id="trxRig" aria-live="polite"></div>
-          <div class="row"><button type="button" class="btn" id="trxCheck">CAT prüfen</button>
-            <button type="button" class="btn btn-primary" id="trxSend">▶ Senden</button>
-            <button type="button" class="btn btn-danger" id="trxStop" hidden>■ STOPP</button></div>
-          <div class="trx-prog" id="trxProg" hidden><i id="trxBar"></i></div>
-        </div>
-      </div>
-      <details class="trx-card" id="trxCardBox"><summary>Antwortkarte / 73-Karte</summary>
-        <div class="trx-send">
-          <div class="trx-img"><img id="trxCImg" alt="" hidden><span class="muted" id="trxCNoImg">noch keine Karte</span></div>
-          <div class="trx-ctl">
-            <div class="mesh-set-row">
-              <label class="field"><span>Karte</span><select id="trxCKind"><option value="reply">Antwort (mit RSV)</option><option value="73">73 – Danke fürs QSO</option></select></label>
-              <label class="field"><span>Rufzeichen der Gegenstation</span><input type="text" id="trxCCall" maxlength="14" autocomplete="off" spellcheck="false" autocapitalize="characters"></label>
-              <label class="field"><span>RSV</span><input type="text" id="trxCRsv" maxlength="3" inputmode="numeric" value="595"></label>
-              <label class="field"><span>Senden in</span><select id="trxCMode"></select></label>
-            </div>
-            <div class="muted" id="trxCFsk" aria-live="polite"></div>
-            <label class="check check-long"><input type="checkbox" id="trxCOk"> <span>Rufzeichen stimmt (selbst geprüft)</span></label>
-            <div class="trx-bg"><img id="trxBgImg" alt="" hidden><span class="muted" id="trxBgTxt"></span>
-              <label class="btn btn-small">Eigenen Hintergrund wählen<input type="file" id="trxBgFile" accept="image/png,image/jpeg" hidden></label>
-              <button type="button" class="btn btn-small" id="trxBgDel" hidden>✕ wieder das CQ-Bild</button></div>
-            <div class="trx-their" id="trxCTheirBox" hidden><img id="trxCTheir" alt=""><span class="muted" id="trxCTheirName"></span> <button type="button" class="btn btn-small" id="trxCTheirX" title="ohne Bild der Gegenstation">✕</button></div>
-            <div class="row"><button type="button" class="btn" id="trxCBuild">Karte bauen</button>
-              <button type="button" class="btn btn-primary" id="trxCSend" disabled>▶ Karte senden</button></div>
-          </div>
-        </div>
-        <p class="hint">Hintergrund ist das eigene Bild der gewählten Karte (Antwort oder 73), sonst dein Bild aus „Bild (PNG/JPEG)“; unten stehen Rufzeichen, RSV, Name/QTH/Locator (unter Einrichten), Datum/Zeit UTC und die Frequenz, oben rechts klein das Bild der Gegenstation. Unter „Bilder aus Live“ füllt „↩ Antworten“ alles aus: Rufzeichen aus der FSK-ID, Bild und Betriebsart der Gegenstation. Das Rufzeichen bestätigst immer du.</p>
-      </details>
-      <details class="trx-card trx-auto" id="trxAutoBox"><summary>🤖 Automatikbetrieb (begleitet) <small class="muted" id="trxAutoSum"></small></summary>
-        <div class="pool-status" id="trxAutoState" aria-live="polite"></div>
-        <div class="muted" id="trxAutoWd"></div>
-        <div class="row">
-          <button type="button" class="btn btn-primary" id="trxAutoStart">▶ Automatik starten</button>
-          <button type="button" class="btn" id="trxAutoHere" hidden>👋 Bin da</button>
-          <button type="button" class="btn btn-danger" id="trxAutoStop" hidden>■ Automatik stoppen</button>
-        </div>
-        <div class="trx-send trx-auto-confirm" id="trxAutoConfirm" hidden>
-          <div class="trx-img"><img id="trxAutoImg" alt=""></div>
-          <div class="trx-ctl">
-            <div class="muted" id="trxAutoFsk"></div>
-            <div class="mesh-set-row">
-              <label class="field"><span>Rufzeichen der Gegenstation</span><input type="text" id="trxAutoCall" maxlength="14" autocomplete="off" spellcheck="false" autocapitalize="characters"></label>
-              <label class="field"><span>RSV</span><input type="text" id="trxAutoRsv" maxlength="3" inputmode="numeric" value="595"></label>
-            </div>
-            <div class="row"><button type="button" class="btn btn-primary" id="trxAutoOk">✓ Bestätigen und antworten</button>
-              <button type="button" class="btn" id="trxAutoIgnore">Ignorieren</button></div>
-          </div>
-        </div>
-        <div class="mesh-set-row">
-          <label class="field"><span>CQ-Pause</span><select id="trxAutoGap"></select></label>
-          <label class="field"><span>Watchdog</span><select id="trxAutoWdSel"></select></label>
-          <label class="field"><span>Bestätigen binnen</span><select id="trxAutoConf"></select></label>
-          <label class="field"><span>Wiederholungen der Antwort</span><select id="trxAutoRep"></select></label>
-        </div>
-        <div id="trxAutoQsos"></div>
-        <p class="hint">Begleiteter Automatikbetrieb wie bei WSJT-X: Hesperos hört 10 s hinein, ruft mit deinem CQ-Bild in der gewählten SSTV-Betriebsart CQ auf der Frequenz, auf der das Funkgerät steht, und wartet die CQ-Pause auf eine Antwort. Kommt ein Bild, bestätigst du hier Rufzeichen und RSV (vorgeschlagen aus der FSK-ID) – dann geht die Antwortkarte in der Betriebsart der Gegenstation raus. Kommt deren Karte, sendet er 73 und trägt das QSO ins Logbuch (ADIF); sonst wiederholt er die Antwort. Du musst an der Station sein: ohne Klick hört der Watchdog auf zu senden. Stopp: dieser Knopf, ■ STOPP, Live umstimmen, die Frequenz am Funkgerät verstellen oder !stop. Nach einem Neustart des Pi ist die Automatik aus.</p>
-        <div class="save-note" id="trxAutoNote" aria-live="polite"></div>
-      </details>
-      <details class="trx-setup" id="trxSetup"><summary>Einrichten</summary>
-        <label class="check check-long"><input type="checkbox" id="trxOn"> <span>Funkgerät eingerichtet – Senden erlauben (nur mit Dashboard-Passwort, nur aus dem Heimnetz)</span></label>
-        <div class="mesh-set-row">
-          <label class="field"><span>Funkgerät</span><select id="trxModel"></select></label>
-          <label class="field"><span>CAT-Anschluss</span><select id="trxPort"></select></label>
-          <label class="field"><span>Geschwindigkeit</span><select id="trxBaud"></select></label>
-          <label class="field"><span>Soundkarte (Ton zum Funkgerät)</span><select id="trxAudio"></select></label>
-          <label class="field"><span>Leistung beim Senden (W)</span><input type="number" id="trxMaxW" min="5" max="100" step="5"></label>
-          <label class="field"><span>Betriebsart beim Senden</span><select id="trxTxMode"><option value="keep">wie am Funkgerät eingestellt</option><option value="ssb">LSB unter 10 MHz, sonst USB</option><option value="data">DATA (PKT-LSB/USB)</option></select></label>
-        </div>
-        <div class="check-list" id="trxBands"></div>
-        <div class="trx-level">
-          <label class="field"><span>Sendepegel <b id="trxTxDbV" class="no-i18n"></b></span><input type="range" id="trxTxDb" min="-50" max="0" step="1" aria-label="Sendepegel (dB)"></label>
-          <label class="field" id="trxRxBox" hidden><span>Empfangspegel (Soundkarte) <b id="trxRxPctV" class="no-i18n"></b></span><input type="range" id="trxRxPct" min="0" max="100" step="1" aria-label="Empfangspegel (%)"></label>
-        </div>
-        <div class="row trx-test">
-          <button type="button" class="btn" id="trxTest">🔊 Pegel testen (10 s Ton)</button>
-          <button type="button" class="btn btn-danger" id="trxTestStop" hidden>■ Stoppen</button>
-          <span class="muted" id="trxTestState" aria-live="polite"></span>
-        </div>
-        <div class="save-note" id="trxTestNote" aria-live="polite"></div>
-        <div class="muted" id="trxPeak" aria-live="polite"></div>
-        <p class="hint">Sendepegel: beim Probesenden in die Dummy Load so einstellen, dass sich die ALC-Anzeige am Funkgerät kaum bewegt – zu laut macht das Signal breit. Empfangspegel: so, dass der Eingang bei lauten Signalen unter −6 dBFS bleibt (die Anzeige läuft, solange Live über das Funkgerät hört); die automatische Verstärkung der Soundkarte schaltet Hesperos dabei aus.</p>
-        <label class="check check-long"><input type="checkbox" id="trxRx"> <span>Live unter 56 MHz über das Funkgerät hören (Soundkarte des Funkgeräts als Eingang, Abstimmen per CAT)</span></label>
-        <div class="mesh-set-row">
-          <label class="field"><span>Name (für die Karten)</span><input type="text" id="trxName" maxlength="24" autocomplete="off"></label>
-          <label class="field"><span>QTH (für die Karten)</span><input type="text" id="trxQth" maxlength="32" autocomplete="off"></label>
-          <label class="field"><span>Locator (4 oder 6 Stellen)</span><input type="text" id="trxLoc" maxlength="6" autocomplete="off" spellcheck="false"></label>
-        </div>
-        <p class="hint">Sendebänder: nur die Bänder deiner Zeugnisklasse ankreuzen (AFuV Anlage 1) – außerhalb wird nie gesendet. Gesendet wird auf der Frequenz, auf der das Funkgerät steht. Jede Sendung trägt dein Rufzeichen auch digital (FSK-ID). Die Sendung läuft in einem eigenen Prozess: STOPP, eine harte Höchstdauer (Bilddauer + 8 s) und ein Absturz des Webservers lassen die Sendetaste in jedem Fall los; beim Start des Webservers wird sie sicherheitshalber losgelassen. Als letzte Notbremse den Zeitbegrenzer (TOT) im Funkgerät einschalten. SSTV ist Dauerstrich für die ganze Bilddauer – lieber mit halber Leistung. Nur senden, wenn du an der Station bist: mit Klasse E ist Remote-Betrieb nicht erlaubt, ein unbesetzter Automatikbetrieb braucht ein eigenes Rufzeichen. Erst mit Dummy Load ausprobieren. Notfall auf dem Pi: python3 bin/trx.py off</p>
-      </details>
-      <div class="save-note" id="trxNote" aria-live="polite"></div>
-    </details>
+    <p class="hint live-sv-hint">SSTV-Frequenzpool und SSTV senden (Funkgerät) stehen unter Empfang → SSTV.</p>
     <details class="zusatz fav-manage" id="liveFavManage"><summary><span class="z-ico" aria-hidden="true">☆</span><span class="z-title">Favoriten verwalten</span><span class="z-hint" id="liveFavCount"></span></summary><div class="z-body">
       <div id="liveFavList"></div>
       <p class="hint">Name ändern: ins Feld tippen. Reihenfolge mit ↑. Gespeichert wird auf dem Pi – gilt für jeden Browser, ist in jeder Sicherung dabei.</p>
