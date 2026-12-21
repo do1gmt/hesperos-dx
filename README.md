@@ -253,26 +253,42 @@ shortwave.
 
 ## Screenshots
 
+![Overview: notices, Raspberry Pi values, what runs now, decodes, stations heard, MeshCore nodes, new for the logbook](docs/screenshots/overview.png)
+*Overview: open notices, the Pi at a glance, what runs right now (here the continuous watch on 20 m) with MUF and foF2,
+the latest decodes, stations heard, the MeshCore nodes heard and what is new for the logbook.*
+
 | | |
 |---|---|
-| ![Hits: filters by band, mode and time, hit cards](docs/screenshots/hits.png) | ![Live listening: FT8 on 80 m, waterfall, decodes, images from Live, shortwave schedule](docs/screenshots/live.png) |
-| Hits: filters by band, mode and time; every hit with spectrum, audio and decodes | Live listening: FT8 on 80 m with the HF antenna on the RTL stick (direct sampling), the decodes cycle by cycle; waterfall, EiBi entry for the frequency, weather fax images received in Live, recently heard frequencies and what is on air on shortwave right now |
-| ![Readable event log](docs/screenshots/log.png) | ![Phone: satellite passes and live listening (German UI)](docs/screenshots/mobile.png) |
-| Event log: levels, components, search, repeats grouped | On the phone (here with the German UI) |
-| ![Settings: station, watchlist, notifications](docs/screenshots/settings.png) | ![Satellite priorities](docs/screenshots/satellites.png) |
-| Settings: station (ADIF, PSK Reporter, WSJT-X UDP), your website (SSTV images and beacons), watchlist, mail and push notifications | Satellite priorities: gain, horizon, priority per channel with the last 14 days |
+| ![Hits: filters by band, mode and time, hit cards](docs/screenshots/hits.png) | ![Live listening: SSTV on 20 m, waterfall, images from Live, shortwave on air now, recently heard](docs/screenshots/live.png) |
+| Hits: filters by band, mode and time; every hit with spectrum, audio and decodes | Live listening: SSTV on 20 m with the HF antenna on the RTL stick (direct sampling); waterfall, EiBi entry for the frequency, the images received in Live with callsign field and the way to the website, what is on air on shortwave right now and the recently heard frequencies |
+| ![Radio weather with band conditions, contests and DX activities](docs/screenshots/radio-weather.png) | ![Beacons: beacon round, NCDXF/IARU list and the own beacon pool](docs/screenshots/beacons.png) |
+| Reception → Events: radio weather (solar flux, Kp, MUF, conditions per band day and night, openings from DL) and the coming contests and DX activities | Reception → Beacons: the beacon round with the NCDXF/IARU beacons and your own pool (here 2 m beacons, two of them PI4), the month per beacon |
+| ![Satellite passes and priorities](docs/screenshots/satellites.png) | ![Readable event log](docs/screenshots/log.png) |
+| Satellites: the next passes (preview only until the band is ticked) and the priorities per channel with gain, horizon and the last 14 days | Event log: levels, components, search, repeats grouped |
+| ![Logbook from Wavelog with propagation and awards](docs/screenshots/logbook.png) | ![FM stations with RDS and the interference lines](docs/screenshots/broadcast.png) |
+| Heard → Logbook: your Wavelog logbook per band, propagation by hour (your QSOs and what Hesperos heard) and the awards (WAC, DXCC, WAZ, WAS, 5BDXCC, VUCC) with the contests on your bands | Heard → Broadcast & interference: FM stations from the scans with PI, programme type and radio text; carriers that keep coming back marked as local interference |
+| ![Settings: station, watchlist, notifications](docs/screenshots/settings.png) | ![Phone: satellite passes and live listening (German UI)](docs/screenshots/mobile.png) |
+| Settings: station (ADIF, PSK Reporter, WSJT-X UDP), your website (SSTV images and beacons), watchlist, mail and push notifications | On the phone (here with the German UI) |
 
-![System: notices, live values and history, services, version and update](docs/screenshots/system.png)
-System page: notices with what to do, live values and history (CPU, memory, temperature – with scans, passes and
-Live marked), services with restart buttons, version and update from GitHub, PSK Reporter spots.
+![System: live values and history, Hesperos DX processes, services, the Raspberry Pi](docs/screenshots/system.png)
+System → State: live values and history (CPU, memory, temperature, writes, Wi-Fi – with scans, passes and Live
+marked), the memory of the Hesperos DX processes, services with restart buttons, restart and shut down, the diagnostics
+download and the Raspberry Pi with its network.
+
+| | |
+|---|---|
+| ![Devices and network: Wi-Fi, PSK Reporter, the HAT with openHop, the sticks](docs/screenshots/devices.png) | ![Maintenance: update, system updates, clean-up and backup](docs/screenshots/maintenance.png) |
+| System → Devices & network: Wi-Fi with fallback networks and outages, the last PSK Reporter report, the HAT on the pin header (LoRa, GPS, repeater and room server with openHop) and the sticks with their roles | System → Maintenance: update from GitHub, Raspberry Pi OS updates, clean-up and the backup (USB stick, network share or Nextcloud, automatically, credentials only encrypted) with restore |
+
+(Network names, addresses, the server and the exact locator are blacked out in these pictures.)
 
 **Cleanup** (*System → Cleanup*): *Delete once* removes unprotected hits with their recordings – older than 1 to 90
 days or all, whatever their age; *Check* shows how many first. Protected hits (★) always stay. Deleting runs in the
 background with progress (and a little ham-radio entertainment until "QRT … 73!"); *Delete automatically* does the
 same daily for hits older than the chosen age.
 
-![Stations: map of heard callsigns and the list with distance and bearing](docs/screenshots/stations.png)
-*Stations: map (one point per callsign or locator squares) and callsigns heard via FT8/FT4, APRS, CW and RTTY with locator, distance and bearing (ADIF export).*
+![Stations: map of the MeshCore nodes, the list of callsigns with distance and bearing, and the activity](docs/screenshots/stations.png)
+*Stations: map (one point per callsign, locator squares or – here – the MeshCore nodes with a position) and callsigns heard via FT8/FT4, APRS, CW and RTTY with locator, distance and bearing (ADIF export); below the activity per band and hour and per weekday.*
 
 ![Map of heard stations: locator squares across Europe, North America and beyond](docs/screenshots/map.png)
 *Map of heard stations over one month (FT8 scans on 80–15 m with an HF-360 vertical from JN59), here as locator squares: the more stations, the stronger the square; switch to one point per callsign above the map.*
@@ -1079,7 +1095,8 @@ serve`) count as coming from the browser behind it, not from the Pi: they need t
 
 ## Mesh (MeshCore)
 
-![MeshCore node (companion): messages with coloured channels, heard nodes with adverts, SNR and path](docs/screenshots/mesh-companion.png)
+![MeshCore node (companion): the tab Adverts with type, SNR, RSSI, path and distance](docs/screenshots/mesh-companion.png)
+*The companion card with the tab Adverts: every advert with type, signal, the path over the repeaters and the distance.*
 
 Plug a MeshCore node into the Pi's USB – for example a Heltec V3/V4 or a RAK board with the firmware
 **"Companion Radio (USB)"** (from the MeshCore web flasher; the Bluetooth companion, repeater and room server
@@ -1267,7 +1284,7 @@ already plugged in; while no companion answers, the card still shows the saved s
 waits for the node (since 1.8.197 – before, the card showed an empty form then, and one click saved it over the real
 settings; now only the field you change is saved). Messages the node hands over after (re)connecting (older than 2 minutes) are not answered (since 1.8.166). In a channel the answer starts with `@[sender] ` (since 1.8.162) – the mention the MeshCore apps use for “reply” – and the signal report then leaves out “pong Name”.
 
-<img src="docs/screenshots/sstv-radio.png" width="560" alt="Live card with the radio (Yaesu FT-450): SSTV frequency pool with listen-only frequencies, Send SSTV with CQ image, reply card, attended automatic mode and the set-up with transmit and receive level and the level test">
+![Reception → SSTV: Live line, SSTV events, Send SSTV (radio) with CQ image, reply card and attended automatic mode, the SSTV frequency pool and the listeners log](docs/screenshots/sstv-radio.png)
 
 **Since 1.8.253 the SSTV frequency pool and Send SSTV (radio) are their own cards under Reception → SSTV** (below the
 SSTV images), with a narrow **Live line** on top of that page: what Live is doing (frequency, mode, level or SNR),
@@ -1598,6 +1615,11 @@ device on the Pi. In the plugin, enter these IDs as node IDs (match mode "gatewa
 website card *Website (WordPress)* (address, user, application password). Packets are collected in RAM and sent once a minute in batches
 of up to 200. Without internet they wait up to 1 h; nothing is written to the SD card. *Check connection* tests both
 plugins (as far as chosen) and sends the map right away.
+
+| | |
+|---|---|
+| ![LoRa Monitor on the website: packet counts, filters and the packets of the bot node](docs/screenshots/wp-mesh-monitor.png) | ![Mesh Map on the website: MeshCore nodes on the map and as cards with distance](docs/screenshots/wp-meshmap.png) |
+| The website with "DO1GMT LoRa Monitor": counts, columns and types to show, a block per node (here the bot node with adverts, positions and its answers) | The extension "DO1GMT Mesh Map": the nodes on a map, filters by age, distance, hardware and source, cards sorted by distance (the own location is blurred here) |
 
 ## Data sources
 

@@ -121,6 +121,10 @@ in der Farbe des Themes.
 
 ## Baken auf der Webseite (Plugin Hesperos DX Baken, seit 1.8.246)
 
+![Baken auf der Webseite: Scanner-Karten, Monatstabelle je Bake mit PI4-Kennzeichen und Legende](screenshots/wp-beacons.png)
+
+*Die Bakenseite: je Scanner eine Karte, darunter die Baken des Monats mit Band, Mittelwert und wie oft gehört; „PI4 ✓“ heißt Rufzeichen in der PI4-Aussendung erkannt.*
+
 Das zweite Plugin **Hesperos DX Baken** (`share/wordpress/hesperosdx-baken/`) zeigt den Baken-Monitor als Monatsmatrix.
 
 1. **Plugin holen:** Dashboard → Einstellungen → Webseite (WordPress) → Abschnitt *Baken* → „herunterladen“

@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.8.263 – 2026-12-21
+
+- **Documentation: new screenshots.** Replaced: scan, Live, hits, log, satellites, system, stations (now with the
+  MeshCore map), MeshCore companion (adverts) and SSTV (the whole SSTV page). New: overview, radio weather and contests,
+  beacons, logbook with propagation and awards, broadcast and interference lines, devices and network with the HAT,
+  maintenance with the backup, and the website pages LoRa Monitor, Mesh Map and beacons (in `docs/wordpress.md`).
+  Network names, addresses, the backup server and the exact locator are blacked out; every picture under 400 KB.
+
 ## 1.8.262 – 2026-12-21
 
 - **Fix: a contact could not be removed** when the Pi no longer knew its node (not heard for a long time): the card
