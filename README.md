@@ -623,7 +623,8 @@ act in 20 ms steps. *System → Services* shows the services and restarts them o
 *Shut down Pi* switches the Pi off after a confirmation (refused while the radio is transmitting or the SSTV automatic
 mode runs; afterwards the Pi is off and only comes back on at the Pi itself – power supply out and in, or the power
 button of a Pi 5 –, the next start counts as planned, so no hold after a power cut, and the notice says it was shut
-down from the dashboard; log `shutdown_requested`); if the
+down from the dashboard; log `shutdown_requested`; since 1.8.258 also on the rescue page, there refused while the
+radio is transmitting, and the notice then says "shut down from the rescue page"); if the
 dashboard itself does not answer, the **rescue page** on port 8081 (`http://<pi>:8081`, a separate tiny service,
 same password) does the same and shows memory and the latest log lines. Restarting needs root: the update
 installs `/etc/sudoers.d/hesperosdx`, which allows exactly `systemctl --no-block restart hesperosdx-web |
@@ -1025,10 +1026,14 @@ the carrier heard), otherwise a grey **PI4**; a line below the tables explains t
 band in how many of its PI4 minutes the call sign was decoded, the best PI4 value (dB in 2.5 kHz) and when it was last
 decoded; the CSV of the month gets the columns `pi4_minuten`, `pi4_erkannt`, `pi4_bester_db`. An older plugin simply
 ignores the new fields – replace it with 1.3.0 (*Settings → Website (WordPress) → download*) to see the mark.
+Since 1.8.258 (plugin 1.4.0) a **⚠** after the call sign marks a beacon that reported a PI4 state message in that
+month (GPS error, VCO unlocked …, see *PI4 beacons* below); tapping the beacon shows the messages with their time,
+a line below the tables explains the mark, and the CSV gets `pi4_zustand` (the newest message).
 
 What is sent: call, place, country, locator and frequency of the beacons, the monthly values, per beacon and band the
 daily means, hour profile and last heard, for PI4 beacons the mode and how often the call sign was decoded (minutes,
-decoded, best value, last decoded – no time or carrier offset), plus station name and call and for the profile the place description,
+decoded, best value, last decoded – no time or carrier offset – and since 1.8.258 its state messages with their time),
+plus station name and call and for the profile the place description,
 receivers, bands and times, and your own locator only as precise as chosen – **never** distance or bearing to the
 beacons, single measurements, IP addresses or credentials. Log: `beacon_web_sent`, `beacon_web_failed`.
 

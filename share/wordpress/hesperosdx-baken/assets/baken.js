@@ -14,6 +14,9 @@
     var EN = !!D.en;
     var T = function (de, en) { return EN ? en : de; };
     var num = function (v) { return v == null ? '–' : (EN ? v.toFixed(1) : v.toFixed(1).replace('.', ',')); };
+    var PI4ST = { UNLOCK: ['etwas nicht eingerastet', 'something unlocked'], VCOULK: ['VCO nicht eingerastet', 'VCO unlocked'],   // 1.4.0
+      GPSERR: ['GPS-Fehler', 'GPS error'], ERROR: ['Bake meldet Fehler', 'beacon in error'], PROTEC: ['Schutzmodus', 'protected mode'],
+      INTRUD: ['Eindringen am Standort', 'intrusion at the site'] };
     var dbi = function (v) { return (v < 0 ? '−' : '') + Math.abs(Math.round(v)); };   // PI4-Wert: ganze dB, echtes Minus
     var band = function (b) { return String(b).replace(/^(\d+)(c?m)$/, '$1 $2'); };
     var pad = function (n) { return (n < 10 ? '0' : '') + n; };
@@ -40,6 +43,10 @@
             ? '<span class="hsp-bcn-pi4 hsp-bcn-pi4-ok">PI4 ✓</span> ' + T('Rufzeichen erkannt in ', 'call sign decoded in ') + v.pi4.found + T(' von ', ' of ') + v.pi4.n + T(' Minuten', ' minutes')
               + (v.pi4.best != null ? T(' · bestes ', ' · best ') + dbi(v.pi4.best) + T(' dB (2,5 kHz)', ' dB (2.5 kHz)') : '') + (v.pi4.last ? T(' · zuletzt ', ' · last ') + when(v.pi4.last) : '')
             : '<span class="hsp-bcn-pi4">PI4</span> ' + T('Rufzeichen noch nicht erkannt (', 'call sign not decoded yet (') + v.pi4.n + (v.pi4.n === 1 ? T(' Minute gehört)', ' minute listened)') : T(' Minuten gehört)', ' minutes listened)'))) + '</div>';
+          if (v.pi4.status && v.pi4.status.length) {   // 1.4.0: Zustandsmeldungen
+            out += '<div class="hsp-bcn-pi4line hsp-bcn-pi4-st"><span class="hsp-bcn-pi4 hsp-bcn-pi4-warn">⚠</span> ' + T('Bake meldet ', 'beacon reports ')
+              + v.pi4.status.map(function (x) { var s = PI4ST[x.code]; return esc((s ? (EN ? s[1] : s[0]) : x.code) + ' (/ ' + x.code + ') · ' + when(x.t)); }).join(' · ') + '</div>';
+          }
         }
         if (D.hours) {
           var hrs = '';

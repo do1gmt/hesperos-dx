@@ -9,7 +9,8 @@ Rolle SSTV-Melder oder Baken-Melder.
 
 Was hinausgeht: Rufzeichen, Ort, Land, Locator und Frequenz der Baken, die Monatswerte (Mittel, bestes, gehört,
 Messungen, Tage), je Bake und Band Tagesmittel, Stundenprofil (UTC) und zuletzt gehört, bei PI4-Baken (1.8.255) die
-Betriebsart und wie oft die Tonfolge des Rufzeichens erkannt wurde (Minuten, erkannt, bester Wert, zuletzt), dazu
+Betriebsart und wie oft die Tonfolge des Rufzeichens erkannt wurde (Minuten, erkannt, bester Wert, zuletzt) und ihre
+Zustandsmeldungen (1.8.258: Code und Zeit, z. B. GPSERR), dazu
 Stationsname und Rufzeichen und für den Steckbrief (1.8.248) die eingetragene Ortsbeschreibung, Empfänger, Bänder, letzte Messung und
 – nur wenn eingestellt – der eigene Locator mit 4 oder 6 Stellen. Nie: Entfernung oder Richtung zu den Baken, einzelne
 Messungen, IP- oder Zugangsdaten.
@@ -67,10 +68,15 @@ def _prev_month(m):
 
 def _pi4(p):
     """PI4 fürs Plugin (1.8.255, Plugin 1.3.0): Minuten mit PI4, davon Rufzeichen erkannt, bester PI4-Wert, wann zuletzt
-    erkannt. Nicht: Zeitversatz oder Trägerablage (für die Webseite ohne Nutzen)."""
+    erkannt; seit 1.8.258 (Plugin 1.4.0) die Zustandsmeldungen des Monats (Code und Zeit, höchstens 5, neueste zuerst).
+    Nicht: Zeitversatz oder Trägerablage (für die Webseite ohne Nutzen)."""
     last = p.get("last") or {}
-    return {"n": int(p.get("n") or 0), "found": int(p.get("found") or 0),
-            "best": None if p.get("best") is None else round(p["best"], 1), "last": last.get("t")}
+    out = {"n": int(p.get("n") or 0), "found": int(p.get("found") or 0),
+           "best": None if p.get("best") is None else round(p["best"], 1), "last": last.get("t")}
+    st = [{"t": int(x["t"]), "code": x["code"]} for x in (p.get("status") or [])[:5]]
+    if st:
+        out["status"] = st
+    return out
 
 
 def payload(month, settings, db=None):

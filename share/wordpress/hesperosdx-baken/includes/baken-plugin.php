@@ -180,8 +180,36 @@ function hsp_bcn_clean_pi4($p)
     }
     $n = min(absint($p['n']), 50000);
     $found = min(absint(isset($p['found']) ? $p['found'] : 0), $n);
-    return array('n' => $n, 'found' => $found, 'best' => $found ? hsp_bcn_num(isset($p['best']) ? $p['best'] : null) : null,
+    $out = array('n' => $n, 'found' => $found, 'best' => $found ? hsp_bcn_num(isset($p['best']) ? $p['best'] : null) : null,
                  'last' => $found && !empty($p['last']) ? absint($p['last']) : null);
+    $st = array();                                             // 1.4.0: Zustandsmeldungen (nur bekannte Codes)
+    foreach (array_slice(isset($p['status']) && is_array($p['status']) ? $p['status'] : array(), 0, 20) as $x) {
+        if (is_array($x) && isset($x['code'], $x['t']) && is_string($x['code']) && isset(hsp_bcn_pi4_states()[$x['code']]) && absint($x['t'])) {
+            $st[] = array('t' => absint($x['t']), 'code' => $x['code']);
+            if (count($st) >= 5) {
+                break;
+            }
+        }
+    }
+    if ($st) {
+        $out['status'] = $st;
+    }
+    return $out;
+}
+
+/** Alarm- und Zustandsmeldungen einer PI4-Bake (1.4.0, wie bin/pi4.py STATUS in Hesperos DX): Code → (deutsch, englisch). */
+function hsp_bcn_pi4_states()
+{
+    return array('UNLOCK' => array('etwas nicht eingerastet', 'something unlocked'), 'VCOULK' => array('VCO nicht eingerastet', 'VCO unlocked'),
+                 'GPSERR' => array('GPS-Fehler', 'GPS error'), 'ERROR' => array('Bake meldet Fehler', 'beacon in error'),
+                 'PROTEC' => array('Schutzmodus', 'protected mode'), 'INTRUD' => array('Eindringen am Standort', 'intrusion at the site'));
+}
+
+/** Text einer Zustandsmeldung: „GPS-Fehler (/ GPSERR)“. */
+function hsp_bcn_pi4_state_text($code)
+{
+    $s = hsp_bcn_pi4_states();
+    return (isset($s[$code]) ? hsp_bcn_t($s[$code][0], $s[$code][1]) : $code) . ' (/ ' . $code . ')';
 }
 
 /** „1 Minute“, „5 Minuten“ (1.3.0). */
@@ -204,6 +232,17 @@ function hsp_bcn_pi4_badge($b, $p4)
         return ' <span class="hsp-bcn-pi4" title="' . esc_attr($tip) . '">PI4</span>';
     }
     return '';
+}
+
+/** ⚠ hinter dem Rufzeichen (1.4.0): die Bake hat im Monat in PI4 einen Zustand gemeldet (neuester im Hinweis). */
+function hsp_bcn_pi4_warn($p4)
+{
+    if (!$p4 || empty($p4['status'])) {
+        return '';
+    }
+    $x = $p4['status'][0];
+    $tip = sprintf(hsp_bcn_t('PI4: Bake meldet %1$s – %2$s UTC', 'PI4: beacon reports %1$s – %2$s UTC'), hsp_bcn_pi4_state_text($x['code']), gmdate('Y-m-d H:i', $x['t']));
+    return ' <span class="hsp-bcn-pi4 hsp-bcn-pi4-warn" title="' . esc_attr($tip) . '">⚠</span>';
 }
 
 /** Lieferung des Pi prüfen und auf bekannte Felder kürzen. Rückgabe: Daten oder WP_Error. */
@@ -508,13 +547,14 @@ function hsp_bcn_csv($d)
         return $a[0] === 'tag_utc' ? -1 : ($b[0] === 'tag_utc' ? 1 : strcmp($a[0] . $a[1] . $a[2], $b[0] . $b[1] . $b[2]));
     });
     $rows[] = array();
-    $rows[] = array('monat', 'bake', 'band', 'mittel_db', 'bester_db', 'gehoert', 'messungen', 'tage', 'pi4_minuten', 'pi4_erkannt', 'pi4_bester_db');
+    $rows[] = array('monat', 'bake', 'band', 'mittel_db', 'bester_db', 'gehoert', 'messungen', 'tage', 'pi4_minuten', 'pi4_erkannt', 'pi4_bester_db', 'pi4_zustand');
     foreach ($d['cells'] as $call => $bands) {
         foreach ($bands as $band => $c) {
             $p4 = isset($d['details'][$call][$band]['pi4']) ? $d['details'][$call][$band]['pi4'] : null;   // 1.3.0
             $rows[] = array($d['month'], $call, $band, $c['mean'] === null ? '' : number_format((float) $c['mean'], 1, '.', ''),
                             $c['best'] === null ? '' : number_format((float) $c['best'], 1, '.', ''), $c['heard'], $c['n'], $c['days'],
-                            $p4 ? $p4['n'] : '', $p4 ? $p4['found'] : '', $p4 && $p4['best'] !== null ? number_format((float) $p4['best'], 0, '.', '') : '');
+                            $p4 ? $p4['n'] : '', $p4 ? $p4['found'] : '', $p4 && $p4['best'] !== null ? number_format((float) $p4['best'], 0, '.', '') : '',
+                            $p4 && !empty($p4['status']) ? $p4['status'][0]['code'] : '');                     // 1.4.0: neuester Zustand
         }
     }
     return implode("\n", array_map(function ($r) {

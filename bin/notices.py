@@ -351,12 +351,13 @@ EN_RX = [
     (r"^SDR erkannt: (.+)$", r"SDR detected: \1"), (r"^Python-Paket (\S+) fehlt$", r"Python package \1 missing"),
     (r"^FT8-Dekoder fehlt \((.+)\) – FT8/FT4 werden nicht dekodiert$", r"FT8 decoder missing (\1) – FT8/FT4 are not decoded"),
     (r"^Der Pi wurde neu gestartet \(vor (\d+) min\), zuletzt erreichbar (.+?)\.(?: Vorher lief er ([\d.]+) (h|Tage)\.)?"
-     r"( Neustart aus (?:dem|der) (Dashboard|Notfallseite)\.| Neustart nach einem (Systemupdate)\.| Er wurde ordnungsgemäß heruntergefahren\.| Er wurde aus dem Dashboard heruntergefahren und wieder eingeschaltet\.| Er wurde nicht heruntergefahren – Strom weg oder abgestürzt\.)?"
+     r"( Neustart aus (?:dem|der) (Dashboard|Notfallseite)\.| Neustart nach einem (Systemupdate)\.| Er wurde ordnungsgemäß heruntergefahren\.| Er wurde aus dem Dashboard heruntergefahren und wieder eingeschaltet\.| Er wurde über die Notfallseite heruntergefahren und wieder eingeschaltet\.| Er wurde nicht heruntergefahren – Strom weg oder abgestürzt\.)?"
      r"( Mögliche Ursachen \(Stromschwankungen, Kartenfehler\) stehen im Protokoll\.)?$",
      lambda m: f"The Pi was restarted ({m.group(1)} min ago), last reachable {m.group(2).replace('unbekannt', 'unknown')}."
                + (f" Before that it ran {m.group(3)} {'h' if m.group(4) == 'h' else 'days'}." if m.group(3) else "")
                + ({"Dashboard": " Restarted from the dashboard.", "Notfallseite": " Restarted from the rescue page."}.get(m.group(6), "") if m.group(6)
                   else " Restarted after a system update." if m.group(7)
+                  else " It was shut down from the rescue page and switched on again." if m.group(5) and "Notfallseite heruntergefahren" in m.group(5)
                   else " It was shut down from the dashboard and switched on again." if m.group(5) and "wieder eingeschaltet" in m.group(5)
                   else " It was shut down properly." if m.group(5) and "ordnungsgemäß" in m.group(5)
                   else " It was not shut down – power lost or crashed." if m.group(5) else "")

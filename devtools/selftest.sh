@@ -20248,7 +20248,7 @@ $html = call_user_func($GLOBALS['SC']['hesperos_baken'], array());
 $row = function ($call) use (&$html) { preg_match('#<tr class="hsp-bcn-row[^"]*" data-call="' . $call . '".*?</tr>#s', $html, $m); return $m ? $m[0] : ''; };
 if ($argv[3] === 'alt') {
     if (strpos($html, 'hsp-bcn-pi4') !== false || !empty($info['OZ7IGY']['mgm']) || isset($d['details']['OZ7IGY']['6m']['pi4'])) $fail('älterer Pi zeigt PI4');
-    if (strpos(hsp_bcn_csv($d), "\n" . $d['month'] . ';OZ7IGY;6m;14.5;15.0;2;3;1;;;' . "\n") === false) $fail('CSV alt ' . hsp_bcn_csv($d));
+    if (strpos(hsp_bcn_csv($d), "\n" . $d['month'] . ';OZ7IGY;6m;14.5;15.0;2;3;1;;;;' . "\n") === false) $fail('CSV alt ' . hsp_bcn_csv($d));   // 1.4.0: pi4_zustand
     echo "ok\n"; exit;
 }
 if ($info['OZ7IGY']['mgm'] !== 'PI4' || isset($info['DL0AAA']['mgm'])) $fail('Betriebsart ' . json_encode($info));
@@ -20268,9 +20268,9 @@ if (strpos($row('DB0XYZ'), '<span class="hsp-bcn-pi4" title="' . ($en ? 'PI4 bea
 if (strpos($row('DL0AAA'), 'hsp-bcn-pi4') !== false || strpos($row('OH2B'), 'hsp-bcn-pi4') !== false) $fail('PI4 bei anderen Baken');
 if (strpos($html, '<span class="hsp-bcn-pi4-note"><span class="hsp-bcn-pi4 hsp-bcn-pi4-ok">PI4 ✓</span> ' . ($en ? '= call sign decoded in the PI4 transmission, not just the carrier heard.' : '= Rufzeichen in der PI4-Aussendung erkannt, nicht nur der Träger gehört.')) === false) $fail('Erklärung');
 $csv = hsp_bcn_csv(json_decode($GLOBALS['M'][hsp_bcn_find(hsp_bcn_station_key($d['station']['name'] ?: $d['station']['call']), $d['month'])]['_hsp_bcn_data'], true));
-if (strpos($csv, "\nmonat;bake;band;mittel_db;bester_db;gehoert;messungen;tage;pi4_minuten;pi4_erkannt;pi4_bester_db\n") === false
-    || strpos($csv, "\n" . $d['month'] . ";OZ7IGY;6m;14.5;15.0;2;3;1;3;2;-18\n") === false || strpos($csv, "\n" . $d['month'] . ";DL0ABC;2m;;;0;1;0;1;0;\n") === false
-    || strpos($csv, "\n" . $d['month'] . ";DL0AAA;2m;12.0;12.0;1;1;1;;;\n") === false) $fail('CSV ' . $csv);
+if (strpos($csv, "\nmonat;bake;band;mittel_db;bester_db;gehoert;messungen;tage;pi4_minuten;pi4_erkannt;pi4_bester_db;") === false   // 1.4.0: pi4_zustand dahinter
+    || strpos($csv, "\n" . $d['month'] . ";OZ7IGY;6m;14.5;15.0;2;3;1;3;2;-18;\n") === false || strpos($csv, "\n" . $d['month'] . ";DL0ABC;2m;;;0;1;0;1;0;;\n") === false
+    || strpos($csv, "\n" . $d['month'] . ";DL0AAA;2m;12.0;12.0;1;1;1;;;;\n") === false) $fail('CSV ' . $csv);
 file_put_contents('/tmp/hsp_bcn309_' . $argv[3] . '.html', $html);
 echo "ok\n";
 """
@@ -20397,7 +20397,7 @@ assert H.reboot_cause("alt", alive, data=data, consume=False) == ("planned", "He
 held = PH.decide_at_boot(boot="boot-310", cause_fn=lambda p, l, consume=False: ("planned", "Herunterfahren"))
 assert held is False
 hsrc = open("health.py", encoding="utf-8").read()
-assert 'via == "Herunterfahren"' in hsrc and " Er wurde aus dem Dashboard heruntergefahren und wieder eingeschaltet." in hsrc
+assert 'str(via).startswith("Herunterfahren")' in hsrc and " Er wurde aus dem Dashboard heruntergefahren und wieder eingeschaltet." in hsrc   # 1.8.258: auch „Herunterfahren Notfallseite“
 msg = "Der Pi wurde neu gestartet (vor 2 min), zuletzt erreichbar 21.12.2026 18:00. Vorher lief er 5.0 h. Er wurde aus dem Dashboard heruntergefahren und wieder eingeschaltet."
 assert NT.english(msg) == "The Pi was restarted (2 min ago), last reachable 21.12.2026 18:00. Before that it ran 5.0 h. It was shut down from the dashboard and switched on again.", NT.english(msg)
 assert NT.english(msg.replace("Er wurde aus dem Dashboard heruntergefahren und wieder eingeschaltet.", "Er wurde ordnungsgemäß heruntergefahren.")).endswith("It was shut down properly.")
@@ -20595,5 +20595,186 @@ if (t('PI4-Bake meldet einen Zustand') !== 'PI4 beacon reports a state' || t('Me
 console.log('ok');
 JS
 fi
+echo "== 312 PI4-Zustand auf der Webseite (Baken-Plugin 1.4.0: ⚠, Details, CSV) und „Pi herunterfahren“ auf der Notfall-Seite (1.8.258)"
+(cd bin && timeout 120 python3 - <<'PY') && ok "Pi-Seite: Zustandsmeldungen einer PI4-Bake gehen mit (Code und Zeit, höchstens 5, neueste zuerst), ohne Zustand kein Feld; weiterhin ohne Zeitversatz, Trägerablage, eigenen Locator" || bad "PI4-Zustand: Lieferung"
+import json, time
+import beacons as B, wpbeacons as WB, webapp as W
+now = int(time.time()); mo = time.strftime("%Y-%m", time.gmtime(now))
+for x in ("", "-wal", "-shm"):
+    W.Path(str(B.DB) + x).unlink(missing_ok=True)
+base = dict(stages=0, dev="rtlsdr", keyed=False, mgm="PI4", tone=0.0, f=50_469_000, band="6m", call="DL0ABC")
+B.save([dict(base, t=now - 900, snr=14.0, heard=True, pi4=-17.6, pi4_dt=0.31, off_hz=12.4, pi4_msg="call")]
+       + [dict(base, t=now - 800 + 60 * i, snr=4.0, heard=True, pi4=None, pi4_dt=0.3, off_hz=12.5, pi4_msg=c)
+          for i, c in enumerate(["GPSERR", "VCOULK", "ERROR", "UNLOCK", "PROTEC", "INTRUD"])]
+       + [dict(base, call="DL0XYZ", f=144_480_000, band="2m", t=now - 100, snr=3.0, heard=False, pi4=None, pi4_dt=None, off_hz=None)])
+st = W.read_json(W.SETTINGS, {})
+st.update(my_locator="AB12cd", my_call="N0CALL")
+st["beacons"] = B.validate({"entries": [{"f": "50.469", "call": "DL0ABC", "mgm": "PI4"}, {"f": "144.480", "call": "DL0XYZ", "mgm": "PI4"}]}, {})
+pl = WB.payload(mo, st)
+p = pl["details"]["DL0ABC"]["6m"]["pi4"]
+assert p["n"] == 7 and p["found"] == 1 and [x["code"] for x in p["status"]] == ["INTRUD", "PROTEC", "UNLOCK", "ERROR", "VCOULK"] and p["status"][0]["t"] == now - 800 + 300, p
+assert "status" not in pl["details"]["DL0XYZ"]["2m"]["pi4"]
+js = json.dumps(pl)
+assert "pi4_dt" not in js and "off_hz" not in js and "AB12cd" not in js and '"km"' not in js
+json.dump(pl, open("/tmp/hsp_bcn312.json", "w"))
+print("ok")
+PY
+if command -v php >/dev/null && [ -s /tmp/hsp_bcn312.json ]; then
+(cd "$SRC" && timeout 120 python3 - <<'PY') && ok "Plugin 1.4.0 (PHP mit nachgebildetem WordPress): Zustände gesäubert (unbekannter Code und Unsinn weg, höchstens 5), ⚠ mit Hinweis „Bake meldet GPS-Fehler (/ GPSERR) – Zeit UTC“ nur bei Baken mit Zustand, Erklärung unter den Tabellen nur dann; ohne Zustand (ältere Pis) kein ⚠; Englisch; CSV mit pi4_zustand (neueste Meldung); Version überall 1.4.0 oder neuer" || bad "Baken-Plugin 1.4.0"
+import os, re, subprocess, tempfile
+sh = open("devtools/selftest.sh", encoding="utf-8").read()
+mk = "cat > /tmp/hsp_wpstub.php <<'PHPS'\n"
+stub = sh[sh.index(mk) + len(mk):]
+stub = stub[:stub.index("\nPHPS\n")]
+stub += r"""
+function has_shortcode($c, $t) { return (bool) preg_match('/\[' . $t . '[\s\]]/', $c); }
+function get_post_field($f, $id) { return isset($GLOBALS['P'][$id][$f]) ? $GLOBALS['P'][$id][$f] : ''; }
+function get_permalink($id) { return 'https://example.invalid/?p=' . $id; } function clean_post_cache($id) {}
+"""
+d = tempfile.mkdtemp()
+open(f"{d}/stub.php", "w").write(stub)
+T = r"""<?php
+require $argv[1] . '/stub.php';
+require $argv[2] . '/share/wordpress/hesperosdx-baken/hesperosdx-baken.php';
+$fail = function ($m) { echo "FEHLER $m\n"; exit(1); };
+if ($argv[3] === 'en') $GLOBALS['LOCALE'] = 'en_US';
+do_action('init'); do_action('rest_api_init');
+$GLOBALS['CAPS'] = array('hsp_bcn_send' => true);
+$post = $GLOBALS['R']['hsp-bcn/v1/month'][0];
+$in = json_decode(file_get_contents('/tmp/hsp_bcn312.json'), true);
+if ($argv[3] === 'alt') {
+    foreach ($in['details'] as &$bs) foreach ($bs as &$v) if (isset($v['pi4'])) unset($v['pi4']['status']); unset($bs, $v);
+} else {
+    $in['details']['DL0ABC']['6m']['pi4']['status'][] = array('t' => 5, 'code' => 'PS13V8');
+    array_unshift($in['details']['DL0ABC']['6m']['pi4']['status'], array('t' => 'x', 'code' => '<b>'), array('t' => 0, 'code' => 'GPSERR'));
+}
+$r = call_user_func($post['callback'], new Req(json_encode($in)));
+if (!is_array($r) || !$r['ok']) $fail('Empfang');
+$d = json_decode($GLOBALS['M'][$r['id']]['_hsp_bcn_data'], true);
+$html = call_user_func($GLOBALS['SC']['hesperos_baken'], array());
+$row = function ($call) use (&$html) { preg_match('#<tr class="hsp-bcn-row[^"]*" data-call="' . $call . '".*?</tr>#s', $html, $m); return $m ? $m[0] : ''; };
+$csv = hsp_bcn_csv($d);
+if (strpos($csv, ";pi4_minuten;pi4_erkannt;pi4_bester_db;pi4_zustand\n") === false) $fail('CSV-Kopf');
+if ($argv[3] === 'alt') {
+    if (strpos($html, 'hsp-bcn-pi4-warn') !== false || isset($d['details']['DL0ABC']['6m']['pi4']['status'])) $fail('älterer Pi zeigt ⚠');
+    if (strpos($csv, ";DL0ABC;6m;") === false || !preg_match('/;DL0ABC;6m;[^\n]*;7;1;-18;\n/', $csv)) $fail('CSV alt ' . $csv);
+    echo "ok\n"; exit;
+}
+$st = $d['details']['DL0ABC']['6m']['pi4']['status'];
+if (array_column($st, 'code') !== array('INTRUD', 'PROTEC', 'UNLOCK', 'ERROR', 'VCOULK')) $fail('gesäubert ' . json_encode($st));
+$en = $argv[3] === 'en';
+$want = '<b>DL0ABC</b> <span class="hsp-bcn-pi4 hsp-bcn-pi4-ok"';
+$t = gmdate('Y-m-d H:i', $st[0]['t']);
+$warn = '<span class="hsp-bcn-pi4 hsp-bcn-pi4-warn" title="' . ($en ? "PI4: beacon reports intrusion at the site (/ INTRUD) – $t UTC" : "PI4: Bake meldet Eindringen am Standort (/ INTRUD) – $t UTC") . '">⚠</span>';
+if (strpos($row('DL0ABC'), $want) === false || strpos($row('DL0ABC'), '</span> ' . $warn) === false) $fail('⚠ ' . $row('DL0ABC'));
+if (strpos($row('DL0XYZ'), 'hsp-bcn-pi4-warn') !== false) $fail('⚠ ohne Zustand');
+if (strpos($html, '<span class="hsp-bcn-pi4-note"><span class="hsp-bcn-pi4 hsp-bcn-pi4-warn">⚠</span> ' . ($en ? '= the beacon reports a state in PI4 (e.g. GPS error) – tap it to see it.' : '= Bake meldet in PI4 einen Zustand (z. B. GPS-Fehler) – antippen zeigt ihn.')) === false) $fail('Erklärung');
+if (!preg_match('/;DL0ABC;6m;[^\n]*;7;1;-18;INTRUD\n/', $csv)) $fail('CSV ' . $csv);
+file_put_contents('/tmp/hsp_bcn312_' . $argv[3] . '.html', $html);
+echo "ok\n";
+"""
+open(f"{d}/t.php", "w").write(T)
+for case in ("de", "en", "alt"):
+    r = subprocess.run(["php", f"{d}/t.php", d, os.getcwd(), case], capture_output=True, text=True, timeout=60)
+    assert r.stdout.strip().endswith("ok") and r.returncode == 0, (case, r.stdout[-900:], r.stderr[-600:])
+main = open("share/wordpress/hesperosdx-baken/hesperosdx-baken.php", encoding="utf-8").read()
+rd = open("share/wordpress/hesperosdx-baken/readme.txt", encoding="utf-8").read()
+ver = re.search(r"define\('HSP_BCN_VERSION', '([\d.]+)'\);", main).group(1)
+assert tuple(map(int, ver.split("."))) >= (1, 4, 0) and f" * Version:           {ver}" in main and f"Stable tag: {ver}" in rd and "= 1.4.0 =" in rd
+php = open("share/wordpress/hesperosdx-baken/includes/baken-plugin.php", encoding="utf-8").read()
+js = open("share/wordpress/hesperosdx-baken/assets/baken.js", encoding="utf-8").read()
+py = open("bin/pi4.py", encoding="utf-8").read()
+for code, de, en in re.findall(r'"([A-Z]+)": \("([^"]+)", "([^"]+)"\)', py.split("STATUS = {")[1].split("}")[0]):
+    assert f"'{code}' => array('{de}', '{en}')" in php and f"{code}: ['{de}', '{en}']" in js, code      # gleiche Texte wie am Pi
+print("ok")
+PY
+fi
+if command -v node >/dev/null && node -e "require('jsdom')" 2>/dev/null && [ -s /tmp/hsp_bcn312_de.html ]; then
+    timeout 60 node - "$SRC" <<'JS' | grep -q '^ok$' && ok "Plugin-Skript 1.4.0 (jsdom): Details mit „⚠ Bake meldet Eindringen am Standort (/ INTRUD) · Zeit UTC · …“ (alle fünf), ohne Zustand keine Zeile – Deutsch und Englisch" || bad "Baken-Plugin 1.4.0: Skript"
+const fs = require('fs'), { JSDOM } = require('jsdom');
+const run = async lang => {
+  const dom = new JSDOM('<!doctype html><body>' + fs.readFileSync(`/tmp/hsp_bcn312_${lang}.html`, 'utf8') + '</body>', { runScripts: 'outside-only', url: 'https://example.invalid/baken/' });
+  const w = dom.window, d = w.document, de = lang === 'de';
+  w.Element.prototype.scrollIntoView = () => {};
+  w.eval(fs.readFileSync(process.argv[2] + '/share/wordpress/hesperosdx-baken/assets/baken.js', 'utf8'));
+  await new Promise(r => setTimeout(r, 50));
+  d.querySelector('tr[data-call="DL0ABC"]').click();
+  const l = d.querySelector('tr.hsp-bcn-detail .hsp-bcn-pi4-st');
+  if (!l || !l.textContent.startsWith(de ? '⚠ Bake meldet Eindringen am Standort (/ INTRUD) · 20' : '⚠ beacon reports intrusion at the site (/ INTRUD) · 20') || (l.textContent.match(/ UTC/g) || []).length !== 5
+      || !l.textContent.includes(de ? 'VCO nicht eingerastet (/ VCOULK)' : 'VCO unlocked (/ VCOULK)')) throw new Error('Zustand ' + (l && l.textContent));
+  d.querySelector('tr[data-call="DL0XYZ"]').click();
+  if (d.querySelector('tr.hsp-bcn-detail .hsp-bcn-pi4-st')) throw new Error('Zustand ohne Meldung');
+};
+(async () => { await run('de'); await run('en'); console.log('ok'); })().catch(e => { console.log('FEHLER ' + e.message); process.exit(1); });
+JS
+fi
+rm -f /tmp/hsp_bcn312.json /tmp/hsp_bcn312_de.html /tmp/hsp_bcn312_en.html
+FS=$(mktemp -d)
+cat > "$FS/sudo" <<'SH'
+#!/bin/sh
+printf '%s\n' "$*" >> "$(dirname "$0")/calls"
+[ -f "$(dirname "$0")/deny" ] && { echo "sudo: a password is required" >&2; exit 1; }
+exit 0
+SH
+chmod +x "$FS/sudo"
+(cd bin && PATH="$FS:$PATH" FS="$FS" timeout 120 python3 - <<'PY') && ok "Notfall-Seite: Knopf „Pi herunterfahren“ neben „Pi neu starten“ mit Rückfrage (gesperrt ohne sudo-Regel); sendet das Funkgerät → abgelehnt mit Hinweis, ohne Regel abgelehnt, sonst shutdown_requested (IP) und Herunterfahren über die Notfallseite; Vermerk via „Herunterfahren Notfallseite“ → nach dem Einschalten geplant, Hinweis „über die Notfallseite heruntergefahren“ auf Deutsch und Englisch; Dashboard bleibt „aus dem Dashboard“" || bad "Herunterfahren: Notfall-Seite"
+import json, os, threading, time, urllib.parse, urllib.request, urllib.error
+from pathlib import Path
+import sys; sys.argv = ["rescue.py", "18093"]
+import services as SV, health as H, notices as NT, trx as TRX
+FS = Path(os.environ["FS"])
+data = Path(SV.__file__).resolve().parent.parent / "data"; data.mkdir(exist_ok=True)
+(data / "planned_reboot.json").unlink(missing_ok=True)
+SV.poweroff(via="Notfallseite")
+pr = json.loads((data / "planned_reboot.json").read_text()); assert pr["via"] == "Herunterfahren Notfallseite", pr
+pr["t"] = time.time() - 40; (data / "planned_reboot.json").write_text(json.dumps(pr))
+assert H.reboot_cause("alt", time.time() - 30, data=data, consume=False) == ("planned", "Herunterfahren Notfallseite")
+(data / "planned_reboot.json").unlink(missing_ok=True)
+hs = open("health.py", encoding="utf-8").read()
+assert " Er wurde über die Notfallseite heruntergefahren und wieder eingeschaltet." in hs and 'str(via).startswith("Herunterfahren")' in hs
+m = "Der Pi wurde neu gestartet (vor 3 min), zuletzt erreichbar 21.12.2026 18:00. Er wurde über die Notfallseite heruntergefahren und wieder eingeschaltet."
+assert NT.english(m) == "The Pi was restarted (3 min ago), last reachable 21.12.2026 18:00. It was shut down from the rescue page and switched on again.", NT.english(m)
+assert NT.english(m.replace("über die Notfallseite", "aus dem Dashboard")).endswith("It was shut down from the dashboard and switched on again.")
+import rescue as RS
+from http.server import ThreadingHTTPServer
+called, logs, state = [], [], {"tx": False, "ok": True}
+SV.poweroff = lambda *a, **k: called.append(k)
+SV.poweroff_ok = lambda: state["ok"]
+_st = SV.status
+SV.status = lambda: dict(_st(), poweroff=state["ok"])
+TRX.tx_state = lambda: {"active": state["tx"]}
+RS.log = lambda lv, ev, **kw: logs.append((lv, ev, kw))
+h = ThreadingHTTPServer(("127.0.0.1", 18093), RS.H); threading.Thread(target=h.serve_forever, daemon=True).start()
+class NoRedir(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *a, **k): return None
+op = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedir)
+html = op.open("http://127.0.0.1:18093/", timeout=30).read().decode()
+i = html.index("action='/poweroff'")
+assert html.index("action='/reboot'") < i and "Pi herunterfahren</button>" in html[i:i + 900] and "disabled" not in html[i:i + 120] \
+       and "Den Raspberry Pi wirklich herunterfahren?" in html[i:i + 900] and "Einschaltknopf beim Pi 5" in html[i:i + 900], html[i - 50:i + 900]
+state["ok"] = False
+html = op.open("http://127.0.0.1:18093/", timeout=30).read().decode(); i = html.index("action='/poweroff'")
+assert 'disabled title="Erst das Update einspielen (sudo-Regel)"' in html[i:i + 160], html[i:i + 200]
+def post():
+    rq = urllib.request.Request("http://127.0.0.1:18093/poweroff", data=b"x=1", headers={"Content-Type": "application/x-www-form-urlencoded"})
+    try:
+        r = op.open(rq, timeout=30); return r.status, r.read().decode(), ""
+    except urllib.error.HTTPError as e:
+        return e.code, "", urllib.parse.unquote(e.headers.get("Location") or "")
+c, body, loc = post(); assert c == 303 and "Herunterfahren ist noch nicht freigegeben" in loc and not called, (c, loc)
+state["ok"] = True; state["tx"] = True
+c, body, loc = post(); assert c == 303 and "Das Funkgerät sendet gerade – erst im Dashboard ■ STOPP, dann herunterfahren." in loc and not called, (c, loc)
+state["tx"] = False
+c, body, loc = post()
+assert c == 200 and "Der Pi fährt herunter" in body and "grüne LED nicht mehr blinkt" in body, (c, body)
+for _ in range(50):
+    if called:
+        break
+    time.sleep(0.05)
+assert called == [{"via": "Notfallseite"}] and logs[-1][:2] == ("WARN", "shutdown_requested") and logs[-1][2].get("ip") == "127.0.0.1", (called, logs)
+h.shutdown()
+print("ok")
+PY
+rm -rf "$FS"
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

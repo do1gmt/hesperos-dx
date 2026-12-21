@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.8.258 – 2026-12-21
+
+- **PI4 state on the website (beacons plugin 1.4.0):** the Pi sends the state messages of a PI4 beacon (code and time,
+  up to 5, newest first). The plugin shows **⚠** after the call sign of such a beacon (tooltip with message and time),
+  a note below the tables, the messages in the details and the newest one in the CSV column `pi4_zustand`; unknown
+  codes are dropped. Older plugins ignore the field.
+- **Shut down Pi on the rescue page** too, next to *Restart Pi*, with the same confirmation; refused while the radio
+  is transmitting, locked without the sudo rule. After switching on, the notice says it was shut down from the rescue
+  page (from the dashboard as before).
+- Self-test 312; 309 and 310 follow the new CSV column and the start notice.
+
 ## 1.8.257 – 2026-12-21
 
 - **PI4: locator and state messages.** Besides the call sign the Pi now also searches for the beacon's locator from

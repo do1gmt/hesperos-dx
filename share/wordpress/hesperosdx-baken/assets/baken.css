@@ -102,6 +102,7 @@
   white-space: nowrap; vertical-align: .1em; border-radius: 999px; color: var(--hsp-bcn-muted); border: 1px solid var(--hsp-bcn-line); }
 .hsp-bcn .hsp-bcn-pi4.hsp-bcn-pi4-ok { color: var(--hsp-bcn-text); border-color: var(--hsp-bcn-accent); background: var(--hsp-bcn-2); }
 .hsp-bcn-pi4line { margin-top: .3rem; }
+.hsp-bcn .hsp-bcn-pi4.hsp-bcn-pi4-warn { color: #b45309; border-color: #d97706; background: color-mix(in srgb, #f59e0b 18%, transparent); }   /* 1.4.0 */
 .hsp-bcn-pi4line .hsp-bcn-pi4, .hsp-bcn-pi4-note .hsp-bcn-pi4 { margin-left: 0; }
 
 /* Details unter einer Bake */

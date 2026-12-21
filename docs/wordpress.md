@@ -160,10 +160,15 @@ unter den Tabellen steht, was das Zeichen heißt. In den Details: in wie vielen 
 (dB in 2,5 kHz), zuletzt erkannt. Die CSV des Monats hat dazu `pi4_minuten`, `pi4_erkannt`, `pi4_bester_db`. Ein
 älteres Plugin übergeht die neuen Angaben einfach – für das Zeichen das Plugin durch 1.3.0 ersetzen.
 
+**PI4-Zustand (seit Plugin 1.4.0, Hesperos DX 1.8.258):** Ein **⚠** hinter dem Rufzeichen zeigt, dass die Bake im
+Monat in PI4 einen Zustand gemeldet hat (etwas nicht eingerastet, VCO nicht eingerastet, GPS-Fehler, Fehler,
+Schutzmodus, Eindringen am Standort). Antippen zeigt die Meldungen mit Zeit (bis zu 5), unter den Tabellen steht, was
+⚠ heißt; die CSV hat `pi4_zustand` (neueste Meldung). Unbekannte Codes verwirft das Plugin.
+
 **Was übertragen wird:** Rufzeichen, Ort, Land, Locator und Frequenz der Baken, die Monatswerte (Mittel, bestes,
 gehört, Messungen, Tage), je Bake und Band Tagesmittel, Stundenprofil und zuletzt gehört, bei PI4-Baken die
 Betriebsart und wie oft das Rufzeichen erkannt wurde (Minuten, erkannt, bester Wert, zuletzt – kein Zeitversatz, keine
-Trägerablage), dazu Stationsname und
+Trägerablage) und ihre Zustandsmeldungen mit Zeit, dazu Stationsname und
 Rufzeichen; für den Steckbrief die eingetragene Ortsbeschreibung, Empfänger, Bänder, letzte Messung und erster Tag des
 Monats, und den eigenen Locator nur so genau wie gewählt (Vorgabe: keiner; 4-stellig ≈ 100 × 50 km, 6-stellig ≈
 5 × 2,5 km). **Nie:** Entfernung oder Richtung zu den Baken, einzelne Messungen, IP-Adressen, Zugangsdaten. Je Station und Monat ein Eintrag

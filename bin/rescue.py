@@ -112,6 +112,7 @@ def page(msg=""):
 <h2>Pi</h2><p>Speicher verfügbar <b>{m.get('MemAvailable', '?')} MB</b> von {m.get('MemTotal', '?')} MB ·
 Swap belegt {m.get('SwapTotal', 0) - m.get('SwapFree', 0)} MB · Last {' '.join(load)} · läuft seit {up / 3600:.1f} h</p>
 <form method=post action='/reboot'><button class=danger onclick="return confirm('Den Raspberry Pi wirklich neu starten? Laufende Scans und Aufnahmen werden abgebrochen.')">Pi neu starten</button></form>
+<form method=post action='/poweroff'><button class=danger {'' if st.get('poweroff') else 'disabled title="Erst das Update einspielen (sudo-Regel)"'} onclick="return confirm('Den Raspberry Pi wirklich herunterfahren? Laufende Scans und Aufnahmen werden abgebrochen. Danach ist er aus und aus der Ferne nicht mehr erreichbar – wieder an geht er nur am Pi selbst (Netzteil kurz ziehen und wieder einstecken bzw. Einschaltknopf beim Pi 5).')">Pi herunterfahren</button></form>
 <form method=get action='/diagnose' onsubmit="return diag()"><button>Diagnose herunterladen</button></form>
 <div class=note id=diagnote hidden>Diagnosepaket wird erstellt (bis 20 s) – der Download startet von selbst. Bitte die Seite so lange offen lassen.</div>
 <h2>Protokoll (neueste zuerst)</h2><table>{logs or "<tr><td class=muted>leer</td></tr>"}</table>
@@ -220,6 +221,17 @@ class H(BaseHTTPRequestHandler):
                 unit = form.get("unit", [""])[0]
                 SV.restart(unit, log=lambda lv, comp, ev, **d: log(lv, ev, ip=self.ip(), **d))
                 return self.redirect(f"{SV.UNITS.get(unit, unit)} wird neu gestartet – Seite lädt in 20 s neu.")
+            if u.path == "/poweroff":                            # 1.8.258: wie im Dashboard (1.8.256)
+                import trx as TRX
+                if TRX.tx_state().get("active"):                 # aus mitten in der Sendung: PTT bliebe womöglich gedrückt
+                    return self.redirect("Fehler: Das Funkgerät sendet gerade – erst im Dashboard ■ STOPP, dann herunterfahren.")
+                if not SV.poweroff_ok():
+                    return self.redirect("Fehler: Herunterfahren ist noch nicht freigegeben – das Update legt die nötige sudo-Regel an.")
+                log("WARN", "shutdown_requested", ip=self.ip())
+                threading.Thread(target=SV.poweroff, kwargs={"via": "Notfallseite"}, daemon=True).start()
+                return self.send(200, f"<!doctype html><meta charset=utf-8><style>{CSS}</style><h1>Der Pi fährt herunter …</h1>"
+                                      "<p>Wenn die grüne LED nicht mehr blinkt (etwa 30 s), kann der Strom weg. Wieder an geht er nur "
+                                      "am Pi selbst (Netzteil kurz ziehen und wieder einstecken bzw. Einschaltknopf beim Pi 5).</p>")
             if u.path == "/reboot":
                 log("WARN", "reboot_requested", ip=self.ip())
                 threading.Thread(target=SV.reboot, kwargs={"via": "Notfallseite"}, daemon=True).start()

@@ -87,14 +87,16 @@ def poweroff_ok():
         return False
 
 
-def poweroff(log=None):
-    """Pi herunterfahren (1.8.256). Vermerk wie beim Neustart (via „Herunterfahren“): nach dem Einschalten gilt der Start
-    als geplant – keine Sperre „nach Stromausfall“, Hinweis „aus dem Dashboard heruntergefahren“."""
+def poweroff(log=None, via="Dashboard"):
+    """Pi herunterfahren (1.8.256). Vermerk wie beim Neustart (via „Herunterfahren“ bzw. seit 1.8.258 „Herunterfahren
+    Notfallseite“): nach dem Einschalten gilt der Start als geplant – keine Sperre „nach Stromausfall“, Hinweis „aus dem
+    Dashboard / über die Notfallseite heruntergefahren“."""
     if log:
         log("WARN", "services", "shutdown_requested")
     try:
         p = Path(__file__).resolve().parent.parent / "data" / "planned_reboot.json"
-        p.write_text(json.dumps({"t": time.time(), "via": "Herunterfahren"}), encoding="utf-8")
+        p.write_text(json.dumps({"t": time.time(), "via": "Herunterfahren" + (" Notfallseite" if via == "Notfallseite" else "")}),
+                     encoding="utf-8")
     except OSError:
         pass
     time.sleep(0.5)                                  # damit die Antwort noch beim Browser ankommt

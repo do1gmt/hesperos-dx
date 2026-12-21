@@ -23,6 +23,7 @@ $rx_label = function ($r) {
 };
 $cards = isset($ctx['cards']) ? $ctx['cards'] : array();
 $pi4_any = false;                                              // 1.3.0: PI4-Bake in der Tabelle → Erklärung unten
+$pi4_warn = false;                                             // 1.4.0: Zustandsmeldung → Erklärung zu ⚠
 ?>
 <div class="hsp-bcn" data-month="<?php echo esc_attr($ctx['month']); ?>">
   <?php if ($cards) : ?>
@@ -95,9 +96,9 @@ $pi4_any = false;                                              // 1.3.0: PI4-Bak
           <th scope="col" class="hsp-bcn-bandcol"><?php echo esc_html(hsp_bcn_t('Monat', 'Month')); ?></th></tr></thead>
         <tbody>
         <?php foreach ($v['pool'] as $b) : $band = isset($b['band']) ? $b['band'] : ''; $c = isset($d['cells'][$b['call']][$band]) ? $d['cells'][$b['call']][$band] : null;
-              $p4 = isset($d['details'][$b['call']][$band]['pi4']) ? $d['details'][$b['call']][$band]['pi4'] : null; $pi4_any = $pi4_any || $p4 || (isset($b['mgm']) && $b['mgm'] === 'PI4'); ?>
+              $p4 = isset($d['details'][$b['call']][$band]['pi4']) ? $d['details'][$b['call']][$band]['pi4'] : null; $pi4_any = $pi4_any || $p4 || (isset($b['mgm']) && $b['mgm'] === 'PI4'); $pi4_warn = $pi4_warn || ($p4 && !empty($p4['status'])); ?>
           <tr class="hsp-bcn-row<?php echo $b['gone'] ? ' hsp-bcn-off' : ''; ?>" data-call="<?php echo esc_attr($b['call']); ?>" tabindex="0" aria-expanded="false">
-            <th scope="row"><b><?php echo esc_html($b['call']); ?></b><?php echo hsp_bcn_pi4_badge($b, $p4); // phpcs:ignore – in der Funktion maskiert ?><?php if (!empty($b['qth']) || !empty($b['loc'])) : ?><small><?php echo esc_html(trim((isset($b['qth']) ? $b['qth'] : '') . (!empty($b['loc']) ? ' · ' . $b['loc'] : ''), ' ·')); ?></small><?php endif; ?></th>
+            <th scope="row"><b><?php echo esc_html($b['call']); ?></b><?php echo hsp_bcn_pi4_badge($b, $p4) . hsp_bcn_pi4_warn($p4); // phpcs:ignore – in den Funktionen maskiert ?><?php if (!empty($b['qth']) || !empty($b['loc'])) : ?><small><?php echo esc_html(trim((isset($b['qth']) ? $b['qth'] : '') . (!empty($b['loc']) ? ' · ' . $b['loc'] : ''), ' ·')); ?></small><?php endif; ?></th>
             <td class="hsp-bcn-band-td"><?php echo esc_html(hsp_bcn_band_label($band)); ?><?php if (!empty($b['f'])) : ?><small><?php echo esc_html(number_format($b['f'] / 1e6, 3, $ctx['en'] ? '.' : ',', '')); ?></small><?php endif; ?></td>
             <?php echo $cell($c); // phpcs:ignore – oben maskiert ?>
           </tr>
@@ -112,6 +113,8 @@ $pi4_any = false;                                              // 1.3.0: PI4-Bak
     <?php echo esc_html(hsp_bcn_t('Zahl = Mittel der Tagesmittel in dB über dem Rauschen (nur gehörte Messungen), darunter wie oft gehört. Eine Bake antippen zeigt mehr.',
                                   'Number = mean of the daily means in dB above the noise (heard measurements only), below it how often heard. Tap a beacon for more.')); ?>
     <?php if ($pi4_any) : ?><span class="hsp-bcn-pi4-note"><span class="hsp-bcn-pi4 hsp-bcn-pi4-ok">PI4 ✓</span> <?php echo esc_html(hsp_bcn_t('= Rufzeichen in der PI4-Aussendung erkannt, nicht nur der Träger gehört.',
-                                  '= call sign decoded in the PI4 transmission, not just the carrier heard.')); ?></span><?php endif; ?></p>
+                                  '= call sign decoded in the PI4 transmission, not just the carrier heard.')); ?></span><?php endif; ?>
+    <?php if ($pi4_warn) : ?><span class="hsp-bcn-pi4-note"><span class="hsp-bcn-pi4 hsp-bcn-pi4-warn">⚠</span> <?php echo esc_html(hsp_bcn_t('= Bake meldet in PI4 einen Zustand (z. B. GPS-Fehler) – antippen zeigt ihn.',
+                                  '= the beacon reports a state in PI4 (e.g. GPS error) – tap it to see it.')); ?></span><?php endif; ?></p>
   <script type="application/json" class="hsp-bcn-data"><?php echo hsp_bcn_json_for_js($ctx); // phpcs:ignore – JSON mit maskierten Zeichen ?></script>
 </div>
