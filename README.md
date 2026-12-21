@@ -1211,13 +1211,15 @@ the button right below the status lines of the server) changes name, position, o
 "read-only guests", sends an advert (*Send advert*), shows the access list (who may read/write, "this Pi")
 and restarts the server.
 
-**Contacts** (since 1.8.158): the tab *★ Contacts* lists your own contacts with their notes.
+**Contacts** (since 1.8.158): the tab *★ Contacts* lists your own contacts with their notes. A contact the Pi no
+longer knows (not heard for a long time) can still be removed from the list on its card.
 
 **Range** (since 1.8.193): the tab *📡 Range* shows which nodes your companion heard directly – adverts without a
 repeater in between – in the last 24 hours, 7 or 30 days: a map with a line from your QTH to each node coloured by
 its best SNR (green from 5 dB, light green 0–5, orange −5–0, red below −5, close to the limit of about −10 dB at
 SF8), and a table by distance with best and mean SNR, best RSSI, number of adverts and when last heard. Your own
-room server is left out. After moving the node, pick a short period so old and new location do not mix.
+room server is left out. After moving the node, pick a short period so old and new location do not mix. The
+chosen period is remembered.
 
 **Node search** (since 1.8.154): the tab *🔍 Search* in the companion and room server blocks finds a node by name or
 key and shows everything the Pi knows about it (distance, position, public key, the node's clock, an SNR curve and adverts per day, all paths of the last 30 days, first/last heard, adverts, SNR/RSSI, hops, usual repeater,

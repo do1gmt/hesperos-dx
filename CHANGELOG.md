@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.8.262 – 2026-12-21
+
+- **Fix: a contact could not be removed** when the Pi no longer knew its node (not heard for a long time): the card
+  only said "Node unknown" and the request was refused. Now the card says "Node unknown – not heard for a long time"
+  and still offers *★ Remove from my contacts*; changing the note works too. Adding a contact still needs a known node.
+- **Fix: the period of the 📡 Range tab** (24 hours, 7 or 30 days) was not remembered; now it is, in the browser and
+  in the view profile on the Pi like the other choices.
+- Self-test 316 (route with an unknown node, card and button in German and English, period kept after reload).
+
 ## 1.8.261 – 2026-12-21
 
 - **WordPress plugin "DO1GMT LoRa Monitor" now in the repository** (`share/wordpress/do1gmt-lora-monitor`) and in the

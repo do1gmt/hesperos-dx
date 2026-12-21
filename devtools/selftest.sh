@@ -21045,5 +21045,97 @@ for t, v in CASES.items():
 print("ok")
 PY
 fi
+echo "== 316 Fehler: Kontakt, den der Pi nicht mehr kennt, ließ sich nicht entfernen; Zeitraum bei „Reichweite“ wird gemerkt (1.8.262)"
+(cd bin && timeout 120 python3 - <<'PY') && ok "Route: Kontakt entfernen und Notiz ändern auch, wenn der Node nicht mehr bekannt ist (Name aus der eigenen Liste, Protokoll mesh_contact_removed); hinzufügen und am Node speichern verlangen weiter einen bekannten Node; ein Schlüssel, der nicht in der Liste steht, bleibt „Node unbekannt“" || bad "Kontakte: unbekannten Node entfernen"
+import json, threading, urllib.request, urllib.error
+import webapp as W, mesh as M
+logs = []
+orig = W.APPLOG.log
+W.APPLOG.log = lambda lv, comp, ev, **kw: (logs.append((ev, kw)), orig(lv, comp, ev, **kw))[1]
+db = M._db(); M.ensure_tables(db)
+known = "726ff579ef17" + "ab" * 26
+db.execute("DELETE FROM mesh_node WHERE key LIKE '726ff579ef17%' OR key LIKE 'deadbeef0001%'")
+db.execute("INSERT INTO mesh_node (key, name, type, first_seen, last_seen) VALUES (?,?,?,?,?)", (known, "DE-BY-AN-Testberg", 2, M._iso(), M._iso())); db.commit(); db.close()
+st = W.read_json(W.SETTINGS, {})
+st["mesh_contacts"] = [{"key": "726ff579ef17", "name": "DE-BY-AN-Testberg", "note": ""}, {"key": "deadbeef0001", "name": "Alt-Repeater", "note": "x"}]
+W.write_json(W.SETTINGS, st)
+srv = W._Server(("127.0.0.1", 0), W.Handler); threading.Thread(target=srv.serve_forever, daemon=True).start()
+op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+def post(b):
+    rq = urllib.request.Request(f"http://127.0.0.1:{srv.server_address[1]}/api/mesh/contacts", data=json.dumps(b).encode(), headers={"Content-Type": "application/json"})
+    try:
+        r = op.open(rq, timeout=30); return r.status, json.load(r)
+    except urllib.error.HTTPError as e:
+        return e.code, json.load(e)
+c, r = post({"action": "note", "key": "deadbeef0001", "note": "lange weg"})
+assert c == 200 and r["ok"] and [x["note"] for x in r["contacts"] if x["key"] == "deadbeef0001"] == ["lange weg"], (c, r)
+c, r = post({"action": "remove", "key": "deadbeef0001"})
+assert c == 200 and r["ok"] and [x["key"] for x in r["contacts"]] == ["726ff579ef17"], (c, r)
+assert ("mesh_contact_removed", {"name": "Alt-Repeater"}) in logs, logs
+c, r = post({"action": "remove", "key": "deadbeef0001"}); assert c == 400 and r["error"] == "Node unbekannt", (c, r)       # nicht (mehr) in der Liste
+c, r = post({"action": "add", "key": "deadbeef0002"}); assert c == 400 and r["error"] == "Node unbekannt", (c, r)
+c, r = post({"action": "remove", "key": "726ff579ef17"}); assert c == 200 and r["contacts"] == [], (c, r)            # bekannter Node wie bisher
+assert [x for x in W.read_json(W.SETTINGS, {}).get("mesh_contacts", [])] == []
+srv.shutdown()
+print("ok")
+PY
+if command -v node >/dev/null && node -e "require('jsdom')" 2>/dev/null; then
+    timeout 60 node - "$SRC" <<'JS' | grep -q '^ok$' && ok "jsdom: Kontakt, den der Pi nicht mehr kennt: Steckbrief „Node unbekannt – lange nicht gehört“ mit „★ Aus meinen Kontakten entfernen“, Klick entfernt ihn (verschwindet aus der Liste, Knopf weg, „✓ entfernt“); Zeitraum bei „Reichweite“ gemerkt und nach dem Neuladen wieder eingestellt – Deutsch und Englisch" || bad "Kontakte/Reichweite: Dashboard"
+const { JSDOM } = require('jsdom'); process.on('unhandledRejection', () => {});
+const fs = require('fs'), src = process.argv[2];
+const html = fs.readFileSync(src + '/web/index.html', 'utf8').replace(/<script[^>]*src=[^>]*><\/script>/g, '');
+const page = async (lang, store) => {
+  const dom = new JSDOM(html, { runScripts: 'outside-only', url: 'http://localhost/', pretendToBeVisual: true });
+  const w = dom.window, d = w.document, posts = [];
+  let contacts = [{ key: 'deadbeef0001', name: 'Alt-Repeater', note: '' }, { key: 'aabbccddeeff', name: 'Tom mobil', note: '' }];
+  const resp = (o, st = 200) => Promise.resolve({ ok: st < 400, status: st, json: () => Promise.resolve(o), text: () => Promise.resolve(JSON.stringify(o)), headers: { get: () => 'application/json' } });
+  w.fetch = (u, o) => { const url = String(u);
+    if (o && o.method === 'POST') { const b = JSON.parse(o.body || '{}'); posts.push([url, b]);
+      if (url === '/api/mesh/contacts' && b.action === 'remove') { contacts = contacts.filter(c => c.key !== b.key); return resp({ ok: true, contacts }); }
+      return resp({ ok: true }); }
+    if (url.startsWith('/api/mesh/search')) return resp({ nodes: [], contacts });
+    if (url.startsWith('/api/mesh/node')) return resp({ error: 'Node unbekannt' }, 404);
+    if (url.startsWith('/api/status')) return resp({ state: 'idle', hardware: {} });
+    return resp({}); };
+  w.confirm = () => true; w.scrollTo = () => {}; w.Element.prototype.scrollIntoView = () => {};
+  w.matchMedia = q => ({ matches: false, addEventListener() {}, addListener() {} });
+  Object.entries(store).forEach(([k, v]) => w.localStorage.setItem(k, v));
+  w.localStorage.setItem('lang', lang);
+  w.eval(fs.readFileSync(src + '/web/i18n.js', 'utf8'));
+  w.eval(fs.readFileSync(src + '/web/app.js', 'utf8'));
+  await new Promise(r => setTimeout(r, 500));
+  return { w, d, posts, store: () => Object.fromEntries(Object.keys(w.localStorage).map(k => [k, w.localStorage.getItem(k)])) };
+};
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const run = async lang => {
+  const de = lang === 'de';
+  let { w, d, posts, store } = await page(lang, {});
+  const $ = id => d.getElementById(id);
+  // Reichweite: Zeitraum merken
+  if ($('meshReachDays').value !== '7') throw new Error('Vorgabe');
+  $('meshReachDays').value = '30'; $('meshReachDays').dispatchEvent(new w.Event('change', { bubbles: true }));
+  const kept = store();
+  if (kept['f.mesh.reachdays'] !== '30') throw new Error('nicht gemerkt ' + JSON.stringify(kept));
+  // Kontakte: unbekannter Node – nach dem Neuladen (Zeitraum bleibt)
+  ({ w, d, posts } = await page(lang, { 'f.mesh.reachdays': '30' }));
+  const $2 = id => d.getElementById(id);
+  if ($2('meshReachDays').value !== '30') throw new Error('nach dem Neuladen ' + $2('meshReachDays').value);
+  d.querySelector('[data-meshtab="contacts"]').click(); await sleep(300);
+  let btn = [...$2('meshContacts').querySelectorAll('.mesh-contact')].find(b => b.dataset.key === 'deadbeef0001');
+  if (!btn) throw new Error('Kontaktliste ' + $2('meshContacts').innerHTML.slice(0, 200));
+  btn.click(); await sleep(300);
+  const card = $2('meshContactCard');
+  if (!card.textContent.includes(de ? 'Node unbekannt – lange nicht gehört' : 'Node unknown – not heard for a long time')) throw new Error('Karte ' + card.textContent);
+  const rm = card.querySelector('[data-nc="remove"]');
+  if (!rm || rm.textContent !== (de ? '★ Aus meinen Kontakten entfernen' : '★ Remove from my contacts')) throw new Error('Knopf fehlt');
+  rm.click(); await sleep(400);
+  if (JSON.stringify(posts.at(-1)) !== JSON.stringify(['/api/mesh/contacts', { action: 'remove', key: 'deadbeef0001' }])) throw new Error('geschickt ' + JSON.stringify(posts.at(-1)));
+  if ([...$2('meshContacts').querySelectorAll('.mesh-contact')].some(b => b.dataset.key === 'deadbeef0001')) throw new Error('noch in der Liste');
+  if (card.querySelector('[data-nc="remove"]')) throw new Error('Knopf noch da');
+  if (!card.textContent.includes(de ? '✓ entfernt' : '✓ removed')) throw new Error('Meldung ' + card.textContent);
+};
+(async () => { await run('de'); await run('en'); console.log('ok'); })().catch(e => { console.log('FEHLER ' + e.message); process.exit(1); });
+JS
+fi
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

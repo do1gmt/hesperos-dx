@@ -723,7 +723,7 @@ window.addEventListener('load', function () { setTimeout(function () { try { ses
       <p class="hint">Jede Ankündigung (Advert), die der Node empfängt: Name, Art, Position, Signal und Weg – „direkt“ oder über welche Repeater (Name, wenn bekannt, sonst ihr Kürzel). Dieselbe Ankündigung über einen weiteren Weg zählt nicht noch einmal. Bleiben 30 Tage. Braucht eine Companion-Firmware, die empfangene Pakete meldet.</p>
     </div>
     <div class="mesh-pane" data-meshpane="reach" hidden>
-      <div class="mesh-set-row"><label class="field"><span>Zeitraum</span><select id="meshReachDays"><option value="1">letzte 24 Stunden</option><option value="7" selected>letzte 7 Tage</option><option value="30">letzte 30 Tage</option></select></label></div>
+      <div class="mesh-set-row"><label class="field"><span>Zeitraum</span><select id="meshReachDays" data-keep="mesh.reachdays"><option value="1">letzte 24 Stunden</option><option value="7" selected>letzte 7 Tage</option><option value="30">letzte 30 Tage</option></select></label></div>
       <p id="meshReachSum" class="mesh-reach-sum"></p>
       <div class="mesh-reach-map" id="meshReachMap"></div>
       <p class="hint" id="meshReachLegend"></p>

@@ -4999,6 +4999,7 @@
   // Kontakt (1.8.160), noch einmal klicken schließt ihn. Beim Neuaufbau der Liste wandert er mit.
   const meshContactCard = $('meshContactCard');
   let meshContactOpen = null;
+  const meshContactKeys = new Set();                              // 1.8.262: wer in meinen Kontakten steht
   function contactCardPlace() {
     const b = meshContactOpen && [...$('meshContacts').querySelectorAll('.mesh-contact')].find(x => x.dataset.key === meshContactOpen);
     if (b) b.after(meshContactCard); else if (meshContactOpen) $('meshContacts').after(meshContactCard);   // entfernt: bleibt unter der Liste
@@ -5006,6 +5007,7 @@
   async function meshContactsLoad() {
     let d; try { d = await api('/api/mesh/search?q='); } catch (e) { return; }
     const cs = d.contacts || [];
+    meshContactKeys.clear(); cs.forEach(c => meshContactKeys.add(c.key));
     $('meshTabContacts').textContent = cs.length || '';
     $('meshContacts').innerHTML = cs.length ? `<div class="mesh-contacts">${cs.map(c => `<button type="button" class="mesh-contact${c.key === meshContactOpen ? ' active' : ''}" data-key="${esc(c.key)}" aria-expanded="${c.key === meshContactOpen}">
         <b class="no-i18n">★ ${esc(c.name)}</b>${c.note ? ` <span class="muted no-i18n">${esc(c.note)}</span>` : ''}</button>`).join('')}</div>`
@@ -5032,7 +5034,11 @@
     box._key = key;
     if (!again) box.innerHTML = `<p class="muted wait">${EN ? 'loading …' : 'lade …'}</p>`;
     try { nodeInfoCache.delete(key); const d = await nodeInfo(key); if (box._key === key) { box.innerHTML = nodeCard(d); box._needPw = !!d.telem_login; pwState(box); if (again) window.scrollTo(0, y); } }
-    catch (e) { box.innerHTML = `<p class="muted">${EN ? 'Node unknown.' : 'Node unbekannt.'}</p>`; }
+    catch (e) {                                                    // 1.8.262: unbekannt, aber in meinen Kontakten → entfernen geht
+      box.innerHTML = `<div class="node-card"><p class="muted">${EN ? 'Node unknown – not heard for a long time.' : 'Node unbekannt – lange nicht gehört.'}</p>`
+        + (meshContactKeys.has(key) ? `<div class="mesh-set-row node-actions"><button type="button" class="btn btn-small" data-nc="remove">${EN ? '★ Remove from my contacts' : '★ Aus meinen Kontakten entfernen'}</button></div>` : '')
+        + '<div class="save-note node-msg" aria-live="polite"></div></div>';
+    }
     box._onChange = onChange;
     if (box.dataset.bound) return;
     box.dataset.bound = '1';
@@ -5117,6 +5123,7 @@
           note(msg, r.already ? (EN ? '✓ already a contact on the node' : '✓ ist schon Kontakt am Node') : (EN ? '✓ saved as contact on the node' : '✓ als Kontakt am Node gespeichert')); b.disabled = false; return;
         }
         await post('/api/mesh/contacts', { action: b.dataset.nc, key: cur });
+        if (b.dataset.nc === 'remove') meshContactKeys.delete(cur); else meshContactKeys.add(cur);
         await nodePanel(box, cur, box._onChange); if (box._onChange) box._onChange();
         if (typeof meshContactsLoad === 'function') meshContactsLoad();
         note(box.querySelector('.node-msg'), b.dataset.nc === 'add' ? (EN ? '✓ added to my contacts' : '✓ zu meinen Kontakten hinzugefügt') : (EN ? '✓ removed' : '✓ entfernt'));

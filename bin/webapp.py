@@ -7836,6 +7836,9 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/mesh/contacts":                  # eigene Kontaktliste / Kontakt am Node (1.8.154)
                 act, key = str(data.get("action") or ""), str(data.get("key") or "").lower()[:12]
                 n = MESH.node_detail(key) if len(key) == 12 else None
+                if not n and act in ("remove", "note"):           # 1.8.262: Node nicht mehr bekannt (lange nicht gehört) –
+                    own = next((c for c in mesh_contacts() if c["key"] == key), None)   # aus der eigenen Liste geht trotzdem
+                    n = {"key": key, "name": own["name"]} if own else None
                 if not n:
                     return self.send_json({"ok": False, "error": "Node unbekannt"}, 400)
                 if act == "node":                             # am Companion-Node speichern
