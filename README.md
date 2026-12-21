@@ -619,11 +619,15 @@ swapped-out part of each process. Since 1.8.212 Live decoders also stop when a L
 audio dropouts in Live, the log entry `live_gap` names since 1.8.213 where each thread was during the dropout and the
 system load. Since 1.8.217 Live demodulates the stick data in 100 ms blocks instead of 20 ms (the audio went to the
 browser every 100 ms anyway): about 45 % less computing time for Live, while level, squelch and automatic volume still
-act in 20 ms steps. *System → Services* shows the services and restarts them or the Pi; if the
+act in 20 ms steps. *System → Services* shows the services and restarts them or the Pi, and since 1.8.256
+*Shut down Pi* switches the Pi off after a confirmation (refused while the radio is transmitting or the SSTV automatic
+mode runs; afterwards the Pi is off and only comes back on at the Pi itself – power supply out and in, or the power
+button of a Pi 5 –, the next start counts as planned, so no hold after a power cut, and the notice says it was shut
+down from the dashboard; log `shutdown_requested`); if the
 dashboard itself does not answer, the **rescue page** on port 8081 (`http://<pi>:8081`, a separate tiny service,
 same password) does the same and shows memory and the latest log lines. Restarting needs root: the update
 installs `/etc/sudoers.d/hesperosdx`, which allows exactly `systemctl --no-block restart hesperosdx-web |
-hesperosdx-scheduler | hesperosdx-rescue` and `systemctl reboot` plus the root helpers `hesperosdx-net` (Wi-Fi,
+hesperosdx-scheduler | hesperosdx-rescue`, `systemctl reboot` and `systemctl poweroff` plus the root helpers `hesperosdx-net` (Wi-Fi,
 host name), `hesperosdx-store` (USB stick, network share), `hesperosdx-sys` (system updates) and `hesperosdx-hat`
 (HAT on the pin header) in
 `/usr/local/sbin` – nothing else (checked with `visudo` first; the helpers belong to root and check their input).
@@ -1076,7 +1080,9 @@ every 15 minutes – or at once when it reappears on USB after its reset button 
 line then names it and says so instead of "no node on USB") and shows the card *MeshCore node (companion)* under
 *Reception → MeshCore* (since 1.8.137; before under *Heard*). The positions of the nodes are on the map under
 *Heard → Stations* ("Mesh"). Messages, heard nodes and received adverts share one block with a switch (*Messages · Heard nodes ·
-Adverts*, each with its count; the choice is kept in the view profile):
+Adverts*, each with its count; the choice is kept in the view profile). Since 1.8.256 a command from the dashboard
+(sending, reading, settings) reaches the node at once – before, it waited up to a second for the reading thread's
+next look (a wake-up pipe now wakes it; requests that wait for the node's answer are not affected):
 
 - messages in the node's channels (e.g. *Public*) and direct messages to the node, with SNR and hops – page by
   page, 5, 10, 25 (default), 50, 100 or 250 per page, filtered by channel,

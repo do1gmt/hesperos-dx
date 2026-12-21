@@ -8416,6 +8416,17 @@ class Handler(BaseHTTPRequestHandler):
                     APPLOG.log("WARN", "webapp", "reboot_requested", ip=self.client_ip())
                     threading.Thread(target=SV.reboot, daemon=True).start()
                     return self.send_json({"ok": True, "reboot": True})
+                if unit == "poweroff":                                  # 1.8.256: Pi herunterfahren (Rückfrage im Dashboard)
+                    import trx as TRX
+                    if TRX.tx_state().get("active"):                    # aus mitten in der Sendung: PTT bliebe womöglich gedrückt
+                        raise ValueError("Das Funkgerät sendet gerade – erst ■ STOPP, dann herunterfahren")
+                    if AUTO.get("state"):
+                        raise ValueError("Die SSTV-Automatik läuft – erst beenden, dann herunterfahren")
+                    if not SV.poweroff_ok():
+                        raise ValueError("Herunterfahren ist noch nicht freigegeben – das Update legt die nötige sudo-Regel an")
+                    APPLOG.log("WARN", "webapp", "shutdown_requested", ip=self.client_ip())
+                    threading.Thread(target=SV.poweroff, daemon=True).start()
+                    return self.send_json({"ok": True, "poweroff": True})
                 SV.restart(unit, log=lambda lv, comp, ev, **d: APPLOG.log(lv, "webapp", ev, ip=self.client_ip(), **d))
                 return self.send_json({"ok": True})
             if path == "/api/live/watch":

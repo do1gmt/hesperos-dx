@@ -20307,5 +20307,187 @@ const run = async lang => {
 JS
 fi
 rm -f /tmp/hsp_bcn309.json /tmp/hsp_bcn309_de.html /tmp/hsp_bcn309_en.html /tmp/hsp_bcn309_alt.html
+echo "== 310 MeshCore-Befehle aus dem Dashboard ohne bis zu 1 s Wartezeit (Weck-Pipe), Knopf „Pi herunterfahren“ mit Rückfrage (1.8.256)"
+(cd bin && timeout 60 python3 - <<'PY') && ok "Weck-Pipe: frame() mit wake kommt sofort mit None zurück, liefert einen fertigen Rahmen trotzdem, leert die Pipe; ohne wake (request) wartet frame() auf den Rahmen, auch wenn die Pipe meldet; nur Session.loop wartet mit wake, command() weckt; Pipe nicht vererbbar, nicht blockierend, voll ohne Fehler" || bad "MeshCore: Weck-Pipe"
+import os, re, socket, threading, time
+import mesh as M
+r, w = M._wake_fds()
+assert M._wake_fds() == [r, w] and not os.get_inheritable(r) and not os.get_inheritable(w) and not os.get_blocking(r) and not os.get_blocking(w)
+a, b = socket.socketpair()
+L = M.TcpLink.__new__(M.TcpLink); L.sock, L.buf, L.path = a, b"", "tcp:127.0.0.1:1"
+t = time.time(); threading.Timer(0.1, M._wake).start()
+assert L.frame(5, wake=r) is None and time.time() - t < 1.0, time.time() - t                   # geweckt statt 5 s
+assert L.frame(0.05, wake=r) is None                                                          # Pipe geleert: wartet wieder
+M._wake(); b.sendall(b">" + (3).to_bytes(2, "little") + b"\x05ab")
+time.sleep(0.05)
+got = L.frame(1, wake=r)
+assert got in (None, b"\x05ab"), got
+if got is None:                                                                               # Weckruf zuerst: Rahmen kommt beim nächsten Blick
+    assert L.frame(1, wake=r) == b"\x05ab"
+M._wake(); threading.Timer(0.2, lambda: b.sendall(b">" + (2).to_bytes(2, "little") + b"\x06z")).start()
+t = time.time(); assert L.frame(3) == b"\x06z" and time.time() - t >= 0.15, "ohne wake früh zurück"   # request(): Pipe egal
+for _ in range(100000):                                                                       # Pipe voll: kein Fehler
+    M._wake()
+M._drain_wake(r)
+assert L.frame(0.05, wake=r) is None
+src = open("mesh.py", encoding="utf-8").read()
+assert len(re.findall(r"\.frame\([^)]*wake=", src)) == 1 and "self.l.frame(1.0, wake=_wake_fds()[0])" in src
+cmd = src[src.index("def command(cmd"):]; cmd = cmd[:cmd.index("\ndef ")]
+assert cmd.index("_CMDS.put(") < cmd.index("_wake()") < cmd.index("done.wait(")
+print("ok")
+PY
+MF=$(mktemp -d); (python3 "$SRC/devtools/mesh_fake.py" "$MF" > "$MF/out" 2>&1 &); mfwait "$MF" 1
+(cd bin && HSP_MESH_DEV_GLOB="$MF/by-id/*" HSP_MESH_SYS_TTY="$MF/sys" timeout 90 python3 - <<'PY') && ok "nachgebildeter Node am USB: Befehle aus dem Dashboard ohne Wartezeit (Median unter 150 ms statt bis zu 1 s), Ergebnis stimmt, Verbindung bleibt" || bad "MeshCore: Befehle ohne Wartezeit"
+import tempfile, threading, time
+from pathlib import Path
+import mesh as M
+M.DB = Path(tempfile.mkdtemp()) / "t.db"
+stop = [False]
+threading.Thread(target=M.run, args=(lambda: "auto", lambda *a, **k: None, None, lambda: stop[0], 2), daemon=True).start()
+for _ in range(40):
+    time.sleep(0.5)
+    if M.status()["state"] == "connected":
+        break
+assert M.status()["state"] == "connected"
+time.sleep(1.2)
+ts = []
+for i in range(9):
+    time.sleep(0.31)                                            # mitten in die 1-s-Wartezeit der Schleife
+    t = time.time(); r = M.command("name", name=f"Testpi {i}"); ts.append(time.time() - t)
+    assert r["ok"] and M.status()["self"]["name"] == f"Testpi {i}", r
+ts.sort()
+assert ts[4] < 0.15, [round(x, 3) for x in ts]
+assert M.status()["state"] == "connected"
+stop[0] = True
+print("ok")
+PY
+pkill -f "mesh_fake.py $MF" 2>/dev/null; rm -rf "$MF"
+FS=$(mktemp -d)
+cat > "$FS/sudo" <<'SH'
+#!/bin/sh
+printf '%s\n' "$*" >> "$(dirname "$0")/calls"
+[ -f "$(dirname "$0")/deny" ] && { echo "sudo: a password is required" >&2; exit 1; }
+exit 0
+SH
+chmod +x "$FS/sudo"
+(cd bin && PATH="$FS:$PATH" FS="$FS" timeout 120 python3 - <<'PY') && ok "Herunterfahren: services.poweroff mit „sudo -n systemctl poweroff“ und Vermerk (via Herunterfahren), Fehler ohne sudo-Regel mit Hinweis; poweroff_ok fragt sudo -l; nach dem Einschalten geplant (kein Anhalten wie nach Stromausfall), Hinweis „aus dem Dashboard heruntergefahren“ auf Deutsch und Englisch; sudo-Regel mit poweroff, Zahl der Platzhalter stimmt; Route: sendet das Funkgerät oder läuft die Automatik → abgelehnt, ohne Regel abgelehnt, sonst ok mit shutdown_requested (IP) und Herunterfahren im Hintergrund" || bad "Herunterfahren: Pi-Seite"
+import json, os, re, threading, time, urllib.request, urllib.error
+from pathlib import Path
+import services as SV, health as H, powerhold as PH, notices as NT
+FS = Path(os.environ["FS"])
+data = Path(SV.__file__).resolve().parent.parent / "data"; data.mkdir(exist_ok=True)
+(data / "planned_reboot.json").unlink(missing_ok=True)
+logs = []
+assert SV.poweroff_ok() and (FS / "calls").read_text().splitlines()[-1] == f"-n -l {SV.SYSTEMCTL} poweroff"
+assert SV.poweroff(log=lambda *a, **k: logs.append(a)) is True
+assert (FS / "calls").read_text().splitlines()[-1] == f"-n {SV.SYSTEMCTL} poweroff" and logs[-1][2] == "shutdown_requested"
+pr = json.loads((data / "planned_reboot.json").read_text()); assert pr["via"] == "Herunterfahren" and abs(pr["t"] - time.time()) < 5
+(FS / "deny").write_text("")
+assert not SV.poweroff_ok()
+try:
+    SV.poweroff(); raise SystemExit("ohne Regel kein Fehler")
+except RuntimeError as e:
+    assert "sudo-Regel fehlt?" in str(e)
+(FS / "deny").unlink()
+# nach dem Einschalten (Stunden später): geplant, nicht angehalten
+alive = time.time() - 30
+pr["t"] = alive - 5; (data / "planned_reboot.json").write_text(json.dumps(pr))
+assert H.reboot_cause("alt", alive, data=data, consume=False) == ("planned", "Herunterfahren")
+held = PH.decide_at_boot(boot="boot-310", cause_fn=lambda p, l, consume=False: ("planned", "Herunterfahren"))
+assert held is False
+hsrc = open("health.py", encoding="utf-8").read()
+assert 'via == "Herunterfahren"' in hsrc and " Er wurde aus dem Dashboard heruntergefahren und wieder eingeschaltet." in hsrc
+msg = "Der Pi wurde neu gestartet (vor 2 min), zuletzt erreichbar 21.12.2026 18:00. Vorher lief er 5.0 h. Er wurde aus dem Dashboard heruntergefahren und wieder eingeschaltet."
+assert NT.english(msg) == "The Pi was restarted (2 min ago), last reachable 21.12.2026 18:00. Before that it ran 5.0 h. It was shut down from the dashboard and switched on again.", NT.english(msg)
+assert NT.english(msg.replace("Er wurde aus dem Dashboard heruntergefahren und wieder eingeschaltet.", "Er wurde ordnungsgemäß heruntergefahren.")).endswith("It was shut down properly.")
+(data / "planned_reboot.json").unlink(missing_ok=True)
+sh = open("setup_system.sh", encoding="utf-8").read()
+line = next(l for l in sh.splitlines() if l.startswith("printf '# Hesperos DX: Dienste neu starten"))
+args = sh[sh.index(line) + len(line):].splitlines()[1]
+assert "%s reboot, %s poweroff, /usr/local/sbin/" in line and line.count("%s") == args.count('"$') - 1, (line.count("%s"), args)   # ohne "$TMPS"
+# Route
+import webapp as W, trx as TRX
+called = []
+SV.poweroff = lambda *a, **k: called.append(1)
+state = {"tx": False, "ok": True}
+TRX.tx_state = lambda: {"active": state["tx"]}
+SV.poweroff_ok = lambda: state["ok"]
+applog = []
+orig = W.APPLOG.log
+W.APPLOG.log = lambda lv, comp, ev, **kw: (applog.append((ev, kw)), orig(lv, comp, ev, **kw))[1]
+srv = W._Server(("127.0.0.1", 0), W.Handler); threading.Thread(target=srv.serve_forever, daemon=True).start()
+op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+def post(b):
+    rq = urllib.request.Request(f"http://127.0.0.1:{srv.server_address[1]}/api/services/restart", data=json.dumps(b).encode(), headers={"Content-Type": "application/json"})
+    try:
+        return json.load(op.open(rq, timeout=30))
+    except urllib.error.HTTPError as e:
+        return json.load(e)
+state["tx"] = True
+r = post({"unit": "poweroff"}); assert not r.get("ok") and "Das Funkgerät sendet gerade – erst ■ STOPP, dann herunterfahren" in r["error"], r
+state["tx"] = False; W.AUTO["state"] = "cq"
+r = post({"unit": "poweroff"}); assert "Die SSTV-Automatik läuft – erst beenden, dann herunterfahren" in r["error"], r
+W.AUTO["state"] = None; state["ok"] = False
+r = post({"unit": "poweroff"}); assert "Herunterfahren ist noch nicht freigegeben" in r["error"], r
+assert not called and not any(e == "shutdown_requested" for e, _ in applog)
+state["ok"] = True
+r = post({"unit": "poweroff"}); assert r == {"ok": True, "poweroff": True}, r
+for _ in range(50):
+    if called:
+        break
+    time.sleep(0.05)
+assert called == [1] and [kw for e, kw in applog if e == "shutdown_requested"][0].get("ip") == "127.0.0.1"
+srv.shutdown()
+print("ok")
+PY
+rm -rf "$FS"
+if command -v node >/dev/null && node -e "require('jsdom')" 2>/dev/null; then
+    timeout 120 node - "$SRC" <<'JS' | grep -q '^ok$' && ok "jsdom: Knopf „Pi herunterfahren“ neben „Pi neu starten“ unter System → Zustand, gesperrt mit Hinweis ohne sudo-Regel, Rückfrage (abgelehnt → nichts geschickt), dann /api/services/restart mit poweroff, beide Knöpfe gesperrt, Hinweis zur LED; Fehler vom Pi übersetzt; Protokoll-Text – Deutsch und Englisch" || bad "Herunterfahren: Dashboard"
+const { JSDOM } = require('jsdom'); process.on('unhandledRejection', () => {});
+const fs = require('fs'), src = process.argv[2];
+const run = async lang => {
+  const html = fs.readFileSync(src + '/web/index.html', 'utf8').replace(/<script[^>]*src=[^>]*><\/script>/g, '');
+  const dom = new JSDOM(html, { runScripts: 'outside-only', url: 'http://localhost/', pretendToBeVisual: true });
+  const w = dom.window, d = w.document, posts = [], en = lang === 'en';
+  let svc = { units: [{ unit: 'hesperosdx-web', label: 'Webserver', loaded: true, active: 'active' }], sudo: true, poweroff: false }, fail = null;
+  const resp = o => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(o), text: () => Promise.resolve(JSON.stringify(o)), headers: { get: () => 'application/json' } });
+  w.fetch = (u, o) => { const url = String(u);
+    if (o && o.method === 'POST') { posts.push([url, JSON.parse(o.body || '{}')]);
+      if (fail) return Promise.resolve({ ok: false, status: 400, json: () => Promise.resolve({ ok: false, error: fail }), text: () => Promise.resolve(''), headers: { get: () => 'application/json' } });
+      return resp({ ok: true, poweroff: true }); }
+    if (url.startsWith('/api/services')) return resp(svc);
+    return resp({}); };
+  let answer = false, asked = '';
+  w.confirm = q => { asked = q; return answer; }; w.scrollTo = () => {}; w.Element.prototype.scrollIntoView = () => {};
+  w.matchMedia = q => ({ matches: false, addEventListener() {}, addListener() {} });
+  w.localStorage.setItem('lang', lang);
+  w.eval(fs.readFileSync(src + '/web/i18n.js', 'utf8'));
+  w.eval(fs.readFileSync(src + '/web/app.js', 'utf8'));
+  const sleep = ms => new Promise(r => setTimeout(r, ms)), $ = id => d.getElementById(id);
+  await sleep(600);
+  d.querySelector('.tabs-main [data-main="system"]').click(); await sleep(150);
+  const sub = [...d.querySelectorAll('#subTabs [data-sview]')].find(b => b.dataset.ssub === 'zustand'); if (sub) sub.click(); await sleep(400);
+  const b = $('svcPoweroff');
+  if (!b || b.previousElementSibling !== $('svcReboot') || b.textContent !== (en ? 'Shut down Pi' : 'Pi herunterfahren') || !b.classList.contains('btn-danger')) throw new Error('Knopf ' + (b && b.textContent));
+  if (!b.disabled || $('svcReboot').disabled) throw new Error('ohne Regel gesperrt');
+  if (!$('svcNote').textContent.includes(en ? 'Shutting down is not allowed yet' : 'Herunterfahren ist noch nicht freigegeben')) throw new Error('Hinweis ' + $('svcNote').textContent);
+  svc = Object.assign({}, svc, { poweroff: true });
+  d.querySelector('.tabs-main [data-main="uebersicht"]').click(); await sleep(150);                 // anderer Reiter und zurück: Karte lädt neu
+  d.querySelector('.tabs-main [data-main="system"]').click(); await sleep(150); if (sub) sub.click(); await sleep(400);
+  if (b.disabled) throw new Error('mit Regel frei');
+  b.click(); await sleep(200);
+  const mine = () => posts.filter(p => p[0] === '/api/services/restart');
+  if (mine().length || !asked.includes(en ? 'Really shut down the Raspberry Pi?' : 'Den Raspberry Pi wirklich herunterfahren?') || !asked.includes(en ? 'power button on a Pi 5' : 'Einschaltknopf beim Pi 5')) throw new Error('Rückfrage ' + asked + ' ' + JSON.stringify(mine()));
+  answer = true; b.click(); await sleep(300);
+  if (JSON.stringify(mine()) !== JSON.stringify([['/api/services/restart', { unit: 'poweroff' }]])) throw new Error('geschickt ' + JSON.stringify(mine()));
+  if (!b.disabled || !$('svcReboot').disabled || !$('svcNote').textContent.includes(en ? 'when the green LED stops blinking' : 'wenn die grüne LED nicht mehr blinkt')) throw new Error('danach ' + $('svcNote').textContent);
+  b.disabled = false; fail = 'Das Funkgerät sendet gerade – erst ■ STOPP, dann herunterfahren'; b.click(); await sleep(300);
+  const want = en ? 'Error: The radio is transmitting – press ■ STOP first, then shut down' : 'Fehler: Das Funkgerät sendet gerade – erst ■ STOPP, dann herunterfahren';
+  if ($('svcNote').textContent !== want) throw new Error('Fehler ' + $('svcNote').textContent);
+  if (!fs.readFileSync(src + '/web/app.js', 'utf8').includes("'shutdown_requested': 'Herunterfahren angefordert'") || (en && w.I18N.t('Herunterfahren angefordert') !== 'Shutdown requested')) throw new Error('Protokoll-Text');
+};
+(async () => { await run('de'); await run('en'); console.log('ok'); })().catch(e => { console.log('FEHLER ' + e.message); process.exit(1); });
+JS
+fi
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

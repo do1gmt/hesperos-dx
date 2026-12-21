@@ -834,7 +834,7 @@
     'Eine Aufsteckplatine auf den 40 Stiften des Pi, etwa LoRa mit GPS. Die meisten haben keinen Kennungsspeicher – dann hier das Modell wählen. Eingerichtet wird nur auf Knopfdruck, gesendet wird dabei nichts.':
       'An add-on board on the 40 pins of the Pi, for example LoRa with GPS. Most have no ID memory – then choose the model here. Setup only happens at the press of a button, nothing is transmitted.',
     'Eingerichtet. Jetzt einmal neu starten – erst dann gelten SPI und die serielle Schnittstelle.': 'Set up. Now restart once – only then do SPI and the serial port take effect.',
-    'Pi neu starten': 'Restart Pi', 'Standort': 'Location', 'Standort vom GPS': 'Location from GPS', 'Eigene Koordinaten': 'Own coordinates',
+    'Pi neu starten': 'Restart Pi', 'Pi herunterfahren': 'Shut down Pi', 'Herunterfahren angefordert': 'Shutdown requested', 'Standort': 'Location', 'Standort vom GPS': 'Location from GPS', 'Eigene Koordinaten': 'Own coordinates',
     '48.1234, 11.5678 oder Locator': '48.1234, 11.5678 or locator', 'Koordinaten entfernen': 'Remove coordinates', 'Position im Advert senden': 'Send position in the advert',
     'Gilt für Repeater und Room-Server auf dem HAT, Vorgabe aus. Ohne Haken kennt niemand im Mesh den Standort.':
       'Applies to repeater and room server on the HAT, off by default. Without the tick nobody in the mesh knows the location.',
@@ -846,6 +846,10 @@
 
   // Textteile mit eingesetzten Werten (Reihenfolge zählt)
   const P = [
+    [/^(Fehler: )?(Das Funkgerät sendet gerade – erst ■ STOPP, dann herunterfahren|Die SSTV-Automatik läuft – erst beenden, dann herunterfahren|Herunterfahren ist noch nicht freigegeben – das Update legt die nötige sudo-Regel an)$/,
+      (m, f, x) => (f ? 'Error: ' : '') + ({ 'Das Funkgerät sendet gerade – erst ■ STOPP, dann herunterfahren': 'The radio is transmitting – press ■ STOP first, then shut down',
+        'Die SSTV-Automatik läuft – erst beenden, dann herunterfahren': 'The SSTV automatic mode is running – end it first, then shut down',
+        'Herunterfahren ist noch nicht freigegeben – das Update legt die nötige sudo-Regel an': 'Shutting down is not allowed yet – the update adds the sudo rule it needs' })[x]],   // 1.8.256
     [/^Rufzeichen unklar: (.*)$/, 'Callsign unclear: $1'],
     [/^Webseite nicht erreichbar \((.*)\)$/, 'Website not reachable ($1)'],
     [/^Advert-Abstand: 0 bis (\d+) Stunden$/, 'Advert interval: 0 to $1 hours'], [/^openHop nicht erreichbar \((.*)\)$/, 'openHop not reachable ($1)'],

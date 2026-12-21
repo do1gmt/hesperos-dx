@@ -100,7 +100,9 @@ def check_reboot(st):
             h = (last - st["boot_time"]) / 3600
             dur = f" Vorher lief er {h:.1f} h." if h < 72 else f" Vorher lief er {h / 24:.1f} Tage."
         cause, via = reboot_cause(prev, last)
-        if cause == "planned":
+        if cause == "planned" and via == "Herunterfahren":      # 1.8.256: Knopf „Pi herunterfahren“
+            why = " Er wurde aus dem Dashboard heruntergefahren und wieder eingeschaltet."
+        elif cause == "planned":
             why = " Neustart nach einem Systemupdate." if via == "Systemupdate" else \
                 f" Neustart aus {'der Notfallseite' if via == 'Notfallseite' else 'dem Dashboard'}."
         else:

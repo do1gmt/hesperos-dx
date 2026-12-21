@@ -6,6 +6,7 @@ Neu starten braucht root: das Update legt /etc/sudoers.d/hesperosdx an, das gena
 erlaubt (und sonst nichts):
   systemctl --no-block restart hesperosdx-web | hesperosdx-scheduler | hesperosdx-rescue | hesperosdx-mdns | pmsdr-control
   systemctl reboot
+  systemctl poweroff   (1.8.256: Knopf „Pi herunterfahren“)
 „--no-block“: systemd übernimmt den Auftrag sofort – auch wenn der Webserver sich damit selbst neu startet.
 """
 import shutil
@@ -51,7 +52,7 @@ def status():
                     "since": s.get("ActiveEnterTimestamp") or None,
                     "memory_mb": round(int(mem) / 1e6) if mem.isdigit() else None,
                     "pid": int(s["MainPID"]) if s.get("MainPID", "").isdigit() else None})
-    return {"units": out, "sudo": sudo_ok()}
+    return {"units": out, "sudo": sudo_ok(), "poweroff": poweroff_ok()}
 
 
 def sudo_ok():
@@ -71,6 +72,34 @@ def restart(unit, log=None):
         log("WARN", "services", "restart_requested", unit=unit)
     r = subprocess.run(["sudo", "-n", SYSTEMCTL, "--no-block", "restart", unit], capture_output=True, text=True,
                        timeout=10, start_new_session=True)
+    if r.returncode != 0:
+        raise RuntimeError((r.stderr or r.stdout or "sudo verweigert").strip()[:200]
+                           + " – sudo-Regel fehlt? Update erneut einspielen.")
+    return True
+
+
+def poweroff_ok():
+    """Darf Hesperos DX den Pi herunterfahren (1.8.256)? Erst nach dem Update steht poweroff in der sudo-Regel."""
+    try:
+        r = subprocess.run(["sudo", "-n", "-l", SYSTEMCTL, "poweroff"], capture_output=True, text=True, timeout=3)
+        return r.returncode == 0
+    except Exception:
+        return False
+
+
+def poweroff(log=None):
+    """Pi herunterfahren (1.8.256). Vermerk wie beim Neustart (via „Herunterfahren“): nach dem Einschalten gilt der Start
+    als geplant – keine Sperre „nach Stromausfall“, Hinweis „aus dem Dashboard heruntergefahren“."""
+    if log:
+        log("WARN", "services", "shutdown_requested")
+    try:
+        p = Path(__file__).resolve().parent.parent / "data" / "planned_reboot.json"
+        p.write_text(json.dumps({"t": time.time(), "via": "Herunterfahren"}), encoding="utf-8")
+    except OSError:
+        pass
+    time.sleep(0.5)                                  # damit die Antwort noch beim Browser ankommt
+    r = subprocess.run(["sudo", "-n", SYSTEMCTL, "poweroff"], capture_output=True, text=True, timeout=10,
+                       start_new_session=True)
     if r.returncode != 0:
         raise RuntimeError((r.stderr or r.stdout or "sudo verweigert").strip()[:200]
                            + " – sudo-Regel fehlt? Update erneut einspielen.")

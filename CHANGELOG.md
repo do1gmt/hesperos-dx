@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.8.256 – 2026-12-21
+
+- **MeshCore commands without waiting:** a command from the dashboard (sending, reading, settings) now reaches the node
+  at once. Before, the reading thread looked for new commands only between its 1-second waits for data from the node,
+  so every click waited up to a second (about 0.6 s on average). A wake-up pipe now wakes the thread when a command
+  arrives; only the main loop waits on it, requests that wait for the node's answer are unchanged.
+- **Shut down Pi** under *System → State → Services*, next to *Restart Pi*, with a confirmation: the Pi switches off
+  and only comes back on at the Pi itself (power supply out and in, or the power button of a Pi 5). Refused while the
+  radio is transmitting or the SSTV automatic mode runs. The next start counts as planned – no hold as after a power
+  cut – and the notice says the Pi was shut down from the dashboard. The sudo rule gets `systemctl poweroff` (set up by
+  the update; until then the button stays locked with a hint). Log `shutdown_requested`.
+- Self-test 310.
+
 ## 1.8.255 – 2026-12-21
 
 - **PI4 result on the website (beacons plugin 1.3.0):** the Pi now sends for PI4 beacons the mode and per band how

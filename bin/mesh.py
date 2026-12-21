@@ -48,6 +48,37 @@ STATUS = {"state": "off", "port": "", "error": "", "since": None, "self": {}, "d
           "last_rx": None, "nodes_known": 0, "stats": {}, "clock": {}}
 ROOMS = {}                                       # Schlüssel eines Room-Servers → Anmeldung (name, logged_in, pending …)
 _CMDS = queue.Queue()                            # Aufträge aus dem Dashboard an den Lesefaden (command())
+# Weck-Pipe (1.8.256): command() schreibt ein Byte hinein, Session.loop wartet in frame() auch auf sie – ein Auftrag
+# aus dem Dashboard geht sofort zum Node statt bis zu 1 s später. Nur die Hauptschleife wartet darauf, request() nicht
+# (dort käme frame() sonst zu früh mit None zurück und die Antwort ginge verloren).
+_WAKE = []                                       # [Lese-fd, Schreib-fd], beim ersten Gebrauch angelegt
+_WAKE_LOCK = threading.Lock()
+
+
+def _wake_fds():
+    if not _WAKE:
+        with _WAKE_LOCK:
+            if not _WAKE:
+                r, w = os.pipe()                     # nicht vererbbar (Python ≥ 3.4) – Kindprozesse erben sie nicht
+                os.set_blocking(r, False)
+                os.set_blocking(w, False)
+                _WAKE.extend((r, w))
+    return _WAKE
+
+
+def _wake():
+    try:
+        os.write(_wake_fds()[1], b"!")
+    except (BlockingIOError, OSError):           # Pipe voll: die Schleife wacht ohnehin auf
+        pass
+
+
+def _drain_wake(fd):
+    try:
+        while os.read(fd, 4096):
+            pass
+    except (BlockingIOError, OSError):
+        pass
 CLOCK_MAX_DRIFT = 10                             # s – darüber stellt der Pi die Uhr des Nodes
 _RX = deque(maxlen=20000)                        # (Zeit, Pakettyp) der letzten Stunde
 _RXTXT = deque(maxlen=30)                         # zuletzt empfangene Text-Pakete mit Signal und Weg (Antwortbot, 1.8.103)
@@ -268,8 +299,9 @@ class Link:
     def send(self, payload):
         os.write(self.fd, b"<" + len(payload).to_bytes(2, "little") + payload)
 
-    def frame(self, timeout):
-        """Nächster Rahmen vom Node oder None nach timeout s. OSError/EOFError = Verbindung weg."""
+    def frame(self, timeout, wake=None):
+        """Nächster Rahmen vom Node oder None nach timeout s – oder früher, wenn wake (Lese-fd der Weck-Pipe, 1.8.256)
+        etwas meldet. OSError/EOFError = Verbindung weg."""
         end = time.time() + timeout
         while True:
             i = self.buf.find(b">")
@@ -288,8 +320,12 @@ class Link:
             left = end - time.time()
             if left <= 0:
                 return None
-            r, _, _ = select.select([self.fd], [], [], left)
-            if r:
+            r, _, _ = select.select([self.fd] + ([wake] if wake is not None else []), [], [], left)
+            if wake is not None and wake in r:
+                _drain_wake(wake)
+                if self.fd not in r:
+                    return None
+            if self.fd in r:
                 d = os.read(self.fd, 4096)
                 if not d:
                     raise EOFError("Gerät liefert nichts mehr")
@@ -317,8 +353,9 @@ class TcpLink:
     def send(self, payload):
         self.sock.sendall(b"<" + len(payload).to_bytes(2, "little") + payload)
 
-    def frame(self, timeout):
-        """Nächster Rahmen oder None nach timeout s. OSError/EOFError = Verbindung weg (openHop beendet)."""
+    def frame(self, timeout, wake=None):
+        """Nächster Rahmen oder None nach timeout s bzw. wenn wake etwas meldet (1.8.256). OSError/EOFError =
+        Verbindung weg (openHop beendet)."""
         end = time.time() + timeout
         while True:
             i = self.buf.find(b">")
@@ -337,8 +374,12 @@ class TcpLink:
             left = end - time.time()
             if left <= 0:
                 return None
-            r, _, _ = select.select([self.sock], [], [], left)
-            if r:
+            r, _, _ = select.select([self.sock] + ([wake] if wake is not None else []), [], [], left)
+            if wake is not None and wake in r:
+                _drain_wake(wake)
+                if self.sock not in r:
+                    return None
+            if self.sock in r:
                 d = self.sock.recv(4096)
                 if not d:
                     raise EOFError("openHop hat die Verbindung beendet")
@@ -1347,7 +1388,7 @@ class Session:
             if time.time() - t_contacts > 600:
                 self.contacts()
                 t_contacts = time.time()
-            f = self.l.frame(1.0)
+            f = self.l.frame(1.0, wake=_wake_fds()[0])      # 1.8.256: ein Auftrag weckt sofort
             if f is not None:
                 self.handle(f)
 
@@ -3029,6 +3070,7 @@ def command(cmd, timeout=None, **kw):
         timeout = 30 if is_tcp(STATUS.get("port")) else 15
     box, done = {}, threading.Event()
     _CMDS.put((cmd, kw, box, done))
+    _wake()                                              # 1.8.256: Lesefaden sofort wecken
     if not done.wait(timeout):
         return {"ok": False, "error": "Node antwortet nicht"}
     return box
