@@ -759,6 +759,15 @@
     'mehrere Bänder – bitte Frequenz dazu': 'several bands – please add the frequency', 'nicht in der Bakenliste – bitte Frequenz dazu': 'not in the beacon list – please add the frequency',
     // 1.8.244 – Bakenpool leeren
     'Alle löschen': 'Remove all', 'Baken: Pool geleert': 'Beacons: pool cleared',
+    // 1.8.251 – Unterpunkt Empfang → SSTV: Bilder aus allen Quellen, Hörer-Log
+    '24 Stunden': '24 hours', 'nur mit ★': 'only with ★', 'Weitere laden': 'Load more', 'Hörer-Log': 'Listeners log', 'heute': 'today',
+    'dieses Jahr': 'this year', 'von … bis …': 'from … to …', 'zuletzt (': 'last (', '↓ ADIF': '↓ ADIF',
+    'Alle SSTV-Bilder aus Scan, Satellitenüberflug und Live, neueste zuerst. Antippen zeigt das Bild groß mit allen Angaben – dort trägst du das Rufzeichen fürs Hörer-Log ein (das Bild wird dann behalten). Bilder aus Live bleiben 30 Tage, mit ★ dauerhaft; Treffer räumt „Aufräumen“ (System → Wartung) weg, mit ★ sind sie geschützt.':
+      'All SSTV images from scans, satellite passes and Live, newest first. Tap an image to see it large with all details – that is where you enter the callsign for the listeners log (the image is then kept). Images from Live stay 30 days, with ★ for good; hits are removed by “Clean up” (System → Maintenance), with ★ they are protected.',
+    'Alle SSTV-Bilder mit eingetragenem Rufzeichen – aus Scan, Satellit und Live. Das ADIF ist für dein Logbuchprogramm oder die Urkunde eines Marathons (Zeiten darin in UTC).':
+      'All SSTV images with a callsign entered – from scans, satellites and Live. The ADIF is for your logging program or the certificate of a marathon (times in it in UTC).',
+    'Bild nicht gefunden': 'Image not found', 'Nur bei SSTV-Bildern': 'Only for SSTV images', 'Aktion: keep, unkeep, call oder publish': 'Action: keep, unkeep, call or publish',
+    'SSTV-Bild: behalten (★)': 'SSTV image: kept (★)', 'SSTV-Bild: nicht mehr behalten': 'SSTV image: no longer kept',
     // 1.8.249 – Room-Server auf dem HAT: eigene Karte unter Empfang → MeshCore
     'Der Room-Server läuft auf dem HAT – Brett und Einstellungen unter Empfang → MeshCore.': 'The room server runs on the HAT – board and settings under Reception → MeshCore.',
     'Room-Server auf dem HAT: Beitrag als Server geschrieben': 'Room server on the HAT: posted as the server', 'Room-Server auf dem HAT: Beiträge gelöscht': 'Room server on the HAT: posts deleted',
@@ -829,6 +838,7 @@
 
   // Textteile mit eingesetzten Werten (Reihenfolge zählt)
   const P = [
+    [/^Rufzeichen unklar: (.*)$/, 'Callsign unclear: $1'],
     [/^Webseite nicht erreichbar \((.*)\)$/, 'Website not reachable ($1)'],
     [/^Advert-Abstand: 0 bis (\d+) Stunden$/, 'Advert interval: 0 to $1 hours'], [/^openHop nicht erreichbar \((.*)\)$/, 'openHop not reachable ($1)'],
     [/^(Fehler: )?Gerade läuft die Bakenrunde mit dem Stick \(bis (\d\d:\d\d)\) – danach ist er wieder frei$/, (m, f, t) => (f ? 'Error: ' : '') + `The beacon round is running with the stick (until ${t}) – it is free again afterwards`],

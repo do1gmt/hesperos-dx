@@ -44,7 +44,7 @@ FORMAT = 1
 SCOPES = ("settings", "data", "all")
 SECRET_KEYS = ("smtp_pass", "tg_token", "ntfy_token")
 DATA_SMALL = ("sticks.json", "sat_stats.json", "sat_results.json", "fm_gain.json", "pskreporter_state.json", "live_state.json", "antennas.json",
-              "notify_state.json", "tle.json", "ui_prefs.json", "live_keep.json",
+              "notify_state.json", "tle.json", "ui_prefs.json", "live_keep.json", "live_calls.json",
               "meshbot_blocks.json", "meshbot_owner.json",        # Antwortbot: Sperren, geheime Befehle (1.8.222)
               "sstv_tx/cq.png",                                   # Bild zum Senden (1.8.226)
               "sstv_tx/bg_reply.png", "sstv_tx/bg_73.png",         # Hintergründe der Karten (1.8.230)

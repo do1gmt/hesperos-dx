@@ -3168,17 +3168,27 @@ def set_sstv_call(peak_id, call):
     return call
 
 
-def sstv_call_suggest(peak_id):
+def sstv_call_suggest(peak_id, at=None, band=None, first=()):
     """Vorschläge fürs Rufzeichen: früher eingetragene SSTV-Rufzeichen und Stationen, die um diese Zeit auf dem
-    Band gehört wurden (±3 h) – antippen statt tippen."""
+    Band gehört wurden (±3 h) – antippen statt tippen. Ohne Treffer (Live-Bild, 1.8.251): at (Unix-Zeit) und band;
+    first: zuerst (z. B. das Rufzeichen aus der FSK-ID)."""
     db = db_connect()
     _ensure_sstv_call(db)
     try:
-        r = db.execute("SELECT s.time, s.band FROM peak p JOIN scan s ON s.id=p.scan_id WHERE p.id=?", (int(peak_id),)).fetchone()
-        if not r:
-            return []
-        prev = [x[0] for x in db.execute("""SELECT sstv_call, COUNT(*) n FROM peak WHERE sstv_call IS NOT NULL
-                                             GROUP BY sstv_call ORDER BY n DESC LIMIT 15""")]
+        if peak_id:
+            r = db.execute("SELECT s.time, s.band FROM peak p JOIN scan s ON s.id=p.scan_id WHERE p.id=?", (int(peak_id),)).fetchone()
+            if not r:
+                return []
+        else:
+            r = {"time": datetime.fromtimestamp(float(at or time.time()), timezone.utc).isoformat(timespec="seconds"), "band": band or ""}
+        import liveimages as LIM
+        lc = {}
+        for c in LIM.calls().values():
+            lc[c] = lc.get(c, 0) + 1
+        for c, n in db.execute("""SELECT sstv_call, COUNT(*) n FROM peak WHERE sstv_call IS NOT NULL
+                                   GROUP BY sstv_call ORDER BY n DESC LIMIT 50"""):
+            lc[c] = lc.get(c, 0) + n                     # Treffer und Live-Bilder zusammen gezählt
+        prev = list(first) + sorted(lc, key=lambda c: (-lc[c], c))[:15]
         heard = []
         try:
             t = datetime.fromisoformat(r["time"].replace("Z", "+00:00"))
@@ -3202,28 +3212,89 @@ def sstv_call_suggest(peak_id):
 def sstv_adif(start, end, freqs=None, sat=""):
     """Hörer-Log (ADIF) der SSTV-Bilder mit Rufzeichen in einem Zeitraum – z. B. für die Urkunde eines Marathons.
     freqs (MHz): nur Bilder auf diesen Frequenzen (±5 kHz); sat: nur Satelliten-Bilder."""
-    a = datetime.fromtimestamp(float(start), timezone.utc).isoformat(timespec="seconds")
-    b = datetime.fromtimestamp(float(end), timezone.utc).isoformat(timespec="seconds")
+    import sstvgallery as SG
+    db = db_connect()
+    _ensure_sstv_call(db)
+    try:                                                  # seit 1.8.251 auch die Live-Bilder mit Rufzeichen
+        rows = SG.log_rows(db, float(start), float(end), [float(f) * 1e6 for f in (freqs or []) if str(f).strip()], bool(sat))
+    finally:
+        db.close()
+    out = [{"call": r["call"], "time": datetime.fromtimestamp(r["t"], timezone.utc).isoformat(timespec="seconds").replace("+00:00", ""),
+            "freq_hz": r["freq_hz"], "mode": "SSTV", "grid": "", "snr": r["snr"], "comment": r["comment"]} for r in rows]
+    st = load_settings()
+    return ST.adif(out, st.get("my_call", ""), st.get("my_locator", "")), len(out)
+
+
+def sstv_gallery(qs):
+    """Seite der SSTV-Bilder (Empfang → SSTV) mit dem Zustand auf der Webseite."""
+    import sstvgallery as SG
+    src = qs.get("src", "all") if qs.get("src", "all") in SG.SOURCES else "all"
+    try:
+        days = max(0, min(int(qs.get("days", 0) or 0), 3650))
+    except ValueError:
+        days = 0
     db = db_connect()
     _ensure_sstv_call(db)
     try:
-        rows = db.execute("""SELECT p.id, p.rf_hz, p.snr_db, p.sstv_call, p.note, s.time, s.band FROM peak p
-                             JOIN scan s ON s.id=p.scan_id WHERE p.mode='sstv' AND p.sstv_call IS NOT NULL
-                             AND s.time BETWEEN ? AND ? ORDER BY s.time""", (a, b)).fetchall()
+        d = SG.items(db, src, days, qs.get("keep") == "1", int(qs.get("offset", 0) or 0), int(qs.get("limit", 24) or 24))
     finally:
         db.close()
-    fq = [float(f) * 1e6 for f in (freqs or []) if str(f).strip()]
-    out = []
-    for r in rows:
-        if fq and not any(abs(r["rf_hz"] - f) <= 5000 for f in fq):
-            continue
-        if sat and r["band"] != "Satelliten":
-            continue
-        t = str(r["time"]).replace("+00:00", "")
-        out.append({"call": r["sstv_call"], "time": t, "freq_hz": r["rf_hz"], "mode": "SSTV", "grid": "",
-                    "snr": r["snr_db"], "comment": (r["note"] or "").strip()})
-    st = load_settings()
-    return ST.adif(out, st.get("my_call", ""), st.get("my_locator", "")), len(out)
+    try:
+        import publish as PUB
+        pst, d["publish"] = PUB.states(), bool(PUB.cfg().get("url"))
+        for e in d["items"]:
+            e["pub"] = pst.get(PUB.key_for(REPORTS / e["file"]))
+    except Exception:
+        d["publish"] = False
+    d["trx"] = bool(((read_json(SETTINGS, {}) or {}).get("trx") or {}).get("enabled"))
+    return d
+
+
+def sstv_suggest(key):
+    """Rufzeichen-Vorschläge für ein SSTV-Bild (Treffer oder Live)."""
+    key = str(key or "")
+    if key.startswith("p") and key[1:].isdigit():
+        return sstv_call_suggest(int(key[1:]))
+    if key.startswith("l"):
+        import liveimages as LIM
+        import live_decode as LDK
+        name = key[1:]
+        LIM.checked(name)
+        x = next((y for y in LIM.listing(limit=5000) if y["name"] == name), {})
+        f = float(x.get("freq_hz") or 0)
+        b = LDK.band_of(f) if f else ""
+        return sstv_call_suggest(0, at=x.get("t"), band=b if b != "Live" else "", first=[x["fsk_call"]] if x.get("fsk_call") else [])
+    raise ValueError("Bild nicht gefunden")
+
+
+def sstv_image_action(key, act, call=""):
+    """Eine Aktion an einem SSTV-Bild aus der Liste unter Empfang → SSTV: keep/unkeep (★), call (Hörer-Log), publish."""
+    import liveimages as LIM
+    live = key.startswith("l")
+    pid = int(key[1:]) if key.startswith("p") and key[1:].isdigit() else None
+    if not live and pid is None:
+        raise ValueError("Bild nicht gefunden")
+    if act in ("keep", "unkeep"):
+        if live:
+            LIM.set_keep(key[1:], act == "keep")
+        else:
+            set_protected(pid, act == "keep")
+        APPLOG.log("INFO", "webapp", "sstv_image_" + act, image=key[1:] if live else None, peak_id=pid)
+        return {"ok": True}
+    if act == "call":
+        if not live:
+            return {"ok": True, "call": set_sstv_call(pid, call)}
+        c = str(call or "").strip().upper().replace(" ", "")
+        if c and (len(c) > 15 or not CALL_RX.match(c)):
+            raise ValueError(f"Rufzeichen unklar: {c}")
+        LIM.set_call(key[1:], c)
+        APPLOG.log("INFO", "webapp", "sstv_call_set", image=key[1:], call=c or None)
+        return {"ok": True, "call": c}
+    if act == "publish":
+        if live:
+            return {"ok": True, "pub": LIM.publish(key[1:])}
+        raise ValueError("Treffer: /api/publish/hit")
+    raise ValueError("Aktion: keep, unkeep, call oder publish")
 
 
 def set_protected(peak_id, value):
@@ -6980,6 +7051,18 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if path == "/api/sstv-call/suggest":
                 return self.send_json({"calls": sstv_call_suggest(int(qs.get("peak_id", 0)))})
+            if path == "/api/sstv/images":                       # SSTV-Bilder aus Scan, Satellit und Live (1.8.251)
+                return self.send_json(sstv_gallery(qs))
+            if path == "/api/sstv/suggest":
+                return self.send_json({"calls": sstv_suggest(qs.get("key", ""))})
+            if path == "/api/sstv/log":                          # Hörer-Log je Rufzeichen eines Zeitraums
+                import sstvgallery as SG
+                db = db_connect()
+                _ensure_sstv_call(db)
+                try:
+                    return self.send_json(SG.log_summary(db, float(qs.get("start", 0) or 0), float(qs.get("end", 0) or time.time())))
+                finally:
+                    db.close()
             if path == "/api/stations.adi":
                 days = _period_days(qs, 30)
                 body = stations_adif(days, qs.get("q", ""), qs.get("band", "")).encode("utf-8")
@@ -7333,6 +7416,10 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/live/images":
                 import liveimages as LIM
                 items = LIM.listing()
+                lcalls = LIM.calls()                             # Rufzeichen fürs Hörer-Log (1.8.251)
+                for x in items:
+                    if x["kind"] == "sstv":
+                        x["call"] = lcalls.get(x["name"], "")
                 try:
                     import publish as PUB
                     pst, pub_on = PUB.states(), bool(PUB.cfg().get("url"))
@@ -7343,14 +7430,18 @@ class Handler(BaseHTTPRequestHandler):
                     pub_on = False
                 trx_on = bool(((read_json(SETTINGS, {}) or {}).get("trx") or {}).get("enabled"))   # „↩ Antworten“ (1.8.227)
                 return self.send_json({"images": items, "publish": pub_on, "keep_days": LIM.KEEP_DAYS, "trx": trx_on})
-            if path == "/api/live/thumb":
+            if path in ("/api/live/thumb", "/api/sstv/thumb"):
                 import liveimages as LIM
                 try:
-                    th = LIM.thumb(qs.get("name", ""))
+                    if path == "/api/sstv/thumb":                   # auch SSTV-Bilder der Treffer (1.8.251)
+                        import sstvgallery as SG
+                        th = SG.thumb(qs.get("f", ""))
+                    else:
+                        th = LIM.thumb(qs.get("name", ""))
                 except ValueError:
                     raise
                 except Exception as e:                   # einmal je Bild ins Protokoll (warum fehlt die Vorschau?)
-                    nm = str(qs.get("name", ""))[:80]
+                    nm = str(qs.get("name", "") or qs.get("f", ""))[:80]
                     if nm not in _thumb_err:
                         _thumb_err.add(nm)
                         APPLOG.log("WARN", "live", "live_thumb_failed", name=nm, error=f"{type(e).__name__}: {e}")
@@ -8786,6 +8877,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json({"ok": True, "state": live_state_update(data, force=bool(data.get("history")))})
             if path == "/api/sstv-call":
                 return self.send_json({"ok": True, "call": set_sstv_call(data.get("peak_id"), data.get("call", ""))})
+            if path == "/api/sstv/image":                        # ★, Rufzeichen, Webseite – für Treffer und Live (1.8.251)
+                return self.send_json(sstv_image_action(str(data.get("key") or ""), str(data.get("action") or ""), data.get("call", "")))
             if path == "/api/cleanup/keep-sstv":
                 st = read_json(SETTINGS, {})
                 st["cleanup_keep_sstv"] = bool(data.get("on", True))

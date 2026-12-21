@@ -5332,7 +5332,7 @@ assert 'id="subTabs"' in html
 def view(v):
     i = html.index(f'<section class="view" data-view="{v}"'); j = html.find('<section class="view"', i + 10)
     return html[i:j if j > 0 else len(html)]
-for v, subs in (("scan", {"scan", "sat", "termine", "baken"}), ("stations", {"stationen", "rundfunk", "logbuch"}), ("system", {"zustand", "geraete", "wartung"})):
+for v, subs in (("scan", {"scan", "sstv", "sat", "termine", "baken"}), ("stations", {"stationen", "rundfunk", "logbuch"}), ("system", {"zustand", "geraete", "wartung"})):
     body = view(v)
     ids = re.findall(r'<section class="panel[^"]*" id="(panel-[\w-]+)"([^>]*)>', body)
     missing = [i for i, rest in ids if "data-sub=" not in rest]
@@ -5432,7 +5432,7 @@ assert "const panelOpen = id => panelShown(id) && !$(id).classList.contains('fol
 assert "document.addEventListener('layoutchange', () => { lazyRun();" in js and "lazyDone = new Set(); setTimeout(() => lazyRun(), 0);" in js
 assert "[['panel-stations-4'], () => loadActivity()]" in js and "[['panel-sysupd'], () => loadSysupd(), 1]" in js
 assert "loadStations(); loadActivity(); loadFm(); loadInterf();" not in js and "sysVisible()) loadSysLive()" not in js
-assert "if (panelOpen('panel-hist')) loadHistory();" in js and "if (panelOpen('panel-liveimg')) loadLiveImgs();" in js
+assert "if (panelOpen('panel-hist')) loadHistory();" in js and "if (panelOpen('panel-liveimg') && !(document.activeElement" in js   # 1.8.251: nicht beim Tippen des Rufzeichens
 assert ".sat-sel" in (src / "web" / "style.css").read_text() and "'sat_other_failed':" in js
 PY
 
@@ -19376,5 +19376,254 @@ const run = async lang => {
 JS
 fi
 rm -f /tmp/hsp_set304.json
+echo "== 305 Unterpunkt Empfang → SSTV: alle SSTV-Bilder (Scan, Satellit, Live) an einem Ort, SSTV-Termine, Hörer-Log je Zeitraum, Rufzeichen auch für Live-Bilder (1.8.251)"
+(cd bin && timeout 120 python3 - "$SRC" <<'PY') && ok "SSTV-Bilder aus Treffern (Bild vorhanden, Zeit aus der Aufnahme, Satellitenname, Modus und Vollständigkeit nur für die Seite) und Live (ohne Wetterfax) zusammen, neueste zuerst; Quelle, Zeitraum, ★ und Seiten; Vorschaubilder nur für SSTV-Bilder; ★ und Rufzeichen je Quelle (Live: eigene Datei, behalten, beim Löschen weg, in der Sicherung); Vorschläge mit FSK-ID zuerst; Hörer-Log und ADIF mit Live-Bildern, Satelliten- und Frequenzfilter; Schnittstellen" || bad "SSTV-Bilder aus allen Quellen (1.8.251)"
+import json, sys, threading, time, urllib.request, urllib.error
+from datetime import datetime, timezone
+from pathlib import Path
+from PIL import Image
+import webapp as W, liveimages as LIM, sstvgallery as SG, backup as BK
+W.ensure_schema(); db = W.db_connect()
+REP = W.REPORTS; REP.mkdir(exist_ok=True)
+now = time.time()
+stamp = lambda t: time.strftime("%Y%m%d_%H%M%S", time.gmtime(t))
+iso = lambda t: datetime.fromtimestamp(t, timezone.utc).isoformat(timespec="seconds")
+made = []
+def png(path, w=320, h=256):
+    Image.new("RGB", (w, h), (30, 90, 160)).save(path); made.append(path)
+t_sat, t_hf, t_old, t_nofile = now - 3600, now - 7200, now - 10 * 86400, now - 1800
+recs = {k: f"x/{stamp(t)}_t305{k}.wav" for k, t in (("s", t_sat), ("h", t_hf), ("o", t_old), ("n", t_nofile))}
+sids = [db.execute("INSERT INTO scan (time, band, center_hz, noise_db, rms_i, rms_q) VALUES (?,?,?,?,?,?)", (iso(t - 120), b, 0, 0, 0, 0)).lastrowid
+        for t, b in ((t_sat, "Satelliten"), (t_hf, "20m"), (t_old, "40m"), (t_nofile, "20m"))]
+ins = lambda sid, rf, rec, seg, note="": db.execute("INSERT INTO peak (scan_id, rf_hz, offset_hz, level_db, snr_db, recording_path, mode, segment_id, note) VALUES (?,?,?,?,?,?,?,?,?)",
+                                                    (sid, rf, 0, 10, 15.5, rec, "sstv", seg, note)).lastrowid
+p_sat = ins(sids[0], 145800000, recs["s"], "iss", "SSTV PD 120 (ISS), 92 % der Zeilen")
+p_hf = ins(sids[1], 14230500, recs["h"], "sstv20", "")
+p_old = ins(sids[2], 7171000, recs["o"], "sstv40", "SSTV Robot 36, 100 % der Zeilen")
+p_nofile = ins(sids[3], 14231000, recs["n"], "sstv20", "")
+db.commit(); db.close()
+for k in "sho":
+    png(REP / f"{Path(recs[k]).stem}_sstv.png")
+(REP / f"{Path(recs['h']).stem}_decode.json").write_text(json.dumps({"decoders": [{"type": "SSTV", "text": "SSTV Scottie 1, 81 % der Zeilen"}]})); made.append(REP / f"{Path(recs['h']).stem}_decode.json")
+t_live, t_live2 = now - 600, now - 5400
+ln, ln2, lw = f"live_sstv_{stamp(t_live)}.png", f"live_sstv_{stamp(t_live2)}.png", f"live_wefax_{stamp(now - 300)}.png"
+for n_ in (ln, ln2, lw):
+    png(REP / n_)
+LIM.write_meta(REP / ln, freq_hz=14238000, mode="usb", image_mode="Martin 1", complete=0.66, fsk_call="OK7SVT"); made.append(REP / ln.replace(".png", ".json"))
+LIM.write_meta(REP / ln2, freq_hz=145500000, mode="fm", image_mode="PD 90", complete=1.0); made.append(REP / ln2.replace(".png", ".json"))
+calls0, keep0 = LIM.CALLS.read_bytes() if LIM.CALLS.exists() else None, LIM.KEEP.read_bytes() if LIM.KEEP.exists() else None
+try:
+    db = W.db_connect()
+    d = SG.items(db, now=now)
+    MINE = [f"l{ln}", f"p{p_sat}", f"l{ln2}", f"p{p_hf}", f"p{p_old}"]   # andere Abschnitte lassen eigene Bilder liegen
+    d = SG.items(db, limit=96, now=now)
+    keys = [e["key"] for e in d["items"]]
+    assert [k for k in keys if k in MINE] == MINE, keys
+    assert f"p{p_nofile}" not in keys and not any(lw in k for k in keys)
+    e = {x["key"]: x for x in d["items"]}
+    s = e[f"p{p_sat}"]
+    assert s["src"] == "sat" and s["sat"] == "ISS" and s["mode"] == "PD 120" and abs(s["complete"] - 0.92) < 1e-6 and abs(s["t"] - round(t_sat)) <= 1, s
+    assert s["img"].startswith(f"/files/{Path(recs['s']).stem}_sstv.png?v=") and s["thumb"].startswith(f"/api/sstv/thumb?f={Path(recs['s']).stem}_sstv.png") and s["peak_id"] == p_sat
+    h = e[f"p{p_hf}"]; assert h["src"] == "scan" and h["band"] == "20m" and h["mode"] == "Scottie 1" and abs(h["complete"] - 0.81) < 1e-6 and h["sat"] == "", h
+    lv = e[f"l{ln}"]; assert lv["src"] == "live" and lv["mode"] == "Martin 1" and lv["fsk_call"] == "OK7SVT" and lv["freq_hz"] == 14238000 and lv["file"] == ln, lv
+    assert all("_rec" not in x and "_note" not in x for x in d["items"])
+    c = SG.items(db, days=7, now=now)["counts"]
+    assert c["all"] >= 4 and c["sat"] >= 1 and c["live"] >= 2 and f"p{p_old}" not in [x["key"] for x in SG.items(db, days=7, now=now)["items"]], c
+    assert [x["src"] for x in SG.items(db, "live", now=now)["items"]][:2] == ["live", "live"]
+    allk = [x["key"] for x in SG.items(db, days=1, limit=96, now=now)["items"]]
+    pg = SG.items(db, days=1, limit=2, offset=1, now=now)
+    assert [x["key"] for x in pg["items"]] == allk[1:3] and pg["total"] >= max(4, min(len(allk), 96)), pg
+    assert SG.find(db, f"l{ln}")["fsk_call"] == "OK7SVT" and SG.find(db, f"p{p_hf}")["mode"] == "Scottie 1"
+    for bad in ("../x_sstv.png", "foo.png", lw, "nicht_da_sstv.png"):
+        try:
+            SG.thumb(bad); raise SystemExit(f"Vorschau für {bad}")
+        except ValueError:
+            pass
+    for f in (f"{Path(recs['s']).stem}_sstv.png", ln):
+        t_ = SG.thumb(f); assert t_.exists() and Image.open(t_).size[0] == 240
+    db.close()
+    # ★ und Rufzeichen
+    assert W.sstv_image_action(f"l{ln}", "call", " ok7svt ") == {"ok": True, "call": "OK7SVT"}
+    assert LIM.calls()[ln] == "OK7SVT" and ln in LIM.keep_list()
+    assert W.sstv_image_action(f"p{p_hf}", "call", "da1svt")["call"] == "DA1SVT"
+    for k_, a_, c_ in ((f"l{ln}", "call", "ABC"), (f"l{lw}", "call", "DL0ABC"), ("x1", "keep", ""), (f"p{p_hf}", "nix", ""), (f"l{ln}", "publish_all", "")):
+        try:
+            W.sstv_image_action(k_, a_, c_); raise SystemExit(f"angenommen: {k_} {a_}")
+        except ValueError:
+            pass
+    W.sstv_image_action(f"l{ln2}", "keep"); assert ln2 in LIM.keep_list()
+    W.sstv_image_action(f"l{ln2}", "unkeep"); assert ln2 not in LIM.keep_list()
+    W.sstv_image_action(f"p{p_old}", "keep"); db = W.db_connect(); assert db.execute("SELECT protected FROM peak WHERE id=?", (p_old,)).fetchone()[0] == 1; db.close()
+    sg = W.sstv_suggest(f"l{ln}"); assert sg[0] == "OK7SVT" and "DA1SVT" in sg, sg
+    assert "OK7SVT" in W.sstv_suggest(f"p{p_sat}")
+    # Hörer-Log und ADIF: beide Quellen
+    db = W.db_connect()
+    my = {"DA1SVT", "OK7SVT"}
+    rows = SG.log_rows(db, now - 86400, now)
+    assert [(r["call"], r["src"]) for r in rows if r["call"] in my] == [("DA1SVT", "scan"), ("OK7SVT", "live")], rows
+    assert not my & {r["call"] for r in SG.log_rows(db, now - 86400, now, sat=True)}
+    assert [r["call"] for r in SG.log_rows(db, now - 86400, now, [14238000]) if r["call"] in my] == ["OK7SVT"]
+    sm = SG.log_summary(db, now - 86400, now); assert sm["total"] >= 2 and [x["call"] for x in sm["calls"] if x["call"] in my] == ["OK7SVT", "DA1SVT"], sm
+    db.close()
+    adi, n = W.sstv_adif(now - 86400, now)
+    assert n >= 2 and "<CALL:6>OK7SVT" in adi and "<CALL:6>DA1SVT" in adi and "Martin 1 (Live)" in adi, adi
+    a14, _ = W.sstv_adif(now - 86400, now, ["14.238"]); asat, _ = W.sstv_adif(now - 86400, now, sat="1")
+    assert "OK7SVT" in a14 and "DA1SVT" not in a14 and "OK7SVT" not in asat and "DA1SVT" not in asat
+    # Schnittstellen
+    srv = W._Server(("127.0.0.1", 0), W.Handler); threading.Thread(target=srv.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{srv.server_address[1]}"; op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    get = lambda u: json.load(op.open(base + u, timeout=30))
+    g = get("/api/sstv/images?src=live&days=0")
+    gk = [x["key"] for x in g["items"]]
+    assert [k for k in gk if k in (f"l{ln}", f"l{ln2}")] == [f"l{ln}", f"l{ln2}"] and g["items"][gk.index(f"l{ln}")]["call"] == "OK7SVT" and "publish" in g and "trx" in g, gk
+    assert get("/api/sstv/images?src=quatsch&days=x")["counts"]["all"] >= 5
+    th = op.open(base + f"/api/sstv/thumb?f={Path(recs['h']).stem}_sstv.png", timeout=30); assert th.read(8) == b"\x89PNG\r\n\x1a\n"
+    try:
+        op.open(base + "/api/sstv/thumb?f=../../config/web_settings.json", timeout=30); raise SystemExit("Pfad angenommen")
+    except urllib.error.HTTPError as e_:
+        assert e_.code in (400, 404, 500)
+    lg = get(f"/api/sstv/log?start={int(now - 86400)}&end={int(now)}"); assert lg["total"] >= 2 and {"OK7SVT", "DA1SVT"} <= {c["call"] for c in lg["calls"]}
+    assert get(f"/api/sstv/suggest?key=l{ln}")["calls"][0] == "OK7SVT"
+    r = urllib.request.Request(base + "/api/sstv/image", data=json.dumps({"key": f"l{ln2}", "action": "call", "call": "dk0xx"}).encode(), headers={"Content-Type": "application/json"})
+    assert json.load(op.open(r, timeout=30))["call"] == "DK0XX" and LIM.calls()[ln2] == "DK0XX"
+    li = get("/api/live/images"); x2 = next(x for x in li["images"] if x["name"] == ln2); assert x2["call"] == "DK0XX"
+    assert "call" not in next(x for x in li["images"] if x["name"] == lw)
+    srv.shutdown()
+    # Löschen nimmt das Rufzeichen mit; Aufräumen entfernt verwaiste; in der Sicherung
+    LIM.delete(ln2); assert ln2 not in LIM.calls()
+    d_ = LIM.calls(); d_["live_sstv_20000101_000000.png"] = "DL1OLD"; LIM._save_calls(d_); LIM.cleanup(); assert "live_sstv_20000101_000000.png" not in LIM.calls()
+    assert "live_calls.json" in BK.DATA_SMALL
+finally:
+    for f in made:
+        Path(f).unlink(missing_ok=True)
+    for f in (REP / ln2.replace(".png", ".json"),):
+        f.unlink(missing_ok=True)
+    for f, b in ((LIM.CALLS, calls0), (LIM.KEEP, keep0)):
+        if b is None:
+            f.unlink(missing_ok=True)
+        else:
+            f.write_bytes(b)
+    db = W.db_connect(); db.execute(f"DELETE FROM peak WHERE id IN ({p_sat},{p_hf},{p_old},{p_nofile})")
+    db.execute(f"DELETE FROM scan WHERE id IN ({','.join(map(str, sids))})"); db.commit(); db.close()
+print("ok")
+PY
+(cd bin && python3 -c "import json, webapp as W; json.dump({'settings': W.load_settings(), 'bandplan': {'bands': W.bandplan(), 'modes': W.MODE_LABELS}}, open('/tmp/hsp_set305.json', 'w'))")
+if command -v node >/dev/null && node -e "require('jsdom')" 2>/dev/null; then
+    timeout 150 node - "$SRC" /tmp/hsp_set305.json <<'JS' | grep -q '^ok$' && ok "jsdom: Unterpunkt SSTV nach Live mit SSTV-Bildern, SSTV-Termine und Hörer-Log; Quelle mit Zahlen, Zeitraum, ★, weitere laden; Kachel antippen → Details mit Angaben, Rufzeichen (Vorschläge erst beim Antippen), ★, Webseite (Treffer über /api/publish/hit), → Treffer; Rufzeichen an den Live-Bildern; Hörer-Log mit Zeitraum und ADIF; „SSTV-Bilder 24 h“ führt hierher – deutsch und englisch" || bad "SSTV-Seite: Dashboard (1.8.251)"
+const { JSDOM } = require('jsdom'); process.on('unhandledRejection', () => {});
+const fs = require('fs');
+const src = process.argv[2], all = JSON.parse(fs.readFileSync(process.argv[3], 'utf8'));
+const html = fs.readFileSync(src + '/web/index.html', 'utf8').replace(/<script[^>]*src=[^>]*><\/script>/g, '');
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const run = async lang => {
+  const de = lang === 'de';
+  const dom = new JSDOM(html, { runScripts: 'outside-only', url: 'http://localhost/', pretendToBeVisual: true });
+  const w = dom.window, d = w.document, posts = [], gets = [];
+  const resp = o => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(JSON.parse(JSON.stringify(o))), text: () => Promise.resolve(JSON.stringify(o)), headers: { get: () => 'application/json' } });
+  const now = Math.floor(Date.now() / 1000);
+  const it = (i, src, x) => Object.assign({ key: src === 'live' ? `llive_sstv_${i}.png` : `p${i}`, src, t: now - i * 3600, freq_hz: 14230500, band: src === 'scan' ? '20m' : '', sat: src === 'sat' ? 'ISS' : '',
+    snr: src === 'live' ? null : 15.5, call: '', fsk_call: '', keep: false, peak_id: src === 'live' ? null : i, file: src === 'live' ? `live_sstv_${i}.png` : `x${i}_sstv.png`, mtime: 1,
+    mode: 'PD 120', complete: 0.92, img: `/files/x${i}.png?v=1`, thumb: `/api/sstv/thumb?f=x${i}.png&v=1`, pub: null }, x || {});
+  const page1 = [it(1, 'live', { fsk_call: 'OK1XYZ' }), it(2, 'sat', { keep: true }), it(3, 'scan', { call: 'DL0ABC', keep: true })];
+  const page2 = [it(4, 'scan')];
+  const LIVE = { images: [{ name: 'live_sstv_9.png', kind: 'sstv', t: now - 60, size: 1000, mtime: 1, keep: false, freq_hz: 14233000, image_mode: 'Martin 1', complete: 0.5, fsk_call: 'OK1XYZ', call: '' },
+                          { name: 'live_wefax_8.png', kind: 'wefax', t: now - 90, size: 1000, mtime: 1, keep: false, lines: 600 }], publish: false, keep_days: 30, trx: false };
+  w.fetch = (u, o) => { const url = String(u);
+    if (o && o.method === 'POST') { posts.push([url, JSON.parse(o.body || '{}')]); return resp(url === '/api/sstv/image' && JSON.parse(o.body).action === 'call' ? { ok: true, call: JSON.parse(o.body).call.toUpperCase() } : { ok: true }); }
+    gets.push(url);
+    if (url.startsWith('/api/sstv/images')) { const q = new URL('http://x' + url).searchParams;
+      return resp({ items: q.get('offset') === '3' ? page2 : page1, total: 4, counts: { all: 4, sat: 1, scan: 2, live: 1, keep: 2 }, publish: true, trx: false }); }
+    if (url.startsWith('/api/sstv/suggest')) return resp({ calls: ['OK1XYZ', 'DL0ABC'] });
+    if (url.startsWith('/api/sstv/log')) return resp({ total: 3, calls: [{ call: 'DL0ABC', n: 2, last: now - 3600, src: ['scan', 'live'] }, { call: 'OK1XYZ', n: 1, last: now - 7200, src: ['sat'] }] });
+    if (url.startsWith('/api/sstv/events')) return resp({ events: [], manual: [], choices: { sats: [], ground: [], modes: [] } });
+    if (url.startsWith('/api/live/images')) return resp(LIVE);
+    if (url.startsWith('/api/settings')) return resp(all.settings);
+    if (url.startsWith('/api/bandplan')) return resp(all.bandplan);
+    if (url.startsWith('/api/status')) return resp({ state: 'idle', hardware: {} });
+    if (url.startsWith('/api/scan/stats')) return resp({ hits: 3, runs: 2, busy_s: 60, sat_done: 1, sstv: 4 });
+    return resp({}); };
+  w.confirm = () => true; w.scrollTo = () => {}; w.Element.prototype.scrollIntoView = () => {};
+  w.matchMedia = q => ({ matches: false, addEventListener() {}, addListener() {} });
+  w.CSS = { escape: x => String(x) };
+  w.localStorage.setItem('lang', lang);
+  w.eval(fs.readFileSync(src + '/web/i18n.js', 'utf8'));
+  w.eval(fs.readFileSync(src + '/web/app.js', 'utf8'));
+  const $ = id => d.getElementById(id);
+  await sleep(500);
+  d.querySelector('.tabs-main [data-main="empfang"]').click(); await sleep(200);
+  const tabs = [...d.querySelectorAll('#subTabs [data-sview]')];
+  const names = tabs.map(b => b.textContent);
+  if (names.indexOf('SSTV') !== names.indexOf('Live') + 1) throw new Error('Reihenfolge ' + names.join('|'));
+  tabs.find(b => b.dataset.ssub === 'sstv').click(); await sleep(700);
+  for (const id of ['panel-sstvimg', 'panel-sstvev', 'panel-sstvlog']) if ($(id).classList.contains('sub-off') || $(id).dataset.sub !== 'sstv') throw new Error('nicht unter SSTV: ' + id);
+  if (!$('panel-sat').classList.contains('sub-off') || !$('panel-scan').classList.contains('sub-off')) throw new Error('andere Karten sichtbar');
+  if (!gets.some(u => u.startsWith('/api/sstv/images?src=all&days=30'))) throw new Error('nicht geladen ' + gets.filter(u => u.includes('sstv')).join(' '));
+  const chips = [...$('svSrc').children].map(c => c.textContent.replace(/\s+/g, ' ').trim());
+  if (chips.join('|') !== (de ? 'Alle 4|Satellit 1|Scan 2|Live 1' : 'All 4|Satellite 1|Scan 2|Live 1')) throw new Error('Quellen ' + chips.join('|'));
+  const tiles = () => [...$('svGrid').querySelectorAll('[data-sv]')];
+  if (tiles().length !== 3 || !tiles()[1].classList.contains('kept') || !tiles()[2].textContent.includes('DL0ABC') || !tiles()[0].textContent.includes('FSK OK1XYZ')) throw new Error('Kacheln');
+  if (!tiles()[1].textContent.includes('ISS') || !tiles()[2].textContent.includes('Scan 20m') || !tiles()[0].textContent.includes('PD 120 · 92 %')) throw new Error('Angaben ' + tiles()[1].textContent);
+  if ($('svMoreRow').hidden || !$('svMore').textContent.endsWith('(1)')) throw new Error('weitere');
+  $('svMore').click(); await sleep(200);
+  if (tiles().length !== 4 || !$('svMoreRow').hidden) throw new Error('weitere geladen ' + tiles().length);
+  // Details
+  tiles()[2].click(); await sleep(100);
+  const det = $('svGrid').querySelector('.sv-detail');
+  if (!det || det.previousElementSibling !== tiles()[2] || !det.textContent.includes(de ? '15,5 dB über dem Rauschen' : '15.5 dB above noise') || !det.textContent.includes(de ? '14,2305 MHz' : '14.2305 MHz')) throw new Error('Details ' + (det && det.textContent));
+  if (det.querySelector('.sv-call-in').value !== 'DL0ABC' || !det.querySelector('[data-svcall="del"]') || !det.querySelector('[data-act="pub"]')) throw new Error('Rufzeichenzeile');
+  const inp = det.querySelector('.sv-call-in');
+  if (gets.some(u => u.startsWith('/api/sstv/suggest'))) throw new Error('Vorschläge zu früh');
+  inp.dispatchEvent(new w.FocusEvent('focusin', { bubbles: true })); await sleep(100);
+  if (det.querySelector('datalist').children.length !== 2 || !gets.some(u => u === '/api/sstv/suggest?key=p3')) throw new Error('Vorschläge');
+  inp.value = 'dk0xx'; det.querySelector('[data-svcall="set"]').click(); await sleep(150);
+  if (JSON.stringify(posts.at(-1)) !== '["/api/sstv/image",{"key":"p3","action":"call","call":"dk0xx"}]' || !$('svNote').textContent.includes('DK0XX')) throw new Error('Rufzeichen ' + JSON.stringify(posts.at(-1)));
+  const det2 = () => $('svGrid').querySelector('.sv-detail');
+  det2().querySelector('[data-svact="unkeep"]').click(); await sleep(150);
+  if (JSON.stringify(posts.at(-1)) !== '["/api/sstv/image",{"key":"p3","action":"unkeep"}]') throw new Error('★ ' + JSON.stringify(posts.at(-1)));
+  det2().querySelector('[data-act="pub"]').click(); await sleep(150);
+  if (JSON.stringify(posts.at(-1)) !== '["/api/publish/hit",{"peak_id":3}]') throw new Error('Webseite Treffer');
+  tiles()[0].click(); await sleep(100);
+  if (det2().previousElementSibling !== tiles()[0] || det2().querySelector('[data-svact="hit"]')) throw new Error('Live-Details');
+  det2().querySelector('[data-act="pub"]').click(); await sleep(150);
+  if (JSON.stringify(posts.at(-1)) !== '["/api/sstv/image",{"key":"llive_sstv_1.png","action":"publish"}]') throw new Error('Webseite Live');
+  det2().querySelector('[data-svact="close"]').click(); await sleep(50);
+  if (det2()) throw new Error('zuklappen');
+  tiles()[1].click(); await sleep(50); det2().querySelector('[data-svact="hit"]').click(); await sleep(300);
+  if (d.querySelector('section.view[data-view="hits"]').hidden || !gets.some(u => u.startsWith('/api/hits') && u.includes('id=2'))) throw new Error('→ Treffer ' + gets.filter(u => u.startsWith('/api/hits')).join(' '));
+  // Filter
+  d.querySelector('.tabs-main [data-main="empfang"]').click(); await sleep(150);
+  [...d.querySelectorAll('#subTabs [data-sview]')].find(b => b.dataset.ssub === 'sstv').click(); await sleep(400);
+  $('svDays').value = '7'; $('svDays').dispatchEvent(new w.Event('change', { bubbles: true })); await sleep(150);
+  $('svKeep').checked = true; $('svKeep').dispatchEvent(new w.Event('change', { bubbles: true })); await sleep(150);
+  [...$('svSrc').children][1].click(); await sleep(150);
+  if (!gets.includes('/api/sstv/images?src=sat&days=7&keep=1&offset=0&limit=24')) throw new Error('Filter ' + gets.filter(u => u.startsWith('/api/sstv/images')).slice(-2).join(' '));
+  if (JSON.parse(w.localStorage.getItem('f.sstv')).src !== 'sat') throw new Error('gemerkt');
+  // Hörer-Log
+  const rows = [...$('svLogBody').querySelectorAll('tr')];
+  if (rows.length !== 2 || !rows[0].textContent.includes('DL0ABC') || !rows[0].textContent.includes(de ? 'Scan, Live' : 'Scan, Live') || !rows[1].textContent.includes(de ? 'Satellit' : 'satellite')) throw new Error('Hörer-Log ' + $('svLogBody').textContent);
+  if ($('svLogSum').textContent !== (de ? '2 Rufzeichen · 3 Bilder' : '2 callsigns · 3 images') || !$('svLogAdif').href.includes('/api/sstv.adi?start=') || $('svLogAdif').textContent !== '↓ ADIF (3)') throw new Error('ADIF ' + $('svLogAdif').href);
+  $('svLogPer').value = 'range'; $('svLogPer').dispatchEvent(new w.Event('change', { bubbles: true })); await sleep(150);
+  if ($('svLogFromF').hidden || $('svLogToF').hidden) throw new Error('von bis');
+  $('svLogFrom').value = '2026-12-01'; $('svLogTo').value = '2026-12-02'; $('svLogTo').dispatchEvent(new w.Event('change', { bubbles: true })); await sleep(150);
+  const lq = gets.filter(u => u.startsWith('/api/sstv/log')).at(-1);
+  const [, s_, e_] = lq.match(/start=(\d+)&end=(\d+)/).map(Number);
+  if (e_ - s_ !== 2 * 86400 - 1) throw new Error('Zeitraum ' + lq);
+  // Live-Bilder: Rufzeichen
+  d.querySelector('.tabs-main [data-main="empfang"]').click(); await sleep(100);
+  [...d.querySelectorAll('#subTabs [data-sview]')].find(b => b.dataset.sview === 'live').click(); await sleep(600);
+  const fig = $('liveImgList').querySelector('[data-li="live_sstv_9.png"]');
+  if (!fig || !fig.querySelector('.sv-call-row') || $('liveImgList').querySelector('[data-li="live_wefax_8.png"] .sv-call-row')) throw new Error('Live-Rufzeichen');
+  if (fig.querySelector('.sv-call-in').placeholder !== 'FSK OK1XYZ') throw new Error('Platzhalter ' + fig.querySelector('.sv-call-in').placeholder);
+  fig.querySelector('.sv-call-in').value = 'ok1xyz'; fig.querySelector('.sv-call-in').dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); await sleep(150);
+  if (JSON.stringify(posts.at(-1)) !== '["/api/sstv/image",{"key":"llive_sstv_9.png","action":"call","call":"ok1xyz"}]') throw new Error('Live speichern ' + JSON.stringify(posts.at(-1)));
+  // Zahl „SSTV-Bilder 24 h“ führt hierher
+  [...d.querySelectorAll('#subTabs [data-sview]')].find(b => b.dataset.ssub === 'scan').click(); await sleep(200);
+  d.querySelector('#scanStats [data-go="sstv"]').click(); await sleep(300);
+  if ($('panel-sstvimg').classList.contains('sub-off') || $('svDays').value !== '1' || !gets.includes('/api/sstv/images?src=all&days=1&keep=&offset=0&limit=24')) throw new Error('24 h ' + gets.filter(u => u.startsWith('/api/sstv/images')).slice(-1));
+};
+(async () => { await run('de'); await run('en'); console.log('ok'); process.exit(0); })().catch(e => { console.log('FEHLER ' + e.message); process.exit(1); });
+JS
+fi
+rm -f /tmp/hsp_set305.json
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

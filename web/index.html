@@ -200,36 +200,17 @@ window.addEventListener('load', function () { setTimeout(function () { try { ses
         </div>
         <p class="hint" id="satFoot"></p>
       </section>
-      <section class="panel" id="panel-sstvev" data-sub="termine">
-        <h2>SSTV-Termine <small class="muted" id="seSum"></small></h2>
-        <div id="seList"><p class="muted">lade …</p></div>
-        <div id="seRx"></div>
-        <details id="seAddBox" class="zusatz se-add"><summary><span class="z-ico" aria-hidden="true">＋</span><span class="z-title">Termin selbst eintragen</span><span class="z-hint">SSTV-Event, Contest oder eigene Aktivität</span></summary><div class="z-body">
-          <div class="chips se-kind" id="seKind" role="radiogroup" aria-label="Art des Termins">
-            <button type="button" class="chip on" role="radio" aria-checked="true" data-sekind="sat">Satellit</button>
-            <button type="button" class="chip" role="radio" aria-checked="false" data-sekind="ground">Bodenstationen (Kurzwelle/UKW)</button>
-          </div>
-          <div class="filter-grid">
-            <label class="field" data-seonly="sat"><span>Satellit</span><select id="seSat"></select></label>
-            <label class="field" id="seSatOtherBox" hidden><span>Name des Satelliten</span><input id="seSatOther" type="text" maxlength="40" autocomplete="off"></label>
-            <label class="field"><span>Bezeichnung</span><input id="seTitle" type="text" maxlength="80" placeholder="z. B. ARISS Serie 35 · NY SSTV Marathon" autocomplete="off"></label>
-            <label class="field"><span>Beginn (<span class="tzl">UTC</span>)</span><span class="se-dt"><input id="seFromD" type="date" aria-label="Beginn Datum"><input id="seFromT" type="time" aria-label="Beginn Uhrzeit"></span></label>
-            <label class="field"><span>Ende (<span class="tzl">UTC</span>)</span><span class="se-dt"><input id="seToD" type="date" aria-label="Ende Datum"><input id="seToT" type="time" aria-label="Ende Uhrzeit"></span></label>
-            <label class="field"><span>Betriebsart</span><select id="seMode"></select></label>
-            <label class="field se-wide"><span>Link zur Ankündigung</span><input id="seLink" type="url" placeholder="https://…" autocomplete="off"></label>
-          </div>
-          <p class="hint">Uhrzeit leer lassen = ganzer Tag. Frequenzen antippen (mehrere möglich):</p>
-          <div class="chips se-freqs" id="seFreqs"></div>
-          <div class="mesh-set-row se-freq-other">
-            <label class="field"><span>andere Frequenz (MHz)</span><input id="seFreqOther" type="text" inputmode="decimal" placeholder="z. B. 14.230" autocomplete="off"></label>
-            <button type="button" class="btn btn-small" id="seFreqAdd">＋ dazunehmen</button>
-          </div>
-          <div class="actions"><button type="button" class="btn" id="seAdd">Eintragen</button></div>
-        </div></details>
-        <div class="save-note" id="seNote" aria-live="polite"></div>
-        <p class="hint" id="seFoot"></p>
-        <div class="actions"><label class="check"><input type="checkbox" id="seFetch"> Termine einmal am Tag aus dem Netz holen</label><button type="button" class="btn btn-small" id="seRefresh">Jetzt neu holen</button></div>
-        <label class="field se-alert" title="Meldung per Mail/Push (Einstellungen → Benachrichtigungen → „SSTV-Termin“): vorher und zu Beginn eines Termins, je Termin einmal."><span>Meldung aufs Handy</span><select id="seAlert"><option value="0">nur zu Beginn</option><option value="15">15 min vorher und zu Beginn</option><option value="30">30 min vorher und zu Beginn</option><option value="60">1 h vorher und zu Beginn</option><option value="120">2 h vorher und zu Beginn</option></select></label>
+      <section class="panel" id="panel-sstvimg" data-sub="sstv">
+        <h2>SSTV-Bilder <small class="muted" id="svSum"></small></h2>
+        <div class="chips" id="svSrc" role="group" aria-label="Quelle"></div>
+        <div class="actions sv-filter">
+          <label class="field"><span>Zeitraum</span><select id="svDays"><option value="1">24 Stunden</option><option value="7">7 Tage</option><option value="30">30 Tage</option><option value="0">alle</option></select></label>
+          <label class="check"><input type="checkbox" id="svKeep"> nur mit ★</label>
+        </div>
+        <div class="liveimg-grid sv-grid" id="svGrid"><div class="muted">lade …</div></div>
+        <div class="actions" id="svMoreRow" hidden><button type="button" class="btn" id="svMore">Weitere laden</button></div>
+        <div class="save-note" id="svNote" aria-live="polite"></div>
+        <p class="hint">Alle SSTV-Bilder aus Scan, Satellitenüberflug und Live, neueste zuerst. Antippen zeigt das Bild groß mit allen Angaben – dort trägst du das Rufzeichen fürs Hörer-Log ein (das Bild wird dann behalten). Bilder aus Live bleiben 30 Tage, mit ★ dauerhaft; Treffer räumt „Aufräumen“ (System → Wartung) weg, mit ★ sind sie geschützt.</p>
       </section>
       <section class="panel" id="panel-beacons" data-sub="baken">
         <h2>Baken <small class="muted" id="bcnSum"></small></h2>
@@ -293,6 +274,48 @@ window.addEventListener('load', function () { setTimeout(function () { try { ses
       </section>
     </div>
     <div class="col">
+      <section class="panel" id="panel-sstvev" data-sub="sstv">
+        <h2>SSTV-Termine <small class="muted" id="seSum"></small></h2>
+        <div id="seList"><p class="muted">lade …</p></div>
+        <div id="seRx"></div>
+        <details id="seAddBox" class="zusatz se-add"><summary><span class="z-ico" aria-hidden="true">＋</span><span class="z-title">Termin selbst eintragen</span><span class="z-hint">SSTV-Event, Contest oder eigene Aktivität</span></summary><div class="z-body">
+          <div class="chips se-kind" id="seKind" role="radiogroup" aria-label="Art des Termins">
+            <button type="button" class="chip on" role="radio" aria-checked="true" data-sekind="sat">Satellit</button>
+            <button type="button" class="chip" role="radio" aria-checked="false" data-sekind="ground">Bodenstationen (Kurzwelle/UKW)</button>
+          </div>
+          <div class="filter-grid">
+            <label class="field" data-seonly="sat"><span>Satellit</span><select id="seSat"></select></label>
+            <label class="field" id="seSatOtherBox" hidden><span>Name des Satelliten</span><input id="seSatOther" type="text" maxlength="40" autocomplete="off"></label>
+            <label class="field"><span>Bezeichnung</span><input id="seTitle" type="text" maxlength="80" placeholder="z. B. ARISS Serie 35 · NY SSTV Marathon" autocomplete="off"></label>
+            <label class="field"><span>Beginn (<span class="tzl">UTC</span>)</span><span class="se-dt"><input id="seFromD" type="date" aria-label="Beginn Datum"><input id="seFromT" type="time" aria-label="Beginn Uhrzeit"></span></label>
+            <label class="field"><span>Ende (<span class="tzl">UTC</span>)</span><span class="se-dt"><input id="seToD" type="date" aria-label="Ende Datum"><input id="seToT" type="time" aria-label="Ende Uhrzeit"></span></label>
+            <label class="field"><span>Betriebsart</span><select id="seMode"></select></label>
+            <label class="field se-wide"><span>Link zur Ankündigung</span><input id="seLink" type="url" placeholder="https://…" autocomplete="off"></label>
+          </div>
+          <p class="hint">Uhrzeit leer lassen = ganzer Tag. Frequenzen antippen (mehrere möglich):</p>
+          <div class="chips se-freqs" id="seFreqs"></div>
+          <div class="mesh-set-row se-freq-other">
+            <label class="field"><span>andere Frequenz (MHz)</span><input id="seFreqOther" type="text" inputmode="decimal" placeholder="z. B. 14.230" autocomplete="off"></label>
+            <button type="button" class="btn btn-small" id="seFreqAdd">＋ dazunehmen</button>
+          </div>
+          <div class="actions"><button type="button" class="btn" id="seAdd">Eintragen</button></div>
+        </div></details>
+        <div class="save-note" id="seNote" aria-live="polite"></div>
+        <p class="hint" id="seFoot"></p>
+        <div class="actions"><label class="check"><input type="checkbox" id="seFetch"> Termine einmal am Tag aus dem Netz holen</label><button type="button" class="btn btn-small" id="seRefresh">Jetzt neu holen</button></div>
+        <label class="field se-alert" title="Meldung per Mail/Push (Einstellungen → Benachrichtigungen → „SSTV-Termin“): vorher und zu Beginn eines Termins, je Termin einmal."><span>Meldung aufs Handy</span><select id="seAlert"><option value="0">nur zu Beginn</option><option value="15">15 min vorher und zu Beginn</option><option value="30">30 min vorher und zu Beginn</option><option value="60">1 h vorher und zu Beginn</option><option value="120">2 h vorher und zu Beginn</option></select></label>
+      </section>
+      <section class="panel" id="panel-sstvlog" data-sub="sstv">
+        <h2>Hörer-Log <small class="muted" id="svLogSum"></small></h2>
+        <div class="actions sv-filter">
+          <label class="field"><span>Zeitraum</span><select id="svLogPer"><option value="today">heute</option><option value="7">7 Tage</option><option value="30">30 Tage</option><option value="year">dieses Jahr</option><option value="all">alles</option><option value="range">von … bis …</option></select></label>
+          <label class="field" id="svLogFromF" hidden><span>von</span><input type="date" id="svLogFrom"></label>
+          <label class="field" id="svLogToF" hidden><span>bis</span><input type="date" id="svLogTo"></label>
+        </div>
+        <div class="table-wrap"><table class="table sv-log"><thead><tr><th>Rufzeichen</th><th>Bilder</th><th>zuletzt (<span class="tzl">UTC</span>)</th><th>Quelle</th></tr></thead><tbody id="svLogBody"></tbody></table></div>
+        <div class="actions"><a class="btn" id="svLogAdif" href="/api/sstv.adi" download>↓ ADIF</a></div>
+        <p class="hint">Alle SSTV-Bilder mit eingetragenem Rufzeichen – aus Scan, Satellit und Live. Das ADIF ist für dein Logbuchprogramm oder die Urkunde eines Marathons (Zeiten darin in UTC).</p>
+      </section>
       <section class="panel" id="panel-bcnlist" data-sub="baken">
         <h2>Bakenliste <small class="muted" id="bcnListSum"></small></h2>
         <div class="actions bcn-head">

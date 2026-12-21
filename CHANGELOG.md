@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.8.251 – 2026-12-21
+
+- **New sub tab Reception → SSTV** (after Live): card *SSTV images* with all pictures from scans, satellite passes
+  and Live (filter by source with counts, period, ★; 24 per page; tap for details with frequency, mode,
+  completeness, signal, callsign, ★, website, download, → hit, ↩ reply), *SSTV events* (moved from *Events*) and the
+  new *Listeners log* (callsigns per period with *↓ ADIF*). *SSTV images 24 h* in the scan card leads here.
+- **Callsigns for Live images** too: in the details and on the tiles under *Images from Live*, with suggestions
+  (FSK-ID first, earlier calls, stations heard on the band around that time); kept with ★, in the listeners log and
+  every ADIF (also the ADIF of an SSTV event); `data/live_calls.json` is part of every backup.
+- Thumbnails of hit images like those of Live images (RAM, one at a time).
+- Self-test 305; 139 and 141 follow the new sub tab.
+
 ## 1.8.250 – 2026-12-21
 
 - **Beacons on the website always current (plugin Hesperos DX Baken 1.2.1):** a page cache (here WP-Optimize) served

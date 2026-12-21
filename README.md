@@ -135,6 +135,20 @@ shortwave.
   and when it starts, once per event, by mail/push – always at once, never collected into a digest; switchable under
   *Settings → Alerts → Notifications → "SSTV event"*. If "Satellites" is off in *Bands & modes*, the message says that
   nothing would be recorded.
+- **Reception → SSTV (since 1.8.251):** everything about SSTV in one place, right after *Live*.
+  - *SSTV images*: all pictures from scans, satellite passes and Live together, newest first, as thumbnails (made in
+    RAM one at a time, only while the card is open, 24 per page with *Load more*). Filter by source (all · satellite ·
+    scan · Live, with counts), period (24 h · 7 days · 30 days · all) and *only with ★*. Tapping an image opens it
+    large with time, source (satellite name, band or Live), frequency, mode, completeness and signal, the callsign
+    for the listeners log (suggestions incl. the FSK-ID only when the field is tapped), ★ keep, ↑ to the website,
+    ↓ download, → the hit, ↩ reply (Live, with the radio set up). The number *SSTV images 24 h* in the scan card leads
+    here – it always counted the Live images, the hits list did not show them.
+  - *SSTV events* moved here from *Events* (which keeps radio weather and contests; without afu.tools that tab is gone).
+  - *Listeners log*: callsigns with number of images, last time and source for today, 7 / 30 days, this year, all or a
+    chosen range, and *↓ ADIF* for exactly that period.
+  - **Callsigns on Live images:** entered in the image details or directly on the tile under *Images from Live*;
+    stored in `data/live_calls.json` (in every backup – the decoder rewrites the image description while a picture
+    grows), the image is kept (★) like a hit with a callsign, and the call is in the listeners log and every ADIF.
 - **Scheduling:** when passes overlap, a score decides (priority × 10, elevation, time since the
   satellite was last recorded, and a penalty for satellites that stayed silent for many passes).
   If the frequencies of simultaneous passes fit into one receive window, up to three satellites are

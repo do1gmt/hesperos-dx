@@ -2059,6 +2059,7 @@
     'hat_room_clone_started': 'Room-Server: Umzug vom USB auf den HAT gestartet', 'hat_room_clone': 'Room-Server vom USB auf den HAT übernommen',
     'hat_room_clone_failed': 'Room-Server: Übernehmen fehlgeschlagen', 'hat_room_password': 'Room-Server auf dem HAT: Admin-Passwort geändert',
     'hat_room_login': 'Room-Server auf dem HAT: Bot angemeldet',
+    'sstv_image_keep': 'SSTV-Bild: behalten (★)', 'sstv_image_unkeep': 'SSTV-Bild: nicht mehr behalten',
     'hat_room_posted': 'Room-Server auf dem HAT: Beitrag als Server geschrieben', 'hat_room_deleted': 'Room-Server auf dem HAT: Beiträge gelöscht',
     'hat_room_set': 'Room-Server auf dem HAT: Einstellungen geändert',
     // 1.8.242
@@ -2499,7 +2500,8 @@
     [['panel-stations-1'], () => { fillStationBands(); loadStations(); }], [['panel-stations-4'], () => loadActivity()],
     [['panel-stations-3'], () => loadFm()], [['panel-stations-2'], () => loadInterf()],
     [['panel-logbook'], () => loadLogbook()], [['panel-prop'], () => loadProp()], [['panel-awards'], () => loadAwards()], [['panel-sat'], () => loadSatPasses()], [['panel-eibi'], () => eibiList(), 1], [['panel-liveimg'], () => loadLiveImgs(), 1],
-    [['panel-eibiscan'], () => loadEibiScan(), 1], [['panel-beacons', 'panel-bcnlist'], () => loadBeacons(), 1]
+    [['panel-eibiscan'], () => loadEibiScan(), 1], [['panel-beacons', 'panel-bcnlist'], () => loadBeacons(), 1],
+    [['panel-sstvimg'], () => loadSstvImgs(), 1], [['panel-sstvlog'], () => loadSstvLog(), 1]
   ];   // 1 = Kopfzeile zeigt eine Zusammenfassung: einmal je Öffnen des Reiters laden, auch zugeklappt
   let lazyDone = new Set();
   function lazyRun(again) {
@@ -2513,6 +2515,7 @@
   document.addEventListener('layoutchange', () => { lazyRun(); try { applySub(curView, curSub); } catch (e) { /* noch beim Start */ } });
   const NAV = {
     empfang: [{ view: 'scan', sub: 'scan', de: 'Scan', en: 'Scan' }, { view: 'live', de: 'Live', en: 'Live' },
+              { view: 'scan', sub: 'sstv', de: 'SSTV', en: 'SSTV' },                 // SSTV an einem Ort (1.8.251)
               { view: 'scan', sub: 'sat', de: 'Satelliten', en: 'Satellites' }, { view: 'scan', sub: 'termine', de: 'Termine', en: 'Events' },
               { view: 'scan', sub: 'baken', de: 'Baken', en: 'Beacons' }, { view: 'mesh', de: 'MeshCore', en: 'MeshCore' }],
     gehoert: [{ view: 'hits', de: 'Treffer', en: 'Hits' }, { view: 'stations', sub: 'stationen', de: 'Stationen', en: 'Stations' },
@@ -3647,7 +3650,9 @@
   document.querySelectorAll('#scanStats [data-go]').forEach(b => b.addEventListener('click', () => {
     const go = b.dataset.go;
     if (go === 'sat') { scrollToPanel($('panel-sat')); return; }
-    if (go === 'sstv') { filter.mode = 'sstv'; localStorage.setItem('f.mode', 'sstv'); $('filterMode').value = 'sstv'; }
+    if (go === 'sstv') {                     // 1.8.251: alle SSTV-Bilder der letzten 24 h, auch die aus Live (die zählen mit)
+      sv.src = 'all'; sv.days = 1; sv.keep = false; svSave(); svSyncForm(); showView('scan', 'sstv'); loadSstvImgs(); return;
+    }
     showView('hits'); loadHits();
   }));
 
@@ -3869,6 +3874,7 @@
         <a href="/files/${esc(x.name)}?v=${v}" target="_blank" rel="noopener"><img loading="lazy" src="/api/live/thumb?name=${encodeURIComponent(x.name)}&v=${v}" alt="" onerror="this.replaceWith(Object.assign(document.createElement('span'), { className: 'liveimg-noprev', textContent: '${EN ? 'no preview – tap for the image' : 'keine Vorschau – antippen für das Bild'}' }))"></a>
         <figcaption><b>${what}</b>${x.fsk_call ? ` <span class="liveimg-fsk no-i18n" title="${EN ? 'callsign from the FSK-ID after the image – please check' : 'Rufzeichen aus der FSK-ID nach dem Bild – bitte prüfen'}">FSK ${esc(x.fsk_call)}</span>` : ''}${x.overload ? ` <span class="liveimg-ovl" title="${esc(EN ? `received while the stick input was overloaded – up to ${x.overload.max_pct} % at the limit, in ${Math.round(x.overload.share * 100)} % of the time` : `empfangen, während der Eingang des Sticks übersteuert war – bis ${String(x.overload.max_pct).replace('.', DS)} % am Anschlag, in ${Math.round(x.overload.share * 100)} % der Zeit`)}">${EN ? 'overloaded' : 'übersteuert'}</span>` : ''}<br><small>${esc(tfmt(x.t, { date: true }))}${f}</small><br><small>${esc(exp)} · ${fmtSize(x.size)}</small></figcaption>
         ${x.kind === 'sstv' && liveImgPub ? `<span class="pub-st-wrap">${pubCell(x.pub)}</span>` : ''}
+        ${x.kind === 'sstv' ? svCallRow('l' + x.name, x.call, x.fsk_call) : ''}
         <div class="actions">
           <button type="button" class="btn btn-small" data-li-act="${x.keep ? 'unkeep' : 'keep'}" title="${x.keep ? (EN ? 'no longer keep (deleted after 30 days)' : 'nicht mehr behalten (nach 30 Tagen gelöscht)') : (EN ? 'keep permanently' : 'dauerhaft behalten')}">${x.keep ? '★' : '☆'}</button>
           ${x.kind === 'sstv' && liveImgTrx ? `<button type="button" class="btn btn-small" data-li-act="reply" title="${EN ? 'reply with a card via the radio' : 'mit einer Karte über das Funkgerät antworten'}">↩ ${EN ? 'Reply' : 'Antworten'}</button>` : ''}
@@ -3877,6 +3883,7 @@
         </div></figure>`;
     }).join('');
   }
+  svCallWire($('liveImgList'), $('liveImgNote'), () => loadLiveImgs());
   $('liveImgList').addEventListener('click', async e => {
     const fig = e.target.closest('[data-li]'); if (!fig) return;
     const b = e.target.closest('[data-li-act], [data-act="pub"]'); if (!b) return;
@@ -3902,7 +3909,159 @@
       loadLiveImgs();
     } catch (err) { note($('liveImgNote'), (EN ? 'Error: ' : 'Fehler: ') + err.message, true); }
   });
-  setInterval(() => { if (panelOpen('panel-liveimg')) loadLiveImgs(); }, 30000);
+  setInterval(() => { if (panelOpen('panel-liveimg') && !(document.activeElement && document.activeElement.classList.contains('sv-call-in'))) loadLiveImgs(); }, 30000);
+
+  // ---------- SSTV-Bilder aus Scan, Satellit und Live (bin/sstvgallery.py, 1.8.251) ----------
+  // Rufzeichen fürs Hörer-Log: dieselbe Zeile in der SSTV-Karte und unter „Bilder aus Live“. Vorschläge (FSK-ID,
+  // früher eingetragen, um die Zeit gehört) erst beim Antippen.
+  function svCallRow(key, call, fsk) {
+    return `<div class="sv-call-row" data-svkey="${esc(key)}"><label class="field"><span>${EN ? 'Callsign (listeners log)' : 'Rufzeichen (Hörer-Log)'}</span>`
+      + `<input type="text" class="sv-call-in no-i18n" list="svdl-${esc(key).replace(/[^\w-]/g, '_')}" maxlength="15" autocomplete="off" autocapitalize="characters" spellcheck="false" value="${esc(call || '')}" placeholder="${esc(fsk ? 'FSK ' + fsk : (EN ? 'e.g. DL0ABC' : 'z. B. DL0ABC'))}"></label>`
+      + `<datalist id="svdl-${esc(key).replace(/[^\w-]/g, '_')}"></datalist><button type="button" class="btn btn-small" data-svcall="set">${EN ? 'Save' : 'Übernehmen'}</button>`
+      + `${call ? `<button type="button" class="btn btn-small" data-svcall="del" title="${EN ? 'remove the callsign' : 'Rufzeichen entfernen'}">✕</button><small class="ok">✓ ${EN ? 'in the listeners log' : 'im Hörer-Log'}</small>` : ''}</div>`;
+  }
+  function svCallWire(root, noteEl, reload) {
+    root.addEventListener('focusin', async e => {
+      const inp = e.target.closest('.sv-call-in'); if (!inp) return;
+      const dl = inp.closest('.sv-call-row').querySelector('datalist'); if (dl.dataset.done) return; dl.dataset.done = '1';
+      try { const r = await api('/api/sstv/suggest?key=' + encodeURIComponent(inp.closest('[data-svkey]').dataset.svkey)); dl.innerHTML = (r.calls || []).map(c => `<option value="${esc(c)}">`).join(''); } catch (err) { /* ohne Vorschläge */ }
+    });
+    const save = async (row, del) => {
+      const inp = row.querySelector('.sv-call-in'), call = del ? '' : inp.value.trim();
+      if (!del && !call) { inp.focus(); return; }
+      try {
+        const r = await post('/api/sstv/image', { key: row.dataset.svkey, action: 'call', call });
+        note(noteEl, r.call ? (EN ? `✓ ${r.call} – in the listeners log, image kept` : `✓ ${r.call} – im Hörer-Log, Bild wird behalten`) : (EN ? '✓ callsign removed' : '✓ Rufzeichen entfernt'));
+        reload(); if (panelShown('panel-sstvlog')) loadSstvLog();
+      } catch (err) { note(noteEl, (EN ? 'Error: ' : 'Fehler: ') + I18N.t(err.message), true); }
+    };
+    root.addEventListener('click', e => { const b = e.target.closest('[data-svcall]'); if (b) { e.stopPropagation(); save(b.closest('.sv-call-row'), b.dataset.svcall === 'del'); } });
+    root.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.classList.contains('sv-call-in')) { e.preventDefault(); save(e.target.closest('.sv-call-row'), false); } });
+  }
+  const sv = { src: 'all', days: 30, keep: false, items: [], total: 0, counts: {}, open: null, pub: false, trx: false, sig: '' };
+  const SVSRC = { all: EN ? 'All' : 'Alle', sat: EN ? 'Satellite' : 'Satellit', scan: 'Scan', live: 'Live' };
+  try { const m = JSON.parse(localStorage.getItem('f.sstv') || '{}'); if (SVSRC[m.src]) sv.src = m.src; if ([0, 1, 7, 30].includes(m.days)) sv.days = m.days; sv.keep = !!m.keep; } catch (e) { /* Vorgabe */ }
+  function svSave() { try { localStorage.setItem('f.sstv', JSON.stringify({ src: sv.src, days: sv.days, keep: sv.keep })); } catch (e) { /* egal */ } }
+  function svSyncForm() { $('svDays').value = String(sv.days); $('svKeep').checked = sv.keep; }
+  svSyncForm();
+  async function loadSstvImgs(more, quiet) {
+    const n = more ? sv.items.length : quiet ? Math.min(96, Math.max(24, sv.items.length)) : 24;
+    const q = new URLSearchParams({ src: sv.src, days: String(sv.days), keep: sv.keep ? '1' : '', offset: String(more ? sv.items.length : 0), limit: String(more ? 24 : n) });
+    let d; try { d = await api('/api/sstv/images?' + q); } catch (e) { if (!quiet) note($('svNote'), (EN ? 'Error: ' : 'Fehler: ') + I18N.t(e.message), true); return; }
+    const items = more ? sv.items.concat(d.items) : d.items;
+    const sig = JSON.stringify([items, d.total, d.counts, d.publish, d.trx]);
+    if (quiet && sig === sv.sig) return;                                  // nichts Neues: nicht neu zeichnen (kein Springen)
+    Object.assign(sv, { items, total: d.total, counts: d.counts || {}, pub: !!d.publish, trx: !!d.trx, sig });
+    renderSstvImgs();
+  }
+  const svWhere = x => x.src === 'sat' ? (x.sat || (EN ? 'Satellite' : 'Satellit')) : x.src === 'live' ? 'Live' : `Scan ${x.band || ''}`.trim();
+  const svWhat = x => `SSTV${x.mode ? ' · ' + esc(x.mode) : ''}${x.complete != null ? ` · ${Math.round(x.complete * 100)} %` : ''}`;
+  function renderSstvImgs() {
+    const box = $('svSrc'); box.innerHTML = '';
+    Object.keys(SVSRC).forEach(k => {
+      const n = sv.counts[k] || 0; if (k !== 'all' && !n && sv.src !== k) return;
+      const c = chip(`${SVSRC[k]} <span class="n">${n}</span>`, sv.src === k);
+      c.addEventListener('click', () => { sv.src = k; sv.open = null; svSave(); loadSstvImgs(); }); box.appendChild(c);
+    });
+    $('svSum').textContent = sv.counts.all ? `(${sv.counts.all})` : '';
+    if (!sv.items.length) {
+      $('svGrid').innerHTML = `<div class="muted">${sv.keep ? (EN ? 'No images with ★ in this period.' : 'Keine Bilder mit ★ in diesem Zeitraum.') : (EN ? 'No SSTV images in this period yet.' : 'Noch keine SSTV-Bilder in diesem Zeitraum.')}</div>`;
+      $('svMoreRow').hidden = true; return;
+    }
+    const keepFocus = document.activeElement && $('svGrid').contains(document.activeElement) && document.activeElement.classList.contains('sv-call-in') ? document.activeElement.value : null;
+    $('svGrid').innerHTML = sv.items.map(x => {
+      const on = sv.open === x.key;
+      return `<figure class="liveimg sv-tile${x.keep ? ' kept' : ''}${on ? ' sv-on' : ''}" data-sv="${esc(x.key)}" tabindex="0" role="button" aria-expanded="${on}">
+        <span class="sv-thumb"><img loading="lazy" src="${esc(x.thumb)}" alt="" onerror="this.replaceWith(Object.assign(document.createElement('span'), { className: 'liveimg-noprev', textContent: '${EN ? 'no preview' : 'keine Vorschau'}' }))"></span>
+        <figcaption><b>${svWhat(x)}</b>${x.keep ? ' <span class="sv-star" title="' + (EN ? 'kept' : 'behalten') + '">★</span>' : ''}<br><small>${esc(svWhere(x))} · ${esc(tfmt(x.t, { date: true }))}</small>${x.call ? `<br><span class="sv-callb no-i18n">${esc(x.call)}</span>` : x.fsk_call ? `<br><span class="liveimg-fsk no-i18n" title="${EN ? 'callsign from the FSK-ID – please check' : 'Rufzeichen aus der FSK-ID – bitte prüfen'}">FSK ${esc(x.fsk_call)}</span>` : ''}</figcaption>
+      </figure>${on ? svDetail(x) : ''}`;
+    }).join('');
+    if (keepFocus != null) { const i = $('svGrid').querySelector('.sv-call-in'); if (i) { i.value = keepFocus; i.focus(); } }
+    $('svMoreRow').hidden = sv.items.length >= sv.total;
+    $('svMore').textContent = (EN ? 'Load more' : 'Weitere laden') + ` (${sv.total - sv.items.length})`;
+  }
+  function svDetail(x) {
+    const f = x.freq_hz ? `${(x.freq_hz / 1e6).toFixed(4).replace('.', DS)} MHz` : '';
+    const rows = [[EN ? 'Received' : 'Empfangen', tfmt(x.t, { date: true, year: true, sec: true })], [EN ? 'Source' : 'Quelle', svWhere(x)],
+      [EN ? 'Frequency' : 'Frequenz', f], [EN ? 'Mode' : 'Betriebsart', x.mode || ''],
+      [EN ? 'Complete' : 'Vollständig', x.complete != null ? `${Math.round(x.complete * 100)} %` : ''],
+      [EN ? 'Signal' : 'Signal', x.snr != null ? `${String(Math.round(x.snr * 10) / 10).replace('.', DS)} dB ${EN ? 'above noise' : 'über dem Rauschen'}` : ''],
+      [EN ? 'Note' : 'Hinweis', x.overload ? (EN ? 'received while the stick input was overloaded' : 'empfangen, während der Eingang des Sticks übersteuert war') : '']].filter(r => r[1]);
+    return `<div class="sv-detail" data-svd="${esc(x.key)}">
+      <a class="sv-big" href="${esc(x.img)}" target="_blank" rel="noopener" title="${EN ? 'open in full size' : 'in voller Größe öffnen'}"><img src="${esc(x.img)}" alt="${esc(svWhat(x).replace(/<[^>]+>/g, ''))}"></a>
+      <div class="sv-info"><dl>${rows.map(r => `<dt>${esc(r[0])}</dt><dd>${esc(r[1])}</dd>`).join('')}</dl>
+        ${svCallRow(x.key, x.call, x.fsk_call)}
+        ${sv.pub ? `<div class="sv-pub">${pubCell(x.pub)}</div>` : ''}
+        <div class="actions">
+          <button type="button" class="btn btn-small" data-svact="${x.keep ? 'unkeep' : 'keep'}">${x.keep ? (EN ? '★ kept' : '★ behalten') : (EN ? '☆ keep' : '☆ behalten')}</button>
+          <a class="btn btn-small" href="/files/${esc(x.file)}?dl=1" download>↓ ${EN ? 'Download' : 'Herunterladen'}</a>
+          ${x.peak_id ? `<button type="button" class="btn btn-small" data-svact="hit">${EN ? '→ Hit' : '→ Treffer'}</button>` : ''}
+          ${x.src === 'live' && sv.trx ? `<button type="button" class="btn btn-small" data-svact="reply">↩ ${EN ? 'Reply' : 'Antworten'}</button>` : ''}
+          <button type="button" class="btn btn-small" data-svact="close">▲ ${EN ? 'close' : 'zuklappen'}</button>
+        </div></div></div>`;
+  }
+  $('svGrid').addEventListener('click', async e => {
+    if (e.target.closest('.sv-call-row')) return;
+    const act = e.target.closest('[data-svact], [data-act="pub"]');
+    if (act) {
+      const key = act.closest('[data-svd]').dataset.svd, x = sv.items.find(y => y.key === key); if (!x) return;
+      const a = act.dataset.svact || 'publish';
+      if (a === 'close') { sv.open = null; renderSstvImgs(); return; }
+      if (a === 'hit') { filter.id = String(x.peak_id); $('hits').innerHTML = ''; showView('hits'); loadHits(); return; }
+      if (a === 'reply') { showView('live'); trxReply({ name: x.file, t: x.t, fsk_call: x.fsk_call, image_mode: x.mode }); return; }
+      act.disabled = true;
+      try {
+        if (a === 'publish' && x.peak_id) await post('/api/publish/hit', { peak_id: x.peak_id });
+        else await post('/api/sstv/image', { key, action: a });
+        note($('svNote'), { keep: EN ? '★ kept' : '★ wird behalten', unkeep: EN ? 'no longer kept' : 'nicht mehr behalten', publish: EN ? '↑ queued for the website' : '↑ für die Webseite vorgemerkt' }[a]);
+        loadSstvImgs(false, false);
+      } catch (err) { note($('svNote'), (EN ? 'Error: ' : 'Fehler: ') + I18N.t(err.message), true); act.disabled = false; }
+      return;
+    }
+    const t = e.target.closest('[data-sv]'); if (!t) return;
+    sv.open = sv.open === t.dataset.sv ? null : t.dataset.sv; renderSstvImgs();
+    const d = $('svGrid').querySelector('.sv-detail'); if (d && d.scrollIntoView) d.scrollIntoView({ block: 'nearest' });
+  });
+  $('svGrid').addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[data-sv]')) { e.preventDefault(); e.target.click(); } });
+  svCallWire($('svGrid'), $('svNote'), () => loadSstvImgs(false, false));
+  $('svDays').addEventListener('change', () => { sv.days = Number($('svDays').value); sv.open = null; svSave(); loadSstvImgs(); });
+  $('svKeep').addEventListener('change', () => { sv.keep = $('svKeep').checked; sv.open = null; svSave(); loadSstvImgs(); });
+  $('svMore').addEventListener('click', () => loadSstvImgs(true));
+  setInterval(() => { if (panelOpen('panel-sstvimg') && !(document.activeElement && document.activeElement.classList.contains('sv-call-in'))) loadSstvImgs(false, true); }, 60000);
+
+  // Hörer-Log: je Rufzeichen Zahl der Bilder und zuletzt; ADIF für denselben Zeitraum
+  function svDay(y, m, d) { return Math.floor((TZ.mode === 'utc' ? Date.UTC(y, m - 1, d) : wallToDate(TZ.zone, y, m, d, 0, 0).getTime()) / 1000); }
+  function svLogRange() {
+    const per = $('svLogPer').value, now = Math.floor(Date.now() / 1000), p = tparts(new Date());
+    if (per === 'today') return [svDay(p.Y, p.M, p.D), now];
+    if (per === 'year') return [svDay(p.Y, 1, 1), now];
+    if (per === 'all') return [0, now];
+    if (per === 'range') {
+      const a = String($('svLogFrom').value || '').split('-').map(Number), b = String($('svLogTo').value || '').split('-').map(Number);
+      const s = a.length === 3 ? svDay(a[0], a[1], a[2]) : 0;
+      const e = b.length === 3 ? svDay(b[0], b[1], b[2] + 1) - 1 : now;
+      return [s, Math.max(s, e)];
+    }
+    return [now - Number(per) * 86400, now];
+  }
+  try { const v = localStorage.getItem('f.sstvlog'); if (v && [...$('svLogPer').options].some(o => o.value === v)) $('svLogPer').value = v; else $('svLogPer').value = '30'; } catch (e) { $('svLogPer').value = '30'; }
+  async function loadSstvLog() {
+    const rng = $('svLogPer').value === 'range';
+    $('svLogFromF').hidden = $('svLogToF').hidden = !rng;
+    const [s, e] = svLogRange();
+    let d; try { d = await api(`/api/sstv/log?start=${s}&end=${e}`); } catch (err) { return; }
+    const SRC = { sat: EN ? 'satellite' : 'Satellit', scan: 'Scan', live: 'Live' };
+    $('svLogBody').innerHTML = (d.calls || []).map(c => `<tr><td class="no-i18n"><b>${esc(c.call)}</b></td><td class="mono-num">${c.n}</td><td class="mono-num">${esc(tfmt(c.last, { date: true, label: false }))}</td><td>${esc(c.src.map(x => SRC[x] || x).join(', '))}</td></tr>`).join('')
+      || `<tr><td colspan="4" class="muted">${EN ? 'No images with a callsign in this period – enter callsigns on the SSTV images.' : 'Keine Bilder mit Rufzeichen in diesem Zeitraum – Rufzeichen trägst du an den SSTV-Bildern ein.'}</td></tr>`;
+    $('svLogSum').textContent = d.total ? (EN ? `${d.calls.length} callsigns · ${d.total} images` : `${d.calls.length} Rufzeichen · ${d.total} Bilder`) : '';
+    $('svLogAdif').href = `/api/sstv.adi?start=${s}&end=${e}&name=${EN ? 'listeners-log' : 'hoerer-log'}`;
+    $('svLogAdif').classList.toggle('disabled', !d.total);
+    $('svLogAdif').setAttribute('aria-disabled', d.total ? 'false' : 'true');
+    $('svLogAdif').textContent = `↓ ADIF${d.total ? ` (${d.total})` : ''}`;
+  }
+  $('svLogPer').addEventListener('change', () => { try { localStorage.setItem('f.sstvlog', $('svLogPer').value); } catch (e) { /* egal */ } loadSstvLog(); });
+  $('svLogFrom').addEventListener('change', loadSstvLog); $('svLogTo').addEventListener('change', loadSstvLog);
+  $('svLogAdif').addEventListener('click', e => { if ($('svLogAdif').classList.contains('disabled')) e.preventDefault(); });
 
   // ---------- Zeitpläne ----------
   const DAYS = EN ? ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] : ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];

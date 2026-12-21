@@ -513,6 +513,36 @@ h3.sub { font-size: .85rem; color: var(--muted); margin: .9rem 0 .3rem; font-wei
 .liveimg .actions { padding: .35rem .5rem .5rem; gap: .3rem; flex-wrap: wrap; margin-top: auto; }
 .liveimg .actions .btn { min-height: 34px; padding: .2rem .55rem; }
 .liveimg .pub-st { display: block; font-size: .78rem; padding: 0 .5rem .4rem; }
+/* SSTV-Bilder aus allen Quellen (1.8.251): Kachel antippen → Details als ganze Zeile darunter (dicht gepackt: die
+   Kacheln danach füllen erst die angefangene Zeile) */
+.sv-grid { grid-auto-flow: row dense; container-type: inline-size; }
+.sv-tile { cursor: pointer; }
+.sv-tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.sv-tile.sv-on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.sv-tile figcaption { padding-bottom: .45rem; }
+.sv-thumb { display: block; background: #000; }
+.sv-star { color: var(--amber); }
+.sv-callb { display: inline-block; margin-top: .15rem; font-weight: 700; font-size: .85rem; letter-spacing: .02em; }
+.sv-detail { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: .8rem; padding: .7rem;
+  border: 1px solid var(--accent); border-radius: var(--radius); background: var(--panel-2, var(--shade)); }
+.sv-big { display: block; background: #000; border-radius: calc(var(--radius) - 2px); overflow: hidden; align-self: start; }
+.sv-big img { display: block; width: 100%; height: auto; max-height: 70vh; object-fit: contain; image-rendering: auto; }
+.sv-info dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .15rem .7rem; margin: 0 0 .5rem; font-size: .9rem; }
+.sv-info dt { color: var(--muted); }
+.sv-info dd { margin: 0; overflow-wrap: anywhere; }
+.sv-info .actions { gap: .35rem; flex-wrap: wrap; }
+.sv-pub { margin: .3rem 0; }
+.sv-filter { align-items: flex-end; gap: .4rem 1rem; flex-wrap: wrap; }
+@container (max-width: 560px) { .sv-detail { grid-template-columns: 1fr; } }
+@media (max-width: 600px) { .sv-detail { grid-template-columns: 1fr; } }
+/* Rufzeichen fürs Hörer-Log – in der Detailansicht und an den Live-Bildern */
+.sv-call-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .3rem .4rem; margin: .4rem 0; }
+.sv-call-row .field { flex: 1 1 9em; min-width: 0; margin: 0; }
+.sv-call-row .sv-call-in { width: 100%; text-transform: uppercase; }
+.sv-call-row small.ok { flex-basis: 100%; }
+.liveimg .sv-call-row { padding: 0 .5rem; font-size: .85rem; }
+.liveimg .sv-call-row .btn { min-height: 34px; padding: .2rem .55rem; }
+a.btn.disabled { opacity: .5; pointer-events: none; }
 .sched-why { color: var(--red); font-size: .85em; margin-top: .2rem; }
 .badge-off { color: var(--red); border-color: var(--red); }
 .sched-st { display: block; margin-top: .15rem; }

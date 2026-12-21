@@ -4,6 +4,8 @@ Die Live-Dekoder legen die Bilder als reports/live_sstv_<UTC>.png bzw. reports/l
 eine kleine Beschreibung <name>.json (Frequenz, Demodulator, Bildart, Vollständigkeit). Aufgeräumt wird nach
 30 Tagen (housekeeping 2c) – außer den mit ★ behaltenen (data/live_keep.json, kommt in jede Sicherung).
 Vorschaubilder (240 px breit) entstehen bei Bedarf im RAM-Ordner, nicht auf der Speicherkarte.
+Rufzeichen auf SSTV-Bildern (Hörer-Log, 1.8.251): data/live_calls.json {Bild: Rufzeichen} – eigene Datei, weil der
+Dekoder die Beschreibung beim wachsenden Bild immer wieder neu schreibt. Mit Rufzeichen wird das Bild behalten (★).
 """
 import calendar
 import json
@@ -16,6 +18,7 @@ from pathlib import Path
 BASE = Path(__file__).resolve().parent.parent
 REPORTS = BASE / "reports"
 KEEP = BASE / "data" / "live_keep.json"
+CALLS = BASE / "data" / "live_calls.json"
 NAME_RE = re.compile(r"^live_(sstv|wefax)_(\d{8})_(\d{6})\.png$")
 KEEP_DAYS = 30
 THUMB_W = 240
@@ -51,6 +54,50 @@ def set_keep(name, on):
         k = set(keep_list())
         (k.add if on else k.discard)(name)
         _save_keep(k)
+
+
+def calls():
+    """{Bildname: Rufzeichen} – Hörer-Log der Live-Bilder."""
+    try:
+        d = json.loads(CALLS.read_text(encoding="utf-8"))
+        return {str(k): str(v) for k, v in d.items() if v} if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _save_calls(d):
+    CALLS.parent.mkdir(parents=True, exist_ok=True)
+    tmp = CALLS.with_suffix(".tmp")
+    tmp.write_text(json.dumps(dict(sorted(d.items())), ensure_ascii=False), encoding="utf-8")
+    os.replace(tmp, CALLS)
+
+
+def set_call(name, call):
+    """Rufzeichen auf einem SSTV-Bild aus Live eintragen (leer = entfernen). Mit Rufzeichen: behalten (★) – was ins
+    Hörer-Log soll, darf das Aufräumen nach 30 Tagen nicht wegnehmen (wie bei den Treffern)."""
+    checked(name)
+    if not name.startswith("live_sstv_"):
+        raise ValueError("Nur bei SSTV-Bildern")
+    with _lock:
+        d = calls()
+        if call:
+            d[name] = call
+        else:
+            d.pop(name, None)
+        _save_calls(d)
+        if call:
+            k = set(keep_list())
+            k.add(name)
+            _save_keep(k)
+    return call
+
+
+def _drop_calls(names):
+    names = set(names)
+    with _lock:
+        d = calls()
+        if names & set(d):
+            _save_calls({k: v for k, v in d.items() if k not in names})
 
 
 def meta_path(png):
@@ -105,13 +152,14 @@ def delete(name):
         k = keep_list()
         if name in k:
             _save_keep([x for x in k if x != name])
+    _drop_calls([name])
 
 
 def delete_unkept(kind=None):
     """Alle Bilder ohne ★ löschen (1.8.219) – kind: 'sstv' oder 'wefax' nur diese, sonst alle. Rückgabe: Anzahl.
     Vorher ging das nur einzeln, jedes Mal mit Rückfrage (am Dev-Pi 28 Bilder in 2 Minuten)."""
     keep = set(keep_list())
-    n = 0
+    n, gone = 0, []
     for p in sorted(REPORTS.glob("live_*.png")):
         m = NAME_RE.match(p.name)
         if not m or p.name in keep or (kind and m.group(1) != kind):
@@ -120,8 +168,10 @@ def delete_unkept(kind=None):
             p.unlink()
             meta_path(p).unlink(missing_ok=True)
             n += 1
+            gone.append(p.name)
         except OSError:
             pass
+    _drop_calls(gone)
     return n
 
 
@@ -130,7 +180,11 @@ def thumb(name):
     1.8.204: nur eins nach dem anderen und danach den Speicher zurückgeben – beim ersten Öffnen von „Bilder aus Live“
     entstanden alle Vorschaubilder auf einmal (der Browser fragt mehrere gleichzeitig), jede Wetterkarte dafür ganz
     entpackt; der Webserver stieß an seine Speichergrenze, lagerte aus, und im Live stockte der Ton."""
-    p = checked(name)
+    return thumb_file(checked(name))
+
+
+def thumb_file(p):
+    """Vorschaubild zu einer Bilddatei in reports/ (Live-Bilder und seit 1.8.251 auch SSTV-Bilder der Treffer)."""
     import rundir
     d = rundir.ensure() / "thumbs"
     d.mkdir(exist_ok=True)
@@ -210,4 +264,5 @@ def cleanup(now=None, log=None):
     if gone:
         with _lock:
             _save_keep([k for k in keep_list() if k not in gone])
+    _drop_calls([k for k in calls() if not (REPORTS / k).exists()])
     return n
