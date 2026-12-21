@@ -503,7 +503,7 @@ window.addEventListener('load', function () { setTimeout(function () { try { ses
   <section class="panel" id="panel-meshsrv" hidden>
     <h2 id="meshSrvTitle">MeshCore Room-Server</h2>
     <div id="meshServers"></div>
-    <p class="hint">Ein Room-Server oder Repeater mit MeshCore-Firmware am USB des Pi (eigenes Gerät, neben dem Companion-Node). Hesperos DX zeigt Firmware, Funkdaten, Akku, Laufzeit, Rauschen, Sendezeit und Paketzähler, stellt die Uhr und verwaltet ihn über seine Konsole. Das schwarze Brett eines Room-Servers kommt nur über einen Companion-Node am Pi, den Hesperos DX dafür am Server anmeldet.</p>
+    <p class="hint" id="meshSrvHint">Ein Room-Server oder Repeater mit MeshCore-Firmware am USB des Pi (eigenes Gerät, neben dem Companion-Node). Hesperos DX zeigt Firmware, Funkdaten, Akku, Laufzeit, Rauschen, Sendezeit und Paketzähler, stellt die Uhr und verwaltet ihn über seine Konsole. Das schwarze Brett eines Room-Servers kommt nur über einen Companion-Node am Pi, den Hesperos DX dafür am Server anmeldet.</p>
   </section>
   <section class="panel" id="panel-mesh" hidden>
     <h2>MeshCore-Node (Companion)</h2>
@@ -1078,6 +1078,8 @@ window.addEventListener('load', function () { setTimeout(function () { try { ses
             <div class="row"><button type="button" class="btn" id="hatLoraClone" hidden>Vom USB-Node übernehmen</button></div>
           </div>
           <div id="hatRoomBox" hidden>
+            <p class="hint" id="hatRoomMoved" hidden>Der Room-Server läuft auf dem HAT – Brett und Einstellungen unter Empfang → MeshCore.</p>
+            <div id="hatRoomTake">
             <p class="hint">Der Room-Server (schwarzes Brett) kann vom USB-Gerät auf den HAT umziehen: Identität, Name, Position, Gast-Passwort, „nur lesen“ und Advert-Abstände kommen mit, die alten Beiträge nicht. Das Admin-Passwort legst du hier neu fest – damit meldet sich der Bot einmal als Admin an, danach ohne Passwort. Angezeigt oder gespeichert wird es nur in openHop.</p>
             <div class="row">
               <label class="field"><span>Admin-Passwort des Rooms</span><input type="password" id="hatRoomPw" maxlength="15" autocomplete="new-password" spellcheck="false"></label>
@@ -1086,6 +1088,7 @@ window.addEventListener('load', function () { setTimeout(function () { try { ses
               <button type="button" class="btn" id="hatRoomClone" hidden>Room-Server vom USB übernehmen</button>
               <button type="button" class="btn" id="hatRoomPwSet" hidden>Admin-Passwort ändern</button>
               <button type="button" class="btn" id="hatRoomLogin" hidden>Bot neu anmelden</button>
+            </div>
             </div>
           </div>
           <div class="save-note" id="hatLoraNote" aria-live="polite"></div>

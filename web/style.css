@@ -1372,6 +1372,12 @@ table.pr-heat td.now, table.pr-heat th.now { outline: 2px solid var(--accent); o
 .mesh-server:not(.sv-editing) .sv-selcol, .mesh-server:not(.sv-editing) .sv-delrow { display: none; }
 .mesh-server.sv-editing .sv-edit { border-color: var(--accent); color: var(--accent); }
 .mesh-server.sv-editing .sv-board tr { cursor: pointer; }
+/* Room-Server auf dem HAT (1.8.249): ältere Beiträge vom USB-Room nur aus der Liste des Pi – blasser */
+.hat-room .hr-board tr.hr-old td { color: var(--muted); }
+.hat-room.sv-editing .hr-board tbody tr { cursor: pointer; }
+.hat-room .sv-boardhead { flex-wrap: wrap; gap: .4rem .8rem; }
+.hat-room .sv-boardhead .hr-login { margin: 0; flex: 1 1 14em; }
+.hat-room .hr-loginbox { margin: .3rem 0; }
 .mesh-board tr.row-sel td { background: color-mix(in srgb, var(--red) 18%, transparent); }
 .mesh-board tr.row-sel td:first-child { box-shadow: inset 3px 0 0 var(--red); }
 

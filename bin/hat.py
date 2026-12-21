@@ -680,6 +680,19 @@ def clone_run(get_settings, save_lora, mesh, log, runner=None, sleep=time.sleep,
 # openHop; das Admin-Passwort legt Tom fest – damit meldet sich der Bot einmal als Admin an und steht dann in der
 # Zugriffsliste des Rooms (danach ohne Passwort). Alte Beiträge gibt die Firmware nicht heraus. Danach bekommt der
 # USB-Room-Server einen neuen Zufallsschlüssel und startet neu; geht das nicht, bekommt der Room auf dem HAT einen neuen.
+# ---------- Room-Server auf dem HAT (1.8.249) ----------
+# Brett, Posten als Server, Löschen und Zahlen über die Schnittstelle von openHop (Helfer „lora-room“). Gezeigt wird, was
+# der Room-Server selbst gespeichert hat – unabhängig davon, ob der Bot gerade angemeldet ist.
+def room_api(what, data=None, runner=None):
+    """what: board | post | delete | clear. → dict(ok, …) – Fehler als {"ok": False, "error"}."""
+    try:
+        r = _helper(["lora-room", what], data=json.dumps(data or {}), timeout=40, runner=runner)
+        out = (r.stdout or "").strip().splitlines()
+        return json.loads(out[-1]) if out else {"ok": False, "error": (r.stderr or "keine Antwort").strip()[-160:]}
+    except (OSError, ValueError, subprocess.SubprocessError) as e:
+        return {"ok": False, "error": f"{type(e).__name__}: {e}"[:160]}
+
+
 ROOM_CLONE = {"state": "idle"}
 
 

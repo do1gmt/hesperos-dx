@@ -536,6 +536,21 @@ password* and *Log the bot in again* work with the same field. Not taken over: t
 one region for everything) and a separate read-only password of newer firmware. Log: `hat_room_clone_started`,
 `hat_room_clone`, `hat_room_clone_failed`, `hat_room_password`, `hat_room_login`.
 
+Since 1.8.249 the room on the HAT has **its own card under Reception → MeshCore** (*Room server on the HAT · name*, also
+without any server on USB); the HAT card then only says where to find it. Tab *Notice board*: the posts the room server
+itself keeps in openHop (time, author, text; new ones highlighted, the server's own posts marked *Server*), number of
+members and active ones, plus the older posts from the USB room that are still in the Pi's list (greyed out – they
+stay on the USB device). *Post as the server* (1–151 bytes) goes to all members – openHop sends it under the room's own
+key, so it needs *Allow transmitting*. *🧹 Tidy up* deletes selected posts or all of them **on the room server**
+(members who already have a post keep it) and the older ones from the Pi's list. *Report new posts* and the login line
+with *Log the bot in again* work as on USB. Tab *⚙ Settings*: name, guest password (set or remove, never shown),
+read-only guests without password, flood and direct advert intervals, new admin password – each saved into the openHop
+configuration through the root helper, so openHop restarts (asked first; repeater and room are off the air for about
+half a minute). Position and *Send position in the advert* stay in the HAT card. The board is read through the root
+helper from openHop's local API (127.0.0.1 only, members only by key prefix, no passwords) – only while the card is
+open, at most every 30 s. Log: `hat_room_posted` (length only), `hat_room_deleted`, `hat_room_set` (names of the
+changed settings, never a password).
+
 **USB Wi-Fi stick** (since 1.8.101), e.g. one with a better antenna: *System → Devices & network → Wi-Fi* lists
 the internal Wi-Fi and the stick (model, driver, network, signal – no MAC address) and offers *Which adapter to
 use*: **both** (as before, NetworkManager decides), **prefer the Wi-Fi stick** (internal without stick) or **internal

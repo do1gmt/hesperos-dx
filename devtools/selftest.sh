@@ -17000,7 +17000,7 @@ assert load()["identities"]["room_servers"][0]["settings"]["admin_password"] == 
 r = run({"room": {"key_new": True}}); kn = load()["identities"]["room_servers"][0]["identity_key"]
 assert json.loads(r.stdout)["room"] == "neu" and len(kn) == 64 and kn != "ab" * 64 and kn not in r.stdout
 st = json.loads(subprocess.run(["bash", H, "lora-status"], capture_output=True, text=True, env=env, timeout=60).stdout.splitlines()[-1])
-assert st["config"]["room"] == {"name": "DO1GMT Room", "read_only": True, "guest": True, "advert_h": 47}, st["config"]
+assert st["config"]["room"] == {"name": "DO1GMT Room", "read_only": True, "guest": True, "advert_h": 47, "direct_h": 1}, st["config"]
 # gleiche Kennung (1. Byte des öffentlichen Schlüssels) wie der Repeater: Repeater bekommt eine neue Identität – mit nachgebautem openHop
 os.makedirs(f"{L}/opt/venv/bin"); os.makedirs(f"{L}/fake/openhop_core")
 open(f"{L}/fake/openhop_core/__init__.py", "w").write("class LocalIdentity:\n    def __init__(self, seed): self.s = bytes(seed)\n    def get_public_key(self): return self.s[:1] + bytes(31)\n")
@@ -17120,6 +17120,7 @@ const run = async lang => {
     : 'ok:✓Roomruns on the HAT · DO1GMT Room · read-only without password · bot logged in as admin · taken over: identity kept';
   if (line() !== want) throw new Error('fertig ' + line());
   if (vis() !== 'hatRoomPwSet') throw new Error('nach dem Umzug ' + vis());
+  if ($('hatRoomMoved').hidden || !$('hatRoomTake').hidden) throw new Error('nach dem Umzug nur Hinweis (1.8.249)');
   hat.bot.mesh.room_login = { failed: true }; hat.bot.room_clone = { state: 'idle' }; await refresh();
   if (!line().startsWith(de ? 'bad:✕Roomläuft auf dem HAT · DO1GMT Room · nur lesen ohne Passwort · Anmeldung des Bots abgelehnt' : 'bad:✕Roomruns on the HAT · DO1GMT Room · read-only without password · bot login refused')) throw new Error('abgelehnt ' + line());
   if (vis() !== 'hatRoomPwSet,hatRoomLogin') throw new Error('neu anmelden ' + vis());
@@ -17129,6 +17130,7 @@ const run = async lang => {
   if (JSON.stringify(posts.at(-1)) !== '{"action":"lora_room_password","password":"Neu124"}' || !asks.at(-1).includes(de ? 'openHop startet dabei neu' : 'openHop restarts')) throw new Error('passwort');
   hat.bot.room_clone = { state: 'failed', step: 'usb', error: 'keine Antwort – openHop bleibt aus, damit nicht zwei Geräte dieselbe Identität haben' }; await refresh();
   if (!line().startsWith(de ? 'bad:✕RoomÜbernehmen fehlgeschlagen: keine Antwort' : 'bad:✕Roomtaking over failed: ')) throw new Error('fehlgeschlagen ' + line());
+  if (!$('hatRoomMoved').hidden || $('hatRoomTake').hidden) throw new Error('bei Fehler wieder Knöpfe');
 };
 (async () => { await run('de'); await run('en'); console.log('ok'); process.exit(0); })().catch(e => { console.log('FEHLER ' + e.message); process.exit(1); });
 JS
@@ -18901,5 +18903,331 @@ const run = async lang => {
 JS
 fi
 rm -f /tmp/hsp_set302.json
+echo "== 303 Room-Server auf dem HAT: eigene Karte unter Empfang → MeshCore – Brett aus openHop (mit älteren Beiträgen vom USB-Room), als Server posten, löschen, Einstellungen über openHop; HAT-Karte nur noch Hinweis (1.8.249)"
+(cd bin && timeout 150 python3 - "$SRC/share/root/hesperosdx-hat" <<'PY') && ok "Helfer: Brett, Mitgliederzahl und Beiträge aus openHop (Schlüssel nur als Anfang, keine Passwörter), als Server posten nur mit erlaubtem Senden und höchstens 151 Bytes, einzeln und alle löschen, abgelaufene Anmeldung neu, Fehler lesbar" || bad "Room-Server auf dem HAT: Helfer lora-room"
+import json, os, subprocess, sys, tempfile, threading, urllib.parse
+from http.server import BaseHTTPRequestHandler, HTTPServer
+import yaml
+H = sys.argv[1]
+L = tempfile.mkdtemp(); os.makedirs(f"{L}/etc")
+MEM = "12345678" + "9a" * 28
+S = {"login": 0, "expire": False, "posted": [], "msgs": [
+    {"id": 1, "author_pubkey": MEM, "post_timestamp": 1765000000.5, "message_text": "Hallo Brett", "author_name": "DL0ABC"},
+    {"id": 2, "author_pubkey": "ab" * 32, "post_timestamp": 1765000100.0, "message_text": "x" * 400}]}
+class F(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+    def _send(self, code, obj):
+        b = json.dumps(obj).encode(); self.send_response(code); self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
+    def _auth(self):
+        if S["expire"]:
+            S["expire"] = False
+            return False
+        return self.headers.get("Authorization") == "Bearer tok-1"
+    def _q(self):
+        u = urllib.parse.urlparse(self.path); return u.path, {k: v[0] for k, v in urllib.parse.parse_qs(u.query).items()}
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
+        if self.path == "/auth/login":
+            S["login"] += 1
+            return self._send(200, {"success": True, "token": "tok-1"} if body.get("password") == "Adm1n" else {"success": False})
+        if self.path == "/api/room_post_message":
+            if not self._auth():
+                return self._send(401, {})
+            S["posted"].append(body)
+            S["msgs"].insert(0, {"id": 3, "author_pubkey": "ab" * 32, "post_timestamp": 1765000200, "message_text": body["message"]})
+            return self._send(200, {"success": True, "data": {"message_id": 3}})
+        self._send(404, {})
+    def do_GET(self):
+        p, q = self._q()
+        if not self._auth():
+            return self._send(401, {})
+        if q.get("room_name") != "hesperos-room":
+            return self._send(200, {"success": False, "error": "Room nicht gefunden"})
+        if p == "/api/room_messages":
+            return self._send(200, {"success": True, "data": {"messages": S["msgs"][:int(q["limit"])], "total": len(S["msgs"])}})
+        if p == "/api/room_stats":
+            return self._send(200, {"success": True, "data": {"total_messages": len(S["msgs"]), "total_clients": 4, "active_clients": 2, "max_posts": 32,
+                                                              "sync_running": True, "clients": [{"pubkey": MEM}]}})
+        self._send(404, {})
+    def do_DELETE(self):
+        p, q = self._q()
+        if not self._auth():
+            return self._send(401, {})
+        if p == "/api/room_message":
+            n = len(S["msgs"]); S["msgs"] = [m for m in S["msgs"] if str(m["id"]) != q.get("message_id")]
+            return self._send(200, {"success": True, "data": {"deleted": True}} if len(S["msgs"]) < n else {"success": False, "error": "Message not found"})
+        if p == "/api/room_messages_clear":
+            n = len(S["msgs"]); S["msgs"] = []
+            return self._send(200, {"success": True, "data": {"deleted_count": n}})
+        self._send(404, {})
+srv = HTTPServer(("127.0.0.1", 0), F); threading.Thread(target=srv.serve_forever, daemon=True).start()
+env = dict(os.environ, HSP_LORA_STATE=f"{L}/st.json", HSP_LORA_LOG=f"{L}/log", HSP_LORA_OPT=f"{L}/opt", HSP_LORA_ETC=f"{L}/etc",
+           HSP_LORA_VAR=f"{L}/var", HSP_LORA_JWT=f"{L}/jwt", HSP_HAT_DRY="1", HSP_LORA_PORT=str(srv.server_address[1]))
+cfg = lambda spec: subprocess.run(["bash", H, "lora-config"], input=json.dumps(spec), capture_output=True, text=True, env=env, timeout=60)
+def room(what, inp=None, e=env):
+    r = subprocess.run(["bash", H, "lora-room", what], input=json.dumps(inp or {}), capture_output=True, text=True, env=e, timeout=60)
+    return json.loads(r.stdout.strip().splitlines()[-1]), r.stdout + r.stderr
+assert cfg({"tx": False}).returncode == 0
+d, _ = room("board"); assert d == {"ok": False, "error": "Auf dem HAT läuft noch kein Room-Server"} and S["login"] == 0, d
+assert cfg({"room": {"key": "CD" * 64, "name": "N0CALL Room", "admin_password": "Roomadmin", "guest_password": "Gast1"}}).returncode == 0
+c = yaml.safe_load(open(f"{L}/etc/config.yaml")); c["repeater"]["security"]["admin_password"] = "Adm1n"; yaml.safe_dump(c, open(f"{L}/etc/config.yaml", "w"))
+d, raw = room("board")
+assert d["ok"] and d["room"] == "hesperos-room" and d["total"] == 2 and S["login"] == 1, d
+assert d["posts"][0] == {"id": 1, "t": 1765000000.5, "text": "Hallo Brett", "author": "DL0ABC", "prefix": "12345678"}, d["posts"][0]
+assert d["posts"][1]["prefix"] == "abababab" and len(d["posts"][1]["text"]) == 300 and d["posts"][1]["author"] == ""
+assert d["stats"] == {"total_messages": 2, "total_clients": 4, "active_clients": 2, "max_posts": 32, "sync_running": True}, d["stats"]
+for secret in (MEM, "Adm1n", "Roomadmin", "Gast1", "tok-1", "cd" * 64):
+    assert secret not in raw, secret
+assert oct(os.stat(f"{L}/jwt").st_mode & 0o777) == "0o600"
+d, _ = room("post", {"text": "Hallo"}); assert d == {"ok": False, "error": "Senden ist aus – erst „Senden erlauben“ anhaken"} and not S["posted"], d
+assert cfg({"tx": True}).returncode == 0
+for bad in ("", "   ", "ä" * 76):
+    d, _ = room("post", {"text": bad}); assert d == {"ok": False, "error": "Beitrag: 1 bis 151 Zeichen (Bytes)"}, (bad, d)
+d, _ = room("post", {"text": "ä" * 75 + "x"}); assert d == {"ok": True, "id": 3} and S["posted"] == [{"room_name": "hesperos-room", "message": "ä" * 75 + "x", "author_pubkey": "server"}], (d, S["posted"])
+assert S["login"] == 1                                                  # Zugang gemerkt
+S["expire"] = True
+d, _ = room("delete", {"ids": [1, 99, "x"]}); assert d == {"ok": True, "deleted": 1} and S["login"] == 2 and [m["id"] for m in S["msgs"]] == [3, 2], (d, S)
+d, _ = room("delete", {"ids": []}); assert d["ok"] is False and "Keine Beiträge" in d["error"]
+d, _ = room("clear"); assert d == {"ok": True, "deleted": 2} and S["msgs"] == []
+d, _ = room("quatsch"); assert d["ok"] is False and "Aktion" in d["error"]
+srv.shutdown()
+d, _ = room("board", e=dict(env, HSP_LORA_PORT="1")); assert d["ok"] is False and "nicht erreichbar" in d["error"], d
+print("ok")
+PY
+(cd bin && timeout 150 python3 - <<'PY') && ok "Routen: Brett mit Server-Beiträgen (am Schlüsselanfang erkannt) und älteren Beiträgen vom USB-Room aus der Liste des Pi (auch nach Umbenennen), Einstellungen ohne Passwörter; posten (Leerraum zusammengezogen, höchstens 151 Bytes), löschen auf dem Server und in der Liste, alle löschen; Name, Gast-Passwort, nur lesen und Advert-Abstände an openHop; nichts Geheimes im Protokoll; Karte im Mesh-Überblick ohne vollen Schlüssel" || bad "Room-Server auf dem HAT: Routen 1.8.249"
+import json, threading, urllib.request, urllib.error
+from datetime import datetime, timezone
+import hat as HAT, webapp as W, mesh as M
+logs, applied, calls, deleted = [], [], [], []
+orig = W.APPLOG.log
+W.APPLOG.log = lambda lv, comp, ev, **kw: (logs.append((ev, kw)), orig(lv, comp, ev, **kw))[1]
+LO = {"installed": True, "active": True, "config": {"mode": "forward", "room": {"name": "N0CALL Room", "read_only": False, "guest": True, "advert_h": 10, "direct_h": 2}}}
+HAT.lora_status = lambda force=False, runner=None: LO
+HAT.lora_apply = lambda spec, runner=None: (applied.append(spec), {"ok": True})[1]
+HAT.helper_ok = lambda: True
+KEY = "ab" * 32
+BOARD = {"ok": True, "room": "hesperos-room", "posts": [{"id": 5, "t": 1765000300, "text": "vom Server", "author": "", "prefix": "abababab"},
+                                                        {"id": 4, "t": 1765000200, "text": "Hallo", "author": "DL0ABC", "prefix": "12345678"}],
+         "total": 2, "stats": {"total_messages": 2, "total_clients": 3, "active_clients": 1}}
+RESP = {"post": {"ok": True, "id": 6}, "delete": {"ok": True, "deleted": 1}, "clear": {"ok": True, "deleted": 2}}
+def fake_api(what, data=None, runner=None):
+    calls.append((what, data)); return BOARD if what == "board" else RESP[what]
+HAT.room_api = fake_api
+iso = lambda t: datetime.fromtimestamp(t, timezone.utc).isoformat()
+CL = 1765000000
+MSGS = [{"id": 9, "time": iso(CL + 50), "kind": "room", "channel_name": "N0CALL Room", "sender": "DL0ABC", "text": "neu, schon im Brett"},
+        {"id": 8, "time": iso(CL - 50), "kind": "room", "channel_name": "Anderer Room", "sender": "X", "text": "fremd"},
+        {"id": 7, "time": iso(CL - 100), "kind": "room", "channel_name": "N0CALL Room", "sender": "DL0ABC", "text": "alt vom USB"}]
+M.messages = lambda limit=100, before=None, kind=None, **kw: {"messages": [m for m in MSGS if m["kind"] == kind][:limit]}
+M.delete_board = lambda ids=None, board=None: (deleted.append(sorted(ids or [])), len(ids or []))[1]
+s0 = W.read_json(W.SETTINGS, {}); s0["hat"] = {"model": "waveshare_sx1262_gnss", "lora": {"tx": True, "bot": True}}; W.write_json(W.SETTINGS, s0)
+W._HAT_ROOMS["t"] = 0; W._MESH_HAT["t"] = 0
+srv = W._Server(("127.0.0.1", 0), W.Handler); threading.Thread(target=srv.serve_forever, daemon=True).start()
+op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+base = f"http://127.0.0.1:{srv.server_address[1]}"
+def get(path):
+    try:
+        return json.load(op.open(base + path, timeout=30))
+    except urllib.error.HTTPError as e:
+        return json.load(e)
+def post(body):
+    r = urllib.request.Request(base + "/api/hat", data=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
+    try:
+        return json.load(op.open(r, timeout=30))
+    except urllib.error.HTTPError as e:
+        return json.load(e)
+assert W.hat_room_card() is None
+assert get("/api/hat/room") == {"ok": False, "error": "Auf dem HAT läuft noch kein Room-Server"}
+for a in ("lora_room_post", "lora_room_delete", "lora_room_clear", "lora_room_set"):
+    assert "noch kein Room-Server" in post({"action": a, "text": "x"})["error"], a
+assert not calls and not applied
+W.hat_save_lora(room={"key": KEY, "name": "N0CALL Room", "cloned": CL})
+M.ROOMS[KEY] = {"logged_in": "2026-12-20T10:00:00Z", "admin": True}
+c = W.hat_room_card()
+assert c == {"name": "N0CALL Room", "key": KEY[:12], "cloned": CL, "login": {"logged_in": True, "admin": True, "failed": False, "pending": False}}, c
+d = get("/api/hat/room")
+assert d["ok"] and d["active"] and d["tx"] and d["name"] == "N0CALL Room" and d["stats"]["total_clients"] == 3, d
+assert [(p["id"], p["server"]) for p in d["posts"]] == [(5, True), (4, False)], d["posts"]
+assert d["old"] == [{"id": 7, "t": CL - 100, "author": "DL0ABC", "text": "alt vom USB"}], d["old"]
+assert d["cfg"] == LO["config"]["room"] and KEY not in json.dumps(d) and d["key"] == KEY[:12]
+LO["config"]["mode"] = "no_tx"; assert get("/api/hat/room")["tx"] is False; LO["config"]["mode"] = "forward"
+# posten
+r = post({"action": "lora_room_post", "text": "  Hallo \n  Welt  "})
+assert r["ok"] and calls[-2] == ("post", {"text": "Hallo Welt"}) and calls[-1][0] == "board" and r["board"]["posts"], calls[-2:]
+assert logs[-1] == ("hat_room_posted", {"chars": 10, "ip": "127.0.0.1"}) or (logs[-1][0] == "hat_room_posted" and logs[-1][1]["chars"] == 10), logs[-1]
+assert "Hallo" not in repr([l for l in logs if l[0].startswith("hat_room")])
+n0 = len(calls)
+for bad in ("", "   ", "ä" * 76):
+    assert "1 bis 151" in post({"action": "lora_room_post", "text": bad})["error"]
+assert len(calls) == n0
+RESP["post"] = {"ok": False, "error": "Senden ist aus – erst „Senden erlauben“ anhaken"}
+assert post({"action": "lora_room_post", "text": "x"})["error"] == "Senden ist aus – erst „Senden erlauben“ anhaken"
+# löschen
+r = post({"action": "lora_room_delete", "ids": ["5", "x"], "old_ids": ["7"]})
+assert r["ok"] and r["deleted"] == 2 and ("delete", {"ids": [5]}) in calls and deleted[-1] == [7], (r, calls[-3:], deleted)
+assert logs[-1][0] == "hat_room_deleted" and logs[-1][1]["n"] == 2
+r = post({"action": "lora_room_delete", "old_ids": ["7"]}); assert r["ok"] and r["deleted"] == 1 and calls[-1][0] == "board" and calls[-2][0] != "delete"
+r = post({"action": "lora_room_clear"})
+assert r["ok"] and r["deleted"] == 3 and ("clear", None) in calls and deleted[-1] == [7] and logs[-1][1].get("all") is True, (r, deleted)
+# Einstellungen
+assert post({"action": "lora_room_set"})["error"] == "Nichts zu ändern"
+for body, msg in (({"name": ""}, "1 bis 31"), ({"name": "x" * 32}, "1 bis 31"), ({"guest_password": "mit leer"}, "ohne Leerzeichen"), ({"guest_password": "x" * 16}, "1 bis 15"),
+                  ({"advert_h": 169}, "0 bis 168"), ({"direct_h": 25}, "0 bis 24"), ({"direct_h": -1}, "0 bis 24")):
+    assert msg in post(dict(body, action="lora_room_set"))["error"], body
+assert not applied
+r = post({"action": "lora_room_set", "name": "  Neuer   Room "})
+assert r["ok"] and applied[-1]["room"] == {"name": "Neuer Room"} and applied[-1]["freq_hz"] is None and r["hat"]["bot"]["room"]["name"] == "Neuer Room", applied[-1]
+rm = HAT.lora_cfg(W.read_json(W.SETTINGS, {}))["room"]; assert rm["name"] == "Neuer Room" and rm["orig"] == "N0CALL Room" and rm["key"] == KEY and rm["cloned"] == CL, rm
+assert [o["id"] for o in get("/api/hat/room")["old"]] == [7]           # alter Name gemerkt
+r = post({"action": "lora_room_set", "name": "Dritter"}); assert HAT.lora_cfg(W.read_json(W.SETTINGS, {}))["room"]["orig"] == "N0CALL Room"
+r = post({"action": "lora_room_set", "guest_password": "Gast9"}); assert r["ok"] and applied[-1]["room"] == {"guest_password": "Gast9"}
+r = post({"action": "lora_room_set", "guest_remove": True, "guest_password": "egal"}); assert r["ok"] and applied[-1]["room"] == {"guest_password": ""}
+r = post({"action": "lora_room_set", "read_only": True, "advert_h": "12", "direct_h": 0})
+assert r["ok"] and applied[-1]["room"] == {"read_only": True, "advert_h": 12, "direct_h": 0}, applied[-1]
+ev = [l for l in logs if l[0] == "hat_room_set"]
+assert len(ev) == 5 and ev[2][1]["changed"] == "Gast-Passwort gesetzt" and ev[3][1]["changed"] == "Gast-Passwort entfernt" and ev[4][1]["changed"] == "nur lesen an, advert_h=12, direct_h=0", ev
+assert "Gast9" not in repr(logs) and "egal" not in repr(logs)
+assert "lora_room_set" in post({"action": "quatsch"})["error"]
+srv.shutdown()
+print("ok")
+PY
+if command -v node >/dev/null && node -e "require('jsdom')" 2>/dev/null; then
+    timeout 120 node - "$SRC" <<'JS' | grep -q '^ok$' && ok "jsdom: Karte „Room-Server auf dem HAT“ unter Empfang → MeshCore (auch ohne USB-Server), Brett mit Server-Beiträgen, Neuem hervorgehoben, älteren Beiträgen vom USB-Room blass; Anmeldung und „Bot neu anmelden“; posten erst mit erlaubtem Senden; aufräumen und löschen (Server und Liste getrennt); Einstellungen mit Rückfrage (openHop startet neu), Passwörter nur gesendet, nie angezeigt; HAT-Karte nur noch Hinweis – deutsch und englisch" || bad "Room-Server auf dem HAT: Karte 1.8.249"
+const { JSDOM } = require('jsdom'); process.on('unhandledRejection', () => {});
+const fs = require('fs');
+const src = process.argv[2];
+const html = fs.readFileSync(src + '/web/index.html', 'utf8').replace(/<script[^>]*src=[^>]*><\/script>/g, '');
+const run = async lang => {
+  const dom = new JSDOM(html, { runScripts: 'outside-only', url: 'http://localhost/', pretendToBeVisual: true });
+  const w = dom.window, d = w.document, posts = [], asks = [], gets = [];
+  const resp = (o, st = 200) => Promise.resolve({ ok: st < 400, status: st, json: () => Promise.resolve(o), text: () => Promise.resolve(JSON.stringify(o)), headers: { get: () => 'application/json' } });
+  const now = Date.now() / 1000;
+  const board = { ok: true, active: true, tx: false, name: 'N0CALL Room', key: 'abababababab', cloned: now - 86400, login: { logged_in: true, admin: true },
+    stats: { total_messages: 2, total_clients: 3, active_clients: 1 },
+    posts: [{ id: 5, t: now - 60, text: 'vom Server', author: '', prefix: 'abababab', server: true }, { id: 4, t: now - 3600, text: 'Hallo <b>Brett</b>', author: 'DL0ABC', prefix: '12345678', server: false }],
+    old: [{ id: 7, t: now - 90000, author: 'DL0ABC', text: 'alt vom USB' }],
+    cfg: { name: 'N0CALL Room', read_only: false, guest: true, advert_h: 10, direct_h: 2 } };
+  const hr = { name: 'N0CALL Room', key: 'abababababab', cloned: now - 86400, login: { logged_in: true, admin: true } };
+  let meshHr = hr;
+  w.fetch = (u, o) => { const url = String(u);
+    if (o && o.method === 'POST') { const b = JSON.parse(o.body || '{}'); posts.push(b); return resp(b.action && b.action.startsWith('lora_room') ? { ok: true, deleted: 2, board } : { ok: true }); }
+    if (url.startsWith('/api/hat/room')) { gets.push(url); return resp(board); }
+    if (url.startsWith('/api/mesh')) return resp({ status: { state: 'disconnected', servers: [] }, total: 0, nodes_total: 0, port_setting: 'auto', board: [], hat_room: meshHr });
+    if (url.startsWith('/api/settings')) return resp({ watchlist: [] });
+    if (url.startsWith('/api/status')) return resp({ state: 'idle', hardware: {} });
+    return resp({}); };
+  let answer = true;
+  w.confirm = m => { asks.push(m); return answer; }; w.scrollTo = () => {}; w.Element.prototype.scrollIntoView = () => {};
+  w.matchMedia = q => ({ matches: false, addEventListener() {}, addListener() {} });
+  w.CSS = { escape: x => String(x) };
+  w.localStorage.setItem('lang', lang); w.localStorage.setItem('f.mesh.hatroom.seen', String(now - 120)); w.sessionStorage.setItem('view', 'mesh');
+  w.eval(fs.readFileSync(src + '/web/i18n.js', 'utf8'));
+  w.eval(fs.readFileSync(src + '/web/app.js', 'utf8'));
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const $ = id => d.getElementById(id), de = lang === 'de';
+  await sleep(900);
+  const el = d.querySelector('#meshServers .hat-room');
+  if ($('panel-meshsrv').hidden || !el) throw new Error(lang + ' Karte fehlt');
+  if (!$('meshSrvHint').hidden) throw new Error('USB-Hinweis ohne USB-Server');
+  const q = s => el.querySelector(s);
+  if (q('.sv-title').textContent !== (de ? 'Room-Server auf dem HAT · N0CALL Room' : 'Room server on the HAT · N0CALL Room')) throw new Error('Titel ' + q('.sv-title').textContent);
+  if (!gets.length) throw new Error('Brett nicht geladen');
+  const rows = [...el.querySelectorAll('.hr-board tbody tr')];
+  if (rows.length !== 3) throw new Error('Zeilen ' + rows.length);
+  if (!rows[0].classList.contains('row-new') || rows[1].classList.contains('row-new') || !rows[2].classList.contains('hr-old')) throw new Error('Klassen ' + rows.map(r => r.className).join('|'));
+  if (rows[0].children[2].textContent !== (de ? 'Server' : 'server') || rows[1].children[2].textContent !== 'DL0ABC') throw new Error('Von ' + rows[0].children[2].textContent);
+  if (rows[1].children[3].innerHTML.includes('<b>') || !rows[1].children[3].textContent.includes('Hallo <b>Brett</b>')) throw new Error('Maskierung');
+  if (!rows[2].textContent.includes(de ? 'vom USB-Room, nur in der Liste des Pi' : 'from the USB room, only in the Pi’s list')) throw new Error('alt ' + rows[2].textContent);
+  if (!q('.hr-info').textContent.includes(de ? '2 Beiträge · 3 Mitglieder, 1 aktiv' : '2 posts · 3 members, 1 active')) throw new Error('Info ' + q('.hr-info').textContent);
+  if (!q('.hr-login').textContent.startsWith(de ? 'Bot als Admin angemeldet' : 'Bot logged in as admin') || !q('[data-hr="relogin"]').hidden) throw new Error('Anmeldung');
+  if (w.localStorage.getItem('f.mesh.hatroom.seen') !== String(now - 60)) throw new Error('gemerkt');
+  // posten erst mit erlaubtem Senden
+  if (!q('[data-hr="post"]').disabled || !q('.hr-txhint').textContent.includes(de ? 'Senden erlauben' : 'Allow transmitting')) throw new Error('ohne Senden');
+  board.tx = true; q('[data-hrtab="board"]').click(); await sleep(150);
+  if (q('[data-hr="post"]').disabled || q('.hr-txhint').textContent) throw new Error('mit Senden');
+  q('.hr-post').value = 'Moin alle'; q('[data-hr="post"]').click(); await sleep(150);
+  if (JSON.stringify(posts.at(-1)) !== '{"action":"lora_room_post","text":"Moin alle"}' || q('.hr-post').value !== '') throw new Error('post ' + JSON.stringify(posts.at(-1)));
+  if (q('.hr-post').maxLength !== 151) throw new Error('maxlength');
+  // aufräumen
+  if (!el.classList.contains('sv-editing') && q('.hr-edit').hidden) throw new Error('Aufräumen fehlt');
+  q('.hr-edit').click(); await sleep(50);
+  if (!el.classList.contains('sv-editing')) throw new Error('kein Aufräummodus');
+  const boxes = () => [...el.querySelectorAll('.hr-board tbody [data-hrsel]')];
+  boxes()[0].click(); boxes()[2].click(); await sleep(50);
+  if (q('[data-hr="del-sel"]').disabled || !q('[data-hr="del-sel"]').textContent.endsWith('(2)')) throw new Error('Auswahl ' + q('[data-hr="del-sel"]').textContent);
+  answer = false; q('[data-hr="del-sel"]').click(); await sleep(100);
+  if (posts.at(-1).action === 'lora_room_delete') throw new Error('ohne Rückfrage');
+  answer = true; q('[data-hr="del-sel"]').click(); await sleep(150);
+  if (JSON.stringify(posts.at(-1)) !== '{"action":"lora_room_delete","ids":["5"],"old_ids":["7"]}') throw new Error('löschen ' + JSON.stringify(posts.at(-1)));
+  q('[data-hr="del-all"]').click(); await sleep(150);
+  if (JSON.stringify(posts.at(-1)) !== '{"action":"lora_room_clear"}' || !asks.at(-1).includes(de ? 'Wer sie schon hat, behält sie' : 'Members who already have them keep them')) throw new Error('alle');
+  // neu anmelden (Passwort nötig, danach geleert)
+  meshHr = Object.assign({}, hr, { login: { failed: true } });
+  q('[data-hr="relogin"]').hidden = false; q('[data-hr="relogin"]').click(); await sleep(50);
+  if (q('.hr-loginbox').hidden || q('.hr-lpw').type !== 'password') throw new Error('Anmeldefeld');
+  q('[data-hr="login"]').click(); await sleep(80);
+  if (posts.at(-1).action === 'lora_room_login') throw new Error('ohne Passwort');
+  q('.hr-lpw').value = 'Neu123'; q('[data-hr="login"]').click(); await sleep(150);
+  if (JSON.stringify(posts.at(-1)) !== '{"action":"lora_room_login","password":"Neu123"}' || q('.hr-lpw').value !== '' || !q('.hr-loginbox').hidden) throw new Error('login');
+  if (!q('.hr-login').textContent.startsWith(de ? 'Anmeldung des Bots abgelehnt' : 'Bot login refused') || q('[data-hr="relogin"]').hidden) throw new Error('abgelehnt ' + q('.hr-login').textContent);
+  // Einstellungen
+  q('[data-hrtab="set"]').click(); await sleep(150);
+  if (!q('[data-hrpane="board"]').hidden || q('[data-hrpane="set"]').hidden) throw new Error('Reiter');
+  if (q('.hr-name').value !== 'N0CALL Room' || q('.hr-ro').checked || q('.hr-adv').value !== '10' || q('.hr-dir').value !== '2') throw new Error('Werte ' + q('.hr-adv').value);
+  if (!q('.hr-gstate').textContent.includes(de ? 'nie angezeigt' : 'never shown') || q('[data-hr="guest-del"]').hidden) throw new Error('Gast');
+  if (['.hr-gpw', '.hr-apw', '.hr-lpw'].some(s => q(s).type !== 'password' || q(s).value)) throw new Error('Passwortfelder');
+  const p1 = posts.length;
+  answer = false; q('.hr-name').value = 'Neuer Room'; q('[data-hr="name"]').click(); await sleep(100);
+  if (posts.length !== p1 || !asks.at(-1).includes(de ? 'openHop startet neu' : 'openHop restarts')) throw new Error('Rückfrage Name');
+  answer = true; q('.hr-name').value = 'Neuer Room'; q('[data-hr="name"]').click(); await sleep(150);
+  if (JSON.stringify(posts.at(-1)) !== '{"action":"lora_room_set","name":"Neuer Room"}') throw new Error('name ' + JSON.stringify(posts.at(-1)));
+  q('[data-hr="guest"]').click(); await sleep(80);
+  if (posts.at(-1).guest_password) throw new Error('Gast ohne Passwort');
+  q('.hr-gpw').value = 'Gast9'; q('[data-hr="guest"]').click(); await sleep(150);
+  if (JSON.stringify(posts.at(-1)) !== '{"action":"lora_room_set","guest_password":"Gast9"}' || q('.hr-gpw').value !== '') throw new Error('gast');
+  if (el.textContent.includes('Gast9')) throw new Error('Passwort angezeigt');
+  q('[data-hr="guest-del"]').click(); await sleep(150);
+  if (JSON.stringify(posts.at(-1)) !== '{"action":"lora_room_set","guest_remove":true}') throw new Error('entfernen');
+  q('.hr-ro').checked = true; q('.hr-ro').dispatchEvent(new w.Event('change', { bubbles: true })); await sleep(150);
+  if (JSON.stringify(posts.at(-1)) !== '{"action":"lora_room_set","read_only":true}') throw new Error('ro');
+  q('.hr-adv').value = '24'; q('.hr-adv').dispatchEvent(new w.Event('change', { bubbles: true })); await sleep(150);
+  if (JSON.stringify(posts.at(-1)) !== '{"action":"lora_room_set","advert_h":24}') throw new Error('adv ' + JSON.stringify(posts.at(-1)));
+  answer = false; q('.hr-dir').value = '6'; q('.hr-dir').dispatchEvent(new w.Event('change', { bubbles: true })); await sleep(150);
+  if (posts.at(-1).direct_h !== undefined || q('.hr-dir').value !== '2') throw new Error('dir abgelehnt ' + q('.hr-dir').value);
+  answer = true; q('.hr-apw').value = 'Adm2n'; q('[data-hr="admin"]').click(); await sleep(150);
+  if (JSON.stringify(posts.at(-1)) !== '{"action":"lora_room_password","password":"Adm2n"}' || q('.hr-apw').value !== '') throw new Error('admin');
+  if (!el.textContent.includes(de ? 'System → Geräte & Netz → HAT' : 'System → Devices & network → HAT')) throw new Error('Hinweis Position');
+  // ohne Room auf dem HAT: Karte weg, ohne USB-Server auch die ganze Karte
+  meshHr = null; q('[data-hrtab="board"]').click(); await sleep(50);
+  q('[data-hr="relogin"]').hidden = false; q('[data-hr="relogin"]').click(); q('.hr-lpw').value = 'x'; q('[data-hr="login"]').click(); await sleep(200);
+  if (d.querySelector('#meshServers .hat-room') || !$('panel-meshsrv').hidden) throw new Error('Karte bleibt');
+};
+(async () => { for (const l of ['de', 'en']) await run(l); console.log('ok'); process.exit(0); })().catch(e => { console.log('FEHLER ' + e.message); process.exit(1); });
+JS
+    timeout 60 node - "$SRC" <<'JS' | grep -q '^ok$' && ok "HAT-Karte nach dem Umzug: nur Hinweis auf Empfang → MeshCore, Übernehmen/Passwort/Anmelden weg; vorher und bei Fehler wie bisher; Texte 1.8.249 auf Englisch" || bad "Room-Server auf dem HAT: HAT-Karte und Texte 1.8.249"
+const fs = require('fs'), { JSDOM } = require('jsdom');
+const src = process.argv[2], bad = [];
+const html = fs.readFileSync(src + '/web/index.html', 'utf8'), app = fs.readFileSync(src + '/web/app.js', 'utf8');
+const box = html.slice(html.indexOf('id="hatRoomBox"'), html.indexOf('id="hatLoraNote"'));
+if (!box.includes('id="hatRoomMoved" hidden>Der Room-Server läuft auf dem HAT – Brett und Einstellungen unter Empfang → MeshCore.</p>')) bad.push('Hinweis');
+if (box.indexOf('id="hatRoomTake"') > box.indexOf('id="hatRoomPw"') || box.indexOf('id="hatRoomTake"') < 0) bad.push('Kasten');
+if (!app.includes("const moved = !!bot.room && rc.state !== 'running' && rc.state !== 'failed';")) bad.push('moved');
+for (const e of ["'hat_room_posted': 'Room-Server auf dem HAT: Beitrag als Server geschrieben'", "'hat_room_deleted': 'Room-Server auf dem HAT: Beiträge gelöscht'", "'hat_room_set': 'Room-Server auf dem HAT: Einstellungen geändert'", "chars: 'Zeichen', all: 'alle', changed: 'geändert'"])
+  if (!app.includes(e)) bad.push(e);
+const d = new JSDOM('<body></body>', { runScripts: 'outside-only', url: 'http://x/' });
+d.window.localStorage.setItem('lang', 'en'); d.window.fetch = () => Promise.reject(new Error('aus'));
+d.window.eval(fs.readFileSync(src + '/web/i18n.js', 'utf8'));
+const t = d.window.I18N.t;
+for (const [k, v] of [['Der Room-Server läuft auf dem HAT – Brett und Einstellungen unter Empfang → MeshCore.', 'The room server runs on the HAT – board and settings under Reception → MeshCore.'],
+  ['Room-Server auf dem HAT: Einstellungen geändert', 'Room server on the HAT: settings changed'], ['Beitrag: 1 bis 151 Zeichen (Bytes)', 'Post: 1 to 151 characters (bytes)'],
+  ['Advert-Abstand: 0 bis 168 Stunden', 'Advert interval: 0 to 168 hours'], ['openHop nicht erreichbar (URLError)', 'openHop not reachable (URLError)'],
+  ['Senden ist aus – erst „Senden erlauben“ anhaken', 'Transmitting is off – tick “Allow transmitting” first'], ['Gast-Passwort entfernt', 'Guest password removed'], ['Nichts zu ändern', 'Nothing to change']])
+  if (t(k) !== v) bad.push(k + ' → ' + t(k));
+if (bad.length) { console.log(bad.join('\n')); process.exit(1); }
+console.log('ok');
+JS
+fi
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.8.249 – 2026-12-20
+
+- **Room server on the HAT with its own card** under Reception → MeshCore (*Room server on the HAT · name*), like the
+  card of a room server on USB and also without one: tab *Notice board* with the posts kept by the room server in
+  openHop (time, author, text, new ones highlighted, own posts as *Server*), members and active ones, and the older
+  posts of the USB room from the Pi's list (greyed out). *Post as the server* (goes to all members, needs *Allow
+  transmitting*), *🧹 Tidy up* deletes on the room server itself and in the Pi's list, *Report new posts*, login line
+  with *Log the bot in again*. Tab *⚙ Settings*: name, guest password (set/remove, never shown), read-only guests,
+  advert intervals (flood and direct), new admin password – into the openHop configuration, openHop restarts (asked
+  first). The HAT card only points to the new card after the move.
+- Root helper: `lora-room board|post|delete|clear` talks to openHop's local API (members only by key prefix, no
+  passwords, nothing in the log); `lora-status` also reports the direct advert interval of the room.
+- Self-test 303 (helper with a simulated openHop, routes, card in German and English); 293 checks the HAT card hint.
+
 ## 1.8.248 – 2026-12-20
 
 - **A Pi that only sends beacons:** the settings card *SSTV export* is now **Website (WordPress)** with three parts –

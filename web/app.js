@@ -2059,6 +2059,8 @@
     'hat_room_clone_started': 'Room-Server: Umzug vom USB auf den HAT gestartet', 'hat_room_clone': 'Room-Server vom USB auf den HAT übernommen',
     'hat_room_clone_failed': 'Room-Server: Übernehmen fehlgeschlagen', 'hat_room_password': 'Room-Server auf dem HAT: Admin-Passwort geändert',
     'hat_room_login': 'Room-Server auf dem HAT: Bot angemeldet',
+    'hat_room_posted': 'Room-Server auf dem HAT: Beitrag als Server geschrieben', 'hat_room_deleted': 'Room-Server auf dem HAT: Beiträge gelöscht',
+    'hat_room_set': 'Room-Server auf dem HAT: Einstellungen geändert',
     // 1.8.242
     'beacon_round_started': 'Baken: Runde gestartet', 'beacon_round_done': 'Baken: Runde fertig', 'beacon_round_failed': 'Baken: Runde fehlgeschlagen',
     'beacon_round_skipped': 'Baken: Runde ausgelassen', 'beacon_round_stopped': 'Baken: Runde von Hand abgebrochen', 'beacon_settings': 'Baken: Einstellung geändert',
@@ -2113,7 +2115,7 @@
     channel_watch_failed: 'Kanalbeobachtung fehlgeschlagen', voice_watch_failed: 'Sprachbeobachtung fehlgeschlagen',
     live_start: 'Live-Empfang gestartet', login: 'Anmeldung', login_failed: 'Anmeldung fehlgeschlagen', login_blocked: 'Anmeldung gesperrt', password_set: 'Passwort gesetzt', auth_disabled: 'Zugangsschutz ausgeschaltet', run_summary: 'Scan-Zusammenfassung', phase_start: 'Auswertung', decode_done: 'Dekodierung fertig', live_stop: 'Live-Empfang beendet', notify_sent: 'Mail verschickt', notify_failed: 'Mail fehlgeschlagen',
   };
-  const KEY_TEXT = { dist: 'Entfernung', loc_prec: 'Locator auf der Webseite (Stellen)', kb: 'KB', found: 'gefunden', added: 'eingetragen', full: 'kein Platz mehr', dup: 'schon da', errors: 'nicht verstanden', beacons: 'Baken aus dem Pool', skipped: 'ausgelassen', stopped: 'abgebrochen', ncdxf: 'NCDXF-Baken', radius_km: 'Umkreis (km)', heard: 'gehört', slots: 'Messungen', interval_h: 'Abstand in Stunden', month: 'Monat', enabled: 'eingeschaltet', identity: 'Identität', usb: 'USB-Node', key_state: 'Schlüssel', private: 'davon privat', contacts: 'Kontakte', failed: 'nicht angenommen', usb_error: 'USB-Node meldet', resume: 'fortgesetzt', hat: 'über den HAT', step: 'Schritt', guest: 'Gast-Passwort gesetzt', read_only: 'nur lesen ohne Passwort', login: 'Bot angemeldet als', repeater: 'Repeater', role: 'Rolle', cs: 'Chip-Auswahl', gpio_chip: 'GPIO-Baustein', sync_ce0: 'Antwort über CE0', sync_gpio21: 'Antwort über GPIO21', lora: 'openHop', ok: 'geklappt', node: 'Gerät', resets: 'USB-Resets', attempt: 'Versuch', changes: 'Änderungen', chip: 'Chip', spi_error: 'SPI-Fehler', fix: 'GPS-Fix', sats: 'Satelliten', line_ms: 'Zeilentakt (ms)', cqs: 'CQ-Rufe', qsos: 'QSOs', fsk: 'FSK-ID', base_db: 'ruhiger Pegel (dB)', level_db: 'Pegel (dB)', sstv: 'SSTV erkannt', repeat: 'Wiederholung', repeats: 'Wiederholungen', cq_gap: 'CQ-Pause (s)', watchdog: 'Watchdog (min)', confirm_s: 'Bestätigen binnen (s)', auto: 'Automatik', tx_db: 'Sendepegel (dB)', rx_pct: 'Empfangspegel (%)', by: 'gefunden von', n_on: 'davon an', score: 'Sicherheit', event_title: 'Termin', images: 'Bilder', minutes: 'Minuten', park_min: 'Lauerzeit (min)', dwell_s: 'Hörzeit (s)', complete: 'vollständig', why: 'Grund', events: 'Termine', push: 'Push', call: 'Rufzeichen', rsv: 'RSV', image: 'Bild', secs: 'Dauer (s)', max_w: 'Leistung (W)', ptt_off: 'Sendetaste los', tx_mode: 'Betriebsart beim Senden', model: 'Funkgerät', running: 'lief', kb: 'Größe (KB)', ask: 'Rückfrage', mb: 'Größe (MB)', clip_pct: 'am Anschlag (%)', direct: 'Direktabtastung', cmd: 'Befehl', sender: 'Absender', via: 'Antwort über', skew_min: 'Abweichung (min)', names: 'Nodes', way: 'Weg', n: 'Anzahl', host: 'Name im Browser', path: 'Pfad', from_mhz: 'von (MHz)', to_mhz: 'auf (MHz)', sysload: 'Systemlast (1 min, Prozesse)', attempts: 'Versuche', retry_s: 'nächster Versuch in s', files: 'Dateien', took_s: 'Dauer s', calls: 'Stationen', farthest_km: 'weiteste (km)', width_hz: 'Breite (Hz)', raster_hz: 'Trägerabstand (Hz)', snr_db: 'Abstand zum Rauschen (dB)', mode: 'Betriebsart', kind: 'Art', port: 'Anschluss', rss_mb: 'im RAM (MB)', swap_mb: 'ausgelagert (MB)', from_mb: 'vorher zusammen (MB)', schedule: 'Zeitplan', name: 'Name', bands: 'Bänder', until: 'bis', run_id: 'Lauf', peaks: 'Treffer', rejected: 'verworfen', duration_s: 'Dauer s', band: 'Band', sat: 'Satellit', error: 'Fehler',
+  const KEY_TEXT = { dist: 'Entfernung', chars: 'Zeichen', all: 'alle', changed: 'geändert', loc_prec: 'Locator auf der Webseite (Stellen)', kb: 'KB', found: 'gefunden', added: 'eingetragen', full: 'kein Platz mehr', dup: 'schon da', errors: 'nicht verstanden', beacons: 'Baken aus dem Pool', skipped: 'ausgelassen', stopped: 'abgebrochen', ncdxf: 'NCDXF-Baken', radius_km: 'Umkreis (km)', heard: 'gehört', slots: 'Messungen', interval_h: 'Abstand in Stunden', month: 'Monat', enabled: 'eingeschaltet', identity: 'Identität', usb: 'USB-Node', key_state: 'Schlüssel', private: 'davon privat', contacts: 'Kontakte', failed: 'nicht angenommen', usb_error: 'USB-Node meldet', resume: 'fortgesetzt', hat: 'über den HAT', step: 'Schritt', guest: 'Gast-Passwort gesetzt', read_only: 'nur lesen ohne Passwort', login: 'Bot angemeldet als', repeater: 'Repeater', role: 'Rolle', cs: 'Chip-Auswahl', gpio_chip: 'GPIO-Baustein', sync_ce0: 'Antwort über CE0', sync_gpio21: 'Antwort über GPIO21', lora: 'openHop', ok: 'geklappt', node: 'Gerät', resets: 'USB-Resets', attempt: 'Versuch', changes: 'Änderungen', chip: 'Chip', spi_error: 'SPI-Fehler', fix: 'GPS-Fix', sats: 'Satelliten', line_ms: 'Zeilentakt (ms)', cqs: 'CQ-Rufe', qsos: 'QSOs', fsk: 'FSK-ID', base_db: 'ruhiger Pegel (dB)', level_db: 'Pegel (dB)', sstv: 'SSTV erkannt', repeat: 'Wiederholung', repeats: 'Wiederholungen', cq_gap: 'CQ-Pause (s)', watchdog: 'Watchdog (min)', confirm_s: 'Bestätigen binnen (s)', auto: 'Automatik', tx_db: 'Sendepegel (dB)', rx_pct: 'Empfangspegel (%)', by: 'gefunden von', n_on: 'davon an', score: 'Sicherheit', event_title: 'Termin', images: 'Bilder', minutes: 'Minuten', park_min: 'Lauerzeit (min)', dwell_s: 'Hörzeit (s)', complete: 'vollständig', why: 'Grund', events: 'Termine', push: 'Push', call: 'Rufzeichen', rsv: 'RSV', image: 'Bild', secs: 'Dauer (s)', max_w: 'Leistung (W)', ptt_off: 'Sendetaste los', tx_mode: 'Betriebsart beim Senden', model: 'Funkgerät', running: 'lief', kb: 'Größe (KB)', ask: 'Rückfrage', mb: 'Größe (MB)', clip_pct: 'am Anschlag (%)', direct: 'Direktabtastung', cmd: 'Befehl', sender: 'Absender', via: 'Antwort über', skew_min: 'Abweichung (min)', names: 'Nodes', way: 'Weg', n: 'Anzahl', host: 'Name im Browser', path: 'Pfad', from_mhz: 'von (MHz)', to_mhz: 'auf (MHz)', sysload: 'Systemlast (1 min, Prozesse)', attempts: 'Versuche', retry_s: 'nächster Versuch in s', files: 'Dateien', took_s: 'Dauer s', calls: 'Stationen', farthest_km: 'weiteste (km)', width_hz: 'Breite (Hz)', raster_hz: 'Trägerabstand (Hz)', snr_db: 'Abstand zum Rauschen (dB)', mode: 'Betriebsart', kind: 'Art', port: 'Anschluss', rss_mb: 'im RAM (MB)', swap_mb: 'ausgelagert (MB)', from_mb: 'vorher zusammen (MB)', schedule: 'Zeitplan', name: 'Name', bands: 'Bänder', until: 'bis', run_id: 'Lauf', peaks: 'Treffer', rejected: 'verworfen', duration_s: 'Dauer s', band: 'Band', sat: 'Satellit', error: 'Fehler',
     reason: 'Grund', hits: 'Treffer', channels: 'Kanäle', max_el: 'max. Höhe°', freq_hz: 'Frequenz', rf_hz: 'Frequenz', device: 'Gerät',
     problem: 'Problem', interval_min: 'Intervall min', rule: 'Regel', detail: 'Was', coverage: 'abgehört (MHz)', windows: 'Fenstermitten (MHz)', segments: 'Segmente', channels_n: 'Kanäle', digital: 'Digital (MHz)', freq_mhz: 'Frequenzen (MHz)', seconds_band: 'Dauer s', seconds: 'Sekunden', stack: 'Stelle', target: 'für', old: 'vorher', new: 'jetzt', where: 'Stand', silent_min: 'still seit min', tune_hz: 'Mitte', until: 'bis', per_channel: 'je Kanal', plan: 'Plan' };
   function fmtVal(k, v) {
@@ -5095,7 +5097,7 @@
   function renderMeshServers(servers, st, board) {
     lastMeshServers = servers;
     const box = $('meshServers');
-    box.querySelectorAll('.mesh-server').forEach(el => { if (!servers.some(x => x.key === el.dataset.key)) el.remove(); });
+    box.querySelectorAll('.mesh-server:not(.hat-room)').forEach(el => { if (!servers.some(x => x.key === el.dataset.key)) el.remove(); });
     for (const x of servers) {
       let el = box.querySelector(`.mesh-server[data-key="${CSS.escape(x.key || x.port)}"]`);
       const room = x.role_id === 'room_server';
@@ -5471,6 +5473,167 @@
   function svMapOpen(el) {
     const st = (lastMeshServers || []).find(s => (s.key || s.port) === el.dataset.key) || {};
     mapPick(el, el.querySelector('.sv-mapbox'), el.querySelector('.sv-map'), st.lat, st.lon, el.querySelector('[data-sv="pos-set"]'), el.querySelector('.sv-note'));
+  }
+  // ---------- Room-Server auf dem HAT (1.8.249) ----------
+  // Eigene Karte wie die eines Room-Servers am USB: Brett (was der Room-Server in openHop gespeichert hat, dazu die
+  // älteren Beiträge vom USB-Room aus der Liste des Pi), als Server posten, löschen auf dem Server, melden; Einstellungen
+  // gehen in die openHop-Konfiguration (openHop startet neu). Das Brett kommt über den Helfer – nur bei offenem Reiter,
+  // höchstens alle 30 s.
+  let hatRoom = { el: null, data: null, t: 0, busy: false, sel: new Set(), edit: false };
+  const hrAdv = [0, 1, 2, 3, 6, 12, 24, 48, 72, 168], hrDir = [0, 1, 2, 3, 4, 6, 8, 12, 24];
+  const hrH = h => h ? `${h} h` : (EN ? 'off' : 'aus');
+  function renderHatRoom(hr) {
+    const box = $('meshServers');
+    if (!hr) { if (hatRoom.el) { hatRoom.el.remove(); hatRoom.el = null; } return; }
+    let el = hatRoom.el;
+    if (!el) {
+      el = hatRoom.el = document.createElement('div'); el.className = 'mesh-server hat-room'; el.dataset.key = 'hat';
+      el.innerHTML = `<b class="sv-title"></b><div class="hint sv-info hr-info"></div>
+        <div class="chips mesh-tabs sv-tabs" role="tablist"><button type="button" class="chip" role="tab" data-hrtab="board">${EN ? 'Notice board' : 'Schwarzes Brett'}</button><button type="button" class="chip" role="tab" data-hrtab="set">⚙ ${EN ? 'Settings' : 'Einstellungen'}</button></div>
+        <div data-hrpane="board">
+          <div class="sv-boardhead"><p class="hint hr-login"></p><button type="button" class="btn btn-small" data-hr="relogin">${EN ? 'Log the bot in again' : 'Bot neu anmelden'}</button><button type="button" class="btn btn-small sv-edit hr-edit" aria-pressed="false">🧹 ${EN ? 'Tidy up' : 'Aufräumen'}</button></div>
+          <div class="mesh-set-row hr-loginbox" hidden><label class="field"><span>${EN ? 'Admin password of the room' : 'Admin-Passwort des Rooms'}</span><input type="password" class="hr-lpw" maxlength="15" autocomplete="new-password" spellcheck="false"></label><button type="button" class="btn" data-hr="login">${EN ? 'Log in' : 'Anmelden'}</button></div>
+          <div class="table-wrap"><table class="table mesh-board hr-board"><thead><tr><th class="sv-selcol"><input type="checkbox" class="hr-selall" aria-label="${EN ? 'select all' : 'alle auswählen'}"></th><th>${EN ? 'Time' : 'Zeit'} (<span class="tzl">UTC</span>)</th><th>${EN ? 'Author' : 'Von'}</th><th>${EN ? 'Post' : 'Beitrag'}</th></tr></thead><tbody></tbody></table></div>
+          <div class="actions sv-delrow hr-delrow"><button type="button" class="btn btn-danger" data-hr="del-sel" disabled>${EN ? 'Delete selected' : 'Ausgewählte löschen'}</button><button type="button" class="btn btn-danger" data-hr="del-all">${EN ? 'Delete all' : 'Alle löschen'}</button>
+            <span class="hint">${EN ? 'Deletes on the room server (and older posts from the Pi’s list) – members who already have a post keep it.' : 'Löscht auf dem Room-Server (und ältere Beiträge aus der Liste des Pi) – wer einen Beitrag schon hat, behält ihn.'}</span></div>
+          <label class="check"><input type="checkbox" class="hr-notify"> ${EN ? 'Report new posts by mail / push / Telegram' : 'Neue Beiträge per Mail / Push / Telegram melden'}</label>
+          <div class="mesh-set-row"><label class="field"><span>${EN ? 'Post as the server (goes to all members)' : 'Beitrag als Server schreiben (geht an alle Mitglieder)'}</span><input type="text" class="hr-post" maxlength="151" autocomplete="off"></label><button type="button" class="btn" data-hr="post">${EN ? 'Post' : 'Posten'}</button></div>
+          <p class="hint hr-txhint"></p>
+        </div>
+        <div data-hrpane="set" hidden>
+          <p class="hint warn-text">${EN ? 'Saving restarts openHop – repeater and room are unreachable for about half a minute.' : 'Speichern startet openHop neu – Repeater und Room sind dann etwa eine halbe Minute nicht erreichbar.'}</p>
+          <h4 class="sub">${EN ? 'General' : 'Allgemein'}</h4>
+          <div class="mesh-set-row"><label class="field"><span>Name</span><input type="text" class="hr-name" maxlength="31" autocomplete="off"></label><button type="button" class="btn" data-hr="name">${EN ? 'Save name' : 'Name speichern'}</button></div>
+          <h4 class="sub">${EN ? 'Access' : 'Zugang'}</h4>
+          <div class="mesh-set-row"><label class="field"><span>${EN ? 'Guest password (to read and write)' : 'Gast-Passwort (lesen und schreiben)'}</span><input type="password" class="hr-gpw" maxlength="15" autocomplete="new-password" spellcheck="false"></label><button type="button" class="btn" data-hr="guest">${EN ? 'Set' : 'Setzen'}</button><button type="button" class="btn" data-hr="guest-del">${EN ? 'Remove' : 'Entfernen'}</button></div>
+          <p class="hint hr-gstate"></p>
+          <label class="check"><input type="checkbox" class="hr-ro"> ${EN ? 'others without password may read (read-only guests)' : 'ohne Passwort nur lesen erlaubt (Gäste)'}</label>
+          <div class="mesh-set-row"><label class="field"><span>${EN ? 'New admin password' : 'Neues Admin-Passwort'}</span><input type="password" class="hr-apw" maxlength="15" autocomplete="new-password" spellcheck="false"></label><button type="button" class="btn" data-hr="admin">${EN ? 'Change' : 'Ändern'}</button></div>
+          <h4 class="sub">Adverts</h4>
+          <div class="mesh-set-row"><label class="field"><span>${EN ? 'Advert to the whole mesh (flood) every' : 'Advert übers ganze Netz (Flood) alle'}</span><select class="hr-adv">${hrAdv.map(h => `<option value="${h}">${hrH(h)}</option>`).join('')}</select></label>
+            <label class="field"><span>${EN ? 'Advert to direct neighbours every' : 'Advert an direkte Nachbarn alle'}</span><select class="hr-dir">${hrDir.map(h => `<option value="${h}">${hrH(h)}</option>`).join('')}</select></label></div>
+          <p class="hint">${EN ? 'Position and “send position in the advert”: System → Devices & network → HAT (shared by repeater and room).' : 'Position und „Position im Advert senden“: System → Geräte & Netz → HAT (gilt für Repeater und Room).'}</p>
+        </div>
+        <div class="save-note sv-note hr-note" aria-live="polite"></div>`;
+      box.prepend(el);
+      const tkey = 'f.mesh.srvtab.hat';
+      const tab = t => { t = t === 'set' ? 'set' : 'board';
+        el.querySelectorAll('[data-hrtab]').forEach(b => { const on = b.dataset.hrtab === t; b.classList.toggle('on', on); b.setAttribute('aria-selected', on ? 'true' : 'false'); });
+        el.querySelectorAll('[data-hrpane]').forEach(p => { p.hidden = p.dataset.hrpane !== t; }); return t; };
+      let t0 = null; try { t0 = localStorage.getItem(tkey); } catch (e) { /* ohne Speicher */ }
+      tab(t0);
+      el.querySelector('.sv-tabs').addEventListener('click', e => { const b = e.target.closest('[data-hrtab]'); if (!b) return;
+        const t = tab(b.dataset.hrtab); try { localStorage.setItem(tkey, t); } catch (x) { /* egal */ } hatRoomLoad(true); });
+      el._svReset = () => { tab('board'); try { localStorage.setItem(tkey, 'board'); } catch (x) { /* egal */ } };
+      el.addEventListener('click', e => { const b = e.target.closest('[data-hr]'); if (b) hatRoomAction(b.dataset.hr); });
+      el.querySelector('.hr-edit').addEventListener('click', () => { hatRoom.edit = !hatRoom.edit; if (!hatRoom.edit) hatRoom.sel.clear(); hatRoomDraw(); });
+      el.querySelector('.hr-board').addEventListener('change', e => {
+        if (e.target.classList.contains('hr-selall')) { const all = [...el.querySelectorAll('.hr-board tbody [data-hrsel]')];
+          all.forEach(c => { c.checked = e.target.checked; if (c.checked) hatRoom.sel.add(c.dataset.hrsel); else hatRoom.sel.delete(c.dataset.hrsel); }); }
+        else if (e.target.dataset.hrsel) { if (e.target.checked) hatRoom.sel.add(e.target.dataset.hrsel); else hatRoom.sel.delete(e.target.dataset.hrsel); }
+        el.querySelectorAll('.hr-board tbody [data-hrsel]').forEach(c => c.closest('tr').classList.toggle('row-sel', c.checked));
+        hatRoomSelUpd(); });
+      el.querySelector('.hr-board').addEventListener('click', e => {        // beim Aufräumen: Klick auf die Zeile = Häkchen
+        if (!hatRoom.edit || e.target.closest('input, a, button')) return;
+        const c = e.target.closest('tr') && e.target.closest('tr').querySelector('[data-hrsel]'); if (!c) return;
+        c.checked = !c.checked; c.dispatchEvent(new Event('change', { bubbles: true })); });
+      el.querySelector('.hr-ro').addEventListener('change', e => hatRoomAction('ro', e.target.checked));
+      el.querySelector('.hr-adv').addEventListener('change', e => hatRoomAction('adv', e.target.value));
+      el.querySelector('.hr-dir').addEventListener('change', e => hatRoomAction('dir', e.target.value));
+      el.querySelector('.hr-notify').addEventListener('change', e => boardNotify(e.target.checked, el.querySelector('.hr-note')));
+      el.querySelector('.hr-post').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); hatRoomAction('post'); } });
+    }
+    hatRoom.card = hr;
+    el.querySelector('.sv-title').textContent = (EN ? 'Room server on the HAT · ' : 'Room-Server auf dem HAT · ') + (hr.name || 'Room');
+    const li = hr.login || {};
+    el.querySelector('.hr-login').textContent = li.logged_in ? (li.admin ? (EN ? 'Bot logged in as admin – new posts are also reported.' : 'Bot als Admin angemeldet – neue Beiträge werden auch gemeldet.') : (EN ? 'Bot logged in (not as admin).' : 'Bot angemeldet (nicht als Admin).'))
+      : li.pending ? (EN ? 'Bot is logging in …' : 'Bot meldet sich an …') : li.failed ? (EN ? 'Bot login refused – log in again with the admin password.' : 'Anmeldung des Bots abgelehnt – mit dem Admin-Passwort neu anmelden.')
+      : (EN ? 'Bot not logged in – posts are shown anyway, but not reported.' : 'Bot nicht angemeldet – das Brett steht trotzdem da, neue Beiträge werden aber nicht gemeldet.');
+    el.querySelector('[data-hr="relogin"]').hidden = !!(li.logged_in && li.admin);
+    if (document.activeElement !== el.querySelector('.hr-notify')) el.querySelector('.hr-notify').checked = boardRules().some(r => r.enabled);
+    hatRoomLoad(false);
+  }
+  async function hatRoomLoad(force) {
+    const el = hatRoom.el; if (!el || hatRoom.busy) return;
+    if (!force && Date.now() - hatRoom.t < 30000) return;
+    if (!panelOpen('panel-meshsrv')) return;
+    hatRoom.busy = true; hatRoom.t = Date.now();
+    try { hatRoom.data = await api('/api/hat/room'); hatRoomDraw(); } catch (e) { note(el.querySelector('.hr-note'), (EN ? 'Error: ' : 'Fehler: ') + I18N.t(e.message), true); }
+    finally { hatRoom.busy = false; }
+  }
+  function hatRoomDraw() {
+    const el = hatRoom.el, d = hatRoom.data; if (!el || !d) return;
+    const s = d.stats || {}, c = d.cfg || {};
+    el.querySelector('.hr-info').textContent = !d.active ? (EN ? 'openHop is not running' : 'openHop läuft nicht')
+      : !d.ok ? (EN ? 'Board not readable: ' : 'Brett nicht lesbar: ') + I18N.t(d.error || '?')
+      : (EN ? `runs in openHop · ${s.total_messages ?? 0} posts · ${s.total_clients ?? 0} members, ${s.active_clients ?? 0} active` : `läuft in openHop · ${s.total_messages ?? 0} Beiträge · ${s.total_clients ?? 0} Mitglieder, ${s.active_clients ?? 0} aktiv`);
+    const rows = (d.posts || []).map(p => ({ k: 's' + p.id, t: p.t, who: p.author || p.prefix || '?', text: p.text, srv: p.server, old: false }))
+      .concat((d.old || []).map(p => ({ k: 'o' + p.id, t: p.t, who: p.author || '?', text: p.text, old: true })))
+      .sort((a, b) => b.t - a.t);
+    // neu seit dem letzten Blick (je Browser gemerkt): hervorgehoben, bis die Seite neu geladen wird
+    const newest = Math.max(0, ...(d.posts || []).map(p => p.t || 0));
+    if (hatRoom.hl == null) { let s = null; try { s = localStorage.getItem('f.mesh.hatroom.seen'); } catch (e) { /* ohne Speicher */ } hatRoom.hl = s == null ? Infinity : Number(s) || 0; }
+    if (newest) try { localStorage.setItem('f.mesh.hatroom.seen', String(newest)); } catch (e) { /* egal */ }
+    [...hatRoom.sel].forEach(k => { if (!rows.some(r => r.k === k)) hatRoom.sel.delete(k); });
+    if (!rows.length) hatRoom.edit = false;
+    el.classList.toggle('sv-editing', hatRoom.edit);
+    el.querySelector('.hr-edit').setAttribute('aria-pressed', String(hatRoom.edit));
+    el.querySelector('.hr-edit').hidden = !rows.length;
+    el.querySelector('.hr-delrow').hidden = !rows.length;
+    el.querySelector('.hr-selall').checked = rows.length > 0 && rows.every(r => hatRoom.sel.has(r.k));
+    el.querySelector('.hr-board tbody').innerHTML = rows.map(r => `<tr class="${!r.old && r.t > hatRoom.hl ? 'row-new' : ''}${r.old ? ' hr-old' : ''}${hatRoom.sel.has(r.k) ? ' row-sel' : ''}"><td class="sv-selcol"><input type="checkbox" data-hrsel="${r.k}"${hatRoom.sel.has(r.k) ? ' checked' : ''} aria-label="${EN ? 'select' : 'auswählen'}"></td>`
+      + `<td class="mono-num">${fmtTime(r.t)}</td><td>${r.srv ? `<b>${EN ? 'server' : 'Server'}</b>` : `<b class="no-i18n">${esc(r.who)}</b>`}</td><td class="wrap no-i18n">${esc(r.text)}${r.old ? ` <small class="muted hr-oldtag">${EN ? '(from the USB room, only in the Pi’s list)' : '(vom USB-Room, nur in der Liste des Pi)'}</small>` : ''}</td></tr>`).join('')
+      || `<tr><td colspan="4" class="muted">${EN ? 'No posts yet.' : 'Noch keine Beiträge.'}</td></tr>`;
+    hatRoomSelUpd();
+    el.querySelector('.hr-txhint').textContent = d.tx ? '' : (EN ? 'Posting needs “Allow transmitting” in the HAT card (System → Devices & network).' : 'Posten geht erst mit „Senden erlauben“ in der HAT-Karte (System → Geräte & Netz).');
+    el.querySelector('[data-hr="post"]').disabled = !d.tx;
+    if (document.activeElement !== el.querySelector('.hr-name')) el.querySelector('.hr-name').value = c.name || d.name || '';
+    el.querySelector('.hr-ro').checked = !!c.read_only;
+    el.querySelector('.hr-gstate').textContent = c.guest ? (EN ? 'A guest password is set (never shown).' : 'Ein Gast-Passwort ist gesetzt (wird nie angezeigt).') : (EN ? 'No guest password – only the admin and, if allowed, read-only guests.' : 'Kein Gast-Passwort – nur der Admin und, wenn erlaubt, Gäste zum Lesen.');
+    el.querySelector('[data-hr="guest-del"]').hidden = !c.guest;
+    const setSel = (cls, v, list) => { const x = el.querySelector(cls); if (document.activeElement === x) return; const n = Number(v || 0);
+      if (!list.includes(n)) x.insertAdjacentHTML('beforeend', `<option value="${n}">${hrH(n)}</option>`); x.value = String(n); };
+    setSel('.hr-adv', c.advert_h, hrAdv); setSel('.hr-dir', c.direct_h, hrDir);
+  }
+  function hatRoomSelUpd() {
+    const el = hatRoom.el; if (!el) return;
+    const b = el.querySelector('[data-hr="del-sel"]'); b.disabled = !hatRoom.sel.size;
+    b.textContent = (EN ? 'Delete selected' : 'Ausgewählte löschen') + (hatRoom.sel.size ? ` (${hatRoom.sel.size})` : '');
+  }
+  async function hatRoomAction(what, val) {
+    const el = hatRoom.el, n = el.querySelector('.hr-note');
+    const go = async (body, ok, restart) => {
+      if (restart && !confirm(EN ? 'Save? openHop restarts – repeater and room are unreachable for about half a minute.' : 'Speichern? openHop startet neu – Repeater und Room sind etwa eine halbe Minute nicht erreichbar.')) { hatRoomDraw(); return null; }
+      note(n, EN ? 'one moment …' : 'einen Moment …');
+      try { const r = await post('/api/hat', body); if (r.board) { hatRoom.data = r.board; hatRoom.t = Date.now(); hatRoomDraw(); } note(n, ok);
+        if (restart) setTimeout(() => hatRoomLoad(true), 20000);      // openHop startet neu – danach das Brett noch einmal holen
+        return r; }
+      catch (e) { note(n, (EN ? 'Error: ' : 'Fehler: ') + I18N.t(e.message), true); hatRoomDraw(); return null; } };
+    const pw = cls => { const x = el.querySelector(cls), v = x.value; if (!v) { note(n, EN ? 'Enter the password first' : 'Erst das Passwort eintragen', true); x.focus(); } return v; };
+    if (what === 'post') { const x = el.querySelector('.hr-post'), t = x.value.trim(); if (!t) { x.focus(); return; }
+      if (await go({ action: 'lora_room_post', text: t }, EN ? '✓ posted as the server' : '✓ als Server gepostet')) x.value = ''; return; }
+    if (what === 'del-sel' || what === 'del-all') {
+      const all = what === 'del-all', ks = [...hatRoom.sel];
+      if (!confirm(all ? (EN ? 'Delete all posts on the room server (and the older ones in the Pi’s list)? Members who already have them keep them.' : 'Alle Beiträge auf dem Room-Server (und die älteren in der Liste des Pi) löschen? Wer sie schon hat, behält sie.')
+        : (EN ? `Delete ${ks.length} posts?` : `${ks.length} Beiträge löschen?`))) return;
+      const r = await go(all ? { action: 'lora_room_clear' } : { action: 'lora_room_delete', ids: ks.filter(k => k[0] === 's').map(k => k.slice(1)), old_ids: ks.filter(k => k[0] === 'o').map(k => k.slice(1)) },
+        EN ? '✓ deleted' : '✓ gelöscht');
+      if (r) { hatRoom.sel.clear(); hatRoomSelUpd(); } return; }
+    if (what === 'relogin') { const b = el.querySelector('.hr-loginbox'); b.hidden = !b.hidden; if (!b.hidden) el.querySelector('.hr-lpw').focus(); return; }
+    if (what === 'login') { const v = pw('.hr-lpw'); if (!v) return;
+      try { await post('/api/hat', { action: 'lora_room_login', password: v }); el.querySelector('.hr-lpw').value = ''; el.querySelector('.hr-loginbox').hidden = true; note(n, EN ? '✓ bot logged in' : '✓ Bot angemeldet'); loadMesh(); }
+      catch (e) { note(n, (EN ? 'Error: ' : 'Fehler: ') + I18N.t(e.message), true); } return; }
+    if (what === 'admin') { const v = pw('.hr-apw'); if (!v) return;
+      if (!confirm(EN ? 'Change the admin password of the room on the HAT? openHop restarts.' : 'Admin-Passwort des Rooms auf dem HAT ändern? openHop startet dabei neu.')) return;
+      try { await post('/api/hat', { action: 'lora_room_password', password: v }); el.querySelector('.hr-apw').value = ''; note(n, EN ? '✓ admin password changed' : '✓ Admin-Passwort geändert'); }
+      catch (e) { note(n, (EN ? 'Error: ' : 'Fehler: ') + I18N.t(e.message), true); } return; }
+    if (what === 'name') { const v = el.querySelector('.hr-name').value.trim(); if (!v) return;
+      await go({ action: 'lora_room_set', name: v }, EN ? '✓ name saved' : '✓ Name gespeichert', true); return; }
+    if (what === 'guest') { const v = pw('.hr-gpw'); if (!v) return;
+      if (await go({ action: 'lora_room_set', guest_password: v }, EN ? '✓ guest password set' : '✓ Gast-Passwort gesetzt', true)) el.querySelector('.hr-gpw').value = ''; return; }
+    if (what === 'guest-del') { await go({ action: 'lora_room_set', guest_remove: true }, EN ? '✓ guest password removed' : '✓ Gast-Passwort entfernt', true); return; }
+    if (what === 'ro') { await go({ action: 'lora_room_set', read_only: !!val }, EN ? '✓ saved' : '✓ gespeichert', true); return; }
+    if (what === 'adv' || what === 'dir') { await go({ action: 'lora_room_set', [what === 'adv' ? 'advert_h' : 'direct_h']: Number(val) }, EN ? '✓ saved' : '✓ gespeichert', true); }
   }
   async function meshServerAction(el, what, val) {
     const key = el.dataset.key, n = el.querySelector('.sv-note');
@@ -6134,12 +6297,15 @@
     // ohne Node und ohne Daten bleibt die Karte weg (nicht jeder Pi hat einen)
     const servers = st.servers || [];
     // zwei Geräte, zwei Karten: Companion-Node (Nachrichten, Nodes, Einstellungen) und Room-Server/Repeater am USB
-    $('panel-meshsrv').hidden = !servers.length;
-    if (servers.length) {
-      const roles = [...new Set(servers.map(x => x.role_id))];
+    const hr = d.hat_room || null;                                  // Room-Server auf dem HAT (1.8.249)
+    $('panel-meshsrv').hidden = !servers.length && !hr;
+    if (servers.length || hr) {
+      const roles = [...new Set(servers.map(x => x.role_id).concat(hr ? ['room_server'] : []))];
       $('meshSrvTitle').textContent = roles.length === 1 && roles[0] === 'room_server' ? 'MeshCore Room-Server' : roles.length === 1 && roles[0] === 'repeater' ? 'MeshCore-Repeater' : (EN ? 'MeshCore servers' : 'MeshCore-Server');
-      cardStatus('panel-meshsrv', servers.map(x => x.name || '?').join(', ') + (EN ? ' connected' : ' verbunden'));
+      cardStatus('panel-meshsrv', servers.map(x => x.name || '?').concat(hr ? [(hr.name || 'Room') + (EN ? ' (HAT)' : ' (HAT)')] : []).join(', ') + (EN ? ' connected' : ' verbunden'));
     }
+    $('meshSrvHint').hidden = !servers.length;                      // Hinweis gilt den Geräten am USB
+    renderHatRoom(hr);
     const any = st.state === 'connected' || d.total > 0 || d.nodes_total > 0 || d.port_setting !== 'auto' || st.error;
     $('panel-mesh').hidden = !any; $('mapMeshChip').hidden = !d.nodes_total;
     // Repeater/Room-Server am USB (Text-Konsole): Zustand, Funk, Statistik, Uhr, schwarzes Brett, Verwaltung –
@@ -8089,6 +8255,9 @@
     $('hatRoomClone').hidden = onHat || rc.state === 'running' || !(bot.bot && here && (bm.usb_rooms || []).length === 1);
     $('hatRoomPwSet').hidden = !conf.room || rc.state === 'running';
     $('hatRoomLogin').hidden = !bot.room || rc.state === 'running' || !here || (li.logged_in && li.admin);
+    // nach dem Umzug (1.8.249): Brett und Einstellungen in der eigenen Karte unter Empfang → MeshCore, hier nur ein Hinweis
+    const moved = !!bot.room && rc.state !== 'running' && rc.state !== 'failed';
+    $('hatRoomMoved').hidden = !moved; $('hatRoomTake').hidden = moved;
   }
   // Zeile „Room“ (1.8.241): wo der Room-Server läuft, Fortschritt und Ergebnis des Übernehmens, Anmeldung des Bots
   function roomLine(bot, conf) {

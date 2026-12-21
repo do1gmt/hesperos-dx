@@ -1673,6 +1673,47 @@ def hat_rooms():
     return _HAT_ROOMS["v"]
 
 
+def hat_room_card():
+    """Room-Server auf dem HAT für die Mesh-Karte (1.8.249): Name, Schlüsselanfang, übernommen am, Anmeldestand des Bots –
+    None, solange keiner umgezogen ist. Ohne Passwörter."""
+    import hat as HAT
+    rm = HAT.lora_cfg(read_json(SETTINGS, {}))["room"] or {}
+    key = str(rm.get("key") or "").lower()
+    if len(key) != 64:
+        return None
+    rl = MESH.ROOMS.get(key) or {}
+    return {"name": rm.get("name") or "", "key": key[:12], "cloned": rm.get("cloned"),
+            "login": {"logged_in": bool(rl.get("logged_in")), "admin": bool(rl.get("admin")), "failed": bool(rl.get("failed")),
+                      "pending": bool(rl.get("pending"))}}
+
+
+def hat_room_board():
+    """Brett des Rooms auf dem HAT (1.8.249): was der Room-Server selbst gespeichert hat (openHop), Server-Beiträge
+    erkannt am Schlüsselanfang; dazu die älteren Beiträge vom USB-Room aus der Liste des Pi (vor dem Umzug, gleicher
+    Name), Einstellungen (ohne Passwörter) und Anmeldestand des Bots."""
+    import hat as HAT
+    st = read_json(SETTINGS, {})
+    rm = HAT.lora_cfg(st)["room"] or {}
+    key = str(rm.get("key") or "").lower()
+    if len(key) != 64:
+        raise ValueError("Auf dem HAT läuft noch kein Room-Server")
+    b = HAT.room_api("board")
+    posts = [dict(p, server=str(p.get("prefix") or "")[:8] == key[:8]) for p in (b.get("posts") or [])]
+    old, cl, names = [], rm.get("cloned") or 0, {rm.get("name"), rm.get("orig")} - {None, ""}
+    for m in MESH.messages(200, kind="room")["messages"]:
+        try:
+            t = datetime.fromisoformat(str(m["time"]).replace("Z", "+00:00")).timestamp()
+        except ValueError:
+            continue
+        if m.get("channel_name") in names and (not cl or t < cl):
+            old.append({"id": m["id"], "t": t, "author": m.get("sender") or "", "text": m.get("text") or ""})
+    lo = HAT.lora_status()
+    cfg = dict((lo.get("config") or {}).get("room") or {})
+    return {"ok": bool(b.get("ok")), "error": b.get("error"), "posts": posts, "stats": b.get("stats") or {}, "old": old,
+            "cfg": cfg, "tx": (lo.get("config") or {}).get("mode") == "forward", "active": bool(lo.get("active")),
+            **(hat_room_card() or {})}
+
+
 def _room_pw(v):
     """Admin-Passwort des Rooms auf dem HAT: 1–15 Zeichen ohne Leer- und Steuerzeichen (nie gespeichert außer in openHop)."""
     v = str(v or "")
@@ -2657,7 +2698,8 @@ def mesh_overview(limit=100, before=None, nlimit=25, noffset=0, offset=0, chan="
            "port_setting_name": MESH.port_name(ps) if dev else "", "nodes": MESH.nodes(nlimit, noffset, nt),
            "radio_profiles": MESH.RADIO_PROFILES,
            "protected": AUTH.enabled(),                                   # private Kanäle möglich (1.8.124)
-           "board": MESH.messages(50, kind="room")["messages"]}          # schwarzes Brett (Room-Server)
+           "board": MESH.messages(50, kind="room")["messages"],          # schwarzes Brett (Room-Server)
+           "hat_room": hat_room_card()}                                     # Room-Server auf dem HAT (1.8.249)
     ph = read_json(SETTINGS, {}).get("mesh_path_hash")                      # Kennung im Weg, zuletzt hier gesetzt (1.8.165)
     out["path_hash"] = ph if ph in (0, 1, 2) else None
     adv = MESH.adverts(alimit, aoffset)                                    # empfangene Ankündigungen (1.8.58)
@@ -7242,6 +7284,11 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/hat":                               # HAT an der Stiftleiste (1.8.234) – ohne genaue Position
                 import hat as HAT
                 return self.send_json(HAT.status(read_json(SETTINGS, {})))
+            if path == "/api/hat/room":                          # Brett des Rooms auf dem HAT (1.8.249)
+                try:
+                    return self.send_json(hat_room_board())
+                except ValueError as e:
+                    return self.send_json({"ok": False, "error": str(e)}, 400)
             if path == "/api/live/pool":                         # Frequenzpool (1.8.228)
                 return self.send_json(pool_info())
             if path == "/api/beacons":                           # Baken-Monitor (1.8.242): Monatsmatrix
@@ -8569,6 +8616,72 @@ class Handler(BaseHTTPRequestHandler):
                     APPLOG.log("WARN", "webapp", "hat_room_clone_started", ip=self.client_ip())
                     time.sleep(0.3)
                     return self.send_json({"ok": True, "hat": HAT.status(read_json(SETTINGS, {}), do_probe=False)})
+                if act in ("lora_room_post", "lora_room_delete", "lora_room_clear", "lora_room_set"):   # 1.8.249: Brett und Einstellungen
+                    rm = HAT.lora_cfg(st)["room"]
+                    if not rm or len(str(rm.get("key") or "")) != 64:
+                        raise ValueError("Auf dem HAT läuft noch kein Room-Server")
+                    if act == "lora_room_post":                  # als Server: geht an alle Mitglieder
+                        text = " ".join(str(data.get("text") or "").split())
+                        if not text or len(text.encode("utf-8")) > 151:
+                            raise ValueError("Beitrag: 1 bis 151 Zeichen (Bytes)")
+                        r = HAT.room_api("post", {"text": text})
+                        if not r.get("ok"):
+                            raise ValueError(r.get("error") or "openHop hat abgelehnt")
+                        APPLOG.log("INFO", "webapp", "hat_room_posted", chars=len(text), ip=self.client_ip())
+                        return self.send_json({"ok": True, "board": hat_room_board()})
+                    if act in ("lora_room_delete", "lora_room_clear"):
+                        n = 0
+                        ids = [int(x) for x in (data.get("ids") or []) if str(x).isdigit()][:200]
+                        old = [int(x) for x in (data.get("old_ids") or []) if str(x).isdigit()][:5000]
+                        if act == "lora_room_clear":
+                            r = HAT.room_api("clear")
+                            if not r.get("ok"):
+                                raise ValueError(r.get("error") or "openHop hat abgelehnt")
+                            n += int(r.get("deleted") or 0)
+                            old = [o["id"] for o in hat_room_board()["old"]]
+                        elif ids:
+                            r = HAT.room_api("delete", {"ids": ids})
+                            if not r.get("ok"):
+                                raise ValueError(r.get("error") or "openHop hat abgelehnt")
+                            n += int(r.get("deleted") or 0)
+                        if old:
+                            n += MESH.delete_board(ids=old)
+                        APPLOG.log("INFO", "webapp", "hat_room_deleted", n=n, all=act == "lora_room_clear" or None, ip=self.client_ip())
+                        return self.send_json({"ok": True, "deleted": n, "board": hat_room_board()})
+                    # Einstellungen: in die openHop-Konfiguration, openHop startet danach neu. Passwörter nie ins Protokoll.
+                    room, changed = {}, []
+                    if "name" in data:
+                        nm = " ".join(str(data.get("name") or "").split())
+                        if not 0 < len(nm.encode("utf-8")) <= 31:
+                            raise ValueError("Name: 1 bis 31 Zeichen")
+                        room["name"] = nm
+                        changed.append("Name")
+                    if data.get("guest_remove"):
+                        room["guest_password"] = ""
+                        changed.append("Gast-Passwort entfernt")
+                    elif "guest_password" in data:
+                        gp = str(data.get("guest_password") or "")
+                        if not 0 < len(gp.encode("utf-8")) <= 15 or any(ord(c) <= 32 or ord(c) == 127 for c in gp):
+                            raise ValueError("Gast-Passwort: 1 bis 15 Zeichen, ohne Leerzeichen")
+                        room["guest_password"] = gp
+                        changed.append("Gast-Passwort gesetzt")
+                    if "read_only" in data:
+                        room["read_only"] = bool(data.get("read_only"))
+                        changed.append("nur lesen " + ("an" if room["read_only"] else "aus"))
+                    for k, hi in (("advert_h", 168), ("direct_h", 24)):
+                        if k in data:
+                            v = int(data.get(k) or 0)
+                            if not 0 <= v <= hi:
+                                raise ValueError(f"Advert-Abstand: 0 bis {hi} Stunden")
+                            room[k] = v
+                            changed.append(f"{k}={v}")
+                    if not room:
+                        raise ValueError("Nichts zu ändern")
+                    HAT.lora_apply(dict(HAT.lora_spec(st), room=room))
+                    if "name" in room:                         # alter Name bleibt gemerkt: ältere Beiträge in der Liste des Pi tragen ihn
+                        hat_save_lora(room=dict(rm, name=room["name"], orig=rm.get("orig") or rm.get("name")))
+                    APPLOG.log("INFO", "webapp", "hat_room_set", changed=", ".join(changed), ip=self.client_ip())
+                    return self.send_json({"ok": True, "board": hat_room_board(), "hat": HAT.status(read_json(SETTINGS, {}), do_probe=False)})
                 if act in ("lora_room_password", "lora_room_login"):   # 1.8.241: Admin-Passwort ändern / Bot neu anmelden
                     pw = _room_pw(data.get("password"))
                     rm = HAT.lora_cfg(st)["room"]
@@ -8597,7 +8710,7 @@ class Handler(BaseHTTPRequestHandler):
                     APPLOG.log("WARN", "webapp", "reboot_requested", ip=self.client_ip(), via="HAT")
                     threading.Thread(target=SV.reboot, args=(APPLOG.log,), kwargs={"via": "HAT einrichten"}, daemon=True).start()
                     return self.send_json({"ok": True, "reboot": True})
-                raise ValueError("Aktion: settings, setup, probe, reboot, lora_install, lora_set, lora_start, lora_stop, lora_advert, lora_bot, lora_clone, lora_room_clone, lora_room_password oder lora_room_login")
+                raise ValueError("Aktion: settings, setup, probe, reboot, lora_install, lora_set, lora_start, lora_stop, lora_advert, lora_bot, lora_clone, lora_room_clone, lora_room_password, lora_room_login, lora_room_post, lora_room_delete, lora_room_clear oder lora_room_set")
             if path == "/api/sysupdate":
                 import sysupdate as SU
                 act = str(data.get("action") or "")

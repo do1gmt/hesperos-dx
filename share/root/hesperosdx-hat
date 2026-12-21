@@ -12,6 +12,8 @@
 #   hesperosdx-hat lora-start|lora-stop   Dienst starten/stoppen (und beim Systemstart an/aus)
 #   hesperosdx-hat lora-status      Zustand als JSON: Dienst, Speicher, Schreiblast, Funkzähler – ohne Schlüssel und Passwörter
 #   hesperosdx-hat lora-advert      ein Advert des Repeaters senden (nur mit erlaubtem Senden; 1.8.239)
+#   hesperosdx-hat lora-room <was>  Room-Server auf dem HAT (1.8.249): board (Beiträge und Zahlen), post (Text auf stdin,
+#                                   als Server – nur mit erlaubtem Senden), delete (IDs auf stdin), clear
 #
 # Modelle: waveshare_sx1262_gnss (Waveshare SX1262 LoRaWAN/GNSS HAT: SX1262 an SPI0 CE0 oder GPIO21, RESET GPIO18, BUSY GPIO20,
 #          DIO1 GPIO16, TXEN GPIO6, RXEN über DIO2 – wie im Beispielcode von Waveshare; GPS L76K an GPIO14/15, 9600 Bd)
@@ -337,6 +339,110 @@ for attempt in (0, 1):
         break
 print(json.dumps(out))
 PYADVERT_END
+read -r -d '' LROOM_PY <<'PYROOM_END'
+# Room-Server auf dem HAT über die Schnittstelle von openHop (nur 127.0.0.1, Anmeldung wie beim Advert). Heraus gehen nur
+# Beiträge (öffentlicher Inhalt des Raums), Absendername bzw. Schlüsselanfang und Zahlen – keine Schlüssel der Mitglieder,
+# keine Passwörter. Nichts davon kommt ins Protokoll.
+import json, os, sys, urllib.error, urllib.parse, urllib.request
+cfgp, jwtp, port, what = sys.argv[1:5]
+def done(o):
+    print(json.dumps(o, ensure_ascii=False)); sys.exit(0)
+try:
+    import yaml
+    cfg = yaml.safe_load(open(cfgp)) or {}
+except Exception as e:
+    done({"ok": False, "error": f"Konfiguration unlesbar: {type(e).__name__}"})
+R = cfg.get("repeater") or {}
+rooms = (cfg.get("identities") or {}).get("room_servers") or []
+if not rooms or not rooms[0].get("name"):
+    done({"ok": False, "error": "Auf dem HAT läuft noch kein Room-Server"})
+room = rooms[0]["name"]
+try:
+    inp = json.loads(sys.stdin.read() or "{}") if what in ("post", "delete") else {}
+except ValueError:
+    done({"ok": False, "error": "Eingabe unlesbar"})
+if what == "post":
+    text = str(inp.get("text") or "").strip()
+    if not text or len(text.encode("utf-8")) > 151:
+        done({"ok": False, "error": "Beitrag: 1 bis 151 Zeichen (Bytes)"})
+    if R.get("mode") != "forward":
+        done({"ok": False, "error": "Senden ist aus – erst „Senden erlauben“ anhaken"})
+elif what == "delete":
+    ids = [int(x) for x in (inp.get("ids") or []) if str(x).isdigit()][:200]
+    if not ids:
+        done({"ok": False, "error": "Keine Beiträge gewählt"})
+elif what not in ("board", "clear"):
+    done({"ok": False, "error": "Aktion: board, post, delete oder clear"})
+q = lambda **kw: urllib.parse.urlencode(dict(room_name=room, **kw))
+def call(path, data=None, tok=None, method=None, timeout=6):
+    h = {"Content-Type": "application/json"}
+    if tok:
+        h["Authorization"] = "Bearer " + tok
+    rq = urllib.request.Request(f"http://127.0.0.1:{port}{path}", data=json.dumps(data).encode() if data is not None else None,
+                                headers=h, method=method)
+    op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    return json.loads(op.open(rq, timeout=timeout).read())
+def ok(r):
+    if not isinstance(r, dict) or not r.get("success"):
+        raise RuntimeError(str((r or {}).get("error") or "openHop hat abgelehnt")[:160])
+    return r.get("data") or {}
+tok = None
+try:
+    tok = open(jwtp).read().strip() or None
+except OSError:
+    pass
+out = {"ok": False}
+for attempt in (0, 1):
+    try:
+        if not tok:
+            r = call("/auth/login", {"username": "admin", "password": (R.get("security") or {}).get("admin_password"), "client_id": "hesperos"})
+            tok = r.get("token")
+            if not tok:
+                out["error"] = "Anmeldung an openHop fehlgeschlagen"
+                break
+            fd = os.open(jwtp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            os.write(fd, tok.encode())
+            os.close(fd)
+        if what == "board":
+            m = ok(call("/api/room_messages?" + q(limit=100), tok=tok))
+            s = ok(call("/api/room_stats?" + q(), tok=tok))
+            posts = []
+            for x in m.get("messages") or []:
+                pk = str(x.get("author_pubkey") or "")
+                posts.append({"id": x.get("id"), "t": x.get("post_timestamp") or x.get("created_at"), "text": str(x.get("message_text") or "")[:300],
+                              "author": str(x.get("author_name") or "")[:40], "prefix": pk[:8]})
+            out = {"ok": True, "room": room, "posts": posts, "total": m.get("total"),
+                   "stats": {k: s.get(k) for k in ("total_messages", "total_clients", "active_clients", "max_posts", "sync_running")}}
+        elif what == "post":
+            d = ok(call("/api/room_post_message", {"room_name": room, "message": text, "author_pubkey": "server"}, tok, timeout=10))
+            out = {"ok": True, "id": d.get("message_id")}
+        elif what == "delete":
+            n = 0
+            for i in ids:
+                try:
+                    ok(call("/api/room_message?" + q(message_id=i), tok=tok, method="DELETE"))
+                    n += 1
+                except RuntimeError:
+                    pass                                     # schon weg
+            out = {"ok": True, "deleted": n}
+        else:
+            d = ok(call("/api/room_messages_clear?" + q(), tok=tok, method="DELETE"))
+            out = {"ok": True, "deleted": d.get("deleted_count")}
+        break
+    except urllib.error.HTTPError as e:
+        if e.code == 401 and attempt == 0:
+            tok = None
+            continue
+        out = {"ok": False, "error": f"HTTP {e.code}"}
+        break
+    except RuntimeError as e:
+        out = {"ok": False, "error": str(e)}
+        break
+    except Exception as e:
+        out = {"ok": False, "error": f"openHop nicht erreichbar ({type(e).__name__})"}
+        break
+print(json.dumps(out, ensure_ascii=False))
+PYROOM_END
 read -r -d '' LSTATUS_PY <<'PYSTATUS_END'
 import json, os, sys, time, urllib.error, urllib.request
 cfgp, statep, jwtp, port, opt, active, enabled, pid, since, err, logp = sys.argv[1:12]
@@ -369,7 +475,8 @@ out["config"] = {"mode": R.get("mode"), "name": R.get("node_name"), "freq_hz": r
                  "position": bool(R.get("latitude") or R.get("longitude")),
                  "companion": comp.get("node_name"),
                  "room": {"name": room.get("node_name"), "read_only": bool(room.get("allow_read_only")),
-                          "guest": bool(room.get("guest_password")), "advert_h": room.get("flood_advert_interval_hours")}
+                          "guest": bool(room.get("guest_password")), "advert_h": room.get("flood_advert_interval_hours"),
+                          "direct_h": room.get("direct_advert_interval_hours")}
                  if room else None} if cfg else None
 if err:
     out["error_line"] = err[:200]
@@ -735,6 +842,11 @@ PY
   lora-stop)
     [ -n "$DRY" ] || systemctl disable --now "$LUNIT" >/dev/null 2>&1
     rm -f "$LJWT"
+    ;;
+  lora-room)
+    PYBIN="$LOPT/venv/bin/python"; [ -x "$PYBIN" ] || PYBIN=python3
+    [ -n "$DRY" ] || systemctl is-active --quiet "$LUNIT" || { echo '{"ok": false, "error": "openHop läuft nicht"}'; exit 0; }
+    "$PYBIN" -I -c "$LROOM_PY" "$LETC/config.yaml" "$LJWT" "$LPORT" "${2:-}"
     ;;
   lora-advert)
     PYBIN="$LOPT/venv/bin/python"; [ -x "$PYBIN" ] || PYBIN=python3

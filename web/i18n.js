@@ -758,6 +758,15 @@
     'mehrere Bänder – bitte Frequenz dazu': 'several bands – please add the frequency', 'nicht in der Bakenliste – bitte Frequenz dazu': 'not in the beacon list – please add the frequency',
     // 1.8.244 – Bakenpool leeren
     'Alle löschen': 'Remove all', 'Baken: Pool geleert': 'Beacons: pool cleared',
+    // 1.8.249 – Room-Server auf dem HAT: eigene Karte unter Empfang → MeshCore
+    'Der Room-Server läuft auf dem HAT – Brett und Einstellungen unter Empfang → MeshCore.': 'The room server runs on the HAT – board and settings under Reception → MeshCore.',
+    'Room-Server auf dem HAT: Beitrag als Server geschrieben': 'Room server on the HAT: posted as the server', 'Room-Server auf dem HAT: Beiträge gelöscht': 'Room server on the HAT: posts deleted',
+    'Room-Server auf dem HAT: Einstellungen geändert': 'Room server on the HAT: settings changed', 'Zeichen': 'characters', 'geändert': 'changed',
+    'Beitrag: 1 bis 151 Zeichen (Bytes)': 'Post: 1 to 151 characters (bytes)', 'Name: 1 bis 31 Zeichen': 'Name: 1 to 31 characters',
+    'Gast-Passwort: 1 bis 15 Zeichen, ohne Leerzeichen': 'Guest password: 1 to 15 characters, no spaces', 'Nichts zu ändern': 'Nothing to change',
+    'openHop hat abgelehnt': 'openHop refused', 'openHop läuft nicht': 'openHop is not running',
+    'Senden ist aus – erst „Senden erlauben“ anhaken': 'Transmitting is off – tick “Allow transmitting” first',
+    'Gast-Passwort entfernt': 'Guest password removed',
     // 1.8.241 – Room-Server auf dem HAT
     'Der Room-Server (schwarzes Brett) kann vom USB-Gerät auf den HAT umziehen: Identität, Name, Position, Gast-Passwort, „nur lesen“ und Advert-Abstände kommen mit, die alten Beiträge nicht. Das Admin-Passwort legst du hier neu fest – damit meldet sich der Bot einmal als Admin an, danach ohne Passwort. Angezeigt oder gespeichert wird es nur in openHop.':
       'The room server (notice board) can move from the USB device to the HAT: identity, name, position, guest password, read-only and advert intervals come along, the old posts do not. You set the admin password anew here – the bot logs in with it once as admin, afterwards without a password. It is shown or stored only in openHop.',
@@ -819,6 +828,7 @@
 
   // Textteile mit eingesetzten Werten (Reihenfolge zählt)
   const P = [
+    [/^Advert-Abstand: 0 bis (\d+) Stunden$/, 'Advert interval: 0 to $1 hours'], [/^openHop nicht erreichbar \((.*)\)$/, 'openHop not reachable ($1)'],
     [/^(Fehler: )?Gerade läuft die Bakenrunde mit dem Stick \(bis (\d\d:\d\d)\) – danach ist er wieder frei$/, (m, f, t) => (f ? 'Error: ' : '') + `The beacon round is running with the stick (until ${t}) – it is free again afterwards`],
     [/^Nichts zu hören: (.+)$/, (m, x) => 'Nothing to listen to: ' + x.split('; ').map(p => { const i = p.lastIndexOf(' – '); return i < 0 ? p : p.slice(0, i) + ' – ' + t(p.slice(i + 3)); }).join('; ')],
     [/^Stick blieb belegt \((.+)\)$/, (m, w) => `The stick stayed busy (${t(w)})`], [/^Stick liefert keine Daten \((\d+) s\)$/, 'The stick delivers no data ($1 s)'],
