@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.8.264 – 2026-12-21
+
+- **Stick through rtl_tcp for the frequency pool and the background search:** the stick is opened once by `rtl_tcp`
+  and retuned by a short command instead of stopping and starting `rtl_sdr` for every frequency – no gap from the
+  restart, no opening and closing on USB every few seconds, fewer hanging sticks. 0.6 s after each switch are skipped
+  (old samples in the buffer). The automatic gain sets its steps by command too. `rtl_tcp` listens on 127.0.0.1 only.
+  Crossing 24 MHz (direct sampling), FM broadcast, a seek and tuning by hand still restart. Without `rtl_tcp` or if it
+  cannot open the stick: `rtl_sdr` as before, log `live_tcp_failed`.
+- Self-test 317 with a stand-in `devtools/fakebin/rtl_tcp` that speaks the protocol.
+
 ## 1.8.263 – 2026-12-21
 
 - **Documentation: new screenshots.** Replaced: scan, Live, hits, log, satellites, system, stations (now with the

@@ -1,0 +1,60 @@
+#!/usr/bin/env python3
+"""Ersatz für rtl_tcp in Tests (1.8.264): lauscht auf -a/-p, schickt die Kennung „RTL0“ und dann Rauschen in Echtzeit
+(uint8 I/Q wie der Stick). Befehle des Gegenübers (5 Byte) werden ausgeführt (Frequenz, Verstärkung, Direktabtastung)
+und – mit FAKE_TCP_LOG=Datei – je Zeile protokolliert: „start <pid> <freq>“, „cmd <nr> <wert>“, „end“.
+FAKE_SIGNALS="145500000,433500000" setzt unmodulierte Träger auf diese Frequenzen (relativ zur aktuellen Abstimmung).
+FAKE_TCP_FAIL=1: beendet sich sofort (Stick belegt)."""
+import os, socket, struct, sys, time
+import numpy as np
+
+a = sys.argv
+arg = lambda k, d: a[a.index(k) + 1] if k in a else d
+if os.environ.get("FAKE_TCP_FAIL"):
+    sys.exit(1)
+host, port = arg("-a", "127.0.0.1"), int(arg("-p", "1234"))
+fc, fs = float(arg("-f", "100000000")), float(arg("-s", "2048000"))
+logf = os.environ.get("FAKE_TCP_LOG")
+def log(t):
+    if logf:
+        with open(logf, "a") as f:
+            f.write(t + "\n")
+sigs = [float(x) for x in filter(None, os.environ.get("FAKE_SIGNALS", "").split(","))]
+srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+srv.bind((host, port)); srv.listen(1)
+log(f"start {os.getpid()} {int(fc)} {host}")
+c, _ = srv.accept()
+c.sendall(b"RTL0" + struct.pack(">II", 5, 29))
+c.setblocking(False)
+rng = np.random.default_rng(); blk = 48000; k = 0; t0 = time.time(); pend = b""; ph = 0.0
+try:
+    while True:
+        try:
+            d = c.recv(4096)
+            if d == b"":
+                break
+            pend += d
+        except BlockingIOError:
+            pass
+        while len(pend) >= 5:
+            cmd, val = struct.unpack(">BI", pend[:5]); pend = pend[5:]
+            log(f"cmd {cmd} {val}")
+            if cmd == 1:
+                fc = float(val)
+        z = (rng.standard_normal(blk) + 1j * rng.standard_normal(blk)) * 6
+        n = np.arange(blk)
+        for f in sigs:
+            if abs(f - fc) < fs / 2 * 0.9:
+                z = z + 40 * np.exp(1j * (ph + 2 * np.pi * (f - fc) * n / fs))
+        out = np.empty(2 * blk, np.uint8)
+        out[0::2] = np.clip(z.real + 127.5, 0, 255); out[1::2] = np.clip(z.imag + 127.5, 0, 255)
+        c.setblocking(True)
+        c.sendall(out.tobytes())
+        c.setblocking(False)
+        k += 1
+        dt = t0 + k * blk / fs - time.time()
+        if dt > 0:
+            time.sleep(dt)
+except (BrokenPipeError, ConnectionResetError, OSError):
+    pass
+log("end")

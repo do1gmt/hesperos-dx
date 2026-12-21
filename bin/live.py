@@ -33,6 +33,7 @@ STALL_S, STALL_WAIT_S, STALL_NOTICE_N, STALL_OK_S, STALL_LOG_GAP_S = 5.0, 30.0, 
 STALL_RESET_N, STALL_RESET_GAP_S, STALL_RESET_SETTLE_S = 2, 600.0, 2.0
 STALL_NAME = {"rtlsdr": "Stick", "trx": "Soundkarte des Funkgeräts"}        # sonst „PMSDR“
 OUT_RATE = 24000          # Audio zum Browser (s16le mono)
+TCP_SETTLE_S = 0.6        # rtl_tcp: so lange nach dem Umstimmen Daten verwerfen (Puffer, noch alte Frequenz)
 
 
 
@@ -102,6 +103,10 @@ class LiveSession:
         self._data_wait, self._data_t, self._flow_since = False, 0.0, None
         self._stall = {"n": 0, "since": None, "logged": 0.0, "killed": False, "noticed": False}
         self.beat_t = self.t_started = time.time()
+        # rtl_tcp (1.8.264): Frequenzpool und Hintergrund-Suche stimmen den Stick um, ohne ihn neu zu öffnen
+        self.use_tcp = False                   # nächster Start des Sticks über rtl_tcp
+        self._retune_want = None               # (Frequenz, Betriebsart) – übernimmt die laufende Schleife
+        self.tcp_tunes = 0                     # so oft ohne Neustart umgestimmt
         self.pmsdr = None
         self._pm_center = None                 # Mitte des aktuellen PMSDR-Fensters (für schnelles Abstimmen)
         self.restart_wanted = threading.Event()
@@ -352,11 +357,32 @@ class LiveSession:
         off = f - c
         return 1500 <= abs(off) <= self.pmsdr.rate / 2 - 4000
 
-    def tune(self, freq_hz=None, mode=None, squelch_db=None, gain=None):
+    def _tcp_live(self):
+        import rtltcp as RT
+        p = self.proc
+        return isinstance(p, RT.RtlTcp) and p.poll() is None
+
+    def tune(self, freq_hz=None, mode=None, squelch_db=None, gain=None, fast=False):
         # Verstärkung gibt es nur am Stick; unverändert mitgeschickt ist sie kein Grund für einen Neustart
         # (das Dashboard schickt sie bei jedem Abstimmen mit – dadurch startete die PMSDR jedes Mal neu)
         if self.device != "rtlsdr" or gain == getattr(self, "gain", None):
             gain = None
+        # Stick, schnell (Frequenzpool, Hintergrund-Suche – 1.8.264): über rtl_tcp nur einen Befehl schicken, der Stick
+        # bleibt offen. Neu gestartet wird, wenn sich Direktabtastung (Kurzwelle unter 24 MHz), UKW-Rundfunk (eigene
+        # RDS-Kette), die Verstärkung oder ein Suchlauf ändern – oder rtl_tcp noch nicht läuft (dann ab jetzt damit).
+        if self.device == "rtlsdr" and fast and self.running:
+            import live_dsp as DSP
+            f = int(freq_hz) if freq_hz is not None else self.freq_hz
+            m = mode if mode is not None else self.mode
+            same_ds = (f + DSP.TUNE_OFFSET < 24_000_000) == bool(getattr(self, "direct", False))
+            if (self._tcp_live() and same_ds and gain is None and not self.scan
+                    and m != "wfm" and self.mode != "wfm"):
+                self.freq_hz, self.mode = f, m
+                if squelch_db is not None:
+                    self.squelch_db = float(squelch_db)
+                self._retune_want = (f, m)
+                return
+            self.use_tcp = True
         if self.device == "trx" and self.running:   # Funkgerät: per CAT umstimmen, die Soundkarte läuft weiter (1.8.227)
             if freq_hz is not None:
                 self.freq_hz = int(freq_hz)
@@ -614,6 +640,22 @@ class LiveSession:
         if agc:
             gain = self._agc_gain
         def spawn(g):
+            if self.use_tcp:
+                import rtltcp as RT
+                if RT.available():
+                    try:
+                        return RT.RtlTcp(sp["d"], int(freq_hz) + DSP.TUNE_OFFSET, DSP.IN_RATE, ppm=int(sp["ppm"]),
+                                         gain=0 if ds else g, direct=bool(ds), bias_t=bool(rtl.get("bias_t")))
+                    except RuntimeError as ex:
+                        err = str(ex)
+                else:
+                    err = "rtl_tcp nicht installiert"
+                self.use_tcp = False                     # für diese Sitzung wie bisher mit rtl_sdr
+                try:
+                    from applog import log as _alog
+                    _alog("WARN", "live", "live_tcp_failed", device="rtlsdr", error=err[:160])
+                except Exception:
+                    pass
             cmd = [rtl.get("binary", "rtl_sdr"), "-d", sp["d"],
                    "-f", str(int(freq_hz) + DSP.TUNE_OFFSET), "-s", str(DSP.IN_RATE), "-p", str(int(sp["ppm"]))]
             cmd += ds
@@ -625,7 +667,9 @@ class LiveSession:
             return subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
         self.proc = spawn(gain)
         self._data_begin()
-        demod = DSP.RtlDemod(self.mode)
+        self._retune_want = None
+        demod, demod_mode = DSP.RtlDemod(self.mode), self.mode
+        skip_until = 0.0                                 # nach dem Umstimmen über rtl_tcp: alte Daten verwerfen
         rds = None
         if self.mode == "wfm":
             import rds as RDS
@@ -667,6 +711,21 @@ class LiveSession:
                     break
             else:
                 idle_t = None
+            rw = self._retune_want
+            if rw is not None:                           # rtl_tcp: umstimmen ohne Neustart (1.8.264)
+                self._retune_want = None
+                try:
+                    self.proc.set_freq(rw[0] + DSP.TUNE_OFFSET)
+                except Exception:                        # Verbindung weg: neu starten (wieder über rtl_tcp)
+                    self.restart_wanted.set()
+                    break
+                freq_hz = self.active_hz = rw[0]
+                if rw[1] != demod_mode:
+                    demod, demod_mode = DSP.RtlDemod(rw[1]), rw[1]
+                base = f"{freq_hz/1e6:.4f} MHz ({demod_mode})"
+                self.tcp_tunes += 1
+                skip_until = time.time() + TCP_SETTLE_S
+                last_signal = time.time()
             raw = self.proc.stdout.read(blk)
             if not raw:
                 if self.proc.poll() is not None:
@@ -683,6 +742,9 @@ class LiveSession:
                 continue
             self._data_in()
             now_r = time.time()
+            if now_r < skip_until:                       # Daten von vor dem Umstimmen (Puffer in rtl_tcp)
+                t_read = self._t_read = now_r
+                continue
             if now_r - t_read > 0.3 and nblk > 1 / blk_s:   # nach 1 s Anlauf: 0,3 s ohne Daten = hörbare Lücke
                 self.gaps += 1
                 self.gap_max = max(self.gap_max, now_r - t_read)
@@ -731,6 +793,15 @@ class LiveSession:
                     clip, peak = agc_clip / agc_n, agc_peak
                     agc_clip, agc_peak, agc_n = 0.0, 0.0, 0
                     new = self._agc_step(gain, clip, peak)
+                    if new != gain and hasattr(self.proc, "set_gain"):
+                        # rtl_tcp (1.8.264): neue Stufe per Befehl, ohne Neustart
+                        try:
+                            self.proc.set_gain(new)
+                            self._agc_gain = gain = new
+                            last_signal = time.time()
+                            continue
+                        except Exception:
+                            pass
                     if new != gain:
                         # nur rtl_sdr mit neuer Stufe neu starten – Empfang, Suchlauf-Halt und RDS laufen weiter
                         self._agc_gain = gain = new

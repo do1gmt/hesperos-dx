@@ -13983,7 +13983,7 @@ class FakeLS:
         self.device, self.freq_hz, self.active_hz, self.mode, self.running = dev, f, f, mode, True
         self.dec, self.tuned, self.status_text = FakeDec(), [(f, mode)], "Empfang"
         FakeLS.made.append(self)
-    def tune(self, f, m): self.freq_hz = self.active_hz = f; self.mode = m; self.tuned.append((f, m))
+    def tune(self, f, m, fast=False): self.freq_hz = self.active_hz = f; self.mode = m; self.tuned.append((f, m))
     def stop(self): self.running = False
     def audio_since(self, t0, f, tol_hz=500):
         return SSTV.copy() if f in ON else rng.normal(0, 0.1, 8 * 24000).astype(np.float32)
@@ -21137,5 +21137,89 @@ const run = async lang => {
 (async () => { await run('de'); await run('en'); console.log('ok'); })().catch(e => { console.log('FEHLER ' + e.message); process.exit(1); });
 JS
 fi
+echo "== 317 Stick über rtl_tcp: Frequenzpool und Hintergrund-Suche stimmen um, ohne den Stick neu zu öffnen (1.8.264)"
+rm -f /tmp/hsp_tcp.log
+(cd bin && PATH="$T/devtools/fakebin:$PATH" FAKE_TCP_LOG=/tmp/hsp_tcp.log timeout 150 python3 - <<'PY') && ok "rtl_tcp: lauscht nur auf 127.0.0.1, schnelles Umstimmen (Frequenz und Betriebsart) ohne neuen Prozess mit 200 kHz Ablage; normales Abstimmen, Wechsel über 24 MHz (Direktabtastung) und UKW-Rundfunk starten neu; Verstärkung per Befehl; rtl_tcp scheitert → weiter mit rtl_sdr und Protokoll live_tcp_failed; Pool und Hintergrund-Suche stimmen schnell um" || bad "Stick über rtl_tcp"
+import time, pathlib, os
+import live as L, rtltcp as RT, applog
+logs = []
+applog.log = lambda *a, **k: logs.append((a[2], k))
+lock = pathlib.Path("/tmp/hsp_tcp.lock")
+def sess(**kw):
+    s = L.LiveSession({"rtlsdr": {"gain": 20}}, "rtlsdr", 145_500_000, "nfm", 0.0, None)
+    s.keep_alive, s.lock_path = True, lock
+    s.dec.no_data = True; s.dec.set_kind("off")
+    for k, v in kw.items():
+        setattr(s, k, v)
+    s.start()
+    for _ in range(80):
+        if s.proc is not None and s._data_t:
+            break
+        time.sleep(0.1)
+    return s
+def log():
+    return pathlib.Path("/tmp/hsp_tcp.log").read_text().split("\n")
+s = sess(use_tcp=True)
+assert isinstance(s.proc, RT.RtlTcp) and s.proc.poll() is None, (type(s.proc), s.status_text)
+pid = s.proc.pid
+assert log()[0].split()[2:] == ["145700000", "127.0.0.1"], log()
+time.sleep(0.8)
+s.tune(145_600_000, "nfm", fast=True); time.sleep(0.4)
+assert s._retune_want is None and s.active_hz == 145_600_000 and s.freq_hz == 145_600_000
+s.tune(144_500_000, "usb", fast=True); time.sleep(1.2)
+assert s.proc.pid == pid and s.tcp_tunes == 2 and s.mode == "usb" and "144.5000 MHz (usb)" in s.status_text, (s.tcp_tunes, s.status_text)
+assert [l for l in log() if l.startswith("cmd 1 ")] == ["cmd 1 145800000", "cmd 1 144700000"], log()
+assert sum(1 for l in log() if l.startswith("start ")) == 1
+# Verstärkung per Befehl (Stufe in Zehntel dB, vorher Handbetrieb)
+s.proc.set_gain(38.6); s.proc.set_gain(0); time.sleep(0.3)
+assert [l for l in log() if l.startswith(("cmd 3", "cmd 4"))] == ["cmd 3 1", "cmd 4 386", "cmd 3 0"], log()
+# Wechsel unter 24 MHz (Direktabtastung) und UKW-Rundfunk: kein schnelles Umstimmen, Neustart gewünscht
+s.restart_wanted.clear(); s._retune_want = None
+assert s._tcp_live()
+s.tune(14_230_000, "usb", fast=True)
+assert s._retune_want is None and s.restart_wanted.is_set() and s.use_tcp
+s.restart_wanted.clear(); time.sleep(0.05)
+s.stop(); time.sleep(0.5)
+s = sess(use_tcp=True)
+time.sleep(0.5)
+s.restart_wanted.clear()
+s.tune(100_000_000, "wfm", fast=True)
+assert s._retune_want is None and s.restart_wanted.is_set()
+time.sleep(2.0)
+assert isinstance(s.proc, RT.RtlTcp) and s.active_hz == 100_000_000      # neu gestartet, wieder über rtl_tcp
+pid = s.proc.pid
+s.tune(433_500_000, "nfm"); time.sleep(2.0)                               # normales Abstimmen: Neustart
+assert s.proc.pid != pid and s.active_hz == 433_500_000
+s.stop(); time.sleep(0.5)
+assert not [l for l in os.popen("pgrep -f [f]akebin/rtl_tcp").read().split() if l]
+# rtl_tcp scheitert (Stick belegt): weiter mit rtl_sdr, einmal protokolliert
+os.environ["FAKE_TCP_FAIL"] = "1"; logs.clear()
+s = sess(use_tcp=True)
+time.sleep(1.0)
+assert not isinstance(s.proc, RT.RtlTcp) and not s.use_tcp and s.running, (type(s.proc), s.status_text)
+assert [e for e, _ in logs] == ["live_tcp_failed"] and logs[0][1]["error"].startswith("rtl_tcp beendet"), logs
+s.stop(); del os.environ["FAKE_TCP_FAIL"]
+# Pool und Hintergrund-Suche: Stick über rtl_tcp, schnelles Umstimmen
+import webapp as W
+started = []
+W.LIVE.LiveSession.start = lambda self: started.append(self)
+assert W._bg_session("rtlsdr", 145_500_000, "nfm").use_tcp is True
+assert W._bg_session("pmsdr", 7_171_000, "lsb").use_tcp is False
+calls = []
+class Fake:
+    device = "rtlsdr"; running = True
+    def tune(self, *a, **k): calls.append((a, k))
+W.check_not_restricted = lambda f: None
+W._watch_cfg = lambda: None
+assert W._pool_tune({"f": 145_500_000, "mode": "nfm"}, Fake(), time.time(), keep_device=True)
+assert calls == [((145_500_000, "nfm"), {"fast": True})], calls
+src = (W.BASE / "bin" / "webapp.py").read_text()
+assert 'S["live"].tune(e["f"], e["mode"], fast=True)' in src
+print("ok")
+PY
+grep -q "'live_tcp_failed': 'Live: Stick über rtl_tcp nicht möglich – weiter mit rtl_sdr'" "$SRC/web/app.js" \
+  && grep -q "'Live: Stick über rtl_tcp nicht möglich – weiter mit rtl_sdr': 'Live: stick via rtl_tcp not possible – carrying on with rtl_sdr'" "$SRC/web/i18n.js" \
+  && ok "Protokolltext live_tcp_failed deutsch und englisch" || bad "Protokolltext rtl_tcp"
+rm -f /tmp/hsp_tcp.log /tmp/hsp_tcp.lock
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

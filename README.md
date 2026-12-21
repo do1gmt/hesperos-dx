@@ -1499,6 +1499,17 @@ from the background search immediately. The pool card shows a line per device (s
 or *Background search paused: Scan*. Log: `pool_bg_on`, `pool_bg_off`, `pool_bg_failed`. Never transmit with a radio on
 an antenna a stick is connected to – 10 W into an RTL-SDR destroys its input.
 
+**Stick through rtl_tcp** (since 1.8.264): the pool and its background search retune the stick all the time. Before,
+every switch meant stopping `rtl_sdr` and starting it again on the new frequency – a gap in which the stick delivered
+nothing (taken from the listening time), the stick opened and closed on USB each time, and the restart was the moment a
+stick was most likely to hang. Now the stick is opened once by `rtl_tcp` (part of the rtl-sdr package) and stays open;
+Hesperos DX fetches the samples over a connection on the Pi itself and retunes with a short command. The first 0.6 s
+after a switch are skipped (still the old frequency in the buffer). The automatic gain also sets its steps by command
+instead of a restart. `rtl_tcp` listens on 127.0.0.1 only – nobody on the network can control the stick or listen in.
+Still restarted (through `rtl_tcp` again): crossing 24 MHz (shortwave by direct sampling), FM broadcast (its own RDS
+chain), a fixed gain changed by hand, a seek, and tuning by hand in Live. If `rtl_tcp` is missing or cannot open the
+stick, the session carries on with `rtl_sdr` as before (log `live_tcp_failed`).
+
 **Levels for the radio** (since 1.8.230): under *Set up* the **transmit level** (−50 to 0 dB below full scale, default
 −30 dB) is applied to the SSTV audio itself – the FT-450 wants only about 60 mVpp at DATA IN, a USB sound card at full
 scale gives many times that. Set it while test-transmitting into a dummy load so that the ALC meter hardly moves – since 1.8.232 with *🔊 Test level (10 s tone)* below the slider: a steady 1900 Hz tone at the set level (SSTV has a constant envelope, so it drives the radio exactly like a picture at the same level), followed by your callsign as FSK ID. It is checked like any transmission (transmitting allowed, password, home network, transmit band, no scan, no automatic mode), shows the seconds left and a *■ Stop* button, asks once per page load and logs as `trx_tx_start`/`trx_tx_end` with `image` = test and the level. The slider applies to the next test or transmission. The

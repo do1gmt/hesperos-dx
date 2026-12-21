@@ -4069,7 +4069,7 @@ def _pool_tune(e, live, now, keep_device=False):
                 _live.dec.set_kind("sstv")
     else:
         with _live_lock:
-            live.tune(e["f"], e["mode"])
+            live.tune(e["f"], e["mode"], fast=True)                # Stick: über rtl_tcp ohne Neustart (1.8.264)
     w = _watch_cfg()
     if w is not None:                                            # nur im Speicher – geschrieben wird beim Lauern
         w.update(freq_hz=e["f"], mode=e["mode"], device=want)
@@ -4220,6 +4220,7 @@ def _bg_session(dev, f, mode):
     """Eigene Sitzung für die Hintergrund-Suche: ohne Browser, ohne Dekoder (erst beim Lauern SSTV), eigene Sperre."""
     ls = LIVE.LiveSession(scanner_config(), dev, f, mode, 0.0, None)
     ls.keep_alive = True
+    ls.use_tcp = dev == "rtlsdr"                                 # Stick über rtl_tcp: umstimmen ohne Neustart (1.8.264)
     ls.lock_path = BASE / "data" / f"bg_{dev}.lock"
     ls.dec.no_data = True
     ls.dec.set_kind("off")
@@ -4311,7 +4312,7 @@ def _bg_next(dev, S, c, now):
         _pool["visited"][e["f"]] = now + 3600
         return
     if (e["f"], e["mode"]) != (S["f"], S["mode"]):
-        S["live"].tune(e["f"], e["mode"])
+        S["live"].tune(e["f"], e["mode"], fast=True)
     S.update(f=e["f"], mode=e["mode"], event=e.get("event"), t_tuned=now, state="search", note=None)
 
 
