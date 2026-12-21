@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.8.260 – 2026-12-21
+
+- **Secret commands off the website:** a channel message that is one of the answer bot's secret commands (`!mesh`,
+  `!sys`, `!reboot` …), sent or received, no longer goes to the LoRa Monitor. They only work as direct messages anyway
+  (those never go to the website), but typed into a public channel they showed up there. `!ping` and other normal
+  commands are unchanged.
+- **Region list shorter:** under *Region (scope)* only the 12 repeaters asked last are listed, newest first, with
+  *x older queries not shown* below; the region choice still uses all answers of the last 14 days.
+- Self-test 314.
+
 ## 1.8.259 – 2026-12-21
 
 - **Room server on the HAT: tab *Members*** (between *Notice board* and *⚙ Settings*, only to look at). It lists every

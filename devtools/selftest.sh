@@ -20931,5 +20931,60 @@ const run = async lang => {
 (async () => { await run('de'); await run('en'); console.log('ok'); })().catch(e => { console.log('FEHLER ' + e.message); process.exit(1); });
 JS
 fi
+echo "== 314 Geheime Befehle des Antwortbots in Kanälen nicht auf die Webseite (LoRa Monitor), Regionsliste nur mit den zuletzt gefragten Repeatern (1.8.260)"
+(cd bin && timeout 60 python3 - <<'PY') && ok "LoRa Monitor: Kanalnachricht mit geheimem Befehl (!mesh, !sys, !Mesh rep, !reboot …) weder empfangen noch gesendet aufgenommen; !ping, normaler Text und Text mit Befehl mitten im Satz weiter; private Kanäle und Direktnachrichten wie bisher nie" || bad "LoRa Monitor: geheime Befehle"
+import os, tempfile, time
+import wpmesh as W, meshbot as MB
+W.STATS_FILE = os.path.join(tempfile.mkdtemp(), "wpmesh_stats.json")
+st = {"publish": {"url": "https://example.invalid", "user": "u", "app_password": "x" * 24}, "wp_mesh": {"enabled": True, "what": list(W.WHAT)}}
+me = {"key": "64b572467f1e" + "ab" * 26, "name": "DO1GMT-Home"}
+ev = lambda k, d: W.on_event(k, d, st, me, now=time.time())
+ch = lambda txt, k="msg": ev(k, {"kind": "chan", "channel": 0, "channel_name": "Public", "sender": "DO1GMT", "text": txt})
+for c in MB.OWNER_COMMANDS:
+    assert not ch("!" + c) and not ch("!" + c, "sent"), c
+assert not ch("!Mesh rep") and not ch("  !sys") and not ch("!live 14.230 usb")
+for txt in ("!ping", "test", "wer kann !mesh?", "!pingx", "hallo"):
+    assert ch(txt), txt
+assert not ev("msg", {"kind": "chan", "channel": 3, "channel_name": "Familie", "sender": "C", "text": "x"})
+assert not ev("msg", {"kind": "dm", "sender": "D", "text": "!sys"})
+src = open("wpmesh.py", encoding="utf-8").read()
+assert "kein" in src.split("Nie:")[1][:300] and "geheimer Befehl" in src.split("Nie:")[1][:300]
+print("ok")
+PY
+if command -v node >/dev/null && node -e "require('jsdom')" 2>/dev/null; then
+    timeout 60 node - "$SRC" <<'JS' | grep -q '^ok$' && ok "jsdom: Regionsliste neueste zuerst, höchstens 12 Repeater, darunter „3 ältere Abfragen ausgeblendet“; mit wenigen Einträgen keine solche Zeile; Regionen im Auswahlfeld weiter aus allen Antworten – Deutsch und Englisch" || bad "Regionsliste: nur die neuesten"
+const { JSDOM } = require('jsdom'); process.on('unhandledRejection', () => {});
+const fs = require('fs'), src = process.argv[2];
+const html = fs.readFileSync(src + '/web/index.html', 'utf8').replace(/<script[^>]*src=[^>]*><\/script>/g, '');
+const run = async (lang, n) => {
+  const dom = new JSDOM(html, { runScripts: 'outside-only', url: 'http://localhost/', pretendToBeVisual: true });
+  const w = dom.window, d = w.document, de = lang === 'de';
+  const pad = i => String(i).padStart(2, '0');
+  const asked = Array.from({ length: n }, (_, i) => ({ key: 'k' + i, name: 'Rep' + pad(i), time: `2026-12-${pad(1 + i)}T10:00:00Z`, answered: i % 3 === 0, regions: i % 3 === 0 ? ['de-by'] : [], unscoped: false }));
+  asked.reverse(); asked.push(asked.shift());                       // Reihenfolge der Datenbank ist beliebig
+  const resp = o => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(o), text: () => Promise.resolve(JSON.stringify(o)), headers: { get: () => 'application/json' } });
+  w.fetch = (u, o) => { const url = String(u);
+    if (o && o.method === 'POST') return resp({ ok: true, scan: { running: false } });
+    if (url.startsWith('/api/mesh/scope')) return resp({ ok: true, current: 'de-by', supported: true, scan: { running: false }, regions: { 'de-by': ['Rep00', 'Rep03'], 'de-by-an': ['Rep00'] }, asked });
+    if (url.startsWith('/api/status')) return resp({ state: 'idle', hardware: {} });
+    return resp({}); };
+  w.confirm = () => true; w.scrollTo = () => {}; w.Element.prototype.scrollIntoView = () => {};
+  w.matchMedia = q => ({ matches: false, addEventListener() {}, addListener() {} });
+  w.localStorage.setItem('lang', lang);
+  w.eval(fs.readFileSync(src + '/web/i18n.js', 'utf8'));
+  w.eval(fs.readFileSync(src + '/web/app.js', 'utf8'));
+  const sleep = ms => new Promise(r => setTimeout(r, ms)), $ = id => d.getElementById(id);
+  await sleep(500);
+  $('meshScopeScan').disabled = false; $('meshScopeScan').click(); await sleep(2000);   // lädt 1,5 s nach dem Start
+  const names = [...$('meshScopeList').querySelectorAll('tr th')].map(t => t.textContent);
+  const want = Array.from({ length: Math.min(n, 12) }, (_, i) => 'Rep' + pad(n - 1 - i));
+  if (names.join() !== want.join()) throw new Error(`Reihenfolge ${n}: ${names.join()}`);
+  const hint = $('meshScopeList').querySelector('p.hint');
+  if (n > 12 ? !hint || hint.textContent !== (de ? `${n - 12} ältere Abfragen ausgeblendet` : `${n - 12} older queries not shown`) : hint) throw new Error('Hinweis ' + (hint && hint.textContent));
+  if (![...$('meshScope').options].some(o => o.value === 'de-by-an')) throw new Error('Regionen im Auswahlfeld');
+};
+(async () => { await run('de', 15); await run('en', 15); await run('de', 5); console.log('ok'); })().catch(e => { console.log('FEHLER ' + e.message); process.exit(1); });
+JS
+fi
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

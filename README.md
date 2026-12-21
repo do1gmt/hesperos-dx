@@ -1141,7 +1141,9 @@ the MAC address of ESP32 boards as serial number; it is still what is stored, so
   asks the nearest repeaters (heard in the last 72 h, at most 3 hops, up to 15) one after the other which regions they
   pass on – an anonymous request (command 57, type 1) that only works directly, so over the path of their last advert;
   a repeater that is not a contact is added for it and removed again, an existing contact is written back exactly
-  as it was. The list shows each region with its repeaters, and per repeater what it answered. *No region* sends
+  as it was. The list shows each region with its repeaters, and per repeater what it answered – since 1.8.260 only the
+12 repeaters asked last, newest first, with a line saying how many older queries are not shown (the choice above still
+uses all answers of the last 14 days). *No region* sends
   without a tag. Public regions only (key = SHA-256 of `#name`, as in the firmware).
   The room server on USB gets the same choice in its settings (its *default region*, console command
   `region default`; only shown if its firmware knows it) – its region table itself is left alone.
@@ -1583,7 +1585,9 @@ MQTT server needed. You choose what goes out, as a fixed set of choices:
   "DO1GMT Mesh Map" (6.0.0 or later, `POST /wp-json/do1gmt-mesh/v1/nodes`). A node that is also on the MeshCore
   world map becomes one point there.
 
-Direct messages, private channels and notice board posts are never sent. The packets use the JSON format of the
+Direct messages, private channels and notice board posts are never sent – and since 1.8.260 no channel message that is
+one of the answer bot's secret commands (`!mesh`, `!sys` …, sent or received; they only work as direct messages
+anyway, but typed into a public channel they would have shown up on the website). The packets use the JSON format of the
 Meshtastic MQTT bridge (`from`, `to`, `type`, `payload`, `rxRssi`, `rxSnr`), and the topic ends in `!<ID>` of the
 device on the Pi. In the plugin, enter these IDs as node IDs (match mode "gateway"). Access is the same as for the
 website card *Website (WordPress)* (address, user, application password). Packets are collected in RAM and sent once a minute in batches

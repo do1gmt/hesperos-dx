@@ -5551,6 +5551,7 @@
   // Region (Scope) des Companions (1.8.186): feste Auswahl aus den Regionen, die die Repeater in der Nähe weiterleiten –
   // gefunden mit „Mesh nach Regionen absuchen“ (die nächsten Repeater werden nacheinander gefragt). Gilt für alles,
   // was der Companion per Flood sendet; einen eigenen Scope nur für den Antwortbot kennt die Firmware nicht.
+  const SCOPE_ROWS = 12;                                  // Regionsliste: so viele zuletzt gefragte Repeater (1.8.260)
   let meshScopeTimer = null, meshScopeSig = '';
   async function meshScopeLoad() {
     clearTimeout(meshScopeTimer);
@@ -5573,8 +5574,11 @@
       : (d.asked || []).length ? (EN ? `${(d.asked || []).filter(x => x.answered).length} of ${(d.asked || []).length} repeaters answered (last 14 days). Repeaters with a region filter only pass on packets of their regions.`
         : `${(d.asked || []).filter(x => x.answered).length} von ${(d.asked || []).length} Repeatern haben geantwortet (letzte 14 Tage). Repeater mit Regionsfilter leiten nur Pakete ihrer Regionen weiter.`)
       : (EN ? 'Not searched yet – the nearest repeaters (up to 3 hops) are asked one after the other, about 20 s each.' : 'Noch nicht gesucht – die nächsten Repeater (bis 3 Sprünge) werden nacheinander gefragt, je etwa 20 s.');
-    $('meshScopeList').innerHTML = (d.asked || []).length ? `<table class="kv mesh-scope-tab"><tbody>${(d.asked || []).map(x => `<tr><th class="no-i18n">${esc(x.name)}</th><td>${!x.answered ? `<span class="muted">${EN ? 'no answer' : 'keine Antwort'}</span>`
-      : `<span class="no-i18n">${esc((x.regions || []).join(', ') || '–')}</span>${x.unscoped ? ` <small class="muted">${EN ? '+ without region' : '+ auch ohne Region'}</small>` : ''}`}</td></tr>`).join('')}</tbody></table>` : '';
+    // 1.8.260: nur die zuletzt gefragten Repeater, neueste zuerst – die Liste wuchs sonst mit jeder Suche (14 Tage)
+    const asked = [...(d.asked || [])].sort((x, y) => String(y.time || '').localeCompare(String(x.time || ''))), shown = asked.slice(0, SCOPE_ROWS);
+    $('meshScopeList').innerHTML = shown.length ? `<table class="kv mesh-scope-tab"><tbody>${shown.map(x => `<tr><th class="no-i18n">${esc(x.name)}</th><td>${!x.answered ? `<span class="muted">${EN ? 'no answer' : 'keine Antwort'}</span>`
+      : `<span class="no-i18n">${esc((x.regions || []).join(', ') || '–')}</span>${x.unscoped ? ` <small class="muted">${EN ? '+ without region' : '+ auch ohne Region'}</small>` : ''}`}</td></tr>`).join('')}</tbody></table>`
+      + (asked.length > shown.length ? `<p class="hint">${EN ? `${asked.length - shown.length} older queries not shown` : `${asked.length - shown.length} ältere Abfragen ausgeblendet`}</p>` : '') : '';
     if (sc.running) meshScopeTimer = setTimeout(meshScopeLoad, 4000);
   }
   $('meshScope').addEventListener('change', async e => {

@@ -14,7 +14,8 @@ Was hinausgeht (Einstellung wp_mesh.what, feste Auswahl):
   servers  Werte von Companion, Room-Server und Repeater (telemetry, höchstens alle 15 min je Gerät)
   map      (1.8.117) an das Plugin „DO1GMT Mesh Map“ ab 6.0.0: alle 15 min die gehörten Nodes mit angekündigter
            Position (voller Schlüssel, Art, Hops, SNR, zuletzt gehört – letzte 30 Tage) für die Karte
-Nie: Direktnachrichten, private Kanäle, Beiträge am schwarzen Brett eines Room-Servers.
+Nie: Direktnachrichten, private Kanäle, Beiträge am schwarzen Brett eines Room-Servers – und (1.8.260) keine
+Kanalnachricht, die ein geheimer Befehl des Antwortbots ist (!mesh, !sys …; wirken ohnehin nur per Direktnachricht).
 
 Zugang: Adresse, Benutzer und Anwendungspasswort aus dem Webseiten-Upload (Einstellungen → Webseite (WordPress)) – das
 Passwort steht dort und nirgends sonst. Gesammelt wird im Arbeitsspeicher, einmal pro Minute geschickt (höchstens
@@ -145,6 +146,15 @@ def _put(t, gw_key, kind, packet):
     return True
 
 
+def _secret(text):
+    """Text ist ein geheimer Befehl des Antwortbots (meshbot.OWNER_COMMANDS, mit „!“ am Anfang)?"""
+    try:
+        import meshbot as MB
+        return bool(MB.parse_owner(text))
+    except Exception:
+        return False
+
+
 def on_event(kind, data, settings, me, now=None):
     """Ereignis aus bin/mesh.py einsortieren. me: {"key", "name"} des Companion-Nodes. Rückgabe: aufgenommen ja/nein."""
     me = me or {}
@@ -155,6 +165,8 @@ def on_event(kind, data, settings, me, now=None):
     t = now or time.time()
     w = set(c["what"])
     d = data or {}
+    if kind in ("msg", "sent") and _secret(d.get("text")):          # geheimer Befehl (1.8.260): nicht auf die Webseite
+        return False
     if kind == "msg" and "public" in w and d.get("kind") == "chan" and not d.get("private") and is_public(d.get("channel_name"), d.get("channel")):
         rx = d.get("rx") or {}
         p = {"to": BROADCAST, "type": "text", "channel": d.get("channel_name") or "",
