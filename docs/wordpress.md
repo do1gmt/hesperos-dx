@@ -46,6 +46,13 @@ Ortszeit des Pi), jeweils mit Kennung (UTC, MEZ, MESZ …). Die Galerie gruppier
 | Raspberry Pi beim Empfang | Modell, System, CPU-Temperatur, Last, freier Speicher, Unterspannung, Laufzeit |
 
 Kurzwelle und Live bringen statt der Satellitenangaben Band, Frequenz, Seitenband und Pegel mit.
+
+**Rufzeichen der Gegenstation (seit 1.8.252, Galerie 1.6.0):** Trägst du am Bild das Rufzeichen fürs Hörer-Log ein
+(Empfang → SSTV oder „Bilder aus Live“), geht es als eigenes Feld mit – immer das aktuelle, auch wenn du es erst
+nach dem Einreihen eingetragen hast. Liegt das Bild schon auf der Seite, wenn du es einträgst, änderst oder
+entfernst, schickt der Pi das von selbst nach (Schnittstelle `/call`, mit derselben Kennung wie das Bild). Eine
+ältere Galerie nimmt es nicht an – dann wartet der Pi und versucht es alle 6 Stunden wieder, bis du das Plugin
+aktualisiert hast. Ist das Bild auf der Seite gelöscht, verwirft er es.
 **Nie übertragen:** IP- und MAC-Adressen, WLAN, Zugangsdaten. Station und Pi-Werte lassen sich in WordPress
 unter Einstellungen → SSTV-Galerie ausblenden.
 
@@ -78,6 +85,9 @@ Einstellungen → SSTV-Galerie → **Anordnung**:
 - **Datum und Uhrzeit in:** wie in Hesperos DX eingestellt (UTC oder Ortszeit der Station), immer UTC oder die
   Zeitzone der WordPress-Seite – immer mit Kennung.
 - **Filterknöpfe je Quelle:** nach Anzahl, alphabetisch oder ausblenden.
+- **Rufzeichen der Gegenstation:** groß und gesondert **unter dem Bild** (Vorgabe), **über dem Bild** oder nicht
+  zeigen – am Vorschaubild und in der Großansicht. In der Liste der SSTV-Bilder steht es unter „Empfang“; ändern
+  lässt es sich beim Bearbeiten des Bildes (*Einordnung in der Galerie*).
 
 Je Bild (SSTV-Bilder → Bild bearbeiten → *Einordnung in der Galerie*): **Empfangszeit** (UTC), **Quelle** und
 **hervorheben** (steht zusätzlich oben unter „★ Hervorgehoben“). Die Galerie sortiert sofort neu. Quellen
@@ -169,4 +179,6 @@ Antwort mit Plugin-Version, Seite und Benutzer – „Verbindung prüfen“ in H
 ## Schnittstelle
 
 `/wp-json/hsp-sstv/v1/ping` (GET, angemeldet), `/images` (POST multipart: `image`, `meta` JSON, `uid`, `status`, `manual`;
-angemeldet, Recht „Dateien hochladen“), `/gallery?page=&per_page=&quelle=` (GET, öffentlich, nur veröffentlichte).
+angemeldet, Recht „Dateien hochladen“), `/call` (POST JSON `uid`, `call` – leer entfernt; angemeldet wie `/images`;
+404 `hsp_unknown`, wenn das Bild nicht auf der Seite ist; seit 1.6.0), `/gallery?page=&per_page=&quelle=` (GET,
+öffentlich, nur veröffentlichte; je Bild `sstv_call`, in `opts` die Lage `call_pos`).

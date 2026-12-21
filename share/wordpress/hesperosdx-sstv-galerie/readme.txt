@@ -1,7 +1,7 @@
 === Hesperos DX SSTV-Galerie ===
 Requires at least: 5.6
 Requires PHP: 7.4
-Stable tag: 1.5.1
+Stable tag: 1.6.0
 License: GPL-3.0-or-later
 
 Empfängt SSTV-Bilder von Hesperos DX und zeigt sie als Galerie.
@@ -26,6 +26,9 @@ Empfängt SSTV-Bilder von Hesperos DX und zeigt sie als Galerie.
 * Von Hand in Hesperos DX nachgereichte Bilder („Auf Webseite“ in der Trefferkarte): wie automatische oder immer
   als Entwurf.
 * Weitere Bilder lädt die Galerie beim Herunterscrollen von selbst nach.
+* Rufzeichen der Gegenstation (das du in Hesperos DX am Bild fürs Hörer-Log einträgst): groß und gesondert unter oder
+  über dem Bild, oder ausgeblendet. Nachträglich eingetragene, geänderte oder entfernte schickt der Pi von selbst nach;
+  ändern lässt es sich auch beim Bearbeiten des Bildes.
 
 == Anpassen ==
 * Einstellungen → SSTV-Galerie: Farben, Ecken, Größe der Vorschaubilder, Überblenddauer, eigenes CSS, Plugin-CSS aus.
@@ -44,6 +47,10 @@ Raspberry Pi (Temperatur, Last, Speicher). Keine IP- oder MAC-Adressen, kein WLA
 und Pi-Werte lassen sich in den Einstellungen ausblenden.
 
 == Änderungen ==
+= 1.6.0 =
+* Rufzeichen der Gegenstation als eigenes Feld: groß unter oder über dem Bild (Einstellungen → SSTV-Galerie →
+  Anordnung), auch in der Großansicht, in der Liste der SSTV-Bilder und beim Bearbeiten. Neue Schnittstelle /call –
+  Hesperos DX (ab 1.8.252) trägt es nach, ändert oder entfernt es, wenn das Bild schon auf der Seite ist.
 = 1.5.1 =
 * Hinweise nennen die Karte „Webseite (WordPress)“ (vorher „SSTV-Export“) im Dashboard – nur Text, kein Update nötig.
 = 1.5.0 =

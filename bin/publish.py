@@ -18,6 +18,11 @@ Angaben erscheinen auf der Seite ohne Plugin-Update. Nie übertragen: IP- und MA
 Von Hand nachreichen: Knopf „Auf Webseite“ in jeder SSTV-Trefferkarte (manual()). Geht auch, wenn das automatische
 Hochladen aus ist oder das Bild unter der Mindest-Vollständigkeit lag; gleiche Kennung wie automatisch, also nie
 doppelt auf der Seite. Die Angaben kommen aus der Datenbank, beim Satelliten mit Überflug aus den Bahndaten.
+
+Rufzeichen der Gegenstation (Hörer-Log, 1.8.252): geht beim Hochladen als summary.sstv_call mit (immer das aktuelle,
+auch wenn es erst nach dem Einreihen eingetragen wurde). Wird es eingetragen, geändert oder entfernt, wenn das Bild
+schon auf der Seite ist, merkt call_changed() das vor (data/publish_calls.json), und der Zeitplaner schickt es an die
+Schnittstelle /call der Galerie (ab Plugin 1.6.0) – ältere Galerien lassen es liegen und sagen „Plugin zu alt“.
 """
 import base64
 import calendar
@@ -34,6 +39,8 @@ from pathlib import Path
 
 BASE = Path(__file__).resolve().parent.parent
 QUEUE = BASE / "data" / "publish_queue.json"
+CALLS_Q = BASE / "data" / "publish_calls.json"        # Rufzeichen nachtragen (1.8.252)
+DB = BASE / "data" / "scanner.db"
 LOG = BASE / "data" / "publish_log.json"
 ROUTE = "/wp-json/hsp-sstv/v1"
 MAX_AGE_S = 14 * 86400
@@ -123,6 +130,61 @@ def key_for(png):
     return f"{socket.gethostname()}-{Path(png).name}"
 
 
+def uid_for(key):
+    return hashlib.sha1(key.encode()).hexdigest()[:20]
+
+
+def call_for(png):
+    """Rufzeichen der Gegenstation zu einem Bild (Hörer-Log): Live-Bilder aus data/live_calls.json, Bilder der
+    Treffer aus der Datenbank (Spalte sstv_call). Leer, wenn keins eingetragen ist."""
+    name = Path(png).name
+    try:
+        if name.startswith("live_sstv_"):
+            import liveimages as LIM
+            return LIM.calls().get(name, "")
+        if name.endswith("_sstv.png"):
+            import sqlite3
+            db = sqlite3.connect(f"file:{DB}?mode=ro", uri=True, timeout=5)
+            try:
+                r = db.execute("""SELECT sstv_call FROM peak WHERE mode = 'sstv' AND sstv_call IS NOT NULL AND recording_path LIKE ?
+                                  ORDER BY id DESC LIMIT 1""", (f"%{name[:-len('_sstv.png')]}.%",)).fetchone()
+            finally:
+                db.close()
+            return (r[0] if r else "") or ""
+    except Exception:                                    # alte Datenbank ohne Spalte, gesperrt …: dann ohne
+        pass
+    return ""
+
+
+def _with_call(meta, call):
+    """Angaben mit dem aktuellen Rufzeichen der Gegenstation (oder ohne)."""
+    m = dict(meta or {})
+    s = dict(m.get("summary") or {})
+    if call:
+        s["sstv_call"] = call
+    else:
+        s.pop("sstv_call", None)
+    m["summary"] = s
+    return m
+
+
+def call_changed(png, call):
+    """Rufzeichen eines Bildes eingetragen, geändert oder entfernt: liegt das Bild schon auf der Webseite, zum
+    Nachtragen vormerken. Wartet es noch, nimmt das Hochladen das aktuelle ohnehin mit. → True, wenn vorgemerkt."""
+    c = cfg()
+    key = key_for(png)
+    if not c["url"] or (states().get(key) or {}).get("state") not in ("veröffentlicht", "Entwurf"):
+        return False
+    q = [x for x in _read(CALLS_Q, []) if x.get("key") != key]
+    q.append({"key": key, "uid": uid_for(key), "call": call or "", "added": time.time(), "tries": 0, "next": 0})
+    _write(CALLS_Q, q[-500:])
+    return True
+
+
+def calls_pending():
+    return _read(CALLS_Q, [])
+
+
 def states():
     """{Kennung: Zustand} aus Warteschlange und Protokoll – für die Anzeige in den Trefferkarten."""
     out = {}
@@ -146,7 +208,7 @@ def enqueue(png, meta, key=None, settle_s=0, manual=False):
     now = time.time()
     e = next((x for x in q if x["key"] == key), None)
     if e is None:
-        e = {"key": key, "uid": hashlib.sha1(key.encode()).hexdigest()[:20], "added": now, "tries": 0, "next": 0}
+        e = {"key": key, "uid": uid_for(key), "added": now, "tries": 0, "next": 0}
         q.append(e)
     e.update(png=png, meta=meta, ready=now + settle_s)
     if manual:
@@ -169,12 +231,19 @@ def _request(c, path, data=None, headers=None, timeout=60):
             return json.loads(r.read().decode("utf-8") or "{}")
     except urllib.error.HTTPError as e:
         try:
-            msg = json.loads(e.read().decode("utf-8")).get("message")
+            j = json.loads(e.read().decode("utf-8"))
+            msg, wp = j.get("message"), j.get("code")
         except Exception:
-            msg = None
+            msg = wp = None
         hint = {401: "Benutzer oder Anwendungspasswort falsch", 403: "dieser Benutzer darf keine Dateien hochladen",
                 404: "Plugin „Hesperos DX SSTV-Galerie“ (früher „HamScanPi SSTV-Galerie“) nicht gefunden – installiert und aktiviert?"}.get(e.code)
-        raise RuntimeError(f"HTTP {e.code}: {hint or msg or e.reason}")
+        if wp == "hsp_unknown":
+            hint = "Bild nicht auf der Seite"
+        elif e.code == 404 and path == "/call" and wp == "rest_no_route":
+            hint = "Galerie-Plugin zu alt – Rufzeichen nachtragen geht ab Version 1.6.0"
+        err = RuntimeError(f"HTTP {e.code}: {hint or msg or e.reason}")
+        err.code, err.wp = e.code, wp
+        raise err
     except urllib.error.URLError as e:
         raise ConnectionError(f"Webseite nicht erreichbar ({e.reason})")
     except (TimeoutError, socket.timeout):
@@ -222,11 +291,11 @@ def tick(now=None, log=None):
     """Aus dem Zeitplaner (jede Minute): fällige Bilder hochladen."""
     c = cfg()
     q = queue()
-    if not q:
-        return 0
     now = now or time.time()
     if not (c["url"] and c["user"] and c["app_password"]):
         return 0
+    if not q:
+        return calls_tick(c, now, log)                  # nur Rufzeichen nachzutragen (1.8.252)
     keep, sent, changed = [], 0, False
     for i, e in enumerate(q):
         if not c["enabled"] and not e.get("manual"):     # automatisches Hochladen aus: nur Nachgereichtes geht
@@ -245,8 +314,9 @@ def tick(now=None, log=None):
             _log({"t": now, "key": e["key"], "state": "zu unvollständig",
                   "error": f"{_complete(e['meta']):.0f} % < {c['min_complete']} %", "sat": _sat(e)}); changed = True
             continue
-        try:
-            r = upload(c, e["png"], e["meta"], e["uid"], c["status"], manual=bool(e.get("manual")))
+        try:                                             # immer mit dem aktuellen Rufzeichen (1.8.252)
+            r = upload(c, e["png"], _with_call(e["meta"], call_for(e["png"])), e["uid"], c["status"], manual=bool(e.get("manual")))
+            _drop_call(e["key"])
             _log({"t": now, "key": e["key"], "state": "veröffentlicht" if r.get("status") == "publish" else "Entwurf",
                   "link": r.get("link"), "edit": r.get("edit"), "sat": _sat(e), "dup": r.get("duplicate", False)})
             sent += 1; changed = True
@@ -264,6 +334,53 @@ def tick(now=None, log=None):
                 break
     if changed:
         _write(QUEUE, keep)
+    return sent + calls_tick(c, now, log)
+
+
+def _drop_call(key):
+    q = _read(CALLS_Q, [])
+    if any(x.get("key") == key for x in q):
+        _write(CALLS_Q, [x for x in q if x.get("key") != key])
+
+
+def calls_tick(c, now, log=None):
+    """Vorgemerkte Rufzeichen an die Galerie schicken (/call). Bild nicht (mehr) auf der Seite: verwerfen. Galerie zu
+    alt: liegen lassen, alle 6 h neu versuchen. Sonst wie beim Hochladen mit wachsender Wartezeit."""
+    q = _read(CALLS_Q, [])
+    if not q or not (c["url"] and c["user"] and c["app_password"]):
+        return 0
+    keep, sent, changed = [], 0, False
+    for i, e in enumerate(q):
+        if now - float(e.get("added") or now) > MAX_AGE_S:
+            changed = True
+            continue
+        if sent >= PER_TICK or float(e.get("next") or 0) > now:
+            keep.append(e)
+            continue
+        try:
+            r = _request(c, "/call", data=json.dumps({"uid": e["uid"], "call": e.get("call") or ""}).encode(),
+                         headers={"Content-Type": "application/json"}, timeout=30)
+            sent += 1; changed = True
+            if log:
+                log("INFO", "publish", "sstv_call_sent", key=e["key"], call=r.get("call") or None)
+        except Exception as ex:
+            changed = True
+            if getattr(ex, "wp", None) == "hsp_unknown":
+                if log:
+                    log("INFO", "publish", "sstv_call_dropped", key=e["key"], error=str(ex))
+                continue
+            e["tries"] = int(e.get("tries") or 0) + 1
+            old = getattr(ex, "wp", None) == "rest_no_route"
+            e["next"] = now + (6 * 3600 if old else min(3600, 60 * 2 ** min(e["tries"], 6)))
+            e["error"] = str(ex)
+            keep.append(e)
+            if log and e["tries"] in (1, 5):
+                log("WARN", "publish", "sstv_call_failed", key=e["key"], tries=e["tries"], error=str(ex))
+            if isinstance(ex, ConnectionError):
+                keep += q[i + 1:]
+                break
+    if changed:
+        _write(CALLS_Q, keep)
     return sent
 
 

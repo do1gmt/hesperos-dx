@@ -17,7 +17,7 @@
     this.per = Number(root.dataset.perPage) || 48;
     this.quelle = root.dataset.quelle || '';
     this.items = []; this.view = []; this.featured = []; this.page = 0; this.pages = 1; this.total = 0; this.busy = false;
-    this.opts = { group: 'day', chips: 'count', order: 'desc' };
+    this.opts = { group: 'day', chips: 'count', order: 'desc', call_pos: 'below' };
     this.$stats = root.querySelector('.hsp-stats'); this.$filter = root.querySelector('.hsp-filter');
     this.$days = root.querySelector('.hsp-days'); this.$more = root.querySelector('.hsp-more');
     var self = this;
@@ -126,22 +126,25 @@
   };
   Gallery.prototype.render = function () {
     if (!this.items.length) { this.view = []; this.$days.innerHTML = '<p class="hsp-empty">Noch keine Bilder veröffentlicht.</p>'; return; }
-    var view = [], G = this.opts.group;
+    var view = [], G = this.opts.group, self = this;
     this.$days.innerHTML = this.groups().map(function (g) {
       return '<section class="hsp-day">' + (g.title ? '<h3>' + g.title + ' <small>' + (g.small || '') + '</small></h3>' : '') + '<div class="hsp-grid">'
         + g.items.map(function (it) {
           var i = view.push(it) - 1, s = it.summary || {};
+          // Rufzeichen der Gegenstation (1.6.0): gesondert über oder unter dem Bild – je nach Einstellung
+          var cp = self.opts.call_pos || 'below', call = it.sstv_call && cp !== 'off' ? '<span class="hsp-callsign">' + esc(it.sstv_call) + '</span>' : '';
           // Beschriftung: was die Überschrift nicht schon sagt
           var head = G === 'source' ? esc(it.day.slice(8, 10) + '.' + it.day.slice(5, 7) + '.' + it.day.slice(0, 4)) : G === 'pass' ? '' : esc(it.source);
-          return '<button type="button" class="hsp-card" data-i="' + i + '" aria-label="' + esc(it.source + ', ' + it.day + ' ' + it.time + ' ' + (it.tz || 'UTC')) + '">'
+          return '<button type="button" class="hsp-card' + (call ? ' hsp-has-call hsp-call-' + cp : '') + '" data-i="' + i + '" aria-label="' + esc(it.source + ', ' + it.day + ' ' + it.time + ' ' + (it.tz || 'UTC') + (it.sstv_call ? ', ' + it.sstv_call : '')) + '">'
+            + (cp === 'above' ? call : '')
             + (it.thumb ? '<img loading="lazy" decoding="async" src="' + esc(it.thumb.url) + '" alt="">' : '')
             + '<div class="hsp-bar" title="' + pct(s.complete) + ' % der Zeilen"><i style="width:' + pct(s.complete) + '%"></i></div>'
+            + (cp === 'below' ? call : '')
             + '<div class="cap">' + (head ? '<b>' + head + '</b>' : '') + '<span>' + utc(it.time || it.time_utc.slice(11, 19), it.tz) + ' · ' + esc(s.mode || 'SSTV')
             + (s.max_el != null && G !== 'pass' ? ' · max. ' + esc(s.max_el) + '°' : '') + '</span></div></button>';
         }).join('') + '</div></section>';
     }).join('');
     this.view = view;
-    var self = this;
     this.$days.querySelectorAll('.hsp-card').forEach(function (b) { b.addEventListener('click', function () { LB.open(self, Number(b.dataset.i)); }); });
   };
   Gallery.prototype.openFromHash = function () {
@@ -157,7 +160,7 @@
       if (this.el) return;
       var d = document.createElement('div');
       d.className = 'hsp-lb'; d.hidden = true; d.setAttribute('role', 'dialog'); d.setAttribute('aria-modal', 'true'); d.setAttribute('aria-label', 'SSTV-Bild');
-      d.innerHTML = '<div class="hsp-stage"><span class="hsp-count"></span><img alt=""><img alt="">'
+      d.innerHTML = '<div class="hsp-stage"><span class="hsp-count"></span><span class="hsp-lb-call" hidden></span><img alt=""><img alt="">'
         + '<button type="button" class="hsp-prev" aria-label="voriges Bild">‹</button><button type="button" class="hsp-next" aria-label="nächstes Bild">›</button>'
         + '<button type="button" class="hsp-infobtn" aria-label="Angaben ein- oder ausblenden">ⓘ Angaben</button>'
         + '<button type="button" class="hsp-close" aria-label="schließen">✕</button><div class="hsp-caption"></div></div><aside class="hsp-info"></aside>';
@@ -232,7 +235,10 @@
       next.alt = it.source + ', ' + it.time_utc + ' UTC';
       if (next.src === it.full.url && next.complete) next.onload();      // schon geladen: kein neues load-Ereignis
       else next.src = it.full.url;
-      var s = it.summary || {};
+      var s = it.summary || {}, cp = this.g.opts.call_pos || 'below', lc = this.el.querySelector('.hsp-lb-call');
+      lc.hidden = !(it.sstv_call && cp !== 'off'); lc.textContent = it.sstv_call || '';
+      this.el.classList.toggle('hsp-call-above', !lc.hidden && cp === 'above');
+      this.el.classList.toggle('hsp-call-below', !lc.hidden && cp === 'below');
       this.el.querySelector('.hsp-count').textContent = (i + 1) + ' / ' + this.g.view.length + (this.g.page < this.g.pages ? '+' : '');
       this.el.querySelector('.hsp-caption').innerHTML = '<b>' + esc(it.source) + '</b> · ' + esc(s.mode || 'SSTV') + ' · ' + pct(s.complete) + ' %'
         + '<small>' + esc(dayLabel(it.day)) + ', ' + utc(it.time || it.time_utc.slice(11, 19), it.tz) + (s.call ? ' · empfangen von ' + esc(s.call) : '') + (s.locator ? ' (' + esc(s.locator) + ')' : '') + '</small>';

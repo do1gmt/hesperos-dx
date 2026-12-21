@@ -3152,7 +3152,7 @@ def set_sstv_call(peak_id, call):
     db = db_connect()
     _ensure_sstv_call(db)
     try:
-        r = db.execute("SELECT mode FROM peak WHERE id=?", (int(peak_id),)).fetchone()
+        r = db.execute("SELECT mode, recording_path FROM peak WHERE id=?", (int(peak_id),)).fetchone()
         if not r:
             raise ValueError("Treffer nicht gefunden")
         if r["mode"] != "sstv":
@@ -3165,7 +3165,18 @@ def set_sstv_call(peak_id, call):
     finally:
         db.close()
     APPLOG.log("INFO", "webapp", "sstv_call_set", peak_id=int(peak_id), call=call or None)
+    if r["recording_path"]:                              # schon auf der Webseite: dort nachtragen (1.8.252)
+        _sstv_call_to_site(REPORTS / f"{Path(r['recording_path']).stem}_sstv.png", call)
     return call
+
+
+def _sstv_call_to_site(png, call):
+    try:
+        import publish as PUB
+        if PUB.call_changed(png, call):
+            APPLOG.log("INFO", "publish", "sstv_call_queued", key=PUB.key_for(png), call=call or None)
+    except Exception as e:                               # Webseite ist Zugabe – das Rufzeichen steht trotzdem im Hörer-Log
+        APPLOG.log("WARN", "publish", "sstv_call_queue_failed", error=f"{type(e).__name__}: {e}")
 
 
 def sstv_call_suggest(peak_id, at=None, band=None, first=()):
@@ -3289,6 +3300,7 @@ def sstv_image_action(key, act, call=""):
             raise ValueError(f"Rufzeichen unklar: {c}")
         LIM.set_call(key[1:], c)
         APPLOG.log("INFO", "webapp", "sstv_call_set", image=key[1:], call=c or None)
+        _sstv_call_to_site(LIM.REPORTS / key[1:], c)
         return {"ok": True, "call": c}
     if act == "publish":
         if live:

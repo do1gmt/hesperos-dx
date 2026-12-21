@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       Hesperos DX SSTV-Galerie
  * Description:       Empfängt SSTV-Bilder von Hesperos DX · Ham Radio Watch (früher HamScanPi) (Satellit, Kurzwelle, Live) mit allen Angaben zu Satellit, Überflug, Empfang, Station und Raspberry Pi und zeigt sie als Galerie – nach Tag gruppiert, Filter je Quelle, Lightbox mit Überblendung. Kurzcode: [sstv_galerie]
- * Version:           1.5.1
+ * Version:           1.6.0
  * Plugin URI:        https://github.com/do1gmt/hesperos-dx
  * Requires at least: 5.6
  * Requires PHP:      7.4
@@ -36,7 +36,7 @@ if (defined('HSP_SSTV_VERSION')) {
     });
     return;
 }
-define('HSP_SSTV_VERSION', '1.5.1');
+define('HSP_SSTV_VERSION', '1.6.0');
 define('HSP_SSTV_DIR', plugin_dir_path(__FILE__));
 define('HSP_SSTV_URL', plugin_dir_url(__FILE__));
 define('HSP_SSTV_NS', 'hsp-sstv/v1');

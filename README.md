@@ -978,7 +978,9 @@ Every SSTV image (satellite, HF, Live) can go to your own WordPress site with al
 reception, station and Pi – shown there as a gallery (grouped by day, source or pass, adjustable in WordPress)
 with a lightbox. Older or rejected images can be sent by hand with *↑ Auf Webseite* in the hit card. The WordPress plugin is in
 `share/wordpress/` (download it in *Settings → Services & sharing → Website (WordPress)*, called *SSTV export* before 1.8.248); set-up, what is sent and how to adapt the look:
-[docs/wordpress.md](docs/wordpress.md).
+[docs/wordpress.md](docs/wordpress.md). Since 1.8.252 (gallery 1.6.0) the **callsign of the other station** that you
+enter for the listeners log is shown large below or above the image (chosen in WordPress); entered, changed or removed
+after the upload, the Pi sends it afterwards.
 
 **Beacons on your website (since 1.8.246):** a second plugin, **Hesperos DX Baken** (`share/wordpress/hesperosdx-baken/`,
 download it in the same place), shows the beacon monitor as a monthly matrix: the NCDXF/IARU beacons × bands and a

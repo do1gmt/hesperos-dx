@@ -33,6 +33,7 @@ function hsp_sstv_defaults()
         'date_zone'   => 'station',   // station = wie in Hesperos DX eingestellt | utc | site = Zeitzone dieser WordPress-Seite
         'chips'       => 'count',     // Filterknöpfe je Quelle: count = nach Anzahl | alpha = alphabetisch | off = keine
         'manual_status' => 'same',    // von Hand nachgereichte Bilder: same = wie automatische | draft = immer Entwurf
+        'call_pos'    => 'below',     // Rufzeichen der Gegenstation (1.6.0): below = unter dem Bild | above = über dem Bild | off
     );
 }
 
@@ -130,6 +131,11 @@ add_action('rest_api_init', function () {
         'permission_callback' => 'hsp_sstv_can_send',
         'callback'            => 'hsp_sstv_receive',
     ));
+    register_rest_route(HSP_SSTV_NS, '/call', array(     // Rufzeichen nachtragen, ändern oder entfernen (1.6.0)
+        'methods'             => 'POST',
+        'permission_callback' => 'hsp_sstv_can_send',
+        'callback'            => 'hsp_sstv_set_call',
+    ));
     register_rest_route(HSP_SSTV_NS, '/gallery', array(
         'methods'             => 'GET',
         'permission_callback' => '__return_true',     // nur veröffentlichte Bilder
@@ -157,6 +163,52 @@ function hsp_sstv_ping()
     );
 }
 
+/** Rufzeichen der Gegenstation (vom Bild abgelesen): Großbuchstaben, Ziffern, „/“, höchstens 15 Zeichen, mit Buchstabe
+ *  und Ziffer – sonst leer. */
+function hsp_sstv_clean_call($v)
+{
+    $c = substr(preg_replace('/[^A-Z0-9\/]/', '', strtoupper(wp_strip_all_tags((string) $v))), 0, 15);
+    return preg_match('/[A-Z]/', $c) && preg_match('/[0-9]/', $c) ? $c : '';
+}
+
+/** Rufzeichen eines schon empfangenen Bildes setzen oder entfernen (Hesperos DX schickt es nach, wenn es erst
+ *  nach dem Hochladen eingetragen oder geändert wird). Kennung wie beim Einsenden. */
+function hsp_sstv_set_call(WP_REST_Request $req)
+{
+    $uid = substr(preg_replace('/[^A-Za-z0-9_-]/', '', (string) $req->get_param('uid')), 0, 64);
+    $id = $uid !== '' ? hsp_sstv_find_uid($uid) : 0;
+    if (!$id) {
+        return new WP_Error('hsp_unknown', 'Bild nicht auf der Seite', array('status' => 404));
+    }
+    $raw = (string) $req->get_param('call');
+    $c = hsp_sstv_clean_call($raw);
+    if ($c === '' && trim($raw) !== '') {
+        return new WP_Error('hsp_call', 'Rufzeichen unklar', array('status' => 400));
+    }
+    hsp_sstv_store_call($id, $c);
+    hsp_sstv_log($c !== '' ? 'Rufzeichen ' . $c : 'Rufzeichen entfernt', array('source' => '', 'station' => '', 'id' => $id));
+    return array('ok' => true, 'id' => (int) $id, 'call' => $c);
+}
+
+/** Rufzeichen speichern (eigenes Feld für Galerie und Liste, dazu in den Angaben des Bildes). */
+function hsp_sstv_store_call($id, $c)
+{
+    if ($c !== '') {
+        update_post_meta($id, '_hsp_sstv_call', $c);
+    } else {
+        delete_post_meta($id, '_hsp_sstv_call');
+    }
+    $m = json_decode((string) get_post_meta($id, '_hsp_meta', true), true);
+    if (is_array($m) && isset($m['summary']) && is_array($m['summary'])) {
+        if ($c !== '') {
+            $m['summary']['sstv_call'] = $c;
+        } else {
+            unset($m['summary']['sstv_call']);
+        }
+        update_post_meta($id, '_hsp_meta', wp_slash(wp_json_encode($m)));
+    }
+}
+
 /** Angaben säubern: nur Text, begrenzte Mengen, bekannte Felder in summary. */
 function hsp_sstv_clean_meta($m)
 {
@@ -172,6 +224,9 @@ function hsp_sstv_clean_meta($m)
             $out['summary'][$k] = is_numeric($sum[$k]) && !in_array($k, array('norad', 'locator', 'call'), true)
                 ? 0 + $sum[$k] : mb_substr(sanitize_text_field((string) $sum[$k]), 0, 120);
         }
+    }
+    if (isset($sum['sstv_call']) && is_scalar($sum['sstv_call']) && hsp_sstv_clean_call($sum['sstv_call']) !== '') {
+        $out['summary']['sstv_call'] = hsp_sstv_clean_call($sum['sstv_call']);     // Gegenstation (1.6.0)
     }
     $secs = isset($m['sections']) && is_array($m['sections']) ? array_slice($m['sections'], 0, 12) : array();
     foreach ($secs as $s) {
@@ -349,6 +404,9 @@ function hsp_sstv_receive_inner(WP_REST_Request $req)
     if ($manual) {
         update_post_meta($id, '_hsp_manual', 1);
     }
+    if (!empty($sum['sstv_call'])) {
+        update_post_meta($id, '_hsp_sstv_call', $sum['sstv_call']);
+    }
     // wer hat es geschickt: Stationsname des Pi (Einstellungen → Station) und WordPress-Benutzer
     if (!empty($sum['station'])) {
         update_post_meta($id, '_hsp_station', mb_substr((string) $sum['station'], 0, 80));
@@ -391,6 +449,7 @@ function hsp_sstv_item($id)
         'tz'       => hsp_sstv_tzlabel($lbl),
         'featured' => (bool) get_post_meta($id, '_hsp_featured', true),
         'station'  => (string) get_post_meta($id, '_hsp_station', true),
+        'sstv_call'=> (string) get_post_meta($id, '_hsp_sstv_call', true),   // Rufzeichen der Gegenstation (1.6.0)
         'source'   => $terms && !is_wp_error($terms) ? $terms[0]->name : '',
         'slug'     => $terms && !is_wp_error($terms) ? $terms[0]->slug : '',
         'summary'  => $meta['summary'],
@@ -420,7 +479,7 @@ function hsp_sstv_gallery_rest(WP_REST_Request $req)
     $out = array('items' => $items, 'total' => (int) $q->found_posts, 'pages' => (int) $q->max_num_pages);
     if ((int) $req['page'] === 1) {
         // Anordnung für das Skript (gilt auch für eine ins Theme kopierte Vorlage)
-        $out['opts'] = array('group' => $o['group'], 'chips' => $o['chips'], 'order' => $o['order']);
+        $out['opts'] = array('group' => $o['group'], 'chips' => $o['chips'], 'order' => $o['order'], 'call_pos' => $o['call_pos']);
         $fa = array('post_type' => 'hsp_sstv', 'post_status' => 'publish', 'posts_per_page' => 12, 'fields' => 'ids',
                     'no_found_rows' => true, 'meta_query' => array(array('key' => '_hsp_featured', 'value' => '1')),
                     'orderby' => 'date', 'order' => 'DESC');
@@ -531,6 +590,10 @@ add_action('manage_hsp_sstv_posts_custom_column', function ($col, $id) {
             $lt = hsp_sstv_local($t, $s);
             echo '<br>' . esc_html($lt->format('d.m.Y H:i') . ' ' . hsp_sstv_tzlabel($lt->format('T')));
         }
+        $sc = (string) get_post_meta($id, '_hsp_sstv_call', true);
+        if ($sc !== '') {
+            echo '<br>Rufzeichen: <b>' . esc_html($sc) . '</b>';
+        }
         if (get_post_meta($id, '_hsp_featured', true)) {
             echo '<br><b>★ hervorgehoben</b>';
         }
@@ -630,6 +693,9 @@ function hsp_sstv_sort_box($post)
     <p><label for="hsp_src"><b>Quelle</b> (Satellit, Band …)</label><br>
        <input type="text" id="hsp_src" name="hsp_src" list="hsp_src_list" value="<?php echo esc_attr($src); ?>" style="width:100%">
        <datalist id="hsp_src_list"><?php foreach (is_wp_error($all) ? array() : $all as $n) : ?><option value="<?php echo esc_attr($n); ?>"><?php endforeach; ?></datalist></p>
+    <p><label for="hsp_sstv_call"><b>Rufzeichen</b> der Gegenstation (vom Bild)</label><br>
+       <input type="text" id="hsp_sstv_call" name="hsp_sstv_call" maxlength="15" value="<?php echo esc_attr((string) get_post_meta($post->ID, '_hsp_sstv_call', true)); ?>" style="width:100%;text-transform:uppercase" autocomplete="off">
+       <span class="description">Steht in der Galerie gesondert am Bild. Trägst du es in Hesperos DX ein, kommt es von selbst.</span></p>
     <p><label><input type="checkbox" name="hsp_featured" value="1" <?php checked((bool) get_post_meta($post->ID, '_hsp_featured', true)); ?>>
        <b>hervorheben</b> – steht zusätzlich oben in der Galerie</label></p>
     <p class="description">Die Zeit wird in UTC eingegeben; angezeigt wird sie in der Galerie wie unter Einstellungen → SSTV-Galerie gewählt.</p>
@@ -654,6 +720,12 @@ add_action('save_post_hsp_sstv', function ($id) {
         update_post_meta($id, '_hsp_featured', 1);
     } else {
         delete_post_meta($id, '_hsp_featured');
+    }
+    if (isset($_POST['hsp_sstv_call'])) {                // 1.6.0
+        $c = hsp_sstv_clean_call(sanitize_text_field(wp_unslash($_POST['hsp_sstv_call'])));
+        if ($c !== (string) get_post_meta($id, '_hsp_sstv_call', true)) {
+            hsp_sstv_store_call($id, $c);
+        }
     }
 });
 
@@ -713,6 +785,7 @@ add_action('admin_init', function () {
         $o['date_zone'] = $pick('date_zone', array('station', 'utc', 'site'));
         $o['chips'] = $pick('chips', array('count', 'alpha', 'off'));
         $o['manual_status'] = $pick('manual_status', array('same', 'draft'));
+        $o['call_pos'] = $pick('call_pos', array('below', 'above', 'off'));
         return $o;
     }));
 });
@@ -761,6 +834,11 @@ function hsp_sstv_settings_page()
                     <option value="alpha" <?php selected($o['chips'], 'alpha'); ?>>alphabetisch</option>
                     <option value="off" <?php selected($o['chips'], 'off'); ?>>ausblenden</option></select>
                     <p class="description">Quellen umbenennen: <a href="<?php echo esc_url(admin_url('edit-tags.php?taxonomy=hsp_sat&post_type=hsp_sstv')); ?>">SSTV-Bilder → Quellen</a>. Empfangszeit, Quelle und „hervorheben“ je Bild beim Bearbeiten des Bildes.</p></td></tr>
+                <tr><th>Rufzeichen der Gegenstation</th><td><select name="<?php echo esc_attr($f('call_pos')); ?>">
+                    <option value="below" <?php selected($o['call_pos'], 'below'); ?>>unter dem Bild</option>
+                    <option value="above" <?php selected($o['call_pos'], 'above'); ?>>über dem Bild</option>
+                    <option value="off" <?php selected($o['call_pos'], 'off'); ?>>nicht zeigen</option></select>
+                    <p class="description">Das Rufzeichen, das du in Hesperos DX am Bild einträgst (Hörer-Log) – gesondert und groß am Vorschaubild und in der Großansicht. Nachträglich eingetragene oder geänderte schickt der Pi von selbst nach; ändern lässt es sich auch beim Bearbeiten des Bildes.</p></td></tr>
             </table>
             <h2>Aussehen</h2>
             <table class="form-table" role="presentation">

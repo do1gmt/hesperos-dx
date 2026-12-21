@@ -2060,6 +2060,9 @@
     'hat_room_clone_failed': 'Room-Server: Übernehmen fehlgeschlagen', 'hat_room_password': 'Room-Server auf dem HAT: Admin-Passwort geändert',
     'hat_room_login': 'Room-Server auf dem HAT: Bot angemeldet',
     'sstv_image_keep': 'SSTV-Bild: behalten (★)', 'sstv_image_unkeep': 'SSTV-Bild: nicht mehr behalten',
+    'sstv_call_queued': 'Webseite: Rufzeichen zum Nachtragen vorgemerkt', 'sstv_call_sent': 'Webseite: Rufzeichen nachgetragen',
+    'sstv_call_dropped': 'Webseite: Rufzeichen verworfen (Bild nicht auf der Seite)', 'sstv_call_failed': 'Webseite: Rufzeichen nicht nachgetragen',
+    'sstv_call_queue_failed': 'Webseite: Rufzeichen nicht vorgemerkt',
     'hat_room_posted': 'Room-Server auf dem HAT: Beitrag als Server geschrieben', 'hat_room_deleted': 'Room-Server auf dem HAT: Beiträge gelöscht',
     'hat_room_set': 'Room-Server auf dem HAT: Einstellungen geändert',
     // 1.8.242

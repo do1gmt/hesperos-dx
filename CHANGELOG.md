@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.8.252 – 2026-12-21
+
+- **Callsign of the other station on the website (SSTV gallery 1.6.0):** the callsign entered for the listeners log
+  goes along with every upload as its own field (always the current one). If the image is already on the site when
+  the callsign is entered, changed or removed, the Pi sends it afterwards through the new interface `/call`
+  (`data/publish_calls.json`; an older gallery keeps it waiting and is retried every 6 h, an image deleted on the site
+  drops it). The gallery shows it large and separately **below the image** (default), **above** or not at all
+  (*Settings → SSTV gallery → Arrangement*), on the thumbnail and in the lightbox; it can also be edited in WordPress
+  and appears in the list of SSTV images.
+- Self-test 306 (Pi with a simulated gallery, plugin 1.6.0 with a simulated WordPress, gallery display in jsdom);
+  the APRS check in 235 waits up to 5 s for the packet under load.
+
 ## 1.8.251 – 2026-12-21
 
 - **New sub tab Reception → SSTV** (after Live): card *SSTV images* with all pictures from scans, satellite passes

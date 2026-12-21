@@ -768,6 +768,11 @@
       'All SSTV images with a callsign entered – from scans, satellites and Live. The ADIF is for your logging program or the certificate of a marathon (times in it in UTC).',
     'Bild nicht gefunden': 'Image not found', 'Nur bei SSTV-Bildern': 'Only for SSTV images', 'Aktion: keep, unkeep, call oder publish': 'Action: keep, unkeep, call or publish',
     'SSTV-Bild: behalten (★)': 'SSTV image: kept (★)', 'SSTV-Bild: nicht mehr behalten': 'SSTV image: no longer kept',
+    // 1.8.252 – Rufzeichen auf der Webseite
+    'Webseite: Rufzeichen zum Nachtragen vorgemerkt': 'Website: callsign queued for updating', 'Webseite: Rufzeichen nachgetragen': 'Website: callsign updated',
+    'Webseite: Rufzeichen verworfen (Bild nicht auf der Seite)': 'Website: callsign dropped (image not on the site)',
+    'Webseite: Rufzeichen nicht nachgetragen': 'Website: callsign not updated', 'Webseite: Rufzeichen nicht vorgemerkt': 'Website: callsign not queued',
+    'Bild nicht auf der Seite': 'Image not on the site', 'Galerie-Plugin zu alt – Rufzeichen nachtragen geht ab Version 1.6.0': 'Gallery plugin too old – updating callsigns needs version 1.6.0',
     // 1.8.249 – Room-Server auf dem HAT: eigene Karte unter Empfang → MeshCore
     'Der Room-Server läuft auf dem HAT – Brett und Einstellungen unter Empfang → MeshCore.': 'The room server runs on the HAT – board and settings under Reception → MeshCore.',
     'Room-Server auf dem HAT: Beitrag als Server geschrieben': 'Room server on the HAT: posted as the server', 'Room-Server auf dem HAT: Beiträge gelöscht': 'Room server on the HAT: posts deleted',

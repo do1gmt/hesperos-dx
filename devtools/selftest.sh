@@ -9378,8 +9378,10 @@ import time, numpy as np
 import pass_live as PL
 PL.begin("ISS")
 p = PL.PassLive("iss_aprs", "ISS 145,825 MHz", aprs=True)
-for _ in range(20):
+for i in range(100):          # unter Last kommt das Paket später: bis zu 5 s warten, mindestens 1 s füttern
     p.feed(np.zeros(2400, np.float32)); time.sleep(0.05)
+    if i >= 19 and PL.read()["events"]:
+        break
 time.sleep(0.5); p.close(); PL.end()
 s = PL.read()
 assert s["events"] and s["events"][0]["type"] == "APRS" and "DL1ABC" in s["events"][0]["text"] and s["events"][0]["ch"] == "ISS 145,825 MHz", s
@@ -19625,5 +19627,201 @@ const run = async lang => {
 JS
 fi
 rm -f /tmp/hsp_set305.json
+echo "== 306 Rufzeichen der Gegenstation auf der Webseite: beim Hochladen mit, nachtragen/ändern/entfernen über /call, Galerie 1.6.0 zeigt es über oder unter dem Bild (1.8.252)"
+(cd bin && timeout 120 python3 - <<'PY') && ok "Pi: Rufzeichen zum Bild (Live-Datei, Treffer aus der Datenbank) geht beim Hochladen mit – das aktuelle, auch nachträglich vor dem Hochladen eingetragene; liegt das Bild schon auf der Seite, wird es vorgemerkt und über /call nachgetragen (auch ohne Bilder in der Warteschlange), entfernt mit leerem Rufzeichen; wartend oder nie hochgeladen: nichts vorgemerkt; Bild weg: verworfen; Galerie zu alt: liegen lassen (6 h); Seite nicht erreichbar: liegen lassen; Rufzeichen im Dashboard stößt das an" || bad "Rufzeichen auf der Webseite: Pi (1.8.252)"
+import json, sqlite3, tempfile, threading, time
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+import publish as PUB, liveimages as LIM
+tmp = Path(tempfile.mkdtemp())
+PUB.QUEUE, PUB.LOG, PUB.CALLS_Q, PUB.DB = tmp / "q.json", tmp / "log.json", tmp / "calls.json", tmp / "s.db"
+LIM.CALLS, LIM.KEEP = tmp / "lc.json", tmp / "lk.json"
+db = sqlite3.connect(PUB.DB); db.executescript("CREATE TABLE peak (id INTEGER PRIMARY KEY, mode TEXT, recording_path TEXT, sstv_call TEXT);")
+db.execute("INSERT INTO peak (mode, recording_path, sstv_call) VALUES ('sstv', '/home/pi/HesperosDX/recordings/20261221_101500_14230000.wav', 'DA1SVT'), ('sstv', 'x/20261221_111500_x.wav', NULL)")
+db.commit(); db.close()
+live = tmp / "live_sstv_20261221_120000.png"; live.write_bytes(b"\x89PNG\r\n\x1a\n" + b"0" * 64)
+hitp = tmp / "20261221_101500_14230000_sstv.png"; hitp.write_bytes(b"\x89PNG\r\n\x1a\n" + b"1" * 64)
+other = tmp / "20261221_111500_x_sstv.png"; other.write_bytes(b"\x89PNG\r\n\x1a\n" + b"2" * 64)
+LIM._save_calls({live.name: "OK7SVT"})
+assert PUB.call_for(live) == "OK7SVT" and PUB.call_for(hitp) == "DA1SVT" and PUB.call_for(other) == "" and PUB.call_for(tmp / "foo.png") == ""
+m = PUB._with_call({"summary": {"source": "Live", "sstv_call": "ALT1"}, "sections": []}, "")
+assert "sstv_call" not in m["summary"] and PUB._with_call({"summary": {}}, "DA1SVT")["summary"]["sstv_call"] == "DA1SVT"
+S = {"uploads": [], "calls": [], "known": set(), "old": False}
+class F(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+    def _send(self, code, obj):
+        b = json.dumps(obj).encode(); self.send_response(code); self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
+    def do_POST(self):
+        body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        if self.path == "/wp-json/hsp-sstv/v1/images":
+            meta = json.loads(body.split(b'name="meta"\r\n\r\n', 1)[1].split(b"\r\n--", 1)[0])
+            uid = body.split(b'name="uid"\r\n\r\n', 1)[1].split(b"\r\n", 1)[0].decode()
+            S["uploads"].append(meta); S["known"].add(uid)
+            return self._send(200, {"ok": True, "id": len(S["uploads"]), "status": "publish", "link": "https://example.invalid/x"})
+        if self.path == "/wp-json/hsp-sstv/v1/call":
+            if S["old"]:
+                return self._send(404, {"code": "rest_no_route", "message": "Keine Route"})
+            d = json.loads(body); S["calls"].append(d)
+            if d["uid"] not in S["known"]:
+                return self._send(404, {"code": "hsp_unknown", "message": "Bild nicht auf der Seite"})
+            return self._send(200, {"ok": True, "id": 1, "call": d["call"]})
+        self._send(404, {"code": "rest_no_route"})
+srv = HTTPServer(("127.0.0.1", 0), F); threading.Thread(target=srv.serve_forever, daemon=True).start()
+C = {"enabled": True, "url": f"http://127.0.0.1:{srv.server_address[1]}", "user": "pi", "app_password": "x", "status": "publish", "min_complete": 0}
+PUB.cfg = lambda settings=None: dict(C)
+logs = []
+lg = lambda lv, comp, ev, **kw: logs.append((ev, kw))
+meta = {"summary": {"source": "Live 14.233 MHz"}, "image": {"complete": 1.0}, "sections": []}
+# vor dem Hochladen eingetragen: geht gleich mit
+PUB.enqueue(live, meta)
+assert PUB.call_changed(live, "OK7SVT") is False and PUB.calls_pending() == []       # wartet noch: kein Nachtragen
+LIM._save_calls({live.name: "OK7SVX"})
+assert PUB.tick(log=lg) == 1 and S["uploads"][-1]["summary"]["sstv_call"] == "OK7SVX", S["uploads"]
+assert PUB.states()[PUB.key_for(live)]["state"] == "veröffentlicht"
+# danach geändert: vorgemerkt und nachgetragen, ohne Bilder in der Warteschlange
+assert PUB.call_changed(live, "OK7SVT") is True and [x["call"] for x in PUB.calls_pending()] == ["OK7SVT"]
+assert PUB.call_changed(live, "OK7SVZ") is True and [x["call"] for x in PUB.calls_pending()] == ["OK7SVZ"]   # nur das letzte
+assert PUB.queue() == [] and PUB.tick(log=lg) == 1 and S["calls"][-1] == {"uid": PUB.uid_for(PUB.key_for(live)), "call": "OK7SVZ"} and PUB.calls_pending() == []
+assert ("sstv_call_sent", {"key": PUB.key_for(live), "call": "OK7SVZ"}) in logs
+assert PUB.call_changed(live, "") is True and PUB.tick(log=lg) == 1 and S["calls"][-1]["call"] == ""
+# nie hochgeladen: nichts
+assert PUB.call_changed(other, "DA2SVT") is False and PUB.calls_pending() == []
+# Bild auf der Seite gelöscht: verwerfen
+PUB._write(PUB.LOG, PUB.read_log() + [{"t": time.time(), "key": PUB.key_for(hitp), "state": "veröffentlicht"}])
+assert PUB.call_changed(hitp, "DA1SVT") and PUB.tick(log=lg) == 0 and PUB.calls_pending() == [] and logs[-1][0] == "sstv_call_dropped"
+# Galerie zu alt: liegen lassen, 6 h
+S["old"] = True
+assert PUB.call_changed(live, "OK7SVT") and PUB.tick(log=lg) == 0
+p_ = PUB.calls_pending(); assert len(p_) == 1 and p_[0]["next"] > time.time() + 5 * 3600 and "zu alt" in p_[0]["error"] and logs[-1][0] == "sstv_call_failed", p_
+assert PUB.tick(log=lg) == 0 and len(S["calls"]) == 3                              # wartet
+# Hochladen mit vorgemerktem Eintrag: Eintrag weg (das Hochladen trägt das aktuelle mit)
+S["old"] = False
+PUB.enqueue(live, meta, manual=True); assert PUB.tick(log=lg) == 1 and PUB.calls_pending() == [] and S["uploads"][-1]["summary"]["sstv_call"] == "OK7SVX"
+# Seite nicht erreichbar: liegen lassen
+assert PUB.call_changed(live, "OK7SVT")
+srv.shutdown(); srv.server_close()
+assert PUB.tick(log=lg) == 0 and len(PUB.calls_pending()) == 1 and "nicht erreichbar" in PUB.calls_pending()[0]["error"]
+# Dashboard: Rufzeichen setzen stößt das Nachtragen an (Treffer und Live)
+import webapp as W
+got = []
+PUB.call_changed = lambda png, call: (got.append((Path(png).name, call)), True)[1]
+W.ensure_schema(); d2 = W.db_connect()
+sid = d2.execute("INSERT INTO scan (time, band, center_hz, noise_db, rms_i, rms_q) VALUES ('2026-12-21T10:15:00+00:00','20m',0,0,0,0)").lastrowid
+pid = d2.execute("INSERT INTO peak (scan_id, rf_hz, offset_hz, level_db, snr_db, recording_path, mode) VALUES (?,?,?,?,?,?,?)", (sid, 14230000, 0, 1, 1, "x/20261221_101500_t306.wav", "sstv")).lastrowid
+d2.commit(); d2.close()
+W.set_sstv_call(pid, "da1svt")
+LIM.REPORTS = tmp                                      # Live-Bild im Testordner
+W.sstv_image_action(f"l{live.name}", "call", "ok7svt")
+assert got == [("20261221_101500_t306_sstv.png", "DA1SVT"), (live.name, "OK7SVT")], got
+print("ok")
+PY
+if command -v php >/dev/null; then
+(cd "$SRC" && timeout 120 python3 - <<'PY') && ok "Galerie 1.6.0: Rufzeichen gesäubert (nur mit Buchstabe und Ziffer), in den Angaben beim Einsenden, eigenes Feld; /call setzt, ändert und entfernt (Feld und Angaben), unbekanntes Bild 404, Unsinn 400, Protokoll; Bild für die Galerie mit Rufzeichen, Anordnung mit Lage (unter/über/aus, sonst unter); Rufzeichen beim Bearbeiten änderbar; Version überall 1.6.0" || bad "Rufzeichen auf der Webseite: Galerie-Plugin 1.6.0"
+import os, subprocess, tempfile
+sh = open("devtools/selftest.sh", encoding="utf-8").read()
+mk = "cat > /tmp/hsp_wpstub.php <<'PHPS'\n"
+stub = sh[sh.index(mk) + len(mk):]
+stub = stub[:stub.index("\nPHPS\n")]
+for old, new in (
+    ("function get_posts($q) {", "function get_posts($q) { if (isset($q['meta_key']) && $q['meta_key'] === '_hsp_uid') { foreach ($GLOBALS['M'] as $id => $mm) { if (isset($mm['_hsp_uid']) && $mm['_hsp_uid'] === $q['meta_value']) return array($id); } return array(); }"),
+    ("function add_options_page() {} function register_setting() {}", "function add_options_page() {} function register_setting($g, $n, $a = array()) { $GLOBALS['SET'][$n] = $a; }")):
+    assert stub.count(old) == 1, old
+    stub = stub.replace(old, new)
+stub += r"""
+function add_filter($h, $f, $p = 10, $n = 1) { $GLOBALS['F'][$h][] = $f; }
+class WP_REST_Request extends Req {}
+function delete_post_meta($id, $k) { unset($GLOBALS['M'][$id][$k]); }
+function get_post_thumbnail_id($id) { return 7; }
+function wp_get_attachment_image_src($a, $s) { return array('https://example.invalid/' . $s . '.png', 640, 496); }
+function wp_get_object_terms($id, $t, $a = array()) { return array((object) array('name' => 'ISS', 'slug' => 'iss')); }
+function wp_verify_nonce($n, $a) { return true; } function get_post_time($f, $g, $p) { return 1766300000; }
+function wp_set_object_terms($id, $t, $tax) { $GLOBALS['TERMS'][$id] = $t; }
+"""
+d = tempfile.mkdtemp(); open(f"{d}/stub.php", "w").write(stub)
+T = r"""<?php
+require $argv[1] . '/stub.php';
+require $argv[2] . '/share/wordpress/hesperosdx-sstv-galerie/hesperosdx-sstv-galerie.php';
+$fail = function ($m) { echo "FEHLER $m\n"; exit(1); };
+do_action('rest_api_init'); do_action('admin_init');
+foreach (array('DL0ABC' => 'DL0ABC', ' ok1xyz ' => 'OK1XYZ', 'UA9XYZ/P' => 'UA9XYZ/P', 'ABC' => '', '1234' => '', '<b>DL1X</b>' => 'DL1X', 'x' => '') as $in => $want)
+    if (hsp_sstv_clean_call($in) !== $want) $fail("clean_call $in → " . hsp_sstv_clean_call($in));
+$m = hsp_sstv_clean_meta(array('summary' => array('source' => 'ISS', 'sstv_call' => 'dk0xx', 'call' => 'N0CALL'), 'sections' => array()));
+if ($m['summary']['sstv_call'] !== 'DK0XX' || $m['summary']['call'] !== 'N0CALL') $fail('clean_meta ' . json_encode($m));
+$m2 = hsp_sstv_clean_meta(array('summary' => array('sstv_call' => '???')));
+if (isset($m2['summary']['sstv_call'])) $fail('Unsinn angenommen');
+$r = $GLOBALS['R']['hsp-sstv/v1/call'];
+if ($r['methods'] !== 'POST' || $r['permission_callback'] !== 'hsp_sstv_can_send') $fail('Route');
+$GLOBALS['P'][5] = array('post_type' => 'hsp_sstv'); $GLOBALS['M'][5] = array('_hsp_uid' => 'abc123', '_hsp_meta' => json_encode(array('summary' => array('source' => 'ISS', 'tz' => 'UTC'), 'sections' => array())), '_hsp_time' => 1766300000);
+$a = call_user_func($r['callback'], new WP_REST_Request('', array('uid' => 'abc123', 'call' => 'dl0abc')));
+if (!is_array($a) || $a['call'] !== 'DL0ABC' || $GLOBALS['M'][5]['_hsp_sstv_call'] !== 'DL0ABC' || json_decode($GLOBALS['M'][5]['_hsp_meta'], true)['summary']['sstv_call'] !== 'DL0ABC') $fail('setzen ' . json_encode($a));
+$it = hsp_sstv_item(5);
+if ($it['sstv_call'] !== 'DL0ABC' || $it['source'] !== 'ISS') $fail('Bild ' . json_encode($it));
+$a = call_user_func($r['callback'], new WP_REST_Request('', array('uid' => 'abc123', 'call' => '')));
+if ($a['call'] !== '' || isset($GLOBALS['M'][5]['_hsp_sstv_call']) || isset(json_decode($GLOBALS['M'][5]['_hsp_meta'], true)['summary']['sstv_call'])) $fail('entfernen');
+$e = call_user_func($r['callback'], new WP_REST_Request('', array('uid' => 'gibtsnicht', 'call' => 'DL0ABC')));
+if (!is_wp_error($e) || $e->c !== 'hsp_unknown') $fail('unbekannt');
+$e = call_user_func($r['callback'], new WP_REST_Request('', array('uid' => 'abc123', 'call' => '###')));
+if (!is_wp_error($e) || $e->c !== 'hsp_call' || isset($GLOBALS['M'][5]['_hsp_sstv_call'])) $fail('Unsinn');
+$log = get_option('hsp_sstv_log', array()); if (end($log)['result'] !== 'Rufzeichen entfernt') $fail('Protokoll ' . json_encode(end($log)));
+// Einstellungen: Lage des Rufzeichens
+$san = $GLOBALS['SET']['hsp_sstv_opts']['sanitize_callback'];
+foreach (array('above' => 'above', 'off' => 'off', 'below' => 'below', 'quer' => 'below') as $in => $want) { $o = $san(array('call_pos' => $in)); if ($o['call_pos'] !== $want) $fail("call_pos $in"); }
+if (hsp_sstv_defaults()['call_pos'] !== 'below') $fail('Vorgabe');
+// beim Bearbeiten
+$_POST = array('hsp_sstv_sort_nonce' => 'x', 'hsp_time' => '2026-12-21T10:15:00', 'hsp_src' => 'ISS', 'hsp_sstv_call' => 'ok1xyz');
+$GLOBALS['CAPS'] = array('edit_post' => true);
+foreach ($GLOBALS['A']['save_post_hsp_sstv'] as $f) call_user_func($f, 5);
+if ($GLOBALS['M'][5]['_hsp_sstv_call'] !== 'OK1XYZ' || json_decode($GLOBALS['M'][5]['_hsp_meta'], true)['summary']['sstv_call'] !== 'OK1XYZ') $fail('Bearbeiten');
+echo "ok\n";
+"""
+open(f"{d}/t.php", "w").write(T)
+r = subprocess.run(["php", f"{d}/t.php", d, os.getcwd()], capture_output=True, text=True, timeout=60)
+assert r.stdout.strip().endswith("ok") and r.returncode == 0, (r.stdout[-800:], r.stderr[-800:])
+pl = "share/wordpress/hesperosdx-sstv-galerie/"
+main, rd, js, css = (open(pl + f, encoding="utf-8").read() for f in ("hesperosdx-sstv-galerie.php", "readme.txt", "assets/galerie.js", "assets/galerie.css"))
+assert "define('HSP_SSTV_VERSION', '1.6.0');" in main and " * Version:           1.6.0" in main and "Stable tag: 1.6.0" in rd and "= 1.6.0 =" in rd
+assert ".hsp-callsign {" in css and ".hsp-lb.hsp-call-above .hsp-lb-call" in css and "call_pos: 'below'" in js
+print("ok")
+PY
+fi
+if command -v node >/dev/null && node -e "require('jsdom')" 2>/dev/null; then
+    timeout 60 node - "$SRC" <<'JS' | grep -q '^ok$' && ok "jsdom Galerie: Rufzeichen gesondert unter dem Bild (Vorgabe), über dem Bild oder gar nicht – auch in der Großansicht; Bilder ohne Rufzeichen ohne Platzhalter" || bad "Rufzeichen auf der Webseite: Galerie-Anzeige 1.6.0"
+const { JSDOM } = require('jsdom'); process.on('unhandledRejection', () => {});
+const fs = require('fs'), src = process.argv[2];
+const js = fs.readFileSync(src + '/share/wordpress/hesperosdx-sstv-galerie/assets/galerie.js', 'utf8');
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const item = (id, call) => ({ id, t: 1766300000 - id, time_utc: '2026-12-21 10:15:00', day: '2026-12-21', time: '10:15:00', tz: 'UTC', source: 'ISS', slug: 'iss', station: '', sstv_call: call,
+  summary: { mode: 'PD 120', complete: 0.9 }, sections: [], full: { url: 'https://example.invalid/f' + id + '.png', w: 640, h: 496 }, thumb: { url: 'https://example.invalid/t' + id + '.png', w: 320, h: 248 } });
+const run = async pos => {
+  const dom = new JSDOM('<div class="hsp-galerie" data-endpoint="/wp-json/hsp-sstv/v1/gallery" data-per-page="48"><div class="hsp-filter"></div><div class="hsp-days"></div><button type="button" class="hsp-more" hidden></button></div>', { runScripts: 'outside-only', url: 'https://example.invalid/sstv/' });
+  const w = dom.window, d = w.document;
+  w.fetch = () => Promise.resolve({ json: () => Promise.resolve({ items: [item(1, 'DL0ABC'), item(2, '')], total: 2, pages: 1, opts: pos ? { group: 'day', chips: 'count', order: 'desc', call_pos: pos } : { group: 'day', chips: 'count', order: 'desc' }, sources: [], featured: [] }) });
+  w.IntersectionObserver = function () { this.observe = () => {}; };
+  w.requestAnimationFrame = f => f(); w.HTMLElement.prototype.focus = function () {};
+  w.eval(js); await sleep(150);
+  const cards = [...d.querySelectorAll('.hsp-card')];
+  if (cards.length !== 2) throw new Error('Kacheln ' + cards.length);
+  const c = cards[0].querySelector('.hsp-callsign'), kids = [...cards[0].children].map(x => x.tagName.toLowerCase() + (x.className ? '.' + x.className : ''));
+  if (cards[1].querySelector('.hsp-callsign')) throw new Error('Platzhalter ohne Rufzeichen');
+  const eff = pos || 'below';
+  if (eff === 'off') { if (c) throw new Error('aus, aber da'); }
+  else {
+    if (!c || c.textContent !== 'DL0ABC') throw new Error(pos + ' fehlt ' + kids.join(','));
+    const ci = kids.indexOf('span.hsp-callsign'), ii = kids.indexOf('img');
+    if (eff === 'below' ? !(ci > ii && kids[ci - 1] === 'div.hsp-bar') : !(ci < ii)) throw new Error(pos + ' Reihenfolge ' + kids.join(','));
+    if (!cards[0].classList.contains('hsp-call-' + eff) || !cards[0].getAttribute('aria-label').endsWith(', DL0ABC')) throw new Error('Klasse/aria');
+  }
+  cards[0].click(); await sleep(50);
+  const lb = d.querySelector('.hsp-lb'), lc = lb.querySelector('.hsp-lb-call');
+  if (eff === 'off') { if (!lc.hidden) throw new Error('Großansicht aus'); }
+  else if (lc.hidden || lc.textContent !== 'DL0ABC' || !lb.classList.contains('hsp-call-' + eff)) throw new Error('Großansicht ' + pos + ' ' + lb.className);
+  lb.querySelector('.hsp-next').click(); await sleep(50);
+  if (!lc.hidden || lb.classList.contains('hsp-call-' + eff)) throw new Error('Großansicht ohne Rufzeichen');
+};
+(async () => { for (const p of [null, 'below', 'above', 'off']) await run(p); console.log('ok'); process.exit(0); })().catch(e => { console.log('FEHLER ' + e.message); process.exit(1); });
+JS
+fi
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi
