@@ -5139,6 +5139,7 @@ function page(contents, saved) {
   const d = new JSDOM('<body>' + html + '</body>', { runScripts: 'outside-only', url: 'http://x/' });
   d.window.localStorage.setItem('layout.v1', JSON.stringify(saved || { order: {}, folded: [], dv: 1 }));
   d.window.Element.prototype.scrollIntoView = function () {};
+  d.window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} });   // Handy (neuere jsdom kennen matchMedia, 1024 px)
   d.window.eval(js); d.window.document.dispatchEvent(new d.window.Event('DOMContentLoaded'));
   return d;
 }
@@ -14760,6 +14761,9 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const $ = id => d.getElementById(id);
 (async () => {
   await sleep(600);
+  // seit 1.8.253 unter Empfang → SSTV: Seite zeigen, sonst setzt ein neueres jsdom (wie ein Browser) keinen Fokus hinein
+  d.querySelector('.tabs-main [data-main="empfang"]').click(); await sleep(150);
+  [...d.querySelectorAll('#subTabs [data-sview]')].find(b => b.dataset.ssub === 'sstv').click(); await sleep(300);
   $('trxBox').open = true; $('trxBox').dispatchEvent(new w.Event('toggle')); $('trxAutoBox').open = true; $('trxAutoBox').dispatchEvent(new w.Event('toggle')); await sleep(300);
   if ($('trxAutoState').textContent !== 'aus · zuletzt beendet: Watchdog – ohne Klick keine Sendung mehr') throw new Error('aus ' + $('trxAutoState').textContent);
   if ($('trxAutoGap').value !== '30' || $('trxAutoWdSel').value !== '10' || $('trxAutoConf').value !== '90' || $('trxAutoRep').value !== '2') throw new Error('Auswahl');
@@ -18388,7 +18392,7 @@ file_put_contents('/tmp/hsp_bcn298_en.html', $en);
 $GLOBALS['LOCALE'] = 'de_DE';
 $csv = hsp_bcn_csv($stored);
 $lines = explode("\n", $csv);
-if ($lines[0] !== 'tag_utc;bake;band;mittel_db;gehoert;messungen' || strpos($csv, ';OH2B;10m;18.4;1;1') === false || strpos($csv, "\nmonat;bake;band;mittel_db;bester_db;gehoert;messungen;tage\n") === false) $fail('CSV ' . $csv);
+if ($lines[0] !== 'tag_utc;bake;band;mittel_db;gehoert;messungen' || strpos($csv, ';OH2B;10m;18.4;1;1') === false || strpos($csv, "\nmonat;bake;band;mittel_db;bester_db;gehoert;messungen;tage;") === false) $fail('CSV ' . $csv);   // 1.3.0: PI4-Spalten dahinter
 // 1.2.0: mehrere Pis – je Pi ein Eintrag (Stationsname statt Rufzeichen), Steckbriefe zum Umschalten, Vorgabe, feste Station
 $k1 = $GLOBALS['M'][$id]['_hsp_bcn_station_key']; $GLOBALS['M'][$id]['_hsp_bcn_updated'] = 1;
 $v2 = $d; $v2['station'] = array('call' => $d['station']['call'], 'name' => 'Verein-Pi', 'site' => 'Vereinsheim <b>Fürth</b>', 'loc' => 'ab12CD',
@@ -19236,7 +19240,7 @@ JS
 fi
 echo "== 304 Baken auf der Webseite immer aktuell: Seiten mit dem Kurzcode nicht zwischenspeichern und nach jeder Lieferung leeren (Plugin 1.2.1); „nicht geschickt“ am Pi als Warnung (1.8.250)"
 if command -v php >/dev/null; then
-(cd "$SRC" && timeout 120 python3 - <<'PY') && ok "Plugin 1.2.1: Seite mit dem Kurzcode ohne Zwischenspeicher (DONOTCACHEPAGE, LiteSpeed, Kopfzeilen), andere Seiten und Übersichten unberührt, Kurzcode auch im Widget; nach jeder Lieferung nur die Seiten mit dem Kurzcode geleert (WP-Optimize, WP Super Cache, W3 Total Cache, WP Rocket, WP Fastest Cache, SiteGround, LiteSpeed, Cache Enabler, Hummingbird, eigene Aktion); klemmt ein Cache-Plugin, ist der Monat trotzdem gespeichert; Version überall 1.2.1" || bad "Baken-Plugin 1.2.1: Zwischenspeicher"
+(cd "$SRC" && timeout 120 python3 - <<'PY') && ok "Plugin 1.2.1: Seite mit dem Kurzcode ohne Zwischenspeicher (DONOTCACHEPAGE, LiteSpeed, Kopfzeilen), andere Seiten und Übersichten unberührt, Kurzcode auch im Widget; nach jeder Lieferung nur die Seiten mit dem Kurzcode geleert (WP-Optimize, WP Super Cache, W3 Total Cache, WP Rocket, WP Fastest Cache, SiteGround, LiteSpeed, Cache Enabler, Hummingbird, eigene Aktion); klemmt ein Cache-Plugin, ist der Monat trotzdem gespeichert; Version überall gleich (1.2.1 oder neuer)" || bad "Baken-Plugin 1.2.1: Zwischenspeicher"
 import json, os, re, subprocess, tempfile
 sh = open("devtools/selftest.sh", encoding="utf-8").read()
 mk = "cat > /tmp/hsp_wpstub.php <<'PHPS'\n"
@@ -19321,7 +19325,8 @@ for case in ("seite", "andere", "uebersicht", "widget", "lieferung", "klemmt"):
     assert r.stdout.strip().endswith("ok") and r.returncode == 0, (case, r.stdout[-600:], r.stderr[-600:])
 main = open("share/wordpress/hesperosdx-baken/hesperosdx-baken.php", encoding="utf-8").read()
 rd = open("share/wordpress/hesperosdx-baken/readme.txt", encoding="utf-8").read()
-assert "define('HSP_BCN_VERSION', '1.2.1');" in main and " * Version:           1.2.1" in main and "Stable tag: 1.2.1" in rd and "= 1.2.1 =" in rd
+ver = re.search(r"define\('HSP_BCN_VERSION', '([\d.]+)'\);", main).group(1)       # 1.2.1 oder neuer, überall gleich
+assert tuple(map(int, ver.split("."))) >= (1, 2, 1) and f" * Version:           {ver}" in main and f"Stable tag: {ver}" in rd and "= 1.2.1 =" in rd
 assert "WP-Optimize" in rd and "hsp_bcn_purge" in main
 print("ok")
 PY
@@ -20172,5 +20177,135 @@ if (!de({ ppm: 1.4, n: 5, beacons: 2, days: 7 }, -3).includes('von -3 auf -4 ppm
 JS
 fi
 rm -f /tmp/hsp_bcnlist308.csv /tmp/hsp_set308.json
+echo "== 309 PI4-Ergebnis auf der Webseite: Pi schickt Betriebsart und wie oft das Rufzeichen erkannt wurde, Baken-Plugin 1.3.0 zeigt „PI4 ✓“, Details und CSV (1.8.255)"
+(cd bin && timeout 120 python3 - <<'PY') && ok "Pi-Seite: PI4-Baken im Pool mit Betriebsart PI4, je Band PI4-Minuten, davon erkannt, bester Wert und zuletzt erkannt; nicht erkannt mit 0 und ohne Wert; andere Baken ohne PI4-Angaben; kein Zeitversatz, keine Trägerablage, kein eigener Locator, keine Entfernung/Richtung" || bad "PI4 auf die Webseite: Pi-Seite"
+import json, time
+import beacons as B, wpbeacons as WB, webapp as W
+now = int(time.time())
+mo = time.strftime("%Y-%m", time.gmtime(now))
+for x in ("", "-wal", "-shm"):                   # Messungen früherer Abschnitte weg
+    W.Path(str(B.DB) + x).unlink(missing_ok=True)
+p4 = dict(stages=0, dev="rtlsdr", keyed=False, mgm="PI4")
+B.save([{"t": now - 900, "call": "OZ7IGY", "band": "6m", "snr": 14.0, "tone": 0.0, "heard": True, "f": 50_469_000, "pi4": -17.6, "pi4_dt": 0.31, "off_hz": 12.4, **p4},
+        {"t": now - 600, "call": "OZ7IGY", "band": "6m", "snr": 15.0, "tone": 0.0, "heard": True, "f": 50_469_000, "pi4": -21.2, "pi4_dt": 0.28, "off_hz": 12.6, **p4},
+        {"t": now - 300, "call": "OZ7IGY", "band": "6m", "snr": 4.0, "tone": 0.0, "heard": False, "f": 50_469_000, "pi4": None, "pi4_dt": None, "off_hz": None, **p4},
+        {"t": now - 200, "call": "DL0ABC", "band": "2m", "snr": 3.0, "tone": 0.0, "heard": False, "f": 144_480_000, "pi4": None, "pi4_dt": None, "off_hz": None, **p4},
+        {"t": now - 100, "call": "DL0AAA", "band": "2m", "snr": 12.0, "tone": 0.0, "heard": True, "stages": 0, "f": 144_410_000, "dev": "rtlsdr", "keyed": True}])
+st = W.read_json(W.SETTINGS, {})
+st.update(my_locator="AB12cd", my_call="N0CALL")
+st["beacons"] = B.validate({"entries": [{"f": "50.469", "call": "OZ7IGY", "mgm": "PI4"}, {"f": "144.480", "call": "DL0ABC", "mgm": "PI4"},
+                                        {"f": "144.410", "call": "DL0AAA"}, {"f": "432.480", "call": "DB0XYZ", "mgm": "PI4"}]}, {})
+pl = WB.payload(mo, st)
+js = json.dumps(pl)
+assert '"km"' not in js and '"az"' not in js and "AB12cd" not in js and "pi4_dt" not in js and "off_hz" not in js and "0.31" not in js and "12.4" not in js, "zu viel in der Lieferung"
+pool = {b["call"]: b for b in pl["beacons"] if b["kind"] == "pool"}
+assert pool["OZ7IGY"]["mgm"] == "PI4" and pool["DL0ABC"]["mgm"] == "PI4" and pool["DB0XYZ"]["mgm"] == "PI4" and "mgm" not in pool["DL0AAA"], pool
+o = pl["details"]["OZ7IGY"]["6m"]["pi4"]
+assert o == {"n": 3, "found": 2, "best": -17.6, "last": now - 600}, o
+assert pl["details"]["DL0ABC"]["2m"]["pi4"] == {"n": 1, "found": 0, "best": None, "last": None}, pl["details"]["DL0ABC"]
+assert "pi4" not in pl["details"]["DL0AAA"]["2m"] and "DB0XYZ" not in pl["details"]
+assert all("mgm" not in b for b in pl["beacons"] if b["kind"] == "ncdxf")
+json.dump(pl, open("/tmp/hsp_bcn309.json", "w"))
+print("ok")
+PY
+if command -v php >/dev/null && [ -s /tmp/hsp_bcn309.json ]; then
+(cd "$SRC" && timeout 120 python3 - <<'PY') && ok "Plugin 1.3.0 (PHP mit nachgebildetem WordPress): Betriebsart nur PI4, PI4-Angaben gesäubert (erkannt höchstens so oft wie Minuten, ohne Minuten weg, Unsinn weg); „PI4 ✓“ mit Hinweis „in x von y Minuten erkannt“, graues „PI4“ (nicht erkannt bzw. noch nicht gehört), nur in der Pool-Tabelle, Erklärung unter den Tabellen nur mit PI4-Baken; ohne PI4 (ältere Pis) alles wie bisher; Englisch; CSV mit pi4_minuten/pi4_erkannt/pi4_bester_db; Version überall 1.3.0 oder neuer" || bad "Baken-Plugin 1.3.0: PI4"
+import json, os, re, subprocess, tempfile
+sh = open("devtools/selftest.sh", encoding="utf-8").read()
+mk = "cat > /tmp/hsp_wpstub.php <<'PHPS'\n"
+stub = sh[sh.index(mk) + len(mk):]
+stub = stub[:stub.index("\nPHPS\n")]
+stub += r"""
+function has_shortcode($c, $t) { return (bool) preg_match('/\[' . $t . '[\s\]]/', $c); }
+function get_post_field($f, $id) { return isset($GLOBALS['P'][$id][$f]) ? $GLOBALS['P'][$id][$f] : ''; }
+function get_permalink($id) { return 'https://example.invalid/?p=' . $id; } function clean_post_cache($id) {}
+"""
+d = tempfile.mkdtemp()
+open(f"{d}/stub.php", "w").write(stub)
+T = r"""<?php
+require $argv[1] . '/stub.php';
+require $argv[2] . '/share/wordpress/hesperosdx-baken/hesperosdx-baken.php';
+$fail = function ($m) { echo "FEHLER $m\n"; exit(1); };
+if ($argv[3] === 'en') $GLOBALS['LOCALE'] = 'en_US';
+do_action('init'); do_action('rest_api_init');
+$GLOBALS['CAPS'] = array('hsp_bcn_send' => true);
+$post = $GLOBALS['R']['hsp-bcn/v1/month'][0];
+$in = json_decode(file_get_contents('/tmp/hsp_bcn309.json'), true);
+if ($argv[3] === 'alt') {                       // älterer Pi: ohne Betriebsart und PI4
+    foreach ($in['beacons'] as &$b) unset($b['mgm']); unset($b);
+    foreach ($in['details'] as &$bs) foreach ($bs as &$v) unset($v['pi4']); unset($bs, $v);
+} else {                                        // Unsinn dazu
+    foreach ($in['beacons'] as &$b) if ($b['call'] === 'DL0AAA') $b['mgm'] = 'JT4'; unset($b);
+    $in['details']['DL0AAA']['2m']['pi4'] = array('n' => 0, 'found' => 3, 'best' => -5);
+    $in['details']['DL0ABC']['2m']['pi4']['found'] = 9; $in['details']['DL0ABC']['2m']['pi4']['best'] = '<b>x</b>';
+}
+$r = call_user_func($post['callback'], new Req(json_encode($in)));
+if (!is_array($r) || !$r['ok']) $fail('Empfang ' . json_encode($r));
+$d = json_decode($GLOBALS['M'][$r['id']]['_hsp_bcn_data'], true);
+$info = array(); foreach ($d['beacons'] as $b) $info[$b['call']] = $b;
+$html = call_user_func($GLOBALS['SC']['hesperos_baken'], array());
+$row = function ($call) use (&$html) { preg_match('#<tr class="hsp-bcn-row[^"]*" data-call="' . $call . '".*?</tr>#s', $html, $m); return $m ? $m[0] : ''; };
+if ($argv[3] === 'alt') {
+    if (strpos($html, 'hsp-bcn-pi4') !== false || !empty($info['OZ7IGY']['mgm']) || isset($d['details']['OZ7IGY']['6m']['pi4'])) $fail('älterer Pi zeigt PI4');
+    if (strpos(hsp_bcn_csv($d), "\n" . $d['month'] . ';OZ7IGY;6m;14.5;15.0;2;3;1;;;' . "\n") === false) $fail('CSV alt ' . hsp_bcn_csv($d));
+    echo "ok\n"; exit;
+}
+if ($info['OZ7IGY']['mgm'] !== 'PI4' || isset($info['DL0AAA']['mgm'])) $fail('Betriebsart ' . json_encode($info));
+if ($d['details']['OZ7IGY']['6m']['pi4'] !== array('n' => 3, 'found' => 2, 'best' => -17.6, 'last' => $in['details']['OZ7IGY']['6m']['pi4']['last'])) $fail('PI4 OZ7IGY ' . json_encode($d['details']['OZ7IGY']));
+if ($d['details']['DL0ABC']['2m']['pi4'] !== array('n' => 1, 'found' => 1, 'best' => null, 'last' => null)) $fail('PI4 gesäubert ' . json_encode($d['details']['DL0ABC']));
+if (isset($d['details']['DL0AAA']['2m']['pi4'])) $fail('PI4 ohne Minuten');
+$en = $argv[3] === 'en';
+$ok = '<span class="hsp-bcn-pi4 hsp-bcn-pi4-ok" title="' . ($en ? 'PI4: call sign decoded in 2 of 3 minutes' : 'PI4: Rufzeichen in 2 von 3 Minuten erkannt') . '">PI4 ✓</span>';
+if (strpos($row('OZ7IGY'), '<b>OZ7IGY</b> ' . $ok) === false) $fail('PI4 ✓ ' . $row('OZ7IGY'));
+if (strpos($row('DL0ABC'), 'hsp-bcn-pi4-ok') === false) $fail('gesäubert erkannt');
+$GLOBALS['P'] = array(); $GLOBALS['M'] = array();
+$in['details']['DL0ABC']['2m']['pi4'] = array('n' => 1, 'found' => 0, 'best' => null, 'last' => null);
+call_user_func($post['callback'], new Req(json_encode($in)));
+$html = call_user_func($GLOBALS['SC']['hesperos_baken'], array());
+if (strpos($row('DL0ABC'), '<span class="hsp-bcn-pi4" title="' . ($en ? 'PI4: call sign not decoded yet (1 minute listened)' : 'PI4: Rufzeichen noch nicht erkannt (1 Minute gehört)') . '">PI4</span>') === false) $fail('graues PI4 ' . $row('DL0ABC'));
+if (strpos($row('DB0XYZ'), '<span class="hsp-bcn-pi4" title="' . ($en ? 'PI4 beacon – not listened to in PI4 this month yet' : 'PI4-Bake – in diesem Monat noch nicht in PI4 gehört') . '">PI4</span>') === false) $fail('PI4 ohne Messung ' . $row('DB0XYZ'));
+if (strpos($row('DL0AAA'), 'hsp-bcn-pi4') !== false || strpos($row('OH2B'), 'hsp-bcn-pi4') !== false) $fail('PI4 bei anderen Baken');
+if (strpos($html, '<span class="hsp-bcn-pi4-note"><span class="hsp-bcn-pi4 hsp-bcn-pi4-ok">PI4 ✓</span> ' . ($en ? '= call sign decoded in the PI4 transmission, not just the carrier heard.' : '= Rufzeichen in der PI4-Aussendung erkannt, nicht nur der Träger gehört.')) === false) $fail('Erklärung');
+$csv = hsp_bcn_csv(json_decode($GLOBALS['M'][hsp_bcn_find(hsp_bcn_station_key($d['station']['name'] ?: $d['station']['call']), $d['month'])]['_hsp_bcn_data'], true));
+if (strpos($csv, "\nmonat;bake;band;mittel_db;bester_db;gehoert;messungen;tage;pi4_minuten;pi4_erkannt;pi4_bester_db\n") === false
+    || strpos($csv, "\n" . $d['month'] . ";OZ7IGY;6m;14.5;15.0;2;3;1;3;2;-18\n") === false || strpos($csv, "\n" . $d['month'] . ";DL0ABC;2m;;;0;1;0;1;0;\n") === false
+    || strpos($csv, "\n" . $d['month'] . ";DL0AAA;2m;12.0;12.0;1;1;1;;;\n") === false) $fail('CSV ' . $csv);
+file_put_contents('/tmp/hsp_bcn309_' . $argv[3] . '.html', $html);
+echo "ok\n";
+"""
+open(f"{d}/t.php", "w").write(T)
+for case in ("de", "en", "alt"):
+    r = subprocess.run(["php", f"{d}/t.php", d, os.getcwd(), case], capture_output=True, text=True, timeout=60)
+    assert r.stdout.strip().endswith("ok") and r.returncode == 0, (case, r.stdout[-900:], r.stderr[-600:])
+main = open("share/wordpress/hesperosdx-baken/hesperosdx-baken.php", encoding="utf-8").read()
+rd = open("share/wordpress/hesperosdx-baken/readme.txt", encoding="utf-8").read()
+ver = re.search(r"define\('HSP_BCN_VERSION', '([\d.]+)'\);", main).group(1)
+assert tuple(map(int, ver.split("."))) >= (1, 3, 0) and f" * Version:           {ver}" in main and f"Stable tag: {ver}" in rd and "= 1.3.0 =" in rd
+css = open("share/wordpress/hesperosdx-baken/assets/baken.css", encoding="utf-8").read()
+assert ".hsp-bcn .hsp-bcn-pi4 {" in css and ".hsp-bcn-pi4.hsp-bcn-pi4-ok" in css and "white-space: nowrap" in css.split(".hsp-bcn .hsp-bcn-pi4 {")[1].split("}")[0]
+print("ok")
+PY
+fi
+if command -v node >/dev/null && node -e "require('jsdom')" 2>/dev/null && [ -s /tmp/hsp_bcn309_de.html ]; then
+    timeout 60 node - "$SRC" <<'JS' | grep -q '^ok$' && ok "Plugin-Skript 1.3.0 (jsdom): Details einer PI4-Bake mit „PI4 ✓ Rufzeichen erkannt in 2 von 3 Minuten · bestes −18 dB (2,5 kHz) · zuletzt …“, nicht erkannt „Rufzeichen noch nicht erkannt (1 Minute gehört)“, ohne PI4-Zeile bei anderen Baken – Deutsch und Englisch" || bad "Baken-Plugin 1.3.0: Skript"
+const fs = require('fs'), { JSDOM } = require('jsdom');
+const run = async lang => {
+  const dom = new JSDOM('<!doctype html><body>' + fs.readFileSync(`/tmp/hsp_bcn309_${lang}.html`, 'utf8') + '</body>', { runScripts: 'outside-only', url: 'https://example.invalid/baken/' });
+  const w = dom.window, d = w.document, de = lang === 'de';
+  w.Element.prototype.scrollIntoView = () => {};
+  w.eval(fs.readFileSync(process.argv[2] + '/share/wordpress/hesperosdx-baken/assets/baken.js', 'utf8'));
+  await new Promise(r => setTimeout(r, 50));
+  const line = call => { d.querySelector(`tr[data-call="${call}"]`).click(); const l = d.querySelector('tr.hsp-bcn-detail .hsp-bcn-pi4line'); return l ? l.textContent : null; };
+  const a = line('OZ7IGY');
+  if (!a || !a.startsWith(de ? 'PI4 ✓ Rufzeichen erkannt in 2 von 3 Minuten · bestes −18 dB (2,5 kHz) · zuletzt 20' : 'PI4 ✓ call sign decoded in 2 of 3 minutes · best −18 dB (2.5 kHz) · last 20') || !a.endsWith(' UTC')) throw new Error('erkannt ' + a);
+  if (!d.querySelector('tr.hsp-bcn-detail .hsp-bcn-pi4line .hsp-bcn-pi4-ok')) throw new Error('Zeichen in den Details');
+  const b = line('DL0ABC');
+  if (b !== (de ? 'PI4 Rufzeichen noch nicht erkannt (1 Minute gehört)' : 'PI4 call sign not decoded yet (1 minute listened)')) throw new Error('nicht erkannt ' + b);
+  if (line('DL0AAA') !== null || line('OH2B') !== null) throw new Error('PI4-Zeile bei anderen Baken');
+};
+(async () => { await run('de'); await run('en'); console.log('ok'); })().catch(e => { console.log('FEHLER ' + e.message); process.exit(1); });
+JS
+fi
+rm -f /tmp/hsp_bcn309.json /tmp/hsp_bcn309_de.html /tmp/hsp_bcn309_en.html /tmp/hsp_bcn309_alt.html
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

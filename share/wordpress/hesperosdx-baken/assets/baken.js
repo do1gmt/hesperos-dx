@@ -1,5 +1,5 @@
 /* Hesperos DX Baken – Antippen einer Bake klappt darunter die Details auf (je Band Mittel, bestes, wie oft gehört,
-   zuletzt gehört, Stundenprofil UTC, Tagesmittel); nochmal antippen oder „▲ zuklappen“ klappt sie zu, die Zeile bleibt
+   zuletzt gehört, PI4 (1.3.0), Stundenprofil UTC, Tagesmittel); nochmal antippen oder „▲ zuklappen“ klappt sie zu, die Zeile bleibt
    im Bild. Monatswahl lädt die Seite mit dem gewählten Monat. Ohne JavaScript bleibt die Matrix lesbar. */
 (function () {
   'use strict';
@@ -14,6 +14,7 @@
     var EN = !!D.en;
     var T = function (de, en) { return EN ? en : de; };
     var num = function (v) { return v == null ? '–' : (EN ? v.toFixed(1) : v.toFixed(1).replace('.', ',')); };
+    var dbi = function (v) { return (v < 0 ? '−' : '') + Math.abs(Math.round(v)); };   // PI4-Wert: ganze dB, echtes Minus
     var band = function (b) { return String(b).replace(/^(\d+)(c?m)$/, '$1 $2'); };
     var pad = function (n) { return (n < 10 ? '0' : '') + n; };
     var when = function (t) { var d = new Date(t * 1000); return d.getUTCFullYear() + '-' + pad(d.getUTCMonth() + 1) + '-' + pad(d.getUTCDate()) + ' ' + pad(d.getUTCHours()) + ':' + pad(d.getUTCMinutes()) + ' UTC'; };
@@ -34,6 +35,12 @@
         var last = v.last_heard ? T('zuletzt gehört ', 'last heard ') + when(v.last_heard.t) + ' (' + num(v.last_heard.snr) + ' dB)' : T('noch nicht gehört', 'not heard yet');
         var out = '<div class="hsp-bcn-band"><b>' + esc(band(bd)) + '</b> · ' + (avg != null ? T('Mittel ', 'mean ') + num(avg) + ' dB' : T('kein Mittel', 'no mean'))
           + (c.best != null ? T(' · bestes ', ' · best ') + num(c.best) + ' dB' : '') + T(' · gehört ', ' · heard ') + hd + T(' von ', ' of ') + n + ' · ' + esc(last);
+        if (v.pi4 && v.pi4.n) {                  // 1.3.0: PI4-Bake
+          out += '<div class="hsp-bcn-pi4line">' + (v.pi4.found
+            ? '<span class="hsp-bcn-pi4 hsp-bcn-pi4-ok">PI4 ✓</span> ' + T('Rufzeichen erkannt in ', 'call sign decoded in ') + v.pi4.found + T(' von ', ' of ') + v.pi4.n + T(' Minuten', ' minutes')
+              + (v.pi4.best != null ? T(' · bestes ', ' · best ') + dbi(v.pi4.best) + T(' dB (2,5 kHz)', ' dB (2.5 kHz)') : '') + (v.pi4.last ? T(' · zuletzt ', ' · last ') + when(v.pi4.last) : '')
+            : '<span class="hsp-bcn-pi4">PI4</span> ' + T('Rufzeichen noch nicht erkannt (', 'call sign not decoded yet (') + v.pi4.n + (v.pi4.n === 1 ? T(' Minute gehört)', ' minute listened)') : T(' Minuten gehört)', ' minutes listened)'))) + '</div>';
+        }
         if (D.hours) {
           var hrs = '';
           for (var h = 0; h < 24; h++) {

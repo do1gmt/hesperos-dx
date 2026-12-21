@@ -1,7 +1,7 @@
 === Hesperos DX Baken ===
 Requires at least: 5.6
 Requires PHP: 7.4
-Stable tag: 1.2.1
+Stable tag: 1.3.0
 License: GPL-3.0-or-later
 
 Empfängt die Bakenmessungen von Hesperos DX und zeigt sie als Monatsmatrix.
@@ -22,6 +22,9 @@ Empfängt die Bakenmessungen von Hesperos DX und zeigt sie als Monatsmatrix.
   dem Rauschen, darunter wie oft gehört, Farbe nach Stärke. Monat wählen, „↓ Monat als CSV“.
 * Eine Bake antippen: je Band Mittel, bestes, wie oft gehört, zuletzt gehört, Stundenprofil (UTC), Tagesmittel.
   Nochmal antippen oder „▲ zuklappen“ klappt zu.
+* PI4-Baken (1.3.0): hinter dem Rufzeichen „PI4 ✓“, wenn der Pi das Rufzeichen im Monat in der PI4-Aussendung erkannt
+  hat (nicht nur den Träger gehört), sonst ein graues „PI4“. In den Details: in wie vielen Minuten erkannt, bester
+  PI4-Wert, zuletzt erkannt; in der CSV die Spalten pi4_minuten, pi4_erkannt, pi4_bester_db.
 * Mehrere Pis: über der Matrix je Pi ein Steckbrief (Name, Ort, Locator, Empfänger, Bänder, letzte Messung) – antippen
   wählt die Station; welche zuerst erscheint: Einstellungen → Baken → „Station auf der Seite“.
 * Kurzcode-Angaben: baken="alle|ncdxf|pool", monat="2026-12", station="Stationsname oder Rufzeichen" (feste Station,
@@ -39,18 +42,30 @@ Empfängt die Bakenmessungen von Hesperos DX und zeigt sie als Monatsmatrix.
 
 == Datenschutz ==
 Der Pi schickt Rufzeichen, Ort, Locator und Frequenz der Baken, die Messwerte, Stationsname und Rufzeichen und für den
-Steckbrief die eingetragene Ortsbeschreibung, Empfänger, Bänder und Zeiten. Den eigenen Locator nur, wenn am Pi
+Steckbrief die eingetragene Ortsbeschreibung, Empfänger, Bänder und Zeiten, bei PI4-Baken, wie oft das Rufzeichen
+erkannt wurde. Den eigenen Locator nur, wenn am Pi
 eingestellt (Vorgabe: keiner; 4- oder 6-stellig). Nie: Entfernung oder Richtung zu den Baken, IP- oder Zugangsdaten. Je Station und Monat ein Eintrag (Menü „Baken-Monate“, dort auch löschen).
 
 == English ==
 Receives the beacon measurements of Hesperos DX and shows them as a monthly matrix: the NCDXF/IARU beacons × bands and
 the other beacons of the pool (mean of the daily means in dB above the noise, how often heard); tapping a beacon shows
-per band mean, best value, how often heard, last heard, the hour profile (UTC) and the daily means. Shortcode
+per band mean, best value, how often heard, last heard, the hour profile (UTC) and the daily means. PI4 beacons
+(1.3.0) show "PI4 ✓" when the call sign was decoded from the PI4 transmission this month, otherwise a grey "PI4";
+the details say in how many minutes, the best PI4 value and when last decoded. Shortcode
 [hesperos_baken] with baken="alle|ncdxf|pool", monat="YYYY-MM", station="…". The Pi sends no distance or bearing to
 the beacons and not its own locator. Access: the SSTV gallery user (role SSTV reporter) or a user with the role
 "Baken-Melder", each with an application password; in Hesperos DX: Settings → Website (WordPress) → "Beacons to the website".
 
 == Changelog ==
+= 1.3.0 =
+* PI4-Baken (Hesperos DX 1.8.255): „PI4 ✓“ hinter dem Rufzeichen, wenn das Rufzeichen im Monat in der PI4-Aussendung
+  erkannt wurde, sonst graues „PI4“; Erklärung unter den Tabellen; in den Details erkannt in x von y Minuten, bester
+  PI4-Wert und zuletzt erkannt; CSV mit pi4_minuten, pi4_erkannt, pi4_bester_db. Ältere Pis schicken kein PI4 – dann
+  bleibt alles wie bisher.
+* PI4 beacons (Hesperos DX 1.8.255): "PI4 ✓" after the call sign when the call sign was decoded from the PI4
+  transmission this month, otherwise a grey "PI4"; a note below the tables; details with decoded in x of y minutes,
+  best PI4 value and last decoded; CSV with pi4_minuten, pi4_erkannt, pi4_bester_db.
+
 = 1.2.1 =
 * Neue Messungen gleich auf der Seite: Cache-Plugins (z. B. WP-Optimize) lieferten die Seite mit dem Kurzcode bis zu
   einem Tag alt aus. Diese Seiten werden jetzt nicht mehr zwischengespeichert und nach jeder Lieferung des Pi geleert

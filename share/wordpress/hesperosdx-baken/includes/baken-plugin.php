@@ -171,6 +171,41 @@ function hsp_bcn_clean_station($st)
                  'first_day' => preg_match('/^20\d\d-\d\d-\d\d$/', $first) ? $first : '');
 }
 
+/** PI4 einer Bake auf einem Band (1.3.0): Minuten mit PI4, davon Rufzeichen erkannt (Tonfolge gefunden), bester
+ *  PI4-Wert in dB (2,5 kHz), wann zuletzt erkannt. Ohne Minuten: null. */
+function hsp_bcn_clean_pi4($p)
+{
+    if (!is_array($p) || empty($p['n'])) {
+        return null;
+    }
+    $n = min(absint($p['n']), 50000);
+    $found = min(absint(isset($p['found']) ? $p['found'] : 0), $n);
+    return array('n' => $n, 'found' => $found, 'best' => $found ? hsp_bcn_num(isset($p['best']) ? $p['best'] : null) : null,
+                 'last' => $found && !empty($p['last']) ? absint($p['last']) : null);
+}
+
+/** „1 Minute“, „5 Minuten“ (1.3.0). */
+function hsp_bcn_minutes($n)
+{
+    return $n . ' ' . ($n == 1 ? hsp_bcn_t('Minute', 'minute') : hsp_bcn_t('Minuten', 'minutes'));
+}
+
+/** PI4-Zeichen hinter dem Rufzeichen (1.3.0): „PI4 ✓“, wenn das Rufzeichen im Monat erkannt wurde, sonst „PI4“ (grau)
+ *  bei PI4-Baken; '' bei anderen Baken. */
+function hsp_bcn_pi4_badge($b, $p4)
+{
+    if ($p4 && $p4['found']) {
+        $tip = sprintf(hsp_bcn_t('PI4: Rufzeichen in %1$d von %2$d Minuten erkannt', 'PI4: call sign decoded in %1$d of %2$d minutes'), $p4['found'], $p4['n']);
+        return ' <span class="hsp-bcn-pi4 hsp-bcn-pi4-ok" title="' . esc_attr($tip) . '">PI4 ✓</span>';
+    }
+    if ($p4 || (isset($b['mgm']) && $b['mgm'] === 'PI4')) {
+        $tip = $p4 ? sprintf(hsp_bcn_t('PI4: Rufzeichen noch nicht erkannt (%s gehört)', 'PI4: call sign not decoded yet (%s listened)'), hsp_bcn_minutes($p4['n']))
+                   : hsp_bcn_t('PI4-Bake – in diesem Monat noch nicht in PI4 gehört', 'PI4 beacon – not listened to in PI4 this month yet');
+        return ' <span class="hsp-bcn-pi4" title="' . esc_attr($tip) . '">PI4</span>';
+    }
+    return '';
+}
+
 /** Lieferung des Pi prüfen und auf bekannte Felder kürzen. Rückgabe: Daten oder WP_Error. */
 function hsp_bcn_clean($in)
 {
@@ -213,6 +248,9 @@ function hsp_bcn_clean($in)
         }
         $x['off'] = !empty($b['off']);
         $x['gone'] = !empty($b['gone']);
+        if (isset($b['mgm']) && $b['mgm'] === 'PI4') {         // 1.3.0: PI4-Bake
+            $x['mgm'] = 'PI4';
+        }
         $out['beacons'][] = $x;
         $calls[$x['call']] = true;
     }
@@ -256,6 +294,10 @@ function hsp_bcn_clean($in)
                 $last = array('t' => absint($v['last_heard']['t']), 'snr' => hsp_bcn_num(isset($v['last_heard']['snr']) ? $v['last_heard']['snr'] : null));
             }
             $out['details'][$call][$band] = array('days' => $days, 'hours' => $hours, 'last_heard' => $last);
+            $p4 = hsp_bcn_clean_pi4(isset($v['pi4']) ? $v['pi4'] : null);
+            if ($p4) {
+                $out['details'][$call][$band]['pi4'] = $p4;
+            }
         }
     }
     return $out;
@@ -466,11 +508,13 @@ function hsp_bcn_csv($d)
         return $a[0] === 'tag_utc' ? -1 : ($b[0] === 'tag_utc' ? 1 : strcmp($a[0] . $a[1] . $a[2], $b[0] . $b[1] . $b[2]));
     });
     $rows[] = array();
-    $rows[] = array('monat', 'bake', 'band', 'mittel_db', 'bester_db', 'gehoert', 'messungen', 'tage');
+    $rows[] = array('monat', 'bake', 'band', 'mittel_db', 'bester_db', 'gehoert', 'messungen', 'tage', 'pi4_minuten', 'pi4_erkannt', 'pi4_bester_db');
     foreach ($d['cells'] as $call => $bands) {
         foreach ($bands as $band => $c) {
+            $p4 = isset($d['details'][$call][$band]['pi4']) ? $d['details'][$call][$band]['pi4'] : null;   // 1.3.0
             $rows[] = array($d['month'], $call, $band, $c['mean'] === null ? '' : number_format((float) $c['mean'], 1, '.', ''),
-                            $c['best'] === null ? '' : number_format((float) $c['best'], 1, '.', ''), $c['heard'], $c['n'], $c['days']);
+                            $c['best'] === null ? '' : number_format((float) $c['best'], 1, '.', ''), $c['heard'], $c['n'], $c['days'],
+                            $p4 ? $p4['n'] : '', $p4 ? $p4['found'] : '', $p4 && $p4['best'] !== null ? number_format((float) $p4['best'], 0, '.', '') : '');
         }
     }
     return implode("\n", array_map(function ($r) {

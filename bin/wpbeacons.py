@@ -8,8 +8,9 @@ Zugang wie bei der SSTV-Galerie (Einstellungen → Webseite (WordPress): Adresse
 Rolle SSTV-Melder oder Baken-Melder.
 
 Was hinausgeht: Rufzeichen, Ort, Land, Locator und Frequenz der Baken, die Monatswerte (Mittel, bestes, gehört,
-Messungen, Tage), je Bake und Band Tagesmittel, Stundenprofil (UTC) und zuletzt gehört, dazu Stationsname und
-Rufzeichen und für den Steckbrief (1.8.248) die eingetragene Ortsbeschreibung, Empfänger, Bänder, letzte Messung und
+Messungen, Tage), je Bake und Band Tagesmittel, Stundenprofil (UTC) und zuletzt gehört, bei PI4-Baken (1.8.255) die
+Betriebsart und wie oft die Tonfolge des Rufzeichens erkannt wurde (Minuten, erkannt, bester Wert, zuletzt), dazu
+Stationsname und Rufzeichen und für den Steckbrief (1.8.248) die eingetragene Ortsbeschreibung, Empfänger, Bänder, letzte Messung und
 – nur wenn eingestellt – der eigene Locator mit 4 oder 6 Stellen. Nie: Entfernung oder Richtung zu den Baken, einzelne
 Messungen, IP- oder Zugangsdaten.
 """
@@ -64,6 +65,14 @@ def _prev_month(m):
     return f"{y - (mo == 1):04d}-{(mo - 2) % 12 + 1:02d}"
 
 
+def _pi4(p):
+    """PI4 fürs Plugin (1.8.255, Plugin 1.3.0): Minuten mit PI4, davon Rufzeichen erkannt, bester PI4-Wert, wann zuletzt
+    erkannt. Nicht: Zeitversatz oder Trägerablage (für die Webseite ohne Nutzen)."""
+    last = p.get("last") or {}
+    return {"n": int(p.get("n") or 0), "found": int(p.get("found") or 0),
+            "best": None if p.get("best") is None else round(p["best"], 1), "last": last.get("t")}
+
+
 def payload(month, settings, db=None):
     """Monat fürs Plugin: Baken (ohne Entfernung/Richtung), Zellen der Matrix, Details je Bake und Band."""
     import beacons as BC
@@ -77,7 +86,7 @@ def payload(month, settings, db=None):
             seen.add(call)
     for e in c["entries"]:
         beacons.append({"call": e["call"], "kind": "pool", "band": BC.band_of(e["f"]), "f": e["f"], "loc": e.get("loc") or "",
-                        "qth": e.get("qth") or ""})
+                        "qth": e.get("qth") or "", **({"mgm": "PI4"} if e.get("mgm") == "PI4" else {})})
         seen.add(e["call"])
     for call, bands in sorted(mx.items()):                     # Messungen von Baken, die nicht mehr im Pool stehen
         if call not in seen:
@@ -87,7 +96,8 @@ def payload(month, settings, db=None):
     details = {}
     for call in mx:
         d = BC.detail(call, month, db)
-        details[call] = {band: {"days": v["days"], "hours": {str(h): o for h, o in v["hours"].items()}, "last_heard": v["last_heard"]}
+        details[call] = {band: {"days": v["days"], "hours": {str(h): o for h, o in v["hours"].items()}, "last_heard": v["last_heard"],
+                                **({"pi4": _pi4(v["pi4"])} if v.get("pi4") else {})}
                          for band, v in d["bands"].items()}
     try:
         import station as STN

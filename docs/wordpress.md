@@ -154,8 +154,16 @@ nicht mehr im Pool stehen, grau. Eine Bake antippen: Ort, Land, Locator, Frequen
 gehört, zuletzt gehört, Stundenprofil (UTC) und Tagesmittel; nochmal antippen oder „▲ zuklappen“. Oben die
 Monatswahl, darunter „↓ Monat als CSV“. Deutsch auf deutschen Seiten, sonst Englisch.
 
+**PI4 (seit Plugin 1.3.0, Hesperos DX 1.8.255):** Hinter einer PI4-Bake steht **PI4 ✓**, wenn der Pi das Rufzeichen
+im Monat in der PI4-Aussendung erkannt hat (Tonfolge gefunden, nicht nur Träger gehört), sonst ein graues **PI4**;
+unter den Tabellen steht, was das Zeichen heißt. In den Details: in wie vielen PI4-Minuten erkannt, bester PI4-Wert
+(dB in 2,5 kHz), zuletzt erkannt. Die CSV des Monats hat dazu `pi4_minuten`, `pi4_erkannt`, `pi4_bester_db`. Ein
+älteres Plugin übergeht die neuen Angaben einfach – für das Zeichen das Plugin durch 1.3.0 ersetzen.
+
 **Was übertragen wird:** Rufzeichen, Ort, Land, Locator und Frequenz der Baken, die Monatswerte (Mittel, bestes,
-gehört, Messungen, Tage), je Bake und Band Tagesmittel, Stundenprofil und zuletzt gehört, dazu Stationsname und
+gehört, Messungen, Tage), je Bake und Band Tagesmittel, Stundenprofil und zuletzt gehört, bei PI4-Baken die
+Betriebsart und wie oft das Rufzeichen erkannt wurde (Minuten, erkannt, bester Wert, zuletzt – kein Zeitversatz, keine
+Trägerablage), dazu Stationsname und
 Rufzeichen; für den Steckbrief die eingetragene Ortsbeschreibung, Empfänger, Bänder, letzte Messung und erster Tag des
 Monats, und den eigenen Locator nur so genau wie gewählt (Vorgabe: keiner; 4-stellig ≈ 100 × 50 km, 6-stellig ≈
 5 × 2,5 km). **Nie:** Entfernung oder Richtung zu den Baken, einzelne Messungen, IP-Adressen, Zugangsdaten. Je Station und Monat ein Eintrag

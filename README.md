@@ -1015,8 +1015,16 @@ W3 Total Cache, WP Rocket, WP Fastest Cache, SiteGround Optimizer, LiteSpeed Cac
 other cache can hook into the action `hsp_bcn_purge`). The header line *As of …* shows the time of the newest data. If
 a send fails, the line in the beacon list on the Pi is shown as a warning with the reason (in English too).
 
+**PI4 on the website (plugin 1.3.0, since 1.8.255):** a PI4 beacon in the pool table gets **PI4 ✓** after its call
+sign when the Pi decoded the call sign from the PI4 transmission in that month (the tone sequence was found, not just
+the carrier heard), otherwise a grey **PI4**; a line below the tables explains the mark. Tapping the beacon shows per
+band in how many of its PI4 minutes the call sign was decoded, the best PI4 value (dB in 2.5 kHz) and when it was last
+decoded; the CSV of the month gets the columns `pi4_minuten`, `pi4_erkannt`, `pi4_bester_db`. An older plugin simply
+ignores the new fields – replace it with 1.3.0 (*Settings → Website (WordPress) → download*) to see the mark.
+
 What is sent: call, place, country, locator and frequency of the beacons, the monthly values, per beacon and band the
-daily means, hour profile and last heard, plus station name and call and for the profile the place description,
+daily means, hour profile and last heard, for PI4 beacons the mode and how often the call sign was decoded (minutes,
+decoded, best value, last decoded – no time or carrier offset), plus station name and call and for the profile the place description,
 receivers, bands and times, and your own locator only as precise as chosen – **never** distance or bearing to the
 beacons, single measurements, IP addresses or credentials. Log: `beacon_web_sent`, `beacon_web_failed`.
 

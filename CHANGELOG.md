@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.8.255 – 2026-12-21
+
+- **PI4 result on the website (beacons plugin 1.3.0):** the Pi now sends for PI4 beacons the mode and per band how
+  often the call sign was decoded (PI4 minutes, decoded, best PI4 value, last decoded – no time or carrier offset).
+  The plugin shows **PI4 ✓** after the call sign in the pool table when the call sign was decoded that month,
+  otherwise a grey **PI4**, with a note below the tables; the details say *decoded in x of y minutes*, the best value
+  and when, and the month CSV gets `pi4_minuten`, `pi4_erkannt`, `pi4_bester_db`. Older plugins ignore the new fields.
+- Self-test 309; 298 and 304 accept the new CSV columns and a newer plugin version; 135 sets a phone-width screen
+  itself (newer jsdom versions know `matchMedia` and report 1024 px, so the phone test ran as on a PC); 283 opens Reception → SSTV before it expects the focus in the
+  confirm field (newer jsdom, like a browser, does not focus into a hidden page).
+
 ## 1.8.254 – 2026-12-21
 
 - **PI4 beacons in the beacon pool:** *PI4* is a choice in the listening-time column (beacons the IARU list marks as PI4

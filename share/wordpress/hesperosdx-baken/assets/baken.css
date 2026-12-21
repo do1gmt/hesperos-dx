@@ -97,6 +97,13 @@
 .hsp-bcn .hsp-bcn-matrix td.hsp-bcn-3, .hsp-bcn .hsp-bcn-scale .hsp-bcn-3 { background-color: var(--hsp-bcn-3); }
 .hsp-bcn .hsp-bcn-matrix td.hsp-bcn-4, .hsp-bcn .hsp-bcn-scale .hsp-bcn-4 { background-color: var(--hsp-bcn-4); }
 
+/* PI4 (1.3.0): „PI4 ✓“ = Rufzeichen erkannt, graues „PI4“ = PI4-Bake, noch nicht erkannt */
+.hsp-bcn .hsp-bcn-pi4 { display: inline-block; margin-left: .3rem; padding: 0 .35rem; font-size: .7rem; font-weight: 700; line-height: 1.45;
+  white-space: nowrap; vertical-align: .1em; border-radius: 999px; color: var(--hsp-bcn-muted); border: 1px solid var(--hsp-bcn-line); }
+.hsp-bcn .hsp-bcn-pi4.hsp-bcn-pi4-ok { color: var(--hsp-bcn-text); border-color: var(--hsp-bcn-accent); background: var(--hsp-bcn-2); }
+.hsp-bcn-pi4line { margin-top: .3rem; }
+.hsp-bcn-pi4line .hsp-bcn-pi4, .hsp-bcn-pi4-note .hsp-bcn-pi4 { margin-left: 0; }
+
 /* Details unter einer Bake */
 .hsp-bcn .hsp-bcn-detail > td { text-align: left; padding: .7rem .6rem 1rem; background-color: color-mix(in srgb, var(--hsp-bcn-accent) 4%, transparent); }
 .hsp-bcn-dhead { display: flex; justify-content: space-between; gap: 1rem; align-items: flex-start; }

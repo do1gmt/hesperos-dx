@@ -1,8 +1,8 @@
 <?php
 /**
  * Plugin Name:       Hesperos DX Baken
- * Description:       Empfängt die Bakenmessungen von Hesperos DX (NCDXF/IARU-Baken und eigener Bakenpool) und zeigt sie als Monatsmatrix – Antippen einer Bake öffnet Stundenprofil, Tagesmittel und wann zuletzt gehört. Kurzcode: [hesperos_baken]
- * Version:           1.2.1
+ * Description:       Empfängt die Bakenmessungen von Hesperos DX (NCDXF/IARU-Baken und eigener Bakenpool) und zeigt sie als Monatsmatrix – Antippen einer Bake öffnet Stundenprofil, Tagesmittel und wann zuletzt gehört; PI4-Baken mit „PI4 ✓“, wenn das Rufzeichen erkannt wurde. Kurzcode: [hesperos_baken]
+ * Version:           1.3.0
  * Plugin URI:        https://github.com/do1gmt/hesperos-dx
  * Requires at least: 5.6
  * Requires PHP:      7.4
@@ -22,6 +22,8 @@
  *    Kopfzeilen) und nach jeder Lieferung geleert (WP-Optimize, WP Super Cache, W3 Total Cache, WP Rocket,
  *    WP Fastest Cache, SiteGround, LiteSpeed, Cache Enabler, Hummingbird); andere Caches über die Aktion hsp_bcn_purge.
  *
+ *  - PI4 (1.3.0): hinter PI4-Baken „PI4 ✓“ (Rufzeichen im Monat erkannt) oder grau „PI4“; Details und CSV mit den PI4-Minuten.
+ *
  * Datenschutz: der Pi schickt Rufzeichen, Ort, Locator und Frequenz der Baken, die Messwerte und den Stationsnamen –
  * keine Entfernung oder Richtung zu den Baken (daraus ließe sich der Standort zurückrechnen), keinen eigenen Locator.
  */
@@ -32,7 +34,7 @@ if (!defined('ABSPATH')) {
 if (defined('HSP_BCN_VERSION')) {
     return;
 }
-define('HSP_BCN_VERSION', '1.2.1');
+define('HSP_BCN_VERSION', '1.3.0');
 define('HSP_BCN_DIR', plugin_dir_path(__FILE__));
 define('HSP_BCN_URL', plugin_dir_url(__FILE__));
 define('HSP_BCN_NS', 'hsp-bcn/v1');
