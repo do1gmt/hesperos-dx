@@ -10603,8 +10603,8 @@ threading.Thread(target=M.run, args=(lambda: "auto", lambda *a, **k: logs.append
 for _ in range(80):
     time.sleep(0.5)
     s = M.status()
-    if s["state"] == "connected" and s["servers"]:
-        break
+    if s["state"] == "connected" and s["servers"] and {"mesh_connected", "mesh_server_connected"} <= {e for e, _ in logs}:
+        break                                                  # Protokoll kommt kurz nach dem Zustand (sonst wackelt der Test)
 s = M.status()
 assert s["state"] == "connected" and s["servers"], s["state"]
 assert not MAC.search(json.dumps(s, ensure_ascii=False)), [m.group(0) for m in MAC.finditer(json.dumps(s))][:3]
@@ -19229,5 +19229,152 @@ if (bad.length) { console.log(bad.join('\n')); process.exit(1); }
 console.log('ok');
 JS
 fi
+echo "== 304 Baken auf der Webseite immer aktuell: Seiten mit dem Kurzcode nicht zwischenspeichern und nach jeder Lieferung leeren (Plugin 1.2.1); „nicht geschickt“ am Pi als Warnung (1.8.250)"
+if command -v php >/dev/null; then
+(cd "$SRC" && timeout 120 python3 - <<'PY') && ok "Plugin 1.2.1: Seite mit dem Kurzcode ohne Zwischenspeicher (DONOTCACHEPAGE, LiteSpeed, Kopfzeilen), andere Seiten und Übersichten unberührt, Kurzcode auch im Widget; nach jeder Lieferung nur die Seiten mit dem Kurzcode geleert (WP-Optimize, WP Super Cache, W3 Total Cache, WP Rocket, WP Fastest Cache, SiteGround, LiteSpeed, Cache Enabler, Hummingbird, eigene Aktion); klemmt ein Cache-Plugin, ist der Monat trotzdem gespeichert; Version überall 1.2.1" || bad "Baken-Plugin 1.2.1: Zwischenspeicher"
+import json, os, re, subprocess, tempfile
+sh = open("devtools/selftest.sh", encoding="utf-8").read()
+mk = "cat > /tmp/hsp_wpstub.php <<'PHPS'\n"
+stub = sh[sh.index(mk) + len(mk):]
+stub = stub[:stub.index("\nPHPS\n")]
+# Nachbau erweitert: Aktionen mit Angaben mitschreiben, Suche über Inhalte, Kopfzeilen, Cache-Plugins
+for old, new in (
+    ("function do_action($h) { foreach (isset($GLOBALS['A'][$h]) ? $GLOBALS['A'][$h] : array() as $f) { call_user_func($f); } }",
+     "function do_action($h, ...$a) { $GLOBALS['DA'][] = array($h, $a); foreach (isset($GLOBALS['A'][$h]) ? $GLOBALS['A'][$h] : array() as $f) { call_user_func_array($f, $a); } }"),
+    ("function get_posts($q) { $out = array(); foreach ($GLOBALS['P'] as $id => $p) { if ($p['post_type'] !== $q['post_type']) continue;",
+     "function get_posts($q) { $out = array(); foreach ($GLOBALS['P'] as $id => $p) { if ($q['post_type'] === 'any') { if ($p['post_type'] === 'hsp_bcn_month' || (isset($p['post_status']) ? $p['post_status'] : '') !== $q['post_status'] || strpos(isset($p['post_content']) ? $p['post_content'] : '', $q['s']) === false) continue; $out[] = $id; continue; } if ($p['post_type'] !== $q['post_type']) continue;"),
+    ("function status_header($c) {} function nocache_headers() {}", "function status_header($c) {} function nocache_headers() { $GLOBALS['NOCACHE'] = true; }")):
+    assert stub.count(old) == 1, old[:60]
+    stub = stub.replace(old, new)
+stub += r"""
+class WP_Post { public $ID; public $post_content; function __construct($id, $c) { $this->ID = $id; $this->post_content = $c; } }
+function has_shortcode($c, $t) { return (bool) preg_match('/\[' . $t . '[\s\]]/', $c); }
+function is_singular() { return !empty($GLOBALS['SINGULAR']); } function get_queried_object() { return isset($GLOBALS['QO']) ? $GLOBALS['QO'] : null; }
+function get_post_field($f, $id) { return isset($GLOBALS['P'][$id][$f]) ? $GLOBALS['P'][$id][$f] : ''; }
+function get_permalink($id) { return 'https://example.invalid/?p=' . $id; }
+function clean_post_cache($id) { $GLOBALS['PURGE'][] = 'clean:' . $id; }
+class WPO_Page_Cache { static function delete_single_post_cache($id) { if (!empty($GLOBALS['WPO_THROW'])) throw new RuntimeException('klemmt'); $GLOBALS['PURGE'][] = 'wpo:' . $id; } }
+function wp_cache_post_change($id) { $GLOBALS['PURGE'][] = 'supercache:' . $id; } function w3tc_flush_post($id) { $GLOBALS['PURGE'][] = 'w3tc:' . $id; }
+function rocket_clean_post($id) { $GLOBALS['PURGE'][] = 'rocket:' . $id; } function wpfc_clear_post_cache_by_id($id) { $GLOBALS['PURGE'][] = 'wpfc:' . $id; }
+function sg_cachepress_purge_cache($u) { $GLOBALS['PURGE'][] = 'sg:' . $u; }
+"""
+d = tempfile.mkdtemp()
+open(f"{d}/stub.php", "w").write(stub)
+T = r"""<?php
+require $argv[1] . '/stub.php';
+require $argv[2] . '/share/wordpress/hesperosdx-baken/hesperosdx-baken.php';
+$fail = function ($m) { echo "FEHLER $m\n"; exit(1); };
+$acts = function ($h) { return array_values(array_filter(isset($GLOBALS['DA']) ? $GLOBALS['DA'] : array(), function ($x) use ($h) { return $x[0] === $h; })); };
+$tr = function () { foreach ($GLOBALS['A']['template_redirect'] as $f) call_user_func($f); };
+do_action('init'); do_action('rest_api_init');
+$case = $argv[3];
+if ($case === 'seite') {                       // Seite mit dem Kurzcode
+    $GLOBALS['SINGULAR'] = true; $GLOBALS['QO'] = new WP_Post(5, "<!-- wp:shortcode -->\n[hesperos_baken baken=\"pool\"]\n<!-- /wp:shortcode -->");
+    $tr();
+    if (!defined('DONOTCACHEPAGE') || DONOTCACHEPAGE !== true || empty($GLOBALS['NOCACHE'])) $fail('Seite wird zwischengespeichert');
+    $l = $acts('litespeed_control_set_nocache'); if (count($l) !== 1 || $l[0][1] !== array('Hesperos DX Baken')) $fail('LiteSpeed ' . json_encode($l));
+} elseif ($case === 'andere') {                // andere Seite, Kurzcode nur erwähnt
+    $GLOBALS['SINGULAR'] = true; $GLOBALS['QO'] = new WP_Post(6, 'Über das Plugin hesperos_baken und [hesperos_bakenliste]');
+    $tr();
+    if (defined('DONOTCACHEPAGE') || !empty($GLOBALS['NOCACHE']) || $acts('litespeed_control_set_nocache')) $fail('andere Seite ohne Zwischenspeicher');
+} elseif ($case === 'uebersicht') {            // Blog-Übersicht
+    $GLOBALS['SINGULAR'] = false; $GLOBALS['QO'] = new WP_Post(5, '[hesperos_baken]');
+    $tr();
+    if (defined('DONOTCACHEPAGE') || !empty($GLOBALS['NOCACHE'])) $fail('Übersicht');
+} elseif ($case === 'widget') {                // Kurzcode im Widget/in der Vorlage
+    call_user_func($GLOBALS['SC']['hesperos_baken'], array());
+    if (!defined('DONOTCACHEPAGE') || count($acts('litespeed_control_set_nocache')) !== 1) $fail('Kurzcode setzt kein DONOTCACHEPAGE');
+} else {                                       // Lieferung → Seiten mit dem Kurzcode leeren
+    $GLOBALS['P'][1] = array('post_type' => 'page', 'post_status' => 'publish', 'post_content' => 'Oben [hesperos_baken] unten');
+    $GLOBALS['P'][2] = array('post_type' => 'post', 'post_status' => 'publish', 'post_content' => 'Text über hesperos_baken ohne Kurzcode');
+    $GLOBALS['P'][3] = array('post_type' => 'page', 'post_status' => 'draft', 'post_content' => '[hesperos_baken]');
+    $GLOBALS['P'][4] = array('post_type' => 'page', 'post_status' => 'publish', 'post_content' => '[hesperos_baken station="DL0ABC"]');
+    $GLOBALS['NEXT'] = 100; $GLOBALS['CAPS'] = array('hsp_bcn_send' => true);
+    if ($case === 'klemmt') $GLOBALS['WPO_THROW'] = true;
+    $post = $GLOBALS['R']['hsp-bcn/v1/month'][0];
+    $r = call_user_func($post['callback'], new Req(json_encode(array('month' => '2026-12', 'station' => array('name' => 'Testpi', 'call' => 'N0CALL'), 'beacons' => array(array('call' => 'DB0ABC', 'kind' => 'pool', 'band' => '2m'))))));
+    if (!is_array($r) || !$r['ok'] || json_decode($GLOBALS['M'][$r['id']]['_hsp_bcn_data'], true)['month'] !== '2026-12') $fail('Lieferung ' . json_encode($r));
+    if ($case === 'klemmt') {
+        if ($r['pages'] !== -1) $fail('klemmt ' . json_encode($r));
+    } else {
+        if ($r['pages'] !== 2) $fail('Seiten ' . json_encode($r));
+        $want = array();
+        foreach (array(1, 4) as $id) foreach (array('clean', 'wpo', 'supercache', 'w3tc', 'rocket', 'wpfc') as $k) $want[] = "$k:$id";
+        $want[] = 'sg:https://example.invalid/?p=1'; $want[] = 'sg:https://example.invalid/?p=4';
+        $got = $GLOBALS['PURGE']; sort($got); sort($want);
+        if ($got !== $want) $fail('geleert ' . json_encode($GLOBALS['PURGE']));
+        foreach (array('litespeed_purge_post', 'cache_enabler_clear_page_cache_by_post', 'wphb_clear_page_cache') as $h)
+            if (array_map(function ($x) { return $x[1]; }, $acts($h)) !== array(array(1), array(4))) $fail($h . ' ' . json_encode($acts($h)));
+        $own = $acts('hsp_bcn_purge'); if (count($own) !== 1 || $own[0][1] !== array(array(1, 4))) $fail('eigene Aktion ' . json_encode($own));
+    }
+}
+echo "ok\n";
+"""
+open(f"{d}/t.php", "w").write(T)
+for case in ("seite", "andere", "uebersicht", "widget", "lieferung", "klemmt"):
+    r = subprocess.run(["php", f"{d}/t.php", d, os.getcwd(), case], capture_output=True, text=True, timeout=60)
+    assert r.stdout.strip().endswith("ok") and r.returncode == 0, (case, r.stdout[-600:], r.stderr[-600:])
+main = open("share/wordpress/hesperosdx-baken/hesperosdx-baken.php", encoding="utf-8").read()
+rd = open("share/wordpress/hesperosdx-baken/readme.txt", encoding="utf-8").read()
+assert "define('HSP_BCN_VERSION', '1.2.1');" in main and " * Version:           1.2.1" in main and "Stable tag: 1.2.1" in rd and "= 1.2.1 =" in rd
+assert "WP-Optimize" in rd and "hsp_bcn_purge" in main
+print("ok")
+PY
+fi
+(cd bin && python3 -c "import json, webapp as W; json.dump({'settings': W.load_settings(), 'bandplan': {'bands': W.bandplan(), 'modes': W.MODE_LABELS}}, open('/tmp/hsp_set304.json', 'w'))")
+if command -v node >/dev/null && node -e "require('jsdom')" 2>/dev/null; then
+    timeout 120 node - "$SRC" /tmp/hsp_set304.json <<'JS' | grep -q '^ok$' && ok "jsdom: Bakenliste – „nicht geschickt“ mit Grund als Warnung, „geschickt“ ohne – deutsch und englisch" || bad "Bakenliste: Warnung bei nicht geschickt (1.8.250)"
+const { JSDOM } = require('jsdom'); process.on('unhandledRejection', () => {});
+const fs = require('fs');
+const src = process.argv[2], all = JSON.parse(fs.readFileSync(process.argv[3], 'utf8'));
+const html = fs.readFileSync(src + '/web/index.html', 'utf8').replace(/<script[^>]*src=[^>]*><\/script>/g, '');
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const run = async lang => {
+  const de = lang === 'de';
+  const dom = new JSDOM(html, { runScripts: 'outside-only', url: 'http://localhost/', pretendToBeVisual: true });
+  const w = dom.window, d = w.document;
+  const resp = o => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(JSON.parse(JSON.stringify(o))), text: () => Promise.resolve(JSON.stringify(o)), headers: { get: () => 'application/json' } });
+  const t = Math.floor(Date.UTC(2026, 11, 21, 6, 4) / 1000);
+  const B = { cfg: { enabled: true, interval_h: 1, bands: ['20m'], ncdxf: false, radius_km: 200 }, stick: true, has_loc: true, list_n: 269, trx_why: null,
+    plan: { n: 0, est_s: 0, pool: 0, ncdxf: [], skipped: [] }, state: { running: false }, radii: [50, 100, 200], dwells: [20, 30, 60, 90], max_entries: 40,
+    pool: [], beacons: [], bands: [{ name: '20m', hz: 14100000 }], months: ['2026-12'], month: '2026-12', intervals: [1, 2, 3, 4], matrix: {},
+    web: { on: true, want: true, missing: [], pending: ['2026-12'], last: { t, month: '2026-12', ok: false, error: 'Webseite antwortet nicht (Zeitüberschreitung)' } } };
+  w.fetch = (u, o) => { const url = String(u);
+    if (o && o.method === 'POST') return resp({ ok: true });
+    if (url.startsWith('/api/beacons/known')) return resp({ beacons: [] });
+    if (url.startsWith('/api/beacons')) return resp(B);
+    if (url.startsWith('/api/settings')) return resp(all.settings);
+    if (url.startsWith('/api/bandplan')) return resp(all.bandplan);
+    if (url.startsWith('/api/status')) return resp({ state: 'idle', hardware: {} });
+    return resp({}); };
+  w.confirm = () => true; w.scrollTo = () => {}; w.Element.prototype.scrollIntoView = () => {};
+  w.matchMedia = q => ({ matches: false, addEventListener() {}, addListener() {} });
+  w.localStorage.setItem('lang', lang);
+  w.eval(fs.readFileSync(src + '/web/i18n.js', 'utf8'));
+  w.eval(fs.readFileSync(src + '/web/app.js', 'utf8'));
+  const $ = id => d.getElementById(id);
+  await sleep(500);
+  d.querySelector('.tabs-main [data-main="empfang"]').click(); await sleep(200);
+  [...d.querySelectorAll('#subTabs [data-sview]')].find(b => b.dataset.ssub === 'baken').click(); await sleep(600);
+  const ws = $('bcnWebState');
+  if (ws.hidden || !ws.classList.contains('warn-text') || !ws.textContent.includes(de ? 'nicht geschickt (Webseite antwortet nicht (Zeitüberschreitung)) – nach der nächsten Runde wieder'
+      : 'not sent (Website not answering (timeout)) – again after the next round')) throw new Error('Fehler ' + ws.textContent + ' ' + ws.className);
+  B.web.last.error = 'HTTP 403: dieser Benutzer darf keine Baken schicken (Rolle SSTV-Melder oder Baken-Melder)';
+  $('bcnWeb').click(); await sleep(400);
+  d.querySelector('.tabs-main [data-main="empfang"]').click(); await sleep(200);
+  [...d.querySelectorAll('#subTabs [data-sview]')].find(b => b.dataset.ssub === 'baken').click(); await sleep(600);
+  if (!ws.classList.contains('warn-text') || !ws.textContent.includes(de ? '(HTTP 403: dieser Benutzer darf keine Baken schicken (Rolle SSTV-Melder oder Baken-Melder))'
+      : '(HTTP 403: this user may not send beacons (role SSTV reporter or beacon reporter))')) throw new Error('403 ' + ws.textContent);
+  B.web.last = { t, month: '2026-12', ok: true, beacons: 7 }; B.web.pending = [];
+  $('bcnWeb').click(); await sleep(400);
+  d.querySelector('.tabs-main [data-main="overview"]') && d.querySelector('.tabs-main [data-main="overview"]').click(); await sleep(200);
+  d.querySelector('.tabs-main [data-main="empfang"]').click(); await sleep(200);
+  [...d.querySelectorAll('#subTabs [data-sview]')].find(b => b.dataset.ssub === 'baken').click(); await sleep(600);
+  if (ws.hidden || ws.classList.contains('warn-text') || !ws.textContent.startsWith(de ? 'Webseite: ' : 'Website: ')) throw new Error('geschickt ' + ws.textContent + ' ' + ws.className);
+};
+(async () => { await run('de'); await run('en'); console.log('ok'); process.exit(0); })().catch(e => { console.log('FEHLER ' + e.message); process.exit(1); });
+JS
+fi
+rm -f /tmp/hsp_set304.json
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

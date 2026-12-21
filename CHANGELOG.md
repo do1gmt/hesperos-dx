@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.8.250 – 2026-12-21
+
+- **Beacons on the website always current (plugin Hesperos DX Baken 1.2.1):** a page cache (here WP-Optimize) served
+  the beacon page with the state of the evening before although the Pi kept sending every hour. Pages with the
+  shortcode are no longer cached (`DONOTCACHEPAGE`, LiteSpeed no-cache, no-cache headers), and after every delivery the
+  plugin purges exactly those pages in WP-Optimize, WP Super Cache, W3 Total Cache, WP Rocket, WP Fastest Cache,
+  SiteGround, LiteSpeed, Cache Enabler and Hummingbird (others via the action `hsp_bcn_purge`). A cache plugin that
+  fails does not lose the month.
+- Beacon list on the Pi: *not sent* is shown as a warning; the reason is translated in English (also *HTTP 403: …*,
+  timeout, not reachable).
+- Self-test 304 (plugin with a simulated WordPress and cache plugins, beacon list in German and English).
+
 ## 1.8.249 – 2026-12-20
 
 - **Room server on the HAT with its own card** under Reception → MeshCore (*Room server on the HAT · name*), like the

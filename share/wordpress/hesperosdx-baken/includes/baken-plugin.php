@@ -278,6 +278,76 @@ add_action('rest_api_init', function () {
     ));
 });
 
+/* ------------------------------------------------------------------ Zwischenspeicher (1.2.1) */
+// Die Seite mit dem Kurzcode ändert sich mit jeder Runde des Pi (meist stündlich). Cache-Plugins (WP-Optimize,
+// WP Super Cache, LiteSpeed, WP Rocket …) lieferten sonst stundenlang einen alten Stand aus. Deshalb: diese Seiten
+// nicht zwischenspeichern, und nach jeder Lieferung ihren Zwischenspeicher leeren – für Caches, die das Zeichen
+// „nicht speichern“ nicht beachten (etwa beim Hoster).
+
+/** Diese Anfrage nicht zwischenspeichern (DONOTCACHEPAGE beachten die meisten Cache-Plugins, LiteSpeed eine Aktion). */
+function hsp_bcn_nocache()
+{
+    if (!defined('DONOTCACHEPAGE')) {
+        define('DONOTCACHEPAGE', true);
+    }
+    do_action('litespeed_control_set_nocache', 'Hesperos DX Baken');
+}
+
+add_action('template_redirect', function () {
+    if (!is_singular()) {
+        return;
+    }
+    $p = get_queried_object();
+    if ($p instanceof WP_Post && has_shortcode((string) $p->post_content, 'hesperos_baken')) {
+        hsp_bcn_nocache();
+        if (!headers_sent()) {
+            nocache_headers();
+        }
+    }
+}, 1);
+
+/** Veröffentlichte Seiten und Beiträge mit dem Kurzcode: Post-IDs. */
+function hsp_bcn_pages()
+{
+    $ids = get_posts(array('post_type' => 'any', 'post_status' => 'publish', 'fields' => 'ids', 'posts_per_page' => 20,
+                           's' => 'hesperos_baken', 'no_found_rows' => true, 'suppress_filters' => true));
+    return array_values(array_filter(array_map('intval', $ids), function ($id) {
+        return has_shortcode((string) get_post_field('post_content', $id), 'hesperos_baken');
+    }));
+}
+
+/** Zwischenspeicher der Seiten mit dem Kurzcode leeren – je Cache-Plugin, soweit vorhanden. → Post-IDs. */
+function hsp_bcn_purge()
+{
+    $ids = hsp_bcn_pages();
+    foreach ($ids as $id) {
+        clean_post_cache($id);
+        if (class_exists('WPO_Page_Cache') && method_exists('WPO_Page_Cache', 'delete_single_post_cache')) {
+            WPO_Page_Cache::delete_single_post_cache($id);                       // WP-Optimize
+        }
+        if (function_exists('wp_cache_post_change')) {
+            wp_cache_post_change($id);                                           // WP Super Cache
+        }
+        if (function_exists('w3tc_flush_post')) {
+            w3tc_flush_post($id);                                                // W3 Total Cache
+        }
+        if (function_exists('rocket_clean_post')) {
+            rocket_clean_post($id);                                              // WP Rocket
+        }
+        if (function_exists('wpfc_clear_post_cache_by_id')) {
+            wpfc_clear_post_cache_by_id($id);                                    // WP Fastest Cache
+        }
+        if (function_exists('sg_cachepress_purge_cache')) {
+            sg_cachepress_purge_cache(get_permalink($id));                       // SiteGround Optimizer
+        }
+        do_action('litespeed_purge_post', $id);                                  // LiteSpeed Cache
+        do_action('cache_enabler_clear_page_cache_by_post', $id);                // Cache Enabler
+        do_action('wphb_clear_page_cache', $id);                                 // Hummingbird
+    }
+    do_action('hsp_bcn_purge', $ids);                                           // für andere Caches
+    return $ids;
+}
+
 /** Ein Monat von einem Pi: anlegen oder ersetzen (gleiche Station, gleicher Monat). */
 function hsp_bcn_receive($req)
 {
@@ -322,7 +392,13 @@ function hsp_bcn_receive($req)
     update_post_meta($id, '_hsp_bcn_data', wp_slash(wp_json_encode($d)));
     $u = wp_get_current_user();
     update_post_meta($id, '_hsp_bcn_user', $u ? $u->user_login : '');
-    return array('ok' => true, 'id' => (int) $id, 'month' => $d['month'], 'beacons' => count($d['beacons']));
+    $pages = 0;
+    try {                                                      // 1.2.1: neuer Stand gleich auf der Seite
+        $pages = count(hsp_bcn_purge());
+    } catch (Throwable $e) {                                   // ein Cache-Plugin klemmt: der Monat ist trotzdem gespeichert
+        $pages = -1;
+    }
+    return array('ok' => true, 'id' => (int) $id, 'month' => $d['month'], 'beacons' => count($d['beacons']), 'pages' => $pages);
 }
 
 /** Station und Monat für die Anzeige wählen (Angabe, sonst die neueste Lieferung). */
@@ -483,6 +559,7 @@ function hsp_bcn_view($d, $tables)
 }
 
 add_shortcode('hesperos_baken', function ($atts) {
+    hsp_bcn_nocache();                                         // 1.2.1: auch im Widget oder in einer Vorlage
     $o = hsp_bcn_opts();
     $a = shortcode_atts(array('baken' => $o['tables'], 'monat' => '', 'station' => ''), $atts, 'hesperos_baken');
     $tables = in_array($a['baken'], array('alle', 'ncdxf', 'pool'), true) ? $a['baken'] : 'alle';

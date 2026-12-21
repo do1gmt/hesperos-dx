@@ -3156,7 +3156,7 @@
     $('bcnCsv').href = '/api/beacons.csv?month=' + d.month;
     const wb = d.web || {};
     $('bcnWeb').hidden = !wb.on; $('bcnWebState').hidden = !(wb.on && wb.last) && !(wb.want && !wb.on);
-    $('bcnWebState').classList.toggle('warn-text', !!(wb.want && !wb.on));
+    $('bcnWebState').classList.toggle('warn-text', !!(wb.want && !wb.on) || !!(wb.on && wb.last && !wb.last.ok));   // 1.8.250: nicht geschickt = Warnung
     if (wb.want && !wb.on) {                                   // Haken an, aber Zugang unvollständig (1.8.248): sagen, was fehlt
       const lbl = { url: EN ? 'address' : 'Adresse', user: EN ? 'user' : 'Benutzer', app_password: EN ? 'application password' : 'Anwendungspasswort' };
       const miss = (wb.missing || []).map(k => lbl[k] || k).join(', ');
@@ -3165,7 +3165,7 @@
     } else if (wb.on && wb.last) {
       const l = wb.last, mo = bcnMonLabel(l.month);
       $('bcnWebState').textContent = l.ok ? (EN ? `Website: ${mo} sent ${tfmt(l.t)}` : `Webseite: ${mo} geschickt ${tfmt(l.t)}`)
-        : (EN ? `Website: ${mo} not sent (${I18N.t(l.error || '')}) – again after the next round` : `Webseite: ${mo} nicht geschickt (${l.error || ''}) – nach der nächsten Runde wieder`);
+        : (EN ? `Website: ${mo} not sent (${String(l.error || '').replace(/^(HTTP \d+: )?(.*)$/, (x, a, b) => (a || '') + I18N.t(b))}) – again after the next round` : `Webseite: ${mo} nicht geschickt (${l.error || ''}) – nach der nächsten Runde wieder`);
     }
     // NCDXF-Matrix
     const bands = d.bands.map(b => b.name), mx = d.matrix || {};

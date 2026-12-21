@@ -752,6 +752,7 @@
     'Erst unter Einstellungen → Webseite (WordPress) „Baken auf die Webseite“ anhaken (mit Adresse, Benutzer und Anwendungspasswort)': 'First tick “Beacons to the website” under Settings → Website (WordPress) (with address, user and application password)',
     'Plugin „Hesperos DX Baken“ nicht gefunden – installiert und aktiviert?': 'Plugin “Hesperos DX Baken” not found – installed and activated?',
     'Benutzer oder Anwendungspasswort falsch': 'User or application password wrong',
+    'Webseite antwortet nicht (Zeitüberschreitung)': 'Website not answering (timeout)',   // 1.8.250
     'dieser Benutzer darf keine Baken schicken (Rolle SSTV-Melder oder Baken-Melder)': 'this user may not send beacons (role SSTV reporter or beacon reporter)',
     'Adresse, Benutzer und Anwendungspasswort eintragen (Einstellungen → Webseite (WordPress))': 'Enter address, user and application password (Settings → Website (WordPress))',
     // 1.8.245 – Rufzeichen eingeben, Rest aus der Bakenliste
@@ -828,6 +829,7 @@
 
   // Textteile mit eingesetzten Werten (Reihenfolge zählt)
   const P = [
+    [/^Webseite nicht erreichbar \((.*)\)$/, 'Website not reachable ($1)'],
     [/^Advert-Abstand: 0 bis (\d+) Stunden$/, 'Advert interval: 0 to $1 hours'], [/^openHop nicht erreichbar \((.*)\)$/, 'openHop not reachable ($1)'],
     [/^(Fehler: )?Gerade läuft die Bakenrunde mit dem Stick \(bis (\d\d:\d\d)\) – danach ist er wieder frei$/, (m, f, t) => (f ? 'Error: ' : '') + `The beacon round is running with the stick (until ${t}) – it is free again afterwards`],
     [/^Nichts zu hören: (.+)$/, (m, x) => 'Nothing to listen to: ' + x.split('; ').map(p => { const i = p.lastIndexOf(' – '); return i < 0 ? p : p.slice(0, i) + ' – ' + t(p.slice(i + 3)); }).join('; ')],

@@ -992,6 +992,13 @@ shows its matrix, and *Settings → Beacons → Station on the page* picks the f
 or call) fixes one station without profiles. **Locator on the website** is chosen per Pi: none (default), 4 characters
 (square, about 100 × 50 km) or 6 characters (about 5 × 2.5 km) – the Pi only sends what you chose.
 
+**Caching plugins (plugin 1.2.1, since 1.8.250):** page caches such as WP-Optimize served the beacon page up to a day
+old. Pages with the shortcode are no longer cached (`DONOTCACHEPAGE`, LiteSpeed's no-cache action, no-cache headers),
+and after every delivery from a Pi the plugin purges the cache of exactly those pages (WP-Optimize, WP Super Cache,
+W3 Total Cache, WP Rocket, WP Fastest Cache, SiteGround Optimizer, LiteSpeed Cache, Cache Enabler, Hummingbird; any
+other cache can hook into the action `hsp_bcn_purge`). The header line *As of …* shows the time of the newest data. If
+a send fails, the line in the beacon list on the Pi is shown as a warning with the reason (in English too).
+
 What is sent: call, place, country, locator and frequency of the beacons, the monthly values, per beacon and band the
 daily means, hour profile and last heard, plus station name and call and for the profile the place description,
 receivers, bands and times, and your own locator only as precise as chosen – **never** distance or bearing to the

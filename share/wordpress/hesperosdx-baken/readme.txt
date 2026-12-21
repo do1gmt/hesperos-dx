@@ -1,7 +1,7 @@
 === Hesperos DX Baken ===
 Requires at least: 5.6
 Requires PHP: 7.4
-Stable tag: 1.2.0
+Stable tag: 1.2.1
 License: GPL-3.0-or-later
 
 Empfängt die Bakenmessungen von Hesperos DX und zeigt sie als Monatsmatrix.
@@ -51,6 +51,14 @@ the beacons and not its own locator. Access: the SSTV gallery user (role SSTV re
 "Baken-Melder", each with an application password; in Hesperos DX: Settings → Website (WordPress) → "Beacons to the website".
 
 == Changelog ==
+= 1.2.1 =
+* Neue Messungen gleich auf der Seite: Cache-Plugins (z. B. WP-Optimize) lieferten die Seite mit dem Kurzcode bis zu
+  einem Tag alt aus. Diese Seiten werden jetzt nicht mehr zwischengespeichert und nach jeder Lieferung des Pi geleert
+  (WP-Optimize, WP Super Cache, W3 Total Cache, WP Rocket, WP Fastest Cache, SiteGround, LiteSpeed, Cache Enabler,
+  Hummingbird; andere über die Aktion hsp_bcn_purge).
+* New measurements show at once: caching plugins (e.g. WP-Optimize) served the page with the shortcode up to a day
+  old. Those pages are no longer cached and are purged after every delivery from the Pi.
+
 = 1.2.0 =
 * Mehrere Pis: je Pi ein Steckbrief über der Matrix (Name, Rufzeichen, Ortsbeschreibung, Locator so genau wie am Pi
   eingestellt, Empfänger, Bänder, letzte Messung, Daten seit) – antippen wählt die Station. Einstellungen → Baken →
