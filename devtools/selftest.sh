@@ -17244,7 +17244,7 @@ d = B.detail("OH2B", m0, db)
 assert d["bands"]["20m"]["last_heard"]["snr"] == 20 and len(d["bands"]["20m"]["recent"]) == 3 and d["bands"]["20m"]["days"][0]["mean"] == 15.0
 assert B.detail("XX1XX", m0, db)["bands"] == {} and B.matrix("2001-01", db) == {}
 csv = B.csv_text(m0, None, db)
-assert csv.startswith("zeit_utc;bake;band;mhz;snr_db;gehoert;stufen;ton_hz;ablage_hz;getastet;empfaenger\n") and "ZS6DN;15m;21.150;2.0;nein;0;760;60;;Funkgerät" in csv and "OH2B;20m;15.0;20.0;2;3" in csv, csv
+assert csv.startswith("zeit_utc;bake;band;mhz;snr_db;gehoert;stufen;ton_hz;ablage_hz;getastet;empfaenger;pi4_db;pi4_zeitversatz_s;traeger_ablage_hz\n") and "ZS6DN;15m;21.150;2.0;nein;0;760;60;;Funkgerät" in csv and "OH2B;20m;15.0;20.0;2;3" in csv, csv
 # Einstellung
 assert B.cfg({}) == {"enabled": False, "interval_h": 2, "bands": list(B.BAND_NAMES), "ncdxf": True, "entries": [], "radius_km": 200}
 assert B.validate({"enabled": True, "interval_h": 3, "bands": ["10m", "20m"]}, {}) == {"enabled": True, "interval_h": 3, "bands": ["20m", "10m"], "ncdxf": True, "entries": [], "radius_km": 200}
@@ -17601,7 +17601,7 @@ assert all(i["kind"] == "pool" for i in it)
 # Pool prüfen
 ok_e = {"f": "144,410", "call": "dl0aaa", "loc": "ab12CE", "dwell": 60, "from": "06:00", "to": "09:30"}
 v = B.validate({"entries": [ok_e], "ncdxf": False, "radius_km": 100}, {})
-assert v["entries"] == [{"f": 144_410_000, "call": "DL0AAA", "loc": "AB12ce", "qth": "", "dwell": 60, "from": "06:00", "to": "09:30", "on": True}] and not v["ncdxf"] and v["radius_km"] == 100, v
+assert v["entries"] == [{"f": 144_410_000, "call": "DL0AAA", "loc": "AB12ce", "qth": "", "dwell": 60, "from": "06:00", "to": "09:30", "on": True, "mgm": ""}] and not v["ncdxf"] and v["radius_km"] == 100, v
 for bad, msg in ((dict(ok_e, f="0,5"), "außerhalb"), (dict(ok_e, f="abc"), "Frequenz unklar"), (dict(ok_e, call="XYZ"), "Rufzeichen"),
                  (dict(ok_e, loc="ZZ99"), "Locator ungültig"), (dict(ok_e, dwell=45), "Hörzeit"), (dict(ok_e, to=""), "Zeitfenster"),
                  (dict(ok_e, to="06:00"), "gleich")):
@@ -17659,7 +17659,7 @@ assert mx["DL0AAA"]["2m"]["heard"] == 1 and mx["DL0AAA"]["2m"]["n"] == 2 and mx[
 d = B.detail("DL0AAA", mo, db)
 assert list(d["bands"]) == ["2m"] and d["bands"]["2m"]["recent"][1]["keyed"] is False and d["bands"]["2m"]["recent"][1]["dev"] == "rtlsdr" and d["bands"]["2m"]["recent"][1]["f"] == 144_410_000
 csv = B.csv_text(mo, None, db)
-assert ";DL0AAA;2m;144.410;14.2;ja;0;;-180;nein;Stick\n" in csv and ";DRA5;60m;5.195;9.0;ja;0;650;-50;ja;Funkgerät\n" in csv and ";OH2B;20m;14.100;12.0;ja;2;760;60;;Funkgerät\n" in csv, csv
+assert ";DL0AAA;2m;144.410;14.2;ja;0;;-180;nein;Stick;;;\n" in csv and ";DRA5;60m;5.195;9.0;ja;0;650;-50;ja;Funkgerät;;;\n" in csv and ";OH2B;20m;14.100;12.0;ja;2;760;60;;Funkgerät;;;\n" in csv, csv
 assert B.detail("../x", mo, db)["bands"] == {}
 print("ok")
 PY
@@ -18053,7 +18053,7 @@ L = "/tmp/hsp_bcnlist297.csv"
 assert [(b["call"], b["f"]) for b in B.by_call("dl0mul", L)] == [("DL0MUL", 144_430_000), ("DL0MUL/B", 432_430_000)]
 assert B.by_call("DL0MUL/P", L) == B.by_call("DL0MUL", L) and B.by_call("DL9QQQ", L) == []
 k = B.known_list(L)
-assert k[0] == {"call": "DL0AAA", "f": 144_410_000, "loc": "AB12ce", "qth": "Nahort", "band": "2m", "status": "O", "dwell": 30}, k[0]
+assert k[0] == {"call": "DL0AAA", "f": 144_410_000, "loc": "AB12ce", "qth": "Nahort", "band": "2m", "status": "O", "dwell": 30, "mgm": ""}, k[0]
 assert [(x["call"], x["band"], x["status"], x["dwell"]) for x in k if x["call"].startswith("DL0ONE")] == [("DL0ONE", "6m", "X", 30), ("DL0ONE", "2m", "O", 60)]
 got, err = B.parse_paste("DL0AAA\nDL0MUL\nDL0ONE\nDL9QQQ\nDL0MUL 432,43\n", L)
 assert [(e["call"], e["f"], e["loc"], e["qth"], e["dwell"]) for e in got] == [("DL0AAA", 144_410_000, "AB12ce", "Nahort", 30), ("DL0ONE", 144_440_000, "AB22aa", "Einort", 60),
@@ -18126,7 +18126,7 @@ const run = async lang => {
   let n = posts.length;
   type(g(newRow(), 'call'), 'dl0aaa'); await sleep(200);
   let p = posts.at(-1);
-  if (posts.length !== n + 1 || JSON.stringify(p.entries[0]) !== JSON.stringify({ on: true, call: 'DL0AAA', f: mhz('144.410'), loc: 'AB12ce', dwell: 30, from: '', to: '', qth: 'Nahort' }) || p.entries[1].call !== 'DL0XYZ' || newRow()) throw new Error('ein Band ' + JSON.stringify(p));
+  if (posts.length !== n + 1 || JSON.stringify(p.entries[0]) !== JSON.stringify({ on: true, call: 'DL0AAA', f: mhz('144.410'), loc: 'AB12ce', dwell: 30, mgm: '', from: '', to: '', qth: 'Nahort' }) || p.entries[1].call !== 'DL0XYZ' || newRow()) throw new Error('ein Band ' + JSON.stringify(p));
   // mehrere Bänder: Knöpfe, gespeichert erst nach der Wahl
   $('bcnAdd').click(); await sleep(100); n = posts.length;
   type(g(newRow(), 'call'), 'DL0MUL'); await sleep(150);
@@ -19909,5 +19909,268 @@ const run = async lang => {
 JS
 fi
 rm -f /tmp/hsp_set307.json
+echo "== 308 PI4-Baken: Tonfolge aus dem Rufzeichen (OZ2M, geprüft an OZ7IGY), Suche im Empfang, eine volle Minute ab :00 in der Runde, Pegel im Trägerteil, genaue Trägerablage, ppm des Sticks (1.8.254)"
+(cd bin && timeout 600 python3 - <<'PY') && ok "PI4 nach der Spezifikation: OZ7IGY ergibt Quellcodierung 2851949862724, die 146 Symbole und die 37 gepackten Bytes der Seite; Zeichen außerhalb des Zeichensatzes werden Leerzeichen; Suche findet die Bake bei −22 dB mit Zeitversatz und Ablage (auch wenn die Aufnahme erst nach dem Anfang beginnt, auch wenn die Bake mit /B sendet), nicht bei anderem Rufzeichen, nicht im Rauschen, nicht bei einer starken fremden PI4-Bake daneben oder auf derselben Frequenz; Träger auf Bruchteile eines Hertz" || bad "PI4: Tonfolge und Suche"
+import numpy as np
+import pi4
+assert pi4.source("OZ7IGY") == 2851949862724 and pi4.message("oz7igy") == "OZ7IGY  " and pi4.message("DL0ÄB-C") == "DL0 B C "
+sym = pi4.symbols("OZ7IGY")
+assert "".join(map(str, sym)) == ("2010033332321212032203220110013130211331" "2013213332123121103202001331323230200213"
+                                  "3312300302321020210011020223322223100133" "01312130303012202313200211"), sym
+pk = [g[0] << 6 | g[1] << 4 | g[2] << 2 | g[3] for g in ((sym[i:i + 4] + [0, 0, 0])[:4] for i in range(0, 146, 4))]
+assert pk == [132, 63, 238, 102, 58, 58, 20, 29, 201, 125, 135, 159, 230, 217, 78, 32, 125, 238, 200, 39, 246, 195, 46, 72, 144, 82,
+              43, 234, 180, 31, 29, 156, 204, 104, 183, 130, 80], pk
+assert all(s & 1 == pi4.SYNC[i] for i, s in enumerate(sym))
+assert pi4.candidates("OZ7IGY") == ["OZ7IGY", "OZ7IGY/B"] and pi4.candidates("IZ8EDE/B") == ["IZ8EDE/B", "IZ8EDE"]
+z = pi4.synth("OZ7IGY", snr_db=-22, df=37.3, dt=0.6, seed=3)
+r = pi4.detect(z, "OZ7IGY", -0.3, 300)
+assert r["found"] and abs(r["dt"] - 0.6) <= 0.1 and abs(r["df"] - 37.3) <= 1.5 and abs(r["snr"] + 22) <= 2.5 and r["call"] == "OZ7IGY", r
+assert abs(pi4.carrier(z, -0.3) - 37.3) < 0.3
+assert not pi4.detect(z, "DL0ABC", -0.3, 300)["found"]
+r = pi4.detect(pi4.synth("OZ7IGY", t0=1.2, dur=56, snr_db=-20, seed=9), "OZ7IGY", 1.2, 300); assert r["found"], r
+r = pi4.detect(pi4.synth("OZ7IGY/B", snr_db=-18, seed=4), "OZ7IGY", -0.3, 300); assert r["found"] and r["call"] == "OZ7IGY/B", r
+for s in range(4):
+    r = pi4.detect(pi4.synth("OZ7IGY", snr_db=-80, seed=200 + s), "OZ7IGY", -0.3, 864); assert not r["found"], r
+for dfn in (468.75, -1000.0, 234.375):
+    r = pi4.detect(pi4.synth("DL0ABC", snr_db=-5, df=dfn, seed=21), "OZ7IGY", -0.3, 864); assert not r["found"], (dfn, r)
+zs = pi4.synth("OZ7IGY", snr_db=-5, dt=0.4, seed=22)
+for c in ("OK0EB", "DB0MMO", "SK4MPI"):
+    r = pi4.detect(zs, c, -0.3, 864); assert not r["found"], (c, r)
+assert pi4.detect(z[:8000 * 5], "OZ7IGY", -0.3, 300) is None                  # zu kurz
+print("ok")
+PY
+cat > /tmp/hsp_bcnlist308.csv <<'CSV'
+# Testliste PI4
+call;khz;loc;qth;status;keying;mgm;src
+DL0CWA;144410;AB12ce;Nahort;O;A1A;;2024
+OZ7IGY;144471;AB13aa;Mittelort;O;F1A;PI4;2026
+DL0JTA;432420;AB12cd;Gleichort;O;A1A;JT65;2024
+CSV
+(cd bin && timeout 900 python3 - <<'PY') && ok "Runde: PI4 laut Bakenliste (auch für Einträge von vor 1.8.254), im Pool wählbar, immer eine Minute; andere Betriebsart abgelehnt; die nächste PI4-Bake wartet auf die volle Minute, eine andere Bake füllt die Lücke, wenn sie passt; Rundendauer mit PI4; Minute über Stick (I/Q) und Funkgerät (Ton bei 700 Hz): Pegel im Trägerteil, Ablage auf 0,3 Hz, Tonfolge gefunden, Zeitversatz; Träger zu schwach → gehört über die Tonfolge, Pegel dort gemessen; Abbruch; Datenbank (alte bekommt die Spalten), Details mit PI4-Zeile, CSV mit PI4, Zeitversatz und Trägerablage; ppm des Sticks aus den PI4-Baken; Stick-Runde zieht die PI4-Bake vor und hört sie ab der Minute, ebenso die Runde über das Funkgerät" || bad "PI4: Runde, Messung, Speicher"
+import os, sqlite3, tempfile, time, json
+from pathlib import Path
+import numpy as np
+import pi4, beacons as B
+L = "/tmp/hsp_bcnlist308.csv"
+B.LIST = Path(L)
+assert B.mgm_of("OZ7IGY", 144_471_000) == "PI4" and B.mgm_of("OZ7IGY/B", 144_475_000) == "PI4" and B.mgm_of("OZ7IGY", 144_500_000) == ""
+assert B.mgm_of("DL0CWA", 144_410_000) == "" and B.mgm_of("DL0JTA", 432_420_000) == ""
+old = {"f": 144_471_000, "call": "OZ7IGY", "loc": "AB13aa", "dwell": 30, "on": True}            # vor 1.8.254 gespeichert
+c = B.cfg({"beacons": {"ncdxf": False, "entries": [old, {"f": 144_410_000, "call": "DL0CWA", "dwell": 30}]}})
+assert [(e["call"], e["mgm"], e["dwell"]) for e in c["entries"]] == [("DL0CWA", "", 30), ("OZ7IGY", "PI4", 60)], c["entries"]
+c2 = B.cfg({"beacons": {"entries": [dict(old, mgm="")]}}); assert c2["entries"][0]["mgm"] == "" and c2["entries"][0]["dwell"] == 30
+v = B.check_entries([{"f": "144,471", "call": "OZ7IGY", "dwell": 20, "mgm": "PI4"}, {"f": "144,410", "call": "DL0CWA", "dwell": 20, "mgm": ""}])
+assert [(e["call"], e["mgm"], e["dwell"]) for e in v] == [("DL0CWA", "", 20), ("OZ7IGY", "PI4", 60)], v
+try:
+    B.check_entries([{"f": "144,410", "call": "DL0CWA", "dwell": 20, "mgm": "JT65"}]); raise SystemExit("JT65 angenommen")
+except ValueError as e:
+    assert "Betriebsart" in str(e)
+assert B.check_entries([{"f": "144,471", "call": "OZ7IGY", "dwell": 30}])[0]["mgm"] == "PI4"        # ohne Angabe: aus der Liste
+k = {x["call"]: x for x in B.known_list(L)}
+assert k["OZ7IGY"]["mgm"] == "PI4" and k["DL0JTA"]["mgm"] == "" and k["DL0JTA"]["dwell"] == 60
+assert B.from_list(B.iaru_list(L)[1])["mgm"] == "PI4"
+got, err = B.parse_paste("OZ7IGY\n144,410 DL0CWA\n", L); assert [(e["call"], e["mgm"], e["dwell"]) for e in got] == [("OZ7IGY", "PI4", 60), ("DL0CWA", "", 30)], got
+items, _ = B.round_items(c, time.time(), None, None)
+assert [(i["call"], i["mgm"]) for i in items] == [("DL0CWA", ""), ("OZ7IGY", "PI4")], items
+assert B.round_seconds(items) == 30 + 2 + 60 + 30, B.round_seconds(items)
+# Reihenfolge: PI4 wartet auf die volle Minute, andere Baken füllen die Lücke
+m0 = 1_800_000_000 - 1_800_000_000 % 60
+P = [{"mgm": "", "dwell": 30}, {"mgm": "PI4", "dwell": 60}, {"mgm": "", "dwell": 20}]
+assert [B.pool_next(P, m0 + s) for s in (5, 30, 45, 58.4)] == [(0, None), (2, None), (1, m0 + 60), (0, None)]
+assert B.pool_next([{"mgm": "PI4", "dwell": 60}], m0 + 57.3) == (0, m0 + 60)                    # PI4 nach PI4: gleich die nächste Minute
+assert B.pool_next([{"mgm": "", "dwell": 30}], m0 + 50) == (0, None)
+def blocks(z, t_first, rate, bs=0.25, stop_at=None):
+    n = int(rate * bs)
+    for i in range(0, len(z), n):
+        if stop_at is not None and i >= stop_at * rate:
+            return
+        yield t_first + i / rate, z[i:i + n]
+M = int(time.time()) // 60 * 60 - 600
+z = pi4.synth("OZ7IGY", t0=-1.2, dur=60.0, snr_db=-21, df=23.4, dt=0.35, carrier_db=-12, seed=4)
+m = B.measure_pi4(blocks(z, M - 1.2, 8000), 8000, M, "OZ7IGY", 0.0, B.iq_win(144_471_000))
+assert m["heard"] and m["mgm"] == "PI4" and m["t"] == M and abs(m["off_hz"] - 23.4) < 0.3 and m["pi4"] is not None and abs(m["pi4"] + 21) < 2.5, m
+assert abs(m["pi4_dt"] - 0.35) <= 0.1 and abs(m["snr"] - 12.2) < 3 and not m["keyed"], m                   # −12 dB in 2,5 kHz ≈ 20 dB in 24 Hz minus Hann/Bins
+z = pi4.synth("OZ7IGY", t0=-1.2, dur=60.0, snr_db=-22, df=-41.0, carrier_db=-40, seed=5)
+m = B.measure_pi4(blocks(z, M - 1.2, 8000), 8000, M, "OZ7IGY", 0.0, 300)
+assert m["heard"] and m["pi4"] is not None and abs(m["off_hz"] + 41) < 1.0 and abs(m["tone"] + 41) < 5 and m["snr"] < 6, m
+z = pi4.synth("DL0ABC", t0=-1.2, dur=60.0, snr_db=-60, seed=6)
+m = B.measure_pi4(blocks(z, M - 1.2, 8000), 8000, M, "OZ7IGY", 0.0, 300)
+assert not m["heard"] and m["pi4"] is None and m["off_hz"] is None and m["mgm"] == "PI4", m
+zc = pi4.synth("OZ7IGY", fs=48000, t0=-0.8, dur=59.0, snr_db=-14, df=-12.0, carrier_db=-8, seed=6)
+x = (np.real(zc * np.exp(2j * np.pi * 700 * np.arange(len(zc)) / 48000)) * 0.05).astype(np.float32)
+m = B.measure_pi4(blocks(x, M - 0.8, 48000, 0.1), 48000, M, "OZ7IGY", B.TONE_HZ, B.WIN_HZ)
+assert m["heard"] and abs(m["off_hz"] + 12) < 0.3 and abs(m["tone"] - 688) < 8 and m["pi4"] is not None, m
+try:
+    B.measure_pi4(blocks(z, M - 1.2, 8000, stop_at=10), 8000, M, "OZ7IGY", 0.0, 300, stop=lambda: True); raise SystemExit("kein Abbruch")
+except B.Interrupted:
+    pass
+assert B.measure_pi4(blocks(z, M - 1.2, 8000, stop_at=12), 8000, M, "OZ7IGY", 0.0, 300) is None      # Strom zu kurz
+# Datenbank: alte Tabelle ohne PI4-Spalten
+db = tempfile.mktemp(suffix=".db")
+con = sqlite3.connect(db); con.execute("CREATE TABLE obs (t INTEGER, band TEXT, call TEXT, snr REAL, tone REAL, heard INTEGER, stages INTEGER, f INTEGER, keyed INTEGER, dev TEXT)"); con.commit(); con.close()
+now = time.time()
+rows = [dict(snr=12.0, tone=23.0, heard=True, keyed=False, stages=0, t=int(now) - 300 * i - 200, mgm="PI4", pi4=-19.0 + i, pi4_dt=0.3, off_hz=29.0 + i * 0.5,
+             call="OZ7IGY", band="2m", f=144_471_000, dev="rtlsdr") for i in range(3)]
+rows.append(dict(snr=3.0, tone=0.0, heard=False, keyed=False, stages=0, t=int(now) - 100, mgm="PI4", pi4=None, pi4_dt=None, off_hz=None,
+                 call="OZ7IGY", band="2m", f=144_471_000, dev="rtlsdr"))
+rows.append(dict(snr=9.0, tone=-180.0, heard=True, keyed=True, stages=0, t=int(now) - 50, call="DL0CWA", band="2m", f=144_410_000, dev="rtlsdr"))
+B.save(rows, db)
+mo = time.strftime("%Y-%m", time.gmtime(now - 100))
+d = B.detail("OZ7IGY", mo, db)["bands"]["2m"]
+assert d["pi4"]["n"] == 4 and d["pi4"]["found"] == 3 and d["pi4"]["best"] == -17.0 and d["pi4"]["last"]["snr"] == -19.0, d["pi4"]
+assert d["recent"][0]["mgm"] == "PI4" and d["recent"][0]["pi4"] is None and d["recent"][1]["pi4"] == -19.0 and d["recent"][1]["off_hz"] == 29.0 and d["recent"][1]["pi4_dt"] == 0.3, d["recent"]
+assert B.detail("DL0CWA", mo, db)["bands"]["2m"]["pi4"] is None
+csv = B.csv_text(mo, None, db)
+assert ";OZ7IGY;2m;144.471;12.0;ja;0;;23;nein;Stick;-19;0.30;29.0\n" in csv and ";OZ7IGY;2m;144.471;3.0;nein;0;;0;nein;Stick;–;;\n" in csv, csv
+assert ";DL0CWA;2m;144.410;9.0;ja;0;;-180;ja;Stick;;;\n" in csv, csv
+pp = B.pi4_ppm(db, now)
+assert pp["n"] == 3 and pp["beacons"] == 1 and abs(pp["ppm"] - 29.5 / 144.471) < 0.01 and pp["days"] == 7, pp
+B.save([dict(rows[0], dev="trx")], db)
+assert B.pi4_ppm(db, now)["n"] == 3                                               # nur der Stick
+assert B.pi4_ppm(db, now + 8 * 86400) is None                                     # zu alt
+# Stick-Runde im Webserver: PI4-Bake wird vorgezogen und ab der (hier vorgezogenen) Minute gehört
+import webapp as W
+FM = int(time.time()) + 3
+B.next_minute = lambda t: FM
+seen = []
+def fake_stick(f, rtl, stop=lambda: False, block_s=0.25):
+    seen.append((f, round(time.time() - FM, 1)))
+    if f == 144_471_000:
+        zz = pi4.synth("OZ7IGY", t0=-1.0, dur=59.0, snr_db=-20, df=-7.5, carrier_db=-10, seed=8)
+        yield from blocks(zz, FM - 1.0, 8000)
+    else:
+        n = 8000 * 26; tt = np.arange(n) / 8000
+        zz = (np.exp(2j * np.pi * 100 * tt) * 0.3 + (np.random.default_rng(1).standard_normal(n) + 1j * np.random.default_rng(2).standard_normal(n)) * 0.1).astype(np.complex64)
+        yield from blocks(zz, time.time(), 8000)
+B.stick_blocks = fake_stick
+W._beacon_rtl = lambda: {"binary": "x", "d": "0", "ppm": 2, "gain": 0}
+W._beacon_stick_acquire = lambda: None
+W._beacon_foreign_yield = lambda *a: None
+its = [dict(i, dwell=20 if i["call"] == "DL0CWA" else 60) for i in items]
+W._beacon.update(running=True, stop=False, done=0, total=2, end=time.time() + 300)
+acc = []
+W._beacon_stick(its, int(time.time()), acc)
+assert [r["call"] for r in acc] == ["OZ7IGY", "DL0CWA"] and [i["call"] for i in its] == ["OZ7IGY", "DL0CWA"], (acc, its)
+assert seen[0][0] == 144_471_000 and -2.0 <= seen[0][1] <= -1.5, seen                  # rtl_sdr 1,5 s vor −0,3 s gestartet
+p = acc[0]
+assert p["mgm"] == "PI4" and p["heard"] and p["pi4"] is not None and abs(p["off_hz"] + 7.5) < 0.3 and p["dev"] == "rtlsdr" and p["t"] == FM, p
+assert acc[1].get("mgm") is None and acc[1]["heard"] and abs(acc[1]["tone"] - 100) < 10, acc[1]
+assert W._beacon["done"] == 2
+# Funkgerät-Runde: Ton läuft durch, PI4-Bake zuerst (gestimmt, dann bis zur Minute gelesen), danach die andere
+import trx as TRX
+FM = int(time.time()) + 4
+zc = pi4.synth("OZ7IGY", fs=48000, t0=-3.0, dur=95.0, snr_db=-14, df=-12.0, carrier_db=-8, seed=6)
+xa = (np.real(zc * np.exp(2j * np.pi * 700 * np.arange(len(zc)) / 48000)) * 0.05).astype(np.float32)
+B.arecord_blocks = lambda audio, rate=48000, block_s=0.1, stop=lambda: False: blocks(xa, FM - 3.0, 48000, 0.1)
+tunes = []
+W._beacon_trx_why = lambda st: None
+TRX.cfg = lambda st: {"audio": "x"}
+TRX.status = lambda tc: (_ for _ in ()).throw(RuntimeError("aus"))
+TRX.apply_rx_level = lambda tc: None
+TRX.tune = lambda tc, hz, mode: tunes.append(hz)
+W._live_on_trx = lambda: False
+its = [{"kind": "pool", "band": "10m", "f": 28_210_000, "call": "DL0CWA", "dwell": 20, "dev": "trx", "mgm": ""},
+       {"kind": "pool", "band": "10m", "f": 28_220_000, "call": "OZ7IGY", "dwell": 60, "dev": "trx", "mgm": "PI4"}]
+W._beacon.update(running=True, stop=False, done=0, total=2, end=time.time() + 300)
+acc = []
+W._beacon_trx(its, int(time.time()), acc)
+assert tunes == [28_219_300, 28_209_300] and [r["call"] for r in acc] == ["OZ7IGY", "DL0CWA"], (tunes, acc)
+assert acc[0]["mgm"] == "PI4" and acc[0]["dev"] == "trx" and acc[0]["t"] == FM and abs(acc[0]["off_hz"] + 12) < 0.3 and acc[0]["pi4"] is not None, acc[0]
+assert acc[1]["heard"] and acc[1].get("mgm") is None and W._beacon["done"] == 2 and W._beacon.get("wait_until") is None, acc[1]
+print("ok")
+PY
+(cd bin && python3 -c "import json, webapp as W; json.dump({'settings': W.load_settings(), 'bandplan': {'bands': W.bandplan(), 'modes': W.MODE_LABELS}}, open('/tmp/hsp_set308.json', 'w'))")
+if command -v node >/dev/null && node -e "require('jsdom')" 2>/dev/null; then
+    timeout 120 node - "$SRC" /tmp/hsp_set308.json <<'JS' | grep -q '^ok$' && ok "jsdom: PI4 im Bakenpool als Wahl in der Spalte Hörzeit (gespeichert als Betriebsart, eine Minute), Rufzeichen aus der Liste mit PI4 wählt sie; Rundenplan nennt die PI4-Baken; Hinweis zum Stick aus den PI4-Baken (passt / Korrektur von … auf … ppm); Details mit PI4-Zeile, PI4-Pegel und genauer Ablage je Messung – deutsch und englisch" || bad "PI4: Dashboard"
+const { JSDOM } = require('jsdom'); process.on('unhandledRejection', () => {});
+const fs = require('fs');
+const src = process.argv[2], all = JSON.parse(fs.readFileSync(process.argv[3], 'utf8'));
+const html = fs.readFileSync(src + '/web/index.html', 'utf8').replace(/<script[^>]*src=[^>]*><\/script>/g, '');
+const run = async lang => {
+  const dom = new JSDOM(html, { runScripts: 'outside-only', url: 'http://localhost/', pretendToBeVisual: true });
+  const w = dom.window, d = w.document, posts = [];
+  const resp = o => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(JSON.parse(JSON.stringify(o))), text: () => Promise.resolve(JSON.stringify(o)), headers: { get: () => 'application/json' } });
+  const KNOWN = [{ call: 'OZ7IGY', f: 144471000, loc: 'AB13aa', qth: 'Mittelort', band: '2m', status: 'O', dwell: 60, mgm: 'PI4' },
+    { call: 'DL0CWA', f: 144410000, loc: 'AB12ce', qth: 'Nahort', band: '2m', status: 'O', dwell: 30, mgm: '' }];
+  const t1 = Math.floor(Date.now() / 1000) - 600;
+  const B = { cfg: { enabled: false, interval_h: 2, bands: ['20m'], ncdxf: false, radius_km: 200 }, stick: true, has_loc: true, list_n: 3, trx_why: null,
+    plan: { n: 2, est_s: 122, pool: 2, pi4: 1, ncdxf: [], skipped: [] }, state: { running: false }, radii: [50, 100, 200], dwells: [20, 30, 60, 90], max_entries: 40,
+    pool: [{ f: 144410000, call: 'DL0CWA', loc: '', qth: '', dwell: 30, from: '', to: '', on: true, band: '2m', mgm: '' },
+           { f: 144471000, call: 'OZ7IGY', loc: 'AB13aa', qth: 'Mittelort', dwell: 60, from: '', to: '', on: true, band: '2m', mgm: 'PI4' }],
+    beacons: [], bands: [{ name: '20m', hz: 14100000 }], months: ['2026-12'], month: '2026-12', intervals: [1, 2, 3, 4],
+    matrix: { OZ7IGY: { '2m': { mean: 12, best: 14, heard: 3, n: 4, days: 1 } } }, pi4_ppm: { ppm: -1.6, n: 9, beacons: 3, days: 7 }, ppm_set: 2 };
+  const DET = { call: 'OZ7IGY', month: '2026-12', bands: { '2m': { days: [{ day: '2026-12-21', mean: 12, heard: 3, n: 4 }], hours: {}, last_heard: { t: t1, snr: 12 },
+    recent: [{ t: t1, snr: 12.3, heard: true, stages: 0, tone: 23, keyed: false, dev: 'rtlsdr', f: 144471000, mgm: 'PI4', pi4: -19, pi4_dt: 0.3, off_hz: 23.44 },
+             { t: t1 - 7200, snr: 2, heard: false, stages: 0, tone: 0, keyed: false, dev: 'rtlsdr', f: 144471000, mgm: 'PI4', pi4: null, pi4_dt: null, off_hz: null }],
+    pi4: { n: 4, found: 3, best: -17, last: { t: t1, snr: -19 } } } } };
+  const toHz = v => Math.round(parseFloat(String(v).replace(',', '.')) * 1e6);
+  w.fetch = (u, o) => { const url = String(u);
+    if (o && o.method === 'POST') { const b = JSON.parse(o.body || '{}'); posts.push(b);
+      if (b.action === 'settings' && b.entries) B.pool = b.entries.map(e => Object.assign({}, e, { f: toHz(e.f), band: '2m' }));
+      return resp(Object.assign({ ok: true }, B)); }
+    if (url.startsWith('/api/beacons/known')) return resp({ beacons: KNOWN });
+    if (url.startsWith('/api/beacons/detail')) return resp(DET);
+    if (url.startsWith('/api/beacons')) return resp(B);
+    if (url.startsWith('/api/settings')) return resp(all.settings);
+    if (url.startsWith('/api/bandplan')) return resp(all.bandplan);
+    if (url.startsWith('/api/status')) return resp({ state: 'idle', hardware: {} });
+    return resp({}); };
+  w.confirm = () => true; w.scrollTo = () => {}; w.Element.prototype.scrollIntoView = () => {};
+  w.matchMedia = q => ({ matches: false, addEventListener() {}, addListener() {} });
+  w.localStorage.setItem('lang', lang);
+  w.eval(fs.readFileSync(src + '/web/i18n.js', 'utf8'));
+  w.eval(fs.readFileSync(src + '/web/app.js', 'utf8'));
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const $ = id => d.getElementById(id), de = lang === 'de';
+  await sleep(500);
+  d.querySelector('.tabs-main [data-main="empfang"]').click(); await sleep(200);
+  [...d.querySelectorAll('#subTabs [data-sview]')].find(b => b.dataset.ssub === 'baken').click(); await sleep(500);
+  const rows = [...$('bcnPool').querySelectorAll('.bcn-prow')], g = (r, k) => r.querySelector(`[data-bk="${k}"]`);
+  const sel = r => g(r, 'dwell');
+  if (sel(rows[1]).value !== 'pi4' || sel(rows[0]).value !== '30' || ![...sel(rows[0]).options].some(o => o.value === 'pi4' && o.textContent === 'PI4')) throw new Error('Auswahl ' + rows.map(r => sel(r).value));
+  if (!sel(rows[0]).title.includes(de ? 'ganze Minute ab der vollen Minute' : 'one whole minute from the full minute')) throw new Error('Titel ' + sel(rows[0]).title);
+  let n = posts.length;
+  sel(rows[0]).value = 'pi4'; sel(rows[0]).dispatchEvent(new w.Event('change', { bubbles: true })); await sleep(200);
+  let p = posts.at(-1);
+  if (posts.length !== n + 1 || p.entries[0].mgm !== 'PI4' || p.entries[0].dwell !== 60 || p.entries[1].mgm !== 'PI4') throw new Error('gespeichert ' + JSON.stringify(p));
+  const r0 = [...$('bcnPool').querySelectorAll('.bcn-prow')][0];
+  sel(r0).value = '20'; sel(r0).dispatchEvent(new w.Event('change', { bubbles: true })); await sleep(200);
+  p = posts.at(-1);
+  if (p.entries[0].mgm !== '' || p.entries[0].dwell !== 20) throw new Error('zurück ' + JSON.stringify(p));
+  // Rufzeichen aus der Liste mit PI4
+  $('bcnAdd').click(); await sleep(100);
+  const nr = $('bcnPool').querySelector('[data-bi="new"]'), ci = g(nr, 'call');
+  ci.focus(); ci.value = 'oz7igy'; ci.dispatchEvent(new w.Event('input', { bubbles: true })); ci.dispatchEvent(new w.Event('change', { bubbles: true })); await sleep(300);
+  p = posts.at(-1);
+  if (!p.entries.some(e => e.call === 'OZ7IGY' && e.mgm === 'PI4' && e.dwell === 60)) throw new Error('aus der Liste ' + JSON.stringify(p));
+  const plan = $('bcnPlan').textContent;
+  if (!plan.includes(de ? '2 Baken aus dem Pool (1 mit PI4, je eine ganze Minute)' : '2 beacons from the pool (1 with PI4, one whole minute each)')) throw new Error('Plan ' + plan);
+  const pp = $('bcnPpm').textContent;
+  if ($('bcnPpm').hidden || pp !== (de ? 'Stick laut PI4-Baken (7 Tage, 9 Messungen, 3 Baken): -1,6 ppm daneben – Frequenzkorrektur von 2 auf 4 ppm (System → Geräte & Netz → Geräte → Stick → Erweitert).'
+    : 'Stick according to the PI4 beacons (7 days, 9 measurements, 3 beacons): -1.6 ppm off – frequency correction from 2 to 4 ppm (System → Devices & network → Devices → stick → Advanced).')) throw new Error('ppm ' + pp);
+  // Details
+  const row = [...$('bcnPoolTab').querySelectorAll('tr.bcn-row')].find(r => r.dataset.bc === 'OZ7IGY');
+  row.click(); await sleep(400);
+  const det = $('bcnPoolTab').querySelector('tr.bcn-detail').textContent;
+  for (const s of de ? ['PI4 (Tonfolge von OZ7IGY gefunden): 3 von 4', 'bestes -17,0 dB', 'dB in 2,5 kHz wie bei WSJT', '12,3 dB +23,4 Hz · PI4 -19,0 dB', '– · PI4 –']
+    : ['PI4 (tone sequence of OZ7IGY found): 3 of 4', 'best -17.0 dB', 'dB in 2.5 kHz like WSJT', '12.3 dB +23.4 Hz · PI4 -19.0 dB', '– · PI4 –']) if (!det.includes(s)) throw new Error('Details ' + s + ' | ' + det);
+  if (det.includes('Träger') || det.includes('carrier')) throw new Error('Träger-Wort bei PI4 ' + det);
+  return true;
+};
+(async () => { await run('de'); await run('en'); console.log('ok'); })().catch(e => { console.log('FEHLER', e.message); });
+JS
+    (node - "$SRC" <<'JS') && ok "Hinweis aus den PI4-Baken: unter 0,75 ppm „passt“, ohne bekannte Einstellung „anpassen“" || bad "PI4: ppm-Hinweis"
+const fs = require('fs'); const js = fs.readFileSync(process.argv[2] + '/web/app.js', 'utf8');
+const a = js.indexOf('function bcnPpmText('), b = js.indexOf('\n  }\n', a) + 4;
+const f = new Function('EN', 'DS', js.slice(a, b) + '; return bcnPpmText;');
+const de = f(false, ','), en = f(true, '.');
+const x = { ppm: 0.3, n: 4, beacons: 1, days: 7 };
+if (de(x, 0) !== 'Stick laut PI4-Baken (7 Tage, 4 Messungen, 1 Bake): +0,3 ppm daneben – passt.') throw new Error(de(x, 0));
+if (en(x, 0) !== 'Stick according to the PI4 beacons (7 days, 4 measurements, 1 beacon): +0.3 ppm off – fine.') throw new Error(en(x, 0));
+if (!de({ ppm: 2.2, n: 5, beacons: 2, days: 7 }, null).endsWith('+2,2 ppm daneben – Frequenzkorrektur anpassen (System → Geräte & Netz → Geräte → Stick → Erweitert).')) throw new Error('ohne');
+if (!de({ ppm: 1.4, n: 5, beacons: 2, days: 7 }, -3).includes('von -3 auf -4 ppm')) throw new Error(de({ ppm: 1.4, n: 5, beacons: 2, days: 7 }, -3));
+JS
+fi
+rm -f /tmp/hsp_bcnlist308.csv /tmp/hsp_set308.json
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

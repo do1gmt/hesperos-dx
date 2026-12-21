@@ -722,7 +722,7 @@
     'unter 24 MHz nur über das Funkgerät': 'below 24 MHz only through the radio',
     'Keine Bake eingeschaltet': 'No beacon switched on', 'Live hält an': 'Live is pausing', 'Vorrang': 'priority',
     'Live auf dem Stick ließ sich nicht anhalten': 'Live on the stick could not be paused', 'rtl_sdr beendet – Stick belegt oder abgezogen?': 'rtl_sdr ended – stick busy or unplugged?',
-    'Hörzeit: 20, 30, 60 oder 90 s': 'Listening time: 20, 30, 60 or 90 s', 'Höchstens 40 Baken': 'At most 40 beacons', 'Baken: falsches Format': 'Beacons: wrong format',
+    'Hörzeit: 20, 30, 60 oder 90 s': 'Listening time: 20, 30, 60 or 90 s', 'Betriebsart: PI4 oder keine': 'Mode: PI4 or none', 'Höchstens 40 Baken': 'At most 40 beacons', 'Baken: falsches Format': 'Beacons: wrong format',
     'Umkreis: 50, 100, 150, 200, 300, 400, 500 km': 'Radius: 50, 100, 150, 200, 300, 400, 500 km',
     'Liste zu lang (höchstens 20 000 Zeichen)': 'List too long (at most 20,000 characters)', 'Frequenz fehlt': 'frequency missing', 'Rufzeichen fehlt': 'call sign missing',
     'Aktion: settings, nearby, paste, run, stop oder send': 'Action: settings, nearby, paste, run, stop or send',

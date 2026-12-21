@@ -11,7 +11,12 @@ Zwei Arten Baken:
 2. Der Bakenpool (1.8.243): bis zu 40 Baken mit Frequenz, Rufzeichen, Locator, Hörzeit, Zeitfenster – selbst
    eingetragen, als Liste eingefügt oder aus der Liste der IARU Region 1 im Umkreis des eigenen Locators
    (share/beacons/iaru_r1.csv, gerechnet auf dem Pi). Jede Bake wird einmal je Runde so lange abgehört (Vorgabe 30 s,
-   mit Digitalbetrieb wie PI4 60 s – dort wechseln Digitalteil, Rufzeichen und Träger innerhalb einer Minute).
+   mit Digitalbetrieb wie JT4 60 s – dort wechseln Digitalteil, Rufzeichen und Träger innerhalb einer Minute).
+
+3. PI4-Baken im Pool (1.8.254): Sie senden jede Minute ab Sekunde 0 PI4, ab 25 s die CW-Kennung, dann Träger bis 59,5 s.
+   Die Runde hört sie genau eine Minute ab der vollen Minute (−0,3 … 57 s; Lücken davor füllt eine andere Pool-Bake,
+   wenn sie hineinpasst), misst den Pegel nur im CW- und Trägerteil, die Lage des Trägers auf Bruchteile eines Hertz
+   (Ablage → ppm des Empfängers, die Baken hängen meist an GPS) und sucht die Tonfolge des Rufzeichens (bin/pi4.py).
 
 Empfänger: ab 24 MHz der Stick (I/Q, 240 kS/s, 60 kHz neben der Bake abgestimmt – kein Gleichanteil im Fenster –,
 heruntergerechnet auf 8 kHz mit der Bake bei 0 Hz), darunter das Funkgerät (USB, TONE_HZ unter der Bakenfrequenz,
@@ -84,6 +89,9 @@ RADII = (50, 100, 150, 200, 300, 400, 500)
 IQ_WIDE, IQ_OFF = 240_000, 60_000                             # Stick: Abtastrate, Ablage der Abstimmung über der Bake
 NO_DATA_S = 6.0
 ENTRY_OVERHEAD_S = 2                                          # je Bake: rtl_sdr starten, einschwingen
+PI4_FROM, PI4_TO = -0.3, 57.0                                 # PI4-Bake: gehört wird von … bis (s zur vollen Minute)
+PI4_LEAD_S = 1.5                                              # rtl_sdr so lange vor PI4_FROM starten
+PI4_PPM_DAYS, PI4_PPM_MIN = 7, 3                              # ppm des Sticks aus den PI4-Baken: Zeitraum, mindestens Messungen
 CALL_RE = re.compile(r"^[A-Z0-9]{1,3}[0-9][A-Z0-9]{0,4}[A-Z](/[A-Z0-9]{1,4})?$")
 LOC_RE = re.compile(r"^([A-R]{2})([0-9]{2})(?:([A-X]{2})([0-9]{2})?)?$", re.I)
 HM_RE = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
@@ -171,9 +179,10 @@ def _entry_clean(e):
     a, b = str(e.get("from") or ""), str(e.get("to") or "")
     if not (HM_RE.match(a) and HM_RE.match(b)):
         a = b = ""
+    mgm = ("PI4" if e.get("mgm") == "PI4" else "") if "mgm" in e else mgm_of(call, f)   # vor 1.8.254: aus der Liste
     return {"f": f, "call": call, "loc": loc_norm(e.get("loc")) or "", "qth": str(e.get("qth") or "")[:40],
-            "dwell": e.get("dwell") if e.get("dwell") in DWELL_CHOICES else DWELL_DEFAULT, "from": a, "to": b,
-            "on": e.get("on", True) is not False}
+            "dwell": DWELL_MGM if mgm else (e.get("dwell") if e.get("dwell") in DWELL_CHOICES else DWELL_DEFAULT),
+            "from": a, "to": b, "on": e.get("on", True) is not False, "mgm": mgm}
 
 
 def cfg(settings):
@@ -214,8 +223,11 @@ def _entry(e):
     if a and a == b:
         raise ValueError("Zeitfenster: Beginn und Ende gleich")
     qth = re.sub(r"[\x00-\x1f<>]", "", str(e.get("qth") or "")).strip()[:40]
-    return {"f": f, "call": call, "loc": (loc_norm(loc) or "")[:6], "qth": qth, "dwell": dw, "from": a, "to": b,
-            "on": e.get("on", True) is not False}
+    if "mgm" in e and e.get("mgm") not in ("", None, "PI4"):
+        raise ValueError("Betriebsart: PI4 oder keine")
+    mgm = ("PI4" if e.get("mgm") == "PI4" else "") if "mgm" in e else mgm_of(call, f)
+    return {"f": f, "call": call, "loc": (loc_norm(loc) or "")[:6], "qth": qth, "dwell": DWELL_MGM if mgm else dw,
+            "from": a, "to": b, "on": e.get("on", True) is not False, "mgm": mgm}
 
 
 def check_entries(raw):
@@ -314,7 +326,8 @@ def round_items(c, now, stick_why=None, trx_why=None):
         if not e.get("on") or not in_window(e, now):
             continue
         dev, why = dev_for(e["f"])
-        x = {"kind": "pool", "band": band_of(e["f"]), "f": e["f"], "call": e["call"], "dwell": e["dwell"], "dev": dev}
+        x = {"kind": "pool", "band": band_of(e["f"]), "f": e["f"], "call": e["call"], "dwell": e["dwell"], "dev": dev,
+             "mgm": e.get("mgm") or ""}
         if dev:
             items.append(x)
         else:
@@ -339,15 +352,38 @@ def round_seconds(items):
             continue
         nc = [i for i in its if i["kind"] == "ncdxf"]
         s += len(nc) * CYCLE_S + (CYCLE_S // 2 if nc and not first else 0)
-        s += sum(i["dwell"] + ENTRY_OVERHEAD_S for i in its if i["kind"] == "pool")
+        s += sum(i["dwell"] + ENTRY_OVERHEAD_S for i in its if i["kind"] == "pool" and i.get("mgm") != "PI4")
+        n_pi4 = sum(1 for i in its if i["kind"] == "pool" and i.get("mgm") == "PI4")
+        s += n_pi4 * 60 + (30 if n_pi4 else 0)                  # je PI4-Bake eine Minute, im Mittel 30 s bis zur ersten
         first = False
     return s
 
 
+def next_minute(t):
+    """Nächste volle Minute ab t."""
+    return int(math.ceil(t / 60.0) * 60)
+
+
+def pool_next(pending, now, lead=PI4_LEAD_S, overhead=ENTRY_OVERHEAD_S):
+    """Welche Pool-Bake als Nächstes (1.8.254)? PI4-Baken brauchen die volle Minute: Ist eine dran, wartet die Runde auf
+    die nächste Minute (rtl_sdr startet lead s vor PI4_FROM) – es sei denn, eine andere Bake passt noch in die Lücke.
+    → (Index in pending, Minute oder None)."""
+    pis = [i for i, it in enumerate(pending) if it.get("mgm") == "PI4"]
+    if not pis:
+        return 0, None
+    m = next_minute(now + lead - PI4_FROM)
+    gap = m + PI4_FROM - lead - now
+    for i, it in enumerate(pending):
+        if it.get("mgm") != "PI4" and it["dwell"] + overhead <= gap:
+            return i, None
+    return pis[0], m
+
+
 # ---------------------------------------------------------------- Messung
-def measure(x, rate, center=TONE_HZ, win=WIN_HZ, need_keyed=True):
+def measure(x, rate, center=TONE_HZ, win=WIN_HZ, need_keyed=True, at=None):
     """Ein Zeitfenster (Ton float ±1 oder I/Q komplex mit der Bake bei 0 Hz) → {snr, tone, heard, keyed, stages} oder
-    None (zu kurz). tone = Lage des stärksten Tons (Ton: Hz im Ton; I/Q: Abstand zur Sollfrequenz)."""
+    None (zu kurz). tone = Lage des stärksten Tons (Ton: Hz im Ton; I/Q: Abstand zur Sollfrequenz). at = den Ton an
+    dieser Stelle messen statt den stärksten zu suchen (PI4: Träger an der Stelle, die die Tonfolge gezeigt hat)."""
     import numpy as np
     x = np.asarray(x)
     iq = np.iscomplexobj(x)
@@ -369,7 +405,7 @@ def measure(x, rate, center=TONE_HZ, win=WIN_HZ, need_keyed=True):
         f = np.fft.rfftfreq(N, 1 / fs)
     sel = (f >= center - win) & (f <= center + win)
     Pw, fw = P[:, sel], f[sel]
-    k = int(np.argmax(np.percentile(Pw, 90, axis=0)))
+    k = int(np.argmax(np.percentile(Pw, 90, axis=0))) if at is None else int(np.argmin(np.abs(fw - at)))
     sig = Pw[:, max(0, k - 1):k + 2].sum(axis=1)                  # Ton kann zwischen zwei Bins liegen
     rest = np.ones(Pw.shape[1], bool)
     rest[max(0, k - 4):k + 5] = False
@@ -412,6 +448,52 @@ def measure_entry(blocks, rate, dwell_s, center=0.0, win=WIN_HZ, stop=lambda: Fa
     if m:
         m["t"] = int(t_start)
     return m
+
+
+def measure_pi4(blocks, rate, minute, call, center=0.0, win=WIN_HZ, stop=lambda: False):
+    """Eine PI4-Bake (1.8.254): die Minute ab minute + PI4_FROM bis minute + PI4_TO aus dem Datenstrom (Ton bei rate mit
+    dem Träger bei center Hz oder I/Q bei FS mit dem Träger bei 0 Hz). Pegel nur im CW- und Trägerteil (ab 25,5 s), die
+    genaue Lage des Trägers aus dem Trägerteil, die Tonfolge des Rufzeichens im PI4-Teil. Gehört: Träger über HEARD_DB
+    oder Tonfolge gefunden. → dict (wie measure, dazu mgm, pi4 = dB in 2,5 kHz oder None, pi4_dt, off_hz) oder None."""
+    import numpy as np
+    import pi4
+    start_at, need = minute + PI4_FROM, int((PI4_TO - PI4_FROM) * rate)
+    parts, n, t_start = [], 0, None
+    for t, x in blocks:
+        if stop():
+            raise Interrupted([])
+        if t_start is None:
+            if t + len(x) / rate <= start_at:
+                continue
+            k = max(0, int(round((start_at - t) * rate)))
+            x, t_start = x[k:], t + k / rate
+        parts.append(x)
+        n += len(x)
+        if t_start + n / rate >= minute + PI4_TO:
+            break
+    if stop() and (t_start is None or t_start + n / rate < minute + PI4_TO - 1):   # Datenstrom endete, weil abgebrochen wurde
+        raise Interrupted([])
+    if t_start is None or n < rate * 30:
+        return None
+    x = np.concatenate(parts)[:need]
+    t0 = t_start - minute                                        # Zeit von x[0] zur vollen Minute
+    a = max(0, int((25.5 - t0) * rate))
+    if len(x) - a < rate * 8:
+        return None
+    m = measure(x[a:], rate, center, win, need_keyed=False)
+    if not m:
+        return None
+    z = pi4.baseband(x, rate, center)
+    d = pi4.detect(z, call, t0, win) or {}
+    off = None
+    if m["heard"]:
+        off = pi4.carrier(z, t0, near=m["tone"] - center)
+    elif d.get("found"):                                         # Träger zu schwach: dort messen, wo die Tonfolge war
+        m = measure(x[a:], rate, center, win, need_keyed=False, at=center + d["df"]) or m
+        off = d["df"]
+    return dict(m, heard=bool(m["heard"] or d.get("found")), keyed=False, stages=0, t=int(minute), mgm="PI4",
+                pi4=d["snr"] if d.get("found") else None, pi4_dt=d["dt"] if d.get("found") else None,
+                off_hz=off if off is not None else (round(m["tone"] - center, 1) if m["heard"] else None))
 
 
 # ---------------------------------------------------------------- Empfang
@@ -613,7 +695,20 @@ def known_list(path=None):
     """Bakenliste fürs Dashboard (Vorschläge beim Rufzeichen, 1.8.245): Rufzeichen, Frequenz, Locator, Ort, Band,
     Status, Hörzeit."""
     return [{"call": b["call"], "f": b["f"], "loc": b["loc"][:6], "qth": b["qth"], "band": band_of(b["f"]), "status": b["status"],
-             "dwell": dwell_for(b)} for b in sorted(iaru_list(path), key=lambda b: (b["call"], b["f"]))]
+             "dwell": dwell_for(b), "mgm": "PI4" if (b.get("mgm") or "").upper() == "PI4" else ""}
+            for b in sorted(iaru_list(path), key=lambda b: (b["call"], b["f"]))]
+
+
+def mgm_of(call, f, path=None):
+    """Betriebsart laut Bakenliste (1.8.254): "PI4", wenn die Bake mit diesem Rufzeichen (ohne /B) bis 10 kHz neben f
+    dort mit PI4 steht, sonst ""."""
+    base = str(call or "").upper().split("/")[0]
+    try:
+        f = int(f)
+    except (TypeError, ValueError):
+        return ""
+    hit = next((b for b in iaru_list(path) if b["call"].split("/")[0] == base and abs(b["f"] - f) <= 10_000), None)
+    return "PI4" if hit and (hit.get("mgm") or "").strip().upper() == "PI4" else ""
 
 
 def dwell_for(b):
@@ -668,7 +763,7 @@ def merge(entries, new):
 
 def from_list(b):
     return {"f": b["f"], "call": b["call"], "loc": b["loc"][:6], "qth": b.get("qth") or "", "dwell": dwell_for(b),
-            "from": "", "to": "", "on": True}
+            "from": "", "to": "", "on": True, "mgm": "PI4" if (b.get("mgm") or "").upper() == "PI4" else ""}
 
 
 def parse_paste(text, path=None):
@@ -720,7 +815,8 @@ def parse_paste(text, path=None):
             f = hits[0]["f"]
         hit = next((b for b in known if b["call"].split("/")[0] == call.split("/")[0] and abs(b["f"] - f) <= 10_000), None)
         e = {"f": f, "call": call, "loc": (loc or (hit["loc"] if hit else ""))[:6], "qth": (hit or {}).get("qth", "")
-             or " ".join(rest)[:40], "dwell": dwell_for(hit) if hit else DWELL_DEFAULT, "from": "", "to": "", "on": True}
+             or " ".join(rest)[:40], "dwell": dwell_for(hit) if hit else DWELL_DEFAULT, "from": "", "to": "", "on": True,
+             "mgm": "PI4" if hit and (hit.get("mgm") or "").upper() == "PI4" else ""}
         out.append(e)
     return out, errors
 
@@ -736,7 +832,8 @@ def _db(path=None):
     db.execute("PRAGMA journal_mode=WAL")
     db.execute("CREATE TABLE IF NOT EXISTS obs (t INTEGER, band TEXT, call TEXT, snr REAL, tone REAL, heard INTEGER, stages INTEGER)")
     cols = {r[1] for r in db.execute("PRAGMA table_info(obs)")}
-    for c, typ in (("f", "INTEGER"), ("keyed", "INTEGER"), ("dev", "TEXT")):     # 1.8.243: Frequenz, getastet, Empfänger
+    for c, typ in (("f", "INTEGER"), ("keyed", "INTEGER"), ("dev", "TEXT"),      # 1.8.243: Frequenz, getastet, Empfänger
+                   ("mgm", "TEXT"), ("pi4", "REAL"), ("pi4_dt", "REAL"), ("off_hz", "REAL")):   # 1.8.254: PI4
         if c not in cols:
             db.execute(f"ALTER TABLE obs ADD COLUMN {c} {typ}")
     db.execute("CREATE INDEX IF NOT EXISTS obs_cbt ON obs (call, band, t)")
@@ -758,9 +855,11 @@ def save(rows, path=None):
     with _db_lock:
         db = _db(path)
         try:
-            db.executemany("INSERT INTO obs (t, band, call, snr, tone, heard, stages, f, keyed, dev) VALUES (?,?,?,?,?,?,?,?,?,?)",
+            db.executemany("INSERT INTO obs (t, band, call, snr, tone, heard, stages, f, keyed, dev, mgm, pi4, pi4_dt, off_hz) "
+                           "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                            [(r["t"], r["band"], r["call"], r["snr"], r["tone"], 1 if r["heard"] else 0, r.get("stages") or 0,
-                             r.get("f"), None if r.get("keyed") is None else (1 if r["keyed"] else 0), r.get("dev")) for r in rows])
+                             r.get("f"), None if r.get("keyed") is None else (1 if r["keyed"] else 0), r.get("dev"),
+                             r.get("mgm") or None, r.get("pi4"), r.get("pi4_dt"), r.get("off_hz")) for r in rows])
             for d in days:
                 a = _day_start(d)
                 db.execute("DELETE FROM daily WHERE day=?", (d,))
@@ -851,13 +950,19 @@ def detail(call, month, path=None):
                                                     "FROM obs WHERE call=? AND band=? AND t>=? AND t<? GROUP BY h", (call, band, a, b))}
             last = db.execute("SELECT t, snr FROM obs WHERE call=? AND band=? AND heard=1 ORDER BY t DESC LIMIT 1", (call, band)).fetchone()
             recent = [{"t": t, "snr": s, "heard": bool(hd), "stages": st, "tone": tn, "keyed": None if ky is None else bool(ky),
-                       "dev": dv, "f": fq}
-                      for t, s, hd, st, tn, ky, dv, fq in db.execute(
-                          "SELECT t, snr, heard, stages, tone, keyed, dev, f FROM obs WHERE call=? AND band=? AND t>=? AND t<? "
-                          "ORDER BY t DESC LIMIT 12", (call, band, a, b))]
+                       "dev": dv, "f": fq, "mgm": mg, "pi4": p4, "pi4_dt": pdt, "off_hz": oh}
+                      for t, s, hd, st, tn, ky, dv, fq, mg, p4, pdt, oh in db.execute(
+                          "SELECT t, snr, heard, stages, tone, keyed, dev, f, mgm, pi4, pi4_dt, off_hz FROM obs "
+                          "WHERE call=? AND band=? AND t>=? AND t<? ORDER BY t DESC LIMIT 12", (call, band, a, b))]
+            p4n, p4f, p4b = db.execute("SELECT COUNT(*), COUNT(pi4), MAX(pi4) FROM obs WHERE call=? AND band=? AND t>=? AND t<? "
+                                       "AND mgm='PI4'", (call, band, a, b)).fetchone()
+            p4l = db.execute("SELECT t, pi4 FROM obs WHERE call=? AND band=? AND pi4 IS NOT NULL ORDER BY t DESC LIMIT 1",
+                             (call, band)).fetchone()
             if days or hours or recent:
                 out["bands"][band] = {"days": days, "hours": hours, "recent": recent,
-                                      "last_heard": {"t": last[0], "snr": last[1]} if last else None}
+                                      "last_heard": {"t": last[0], "snr": last[1]} if last else None,
+                                      "pi4": {"n": p4n, "found": p4f, "best": p4b,
+                                              "last": {"t": p4l[0], "snr": p4l[1]} if p4l else None} if p4n else None}
     finally:
         db.close()
     return out
@@ -869,19 +974,22 @@ def csv_text(month, call=None, path=None):
     a, b = _month_range(month)
     f = io.StringIO()
     w = csv.writer(f, delimiter=";", lineterminator="\n")
-    w.writerow(["zeit_utc", "bake", "band", "mhz", "snr_db", "gehoert", "stufen", "ton_hz", "ablage_hz", "getastet", "empfaenger"])
+    w.writerow(["zeit_utc", "bake", "band", "mhz", "snr_db", "gehoert", "stufen", "ton_hz", "ablage_hz", "getastet", "empfaenger",
+                "pi4_db", "pi4_zeitversatz_s", "traeger_ablage_hz"])
     if Path(path or DB).exists():
         db = _db(path)
         try:
-            q = ("SELECT t, call, band, snr, heard, stages, tone, f, keyed, dev FROM obs WHERE t>=? AND t<?" + (" AND call=?" if call else "")
-                 + " ORDER BY t, band")
-            for t, c, band, snr, heard, stages, tone, fq, keyed, dev in db.execute(q, (a, b, call) if call else (a, b)):
+            q = ("SELECT t, call, band, snr, heard, stages, tone, f, keyed, dev, mgm, pi4, pi4_dt, off_hz FROM obs WHERE t>=? AND t<?"
+                 + (" AND call=?" if call else "") + " ORDER BY t, band")
+            for t, c, band, snr, heard, stages, tone, fq, keyed, dev, mgm, p4, pdt, oh in db.execute(q, (a, b, call) if call else (a, b)):
                 stick = dev == "rtlsdr"
                 fq = fq or dict(BANDS).get(band) or 0
                 w.writerow([time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(t)), c, band, f"{fq / 1e6:.3f}", f"{snr:.1f}",
                             "ja" if heard else "nein", stages, "" if stick else f"{tone:.0f}",
                             f"{tone:.0f}" if stick else f"{tone - TONE_HZ:.0f}", "" if keyed is None else ("ja" if keyed else "nein"),
-                            "Stick" if stick else "Funkgerät"])
+                            "Stick" if stick else "Funkgerät",
+                            "" if mgm != "PI4" else ("–" if p4 is None else f"{p4:.0f}"), "" if pdt is None else f"{pdt:.2f}",
+                            "" if oh is None else f"{oh:.1f}"])
             w.writerow([])
             w.writerow(["tag_utc", "bake", "band", "mittel_db", "bester_db", "gehoert", "messungen"])
             q = "SELECT day, call, band, mean, best, heard, n FROM daily WHERE substr(day,1,7)=?" + (" AND call=?" if call else "") + " ORDER BY day, call, band"
@@ -890,6 +998,26 @@ def csv_text(month, call=None, path=None):
         finally:
             db.close()
     return f.getvalue()
+
+
+def pi4_ppm(path=None, now=None, days=PI4_PPM_DAYS):
+    """Abweichung des Sticks laut PI4-Baken (1.8.254): Median der Trägerablagen in ppm (Ablage ÷ Frequenz) der letzten
+    days Tage, nur gehörte Messungen mit dem Stick. Die Baken hängen meist an GPS – die Ablage ist dann der Restfehler
+    des Sticks (nach seiner PPM-Korrektur). → {ppm, n, beacons, days} oder None (weniger als PI4_PPM_MIN Messungen)."""
+    if not Path(path or DB).exists():
+        return None
+    db = _db(path)
+    try:
+        rows = db.execute("SELECT call, f, off_hz FROM obs WHERE t>=? AND dev='rtlsdr' AND mgm='PI4' AND heard=1 AND off_hz IS NOT NULL "
+                          "AND f>0", (int((now or time.time()) - days * 86400),)).fetchall()
+    finally:
+        db.close()
+    if len(rows) < PI4_PPM_MIN:
+        return None
+    v = sorted(oh / f * 1e6 for _, f, oh in rows)
+    mid = len(v) // 2
+    med = v[mid] if len(v) % 2 else (v[mid - 1] + v[mid]) / 2
+    return {"ppm": round(med, 2), "n": len(v), "beacons": len({c for c, _, _ in rows}), "days": days}
 
 
 def beacon_list(my_locator=""):

@@ -3095,7 +3095,8 @@
       const byDev = {};
       (p.ncdxf || []).forEach(x => (byDev[x.dev] = byDev[x.dev] || []).push(bcnBand(x.band)));
       Object.entries(byDev).forEach(([dv, bs]) => what.push(`NCDXF ${bs.join(', ')} (${bcnDev(dv)})`));
-      if (p.pool) what.push(EN ? `${p.pool} ${p.pool === 1 ? 'beacon' : 'beacons'} from the pool` : `${p.pool} ${p.pool === 1 ? 'Bake' : 'Baken'} aus dem Pool`);
+      if (p.pool) what.push((EN ? `${p.pool} ${p.pool === 1 ? 'beacon' : 'beacons'} from the pool` : `${p.pool} ${p.pool === 1 ? 'Bake' : 'Baken'} aus dem Pool`)
+        + (p.pi4 ? (EN ? ` (${p.pi4} with PI4, one whole minute each)` : ` (${p.pi4} mit PI4, je eine ganze Minute)`) : ''));
       out.push((EN ? 'A round now: ' : 'Eine Runde jetzt: ') + what.join(EN ? ' and ' : ' und ') + (EN ? ` · about ${Math.max(1, Math.round(p.est_s / 60))} min` : ` · etwa ${Math.max(1, Math.round(p.est_s / 60))} min`));
     } else out.push(EN ? 'There is nothing to listen to right now.' : 'Gerade wäre nichts zu hören.');
     const by = {};
@@ -3103,6 +3104,17 @@
     const sk = Object.entries(by).map(([why, w]) => `${w.join(', ')} – ${I18N.t(why)}`);
     if (sk.length) out.push((EN ? 'Not included: ' : 'Nicht dabei: ') + sk.join('; '));
     return out.join(' · ');
+  }
+  // Stick laut PI4-Baken (1.8.254): Die Baken hängen meist an GPS – ihre Trägerablage ist der Restfehler des Sticks.
+  // Nur Anzeige; ab 0,75 ppm mit dem Wert, den die Korrektur dann bekäme (neu = jetzt − Ablage, rtl_sdr nimmt ganze ppm).
+  function bcnPpmText(x, set) {
+    const v = (x.ppm > 0 ? '+' : '') + String(x.ppm.toFixed(1)).replace('.', DS);
+    const base = EN ? `Stick according to the PI4 beacons (${x.days} days, ${x.n} measurements, ${x.beacons} ${x.beacons === 1 ? 'beacon' : 'beacons'}): ${v} ppm off`
+      : `Stick laut PI4-Baken (${x.days} Tage, ${x.n} Messungen, ${x.beacons} ${x.beacons === 1 ? 'Bake' : 'Baken'}): ${v} ppm daneben`;
+    if (Math.abs(x.ppm) < 0.75) return base + (EN ? ' – fine.' : ' – passt.');
+    const nv = set != null ? Math.round(set - x.ppm) : null;
+    return base + (EN ? ` – frequency correction ${nv != null ? `from ${set} to ${nv} ppm` : 'adjust'} (System → Devices & network → Devices → stick → Advanced).`
+      : ` – Frequenzkorrektur ${nv != null ? `von ${set} auf ${nv} ppm` : 'anpassen'} (System → Geräte & Netz → Geräte → Stick → Erweitert).`);
   }
   // Bakenliste der IARU für die Vorschläge beim Rufzeichen (1.8.245): einmal geholt
   let bcnKnown = null;
@@ -3131,7 +3143,7 @@
       + `<input type="text" data-bk="call" class="bcn-call no-i18n" value="${esc(e.call || '')}" maxlength="24" spellcheck="false" autocapitalize="characters" autocomplete="off" list="bcnKnownList" placeholder="${EN ? 'call sign' : 'Rufzeichen'}" aria-label="${EN ? 'call sign' : 'Rufzeichen'}">`
       + `<input type="text" data-bk="f" class="pool-f no-i18n" value="${e.f ? bcnMhz(e.f) : ''}" inputmode="decimal" placeholder="MHz" aria-label="${EN ? 'frequency (MHz)' : 'Frequenz (MHz)'}">`
       + `<input type="text" data-bk="loc" class="bcn-loc no-i18n" value="${esc(e.loc || '')}" maxlength="6" placeholder="Locator" spellcheck="false" aria-label="Locator">`
-      + `<select data-bk="dwell" aria-label="${EN ? 'listening time' : 'Hörzeit'}">${dw.map(x => `<option value="${x}"${x === e.dwell ? ' selected' : ''}>${x} s</option>`).join('')}</select>`
+      + `<select data-bk="dwell" aria-label="${EN ? 'listening time' : 'Hörzeit'}" title="${EN ? 'PI4: the beacon is heard for one whole minute from the full minute – level in the carrier part, exact carrier offset, search for its PI4 tone sequence' : 'PI4: die Bake wird eine ganze Minute ab der vollen Minute gehört – Pegel im Trägerteil, genaue Ablage des Trägers, Suche nach ihrer PI4-Tonfolge'}">${dw.map(x => `<option value="${x}"${x === e.dwell && e.mgm !== 'PI4' ? ' selected' : ''}>${x} s</option>`).join('')}<option value="pi4"${e.mgm === 'PI4' ? ' selected' : ''}>PI4</option></select>`
       + `<button type="button" class="btn btn-small bcn-winbtn${e.from && e.to ? ' on' : ''}" data-bk-win aria-expanded="${open}" title="${EN ? 'Time window (UTC): listen only between these times' : 'Zeitfenster (UTC): nur in dieser Zeit abhören'}">${bcnWinTxt(e)}</button>`
       + `<button type="button" class="btn btn-small bcn-del" data-bk-del title="${EN ? 'remove' : 'entfernen'}">✕</button>`
       + `<span class="bcn-meta muted">${meta}</span>`
@@ -3171,6 +3183,8 @@
       : (EN ? `From the IARU Region 1 beacon list (${d.list_n || 0} operational), computed on the Pi` : `Aus der Bakenliste der IARU Region 1 (${d.list_n || 0} in Betrieb), gerechnet auf dem Pi`);
     $('bcnPlan').textContent = bcnPlanText(d);
     $('bcnState').textContent = bcnStateText(d);
+    $('bcnPpm').hidden = !d.pi4_ppm;
+    if (d.pi4_ppm) $('bcnPpm').textContent = bcnPpmText(d.pi4_ppm, d.ppm_set);
     $('bcnRun').hidden = !!s.running; $('bcnStop').hidden = !s.running;
     $('bcnSum').textContent = s.running ? (s.paused ? (EN ? '· paused' : '· pausiert') : (EN ? '· running' : '· läuft')) : c.enabled ? (EN ? `· every ${c.interval_h} h` : `· alle ${c.interval_h} h`) : '';
     const months = d.months && d.months.length ? d.months : [d.month];
@@ -3260,15 +3274,20 @@
       const maxm = Math.max(30, ...means);
       const bars = days.map(y => `<span title="${y.day}: ${y.mean != null ? bcnDb(y.mean) + ' dB · ' : ''}${y.heard}/${y.n}" style="height:${y.mean != null ? Math.max(3, Math.round(y.mean / maxm * 34)) : 1}px${y.mean == null ? ';opacity:.25' : ''}"></span>`).join('');
       const last = v.last_heard ? (EN ? `last heard ${tfmt(v.last_heard.t)} (${bcnDb(v.last_heard.snr)} dB)` : `zuletzt gehört ${tfmt(v.last_heard.t)} (${bcnDb(v.last_heard.snr)} dB)`) : (EN ? 'not heard yet' : 'noch nicht gehört');
-      const kind = r => r.keyed == null || b ? '' : r.keyed ? (EN ? ' keyed' : ' getastet') : (EN ? ' carrier' : ' Träger');
-      const off = r => r.dev === 'rtlsdr' && r.heard && r.tone ? ` ${r.tone > 0 ? '+' : ''}${Math.round(r.tone)} Hz` : '';
-      const recent = (v.recent || []).slice(0, 6).map(r => `${tfmt(r.t, { date: false })} ${r.heard ? bcnDb(r.snr) + ' dB' + kind(r) + off(r) : '–'}`).join(' · ');
+      const kind = r => r.keyed == null || b || r.mgm === 'PI4' ? '' : r.keyed ? (EN ? ' keyed' : ' getastet') : (EN ? ' carrier' : ' Träger');
+      const hz1 = h => `${h > 0 ? '+' : ''}${String((Math.round(h * 10) / 10).toFixed(1)).replace('.', DS)} Hz`;
+      const off = r => r.mgm === 'PI4' ? (r.heard && r.off_hz != null ? ' ' + hz1(r.off_hz) : '') : r.dev === 'rtlsdr' && r.heard && r.tone ? ` ${r.tone > 0 ? '+' : ''}${Math.round(r.tone)} Hz` : '';
+      const p4 = r => r.mgm !== 'PI4' ? '' : r.pi4 != null ? ` · PI4 ${bcnDb(r.pi4)} dB` : ' · PI4 –';
+      const recent = (v.recent || []).slice(0, 6).map(r => `${tfmt(r.t, { date: false })} ${r.heard ? bcnDb(r.snr) + ' dB' + kind(r) + off(r) : '–'}${p4(r)}`).join(' · ');
+      const pi = v.pi4, piLine = pi ? `<div class="hint">${EN ? `PI4 (tone sequence of ${esc(call)} found): ${pi.found} of ${pi.n}` : `PI4 (Tonfolge von ${esc(call)} gefunden): ${pi.found} von ${pi.n}`}`
+        + (pi.best != null ? (EN ? ` · best ${bcnDb(pi.best)} dB` : ` · bestes ${bcnDb(pi.best)} dB`) : '')
+        + (pi.last ? (EN ? ` · last ${tfmt(pi.last.t)}` : ` · zuletzt ${tfmt(pi.last.t)}`) : '') + (EN ? ' · dB in 2.5 kHz like WSJT' : ' · dB in 2,5 kHz wie bei WSJT') + '</div>' : '';
       return `<div class="bcn-band"><b>${bcnBand(band)}</b> · ${avg != null ? (EN ? `mean ${bcnDb(avg)} dB` : `Mittel ${bcnDb(avg)} dB`) : (EN ? 'no mean' : 'kein Mittel')}`
         + (best.best != null ? (EN ? ` · best ${bcnDb(best.best)} dB` : ` · bestes ${bcnDb(best.best)} dB`) : '')
         + (EN ? ` · heard ${hd} of ${n}` : ` · gehört ${hd} von ${n}`) + ` · ${last}`
         + `<div class="hint">${EN ? 'Hours (UTC) 0 … 23' : 'Stunden (UTC) 0 … 23'}</div><div class="bcn-hours">${hours}</div>`
         + (days.length ? `<div class="hint">${EN ? 'Daily means' : 'Tagesmittel'}</div><div class="bcn-days">${bars}</div>` : '')
-        + (recent ? `<div class="hint">${EN ? 'Latest: ' : 'Zuletzt: '}${recent}</div>` : '') + '</div>';
+        + piLine + (recent ? `<div class="hint">${EN ? 'Latest: ' : 'Zuletzt: '}${recent}</div>` : '') + '</div>';
     }).join('') || `<p class="muted">${EN ? 'No measurements in this month yet.' : 'In diesem Monat noch keine Messungen.'}</p>`;
     td.innerHTML = `<div class="bcn-dhead"><div>${head}</div><button type="button" class="btn btn-small" data-bcclose title="${EN ? 'close the details' : 'Details schließen'}">${EN ? '▲ collapse' : '▲ zuklappen'}</button></div>${bandHtml}<div class="actions"><a class="btn btn-small" href="/api/beacons.csv?month=${bcn.month}&call=${encodeURIComponent(call)}" download>↓ CSV</a>`
       + `<button type="button" class="btn btn-small" data-bcsend="${call}">✉ ${EN ? 'to the mailbox' : 'ans Postfach'}</button></div>`;
@@ -3290,8 +3309,9 @@
   const bcnRowOk = r => r.dataset.bi !== 'new' || (r.querySelector('[data-bk="call"]').value.trim() && r.querySelector('[data-bk="f"]').value.trim());
   const bcnCollect = () => [...document.querySelectorAll('#bcnPool .bcn-prow')].filter(bcnRowOk).map(r => {
     const g = k => r.querySelector(`[data-bk="${k}"]`), old = r.dataset.bi === 'new' ? {} : (bcn.pool || [])[Number(r.dataset.bi)] || {};
+    const pi4 = g('dwell').value === 'pi4';                  // PI4 (1.8.254): Betriebsart statt Hörzeit – immer eine Minute
     return { on: g('on').checked, call: g('call').value.trim().toUpperCase(), f: g('f').value.trim(), loc: g('loc').value.trim(),
-      dwell: Number(g('dwell').value), from: g('from').value, to: g('to').value, qth: r.dataset.qth != null ? r.dataset.qth : old.qth || '' };
+      dwell: pi4 ? 60 : Number(g('dwell').value), mgm: pi4 ? 'PI4' : '', from: g('from').value, to: g('to').value, qth: r.dataset.qth != null ? r.dataset.qth : old.qth || '' };
   });
   // Rufzeichen eingegeben (1.8.245): Frequenz, Locator, Ort und Hörzeit aus der Bakenliste der IARU
   const bcnHz = v => { const x = parseFloat(String(v).replace(',', '.')); return !x ? 0 : x <= 1766.5 ? x * 1e6 : x < 2e6 ? x * 1e3 : x; };
@@ -3300,7 +3320,8 @@
     g('call').value = b.call;
     if (!keepF || !g('f').value.trim()) g('f').value = bcnMhz(b.f);
     g('loc').value = b.loc || '';
-    if ([...g('dwell').options].some(o => Number(o.value) === b.dwell)) g('dwell').value = String(b.dwell);
+    if (b.mgm === 'PI4') g('dwell').value = 'pi4';
+    else if ([...g('dwell').options].some(o => Number(o.value) === b.dwell)) g('dwell').value = String(b.dwell);
     r.dataset.qth = b.qth || '';
     r.querySelector('.bcn-choice').innerHTML = '';
   }

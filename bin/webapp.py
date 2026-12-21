@@ -5349,9 +5349,20 @@ def _beacon_stick(its, t0, acc):
                 else:
                     if first and t0 > time.time():
                         _beacon_wait_until(t0, _stick_stop)
+                    # PI4-Baken (1.8.254) brauchen die volle Minute – die nächste passende Bake vorziehen
+                    j, minute = BC.pool_next(its[i:], time.time())
+                    if j:
+                        its.insert(i, its.pop(i + j))
+                        it = its[i]
+                        _beacon.update(band=it["band"], call=it.get("call"))
+                    if minute:
+                        _beacon_wait_until(minute + BC.PI4_FROM - BC.PI4_LEAD_S, _stick_stop)
                     blocks = BC.stick_blocks(it["f"], rtl, stop=_stick_stop)
                     try:
-                        m = BC.measure_entry(blocks, BC.FS, it["dwell"], 0.0, BC.iq_win(it["f"]), _stick_stop)
+                        if minute:
+                            m = BC.measure_pi4(blocks, BC.FS, minute, it["call"], 0.0, BC.iq_win(it["f"]), _stick_stop)
+                        else:
+                            m = BC.measure_entry(blocks, BC.FS, it["dwell"], 0.0, BC.iq_win(it["f"]), _stick_stop)
                     finally:
                         blocks.close()
                     rows = [dict(m, call=it["call"], band=it["band"], f=it["f"], stages=0)] if m else []
@@ -5428,12 +5439,22 @@ def _beacon_trx(its, t0, acc):
                 acc.extend(dict(r, dev="trx") for r in e.rows)
                 raise
             acc.extend(dict(r, dev="trx") for r in rows)
-        for it in pe:
+        pe = list(pe)
+        while pe:
             if stop():
                 raise BC.Interrupted([])
+            j, minute = BC.pool_next(pe, time.time(), lead=1.0, overhead=1)   # PI4 (1.8.254): volle Minute
+            it = pe.pop(j)
             _beacon.update(band=it["band"], call=it["call"])
             TRX.tune(tc, it["f"] - BC.TONE_HZ, "usb")
-            m = BC.measure_entry(blocks, 48000, it["dwell"], BC.TONE_HZ, BC.WIN_HZ, stop, start_at=time.time() + 0.3)
+            if minute:                                           # der Ton läuft weiter: bis zur Minute lesen und verwerfen
+                _beacon["wait_until"] = minute + BC.PI4_FROM if minute + BC.PI4_FROM - time.time() > 3 else None
+                try:
+                    m = BC.measure_pi4(blocks, 48000, minute, it["call"], BC.TONE_HZ, BC.WIN_HZ, stop)
+                finally:
+                    _beacon["wait_until"] = None
+            else:
+                m = BC.measure_entry(blocks, 48000, it["dwell"], BC.TONE_HZ, BC.WIN_HZ, stop, start_at=time.time() + 0.3)
             if m:
                 acc.append(dict(m, call=it["call"], band=it["band"], f=it["f"], stages=0, dev="trx"))
             _beacon["done"] += 1
@@ -5477,13 +5498,22 @@ def beacons_info(month):
     plan = {"n": len(items), "est_s": BC.round_seconds(items) if items else 0, "skipped": skipped,
             "ncdxf": [{"band": i["band"], "dev": i["dev"]} for i in items if i["kind"] == "ncdxf"],
             "pool": sum(1 for i in items if i["kind"] == "pool"),
+            "pi4": sum(1 for i in items if i["kind"] == "pool" and i.get("mgm") == "PI4"),
             "devs": sorted({i["dev"] for i in items})}
     return {"cfg": c, "state": beacon_state(), "trx_why": trx_why, "stick": stick_why is None, "plan": plan,
             "beacons": BC.beacon_list(loc), "pool": BC.pool_list(c["entries"], loc), "has_loc": bool(loc),
             "bands": [{"name": b, "hz": hz} for b, hz in BC.BANDS], "months": ms, "month": m, "matrix": BC.matrix(m),
             "intervals": list(BC.INTERVALS), "dwells": list(BC.DWELL_CHOICES), "radii": list(BC.RADII),
             "max_entries": BC.MAX_ENTRIES, "list_n": sum(1 for b in BC.iaru_list() if b["status"] == "O"),
-            "web": _beacon_web_info(st)}
+            "web": _beacon_web_info(st), "pi4_ppm": BC.pi4_ppm(), "ppm_set": _beacon_ppm_set()}
+
+
+def _beacon_ppm_set():
+    """ppm-Korrektur des Haupt-Sticks (für den Hinweis aus den PI4-Baken, 1.8.254) – None, wenn nicht lesbar."""
+    try:
+        return _beacon_rtl().get("ppm")
+    except Exception:
+        return None
 
 
 def _beacon_web_info(st):

@@ -1337,9 +1337,30 @@ and keeps daily and monthly means.
    the IARU Region 1 list (`share/beacons/iaru_r1.csv`, built from
    [github.com/IARU-R1-C5/beacons](https://github.com/IARU-R1-C5/beacons)) that is marked as operational, lies within
    the chosen radius of your locator (50–500 km, default 200 km) and within the range of the stick – the distance is
-   computed on the Pi, the locator is not sent anywhere. Beacons with a digital mode such as PI4 get 60 s (digital part,
-   call sign and carrier take turns within a minute); pasted lines are completed from the list (locator, place,
-   listening time). A pool beacon counts as heard from 6 dB on, keyed or carrier – both are noted.
+   computed on the Pi, the locator is not sent anywhere. Beacons with another digital mode such as JT4 get 60 s
+   (digital part, call sign and carrier take turns within a minute); pasted lines are completed from the list (locator,
+   place, listening time). A pool beacon counts as heard from 6 dB on, keyed or carrier – both are noted.
+3. **PI4 beacons** (since 1.8.254): PI4 (PharusIgnis4, OZ2M) is the digital mode of the "next generation beacons". Every
+   minute (UTC) such a beacon sends 146 symbols of 1/6 s in four tones from second 0 (24⅓ s; tones −117.19, +117.19,
+   +351.56 and +585.94 Hz from the carrier), its CW identification from second 25 and then a carrier until 59.5 s. In the
+   pool, *PI4* is a choice in the listening-time column; beacons that the IARU list marks as PI4 get it by themselves
+   (also entries saved before 1.8.254, also when picked, pasted or added from nearby). The round hears a PI4 beacon for
+   exactly one minute from the full minute (−0.3 … 57 s; rtl_sdr starts 1.5 s earlier) – if another pool beacon fits
+   into the wait before that minute, it goes first, and PI4 beacons in a row take one minute each. The level is measured
+   in the CW and carrier part only, the carrier position to a fraction of a hertz (long FFT over the carrier, parabola
+   through the peak). Hesperos does not decode PI4 blindly: the pool says which beacon sits on the frequency, so the Pi
+   builds the tone sequence of its call sign exactly as the specification describes (source coding base 38, convolutional
+   code K = 32 r = 1/2 with 0xF2D05351/0xE4613C47, bit-reversal interleaving, 146-bit sync word; checked against the
+   OZ7IGY example: source value, all 146 symbols and the packed bytes) and searches the PI4 part for it over ±2.5 s and
+   the frequency window. Per symbol the energy in the expected tone counts against the tone with the same sync bit and
+   the other data bit, so another PI4 message, a steady carrier or CW cancel out; it must also hold most of the energy of
+   the four tones, and a much stronger PI4 transmission overlapping the tones (another beacon 1 kHz away on 70 cm) blocks
+   a find. Call signs with and without /B are tried. With synthetic signals it finds the beacon reliably down to about
+   −25 dB in 2.5 kHz (decoding PI4 ends at about −22 dB) and never in noise, for a wrong call sign or for strong foreign
+   PI4 signals. A PI4 beacon counts as heard if the carrier is 6 dB above the noise or its tone sequence was found (then
+   the carrier level is measured where the sequence was). Results per measurement: PI4 level (dB in 2.5 kHz like WSJT,
+   approximate), time offset of the beacon and exact carrier offset. The search runs once per PI4 beacon and round
+   (on a PC 0.1–0.3 s depending on the window, a Pi takes a few times longer).
 
 **Receivers:** from 24 MHz up the RTL-SDR stick (12 and 10 m of the NCDXF network, pool beacons on 10, 6, 4 and 2 m,
 70 cm and 23 cm), below that the radio (20, 17 and 15 m of the NCDXF network, pool beacons below 24 MHz; without a stick
@@ -1350,6 +1371,12 @@ at 700 Hz. Neither receiver is exactly on frequency, so the strongest tone is se
 nominal position: ±300 Hz, on the stick at least 2 ppm of the frequency (±864 Hz on 70 cm, ±2.6 kHz on 23 cm); the ppm
 correction of the stick is applied by rtl_sdr. Measured is the strength above the noise next to it (dB in 24 Hz); the
 details show the offset. For the radio, CAT port and sound card are enough – *allow transmitting* is not needed.
+**Stick according to the PI4 beacons** (since 1.8.254): PI4 beacons are usually locked to GPS, so their carrier offset
+is what is left of the stick's error after its ppm correction. With at least 3 heard PI4 measurements on the stick in
+the last 7 days the Beacons card shows the median in ppm, e.g. *Stick according to the PI4 beacons (7 days,
+9 measurements, 3 beacons): −1.6 ppm off – frequency correction from 2 to 4 ppm (System → Devices & network → Devices →
+stick → Advanced)*; below 0.75 ppm it says *fine*. It only shows the value (new = current − offset, rtl_sdr takes whole
+ppm) and changes nothing by itself.
 
 **Sharing the receivers:** while the round has the stick (`data/beacon_stick.lock`), the scheduler starts no scan; a
 requested scan (*Scan now*) waits and starts by itself afterwards. Satellite passes and the scan at the start of a
@@ -1371,12 +1398,14 @@ and folded (▾) – a folded beacon list fetches nothing from the Pi. The
 coloured by strength, beacons that NCDXF lists as off the air greyed); a second table lists the pool beacons (and
 beacons with measurements that are no longer in the pool). Tapping a beacon opens below it distance and bearing from
 your locator, per band mean, best value, how often heard, when last heard, the hour profile (UTC), the daily means and
-the latest measurements (pool: keyed or carrier and the offset), with *↓ CSV* and *✉ to the mailbox* (mail and/or
+the latest measurements (pool: keyed or carrier and the offset; PI4: exact carrier offset and PI4 level or *PI4 –*,
+plus a line *PI4 (tone sequence of … found): 3 of 4 · best … dB · last …*), with *↓ CSV* and *✉ to the mailbox* (mail and/or
 Telegram like the log); *▲ collapse* at the top of the details or tapping the beacon again closes them, and the beacon
 stays where it was on the screen. While a round runs, the page asks every 5 s but only the status line changes; the
 tables are redrawn when new values come in, and open details keep their content while they refresh (since 1.8.246).
-The CSV has the columns `zeit_utc;bake;band;mhz;snr_db;gehoert;stufen;ton_hz;ablage_hz;getastet;empfaenger`
-(time, beacon, band, MHz, dB, heard, steps, tone of the radio, offset from the nominal frequency, keyed, receiver).
+The CSV has the columns `zeit_utc;bake;band;mhz;snr_db;gehoert;stufen;ton_hz;ablage_hz;getastet;empfaenger;pi4_db;pi4_zeitversatz_s;traeger_ablage_hz`
+(time, beacon, band, MHz, dB, heard, steps, tone of the radio, offset from the nominal frequency, keyed, receiver, and for
+PI4 measurements the PI4 level or *–*, the time offset and the exact carrier offset; since 1.8.254).
 *Run a round now* starts at once, or at the next 3-minute step if it begins with an NCDXF band. Log:
 `beacon_round_started`, `beacon_round_done`, `beacon_round_failed`, `beacon_round_skipped`, `beacon_round_stopped`,
 `beacon_round_paused`, `beacon_round_resumed`, `beacon_item_failed`, `beacon_settings`, `beacon_nearby`,

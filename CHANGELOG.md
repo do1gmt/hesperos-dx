@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.8.254 – 2026-12-21
+
+- **PI4 beacons in the beacon pool:** *PI4* is a choice in the listening-time column (beacons the IARU list marks as PI4
+  get it by themselves, also existing entries). The round hears such a beacon for one whole minute from the full minute
+  (another beacon fills the wait if it fits), measures the level only in the CW and carrier part, the carrier offset to a
+  fraction of a hertz, and searches the PI4 part for the tone sequence of the beacon's call sign (new `bin/pi4.py`,
+  built after the OZ2M specification and checked against its OZ7IGY example; finds the beacon down to about −25 dB in
+  2.5 kHz, never in noise, for a wrong call sign or strong foreign PI4 signals). Heard: carrier 6 dB above the noise or
+  tone sequence found. Details: PI4 line (found x of y, best, last) and per measurement PI4 level and exact offset.
+  Database and CSV get PI4 level, time offset and carrier offset.
+- **Stick according to the PI4 beacons:** median carrier offset of the last 7 days in ppm on the Beacons card, with the
+  frequency correction it would take (display only).
+- Self-test 308; 294, 295 and 297 follow the new fields.
+
 ## 1.8.253 – 2026-12-21
 
 - **SSTV frequency pool and Send SSTV (radio) moved under Reception → SSTV** as their own cards (below the SSTV
