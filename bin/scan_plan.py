@@ -31,7 +31,7 @@ def raster_factor(settings, device):
     return RASTER.get(str(r.get(device, "normal")), 1.0)
 
 
-HF_DS_MAX = 28_800_000          # Direktabtastung: halbe Abtastrate des RTL2832U-Wandlers
+HF_DS_MAX = 28_800_000          # Direktabtastung: Takt des RTL2832U-Wandlers, darüber nur der Tuner
 
 
 def _bp(cfg):
@@ -427,11 +427,11 @@ def make_plan(
             continue
 
         # Nur Baender des gerade angeschlossenen Geraets (eine Antenne!) – Kurzwelle auch mit einem
-        # Kurzwellen-fähigen Stick (Direktabtastung bis 28,8 MHz)
+        # Kurzwellen-fähigen Stick (unter 24 MHz Direktabtastung, 12/11/10 m über seinen Tuner, 1.8.280)
         via = None
         if pick is not None:                              # Bänder ab 50 MHz kann im Scan nur der Stick
             hf = str(band.get("device", "pmsdr")) == "pmsdr"
-            dev = pick((band["start_hz"] + min(band["stop_hz"], HF_DS_MAX if band["start_hz"] < HF_DS_MAX else band["stop_hz"])) / 2)
+            dev = pick((band["start_hz"] + band["stop_hz"]) / 2)
             if hf and dev == "rtlsdr":
                 via = "rtlhf"
         elif str(band.get("device", "pmsdr")) != active_device and active_device != "auto":
@@ -544,8 +544,6 @@ def make_plan(
             if rng_fm:
                 centers |= set(rtl_centers(rng_fm, [], 2 * 380000))
 
-        if via == "rtlhf":
-            centers = {c for c in centers if c <= HF_DS_MAX - 24000}
         if not centers:
             continue
 
@@ -561,7 +559,7 @@ def make_plan(
         })
 
     # EiBi: die gerade laufenden Rundfunksendungen der gewählten Meterbänder, zu Fenstern zusammengefasst –
-    # mit der PMSDR oder dem Stick per Direktabtastung (bis 28,8 MHz)
+    # mit der PMSDR oder dem Stick (unter 24 MHz per Direktabtastung)
     eibi_dev = active_device if pick is None else (pick(9_600_000) or "pmsdr")
     if want_eibi and (eibi_dev in ("pmsdr", "auto") or rtl_hf):
         try:

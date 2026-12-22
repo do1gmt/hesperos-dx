@@ -5,7 +5,7 @@ import datetime
 import json
 from scan_plan import make_plan
 from segment_guard import rf_allowed, decoder_allowed
-from devices import effective_config, open_device, detect_hardware
+from devices import effective_config, open_device, detect_hardware, RTL_TUNER_MIN
 DEVICE_NAMES = {"pmsdr": "PMSDR", "rtlsdr": "RTL-SDR"}
 import channel_watch as CW
 import ft8_watch as FW
@@ -1259,6 +1259,37 @@ def estimate_ssb_carrier(path, center_hz, rf_hz, band, cfg):
     return rf_hz + delta, info
 
 
+FM_GAP_HZ, FM_WIDTH_HZ, FM_SAME_HZ = 3500, 14000, 6000
+
+
+def merge_fm(peaks, band):
+    """FM auf Kurzwelle (CB, 10 m) im 48-kHz-Fenster: eine Aussendung zeigt viele Spitzen (Träger und Seitenlinien, je nach
+    Sprache andere) – zu einem Treffer je Kanal zusammenfassen (1.8.280). Lage = Schwerpunkt der Leistung, auf den Kanal
+    gerückt: Frequenz aus dem Bandplan (bis 3 kHz daneben), sonst das 10-kHz-Raster (bis 4 kHz). Andere Betriebsarten bleiben."""
+    fm, out = [], []
+    for p in peaks:
+        (fm if (classify_segment(band, p["rf_hz"]) or {}).get("mode") == "fm" else out).append(p)
+    fm.sort(key=lambda p: p["rf_hz"])
+    groups = []
+    for p in fm:
+        g = groups[-1] if groups else None
+        if g and p["rf_hz"] - g[-1]["rf_hz"] <= FM_GAP_HZ and p["rf_hz"] - g[0]["rf_hz"] <= FM_WIDTH_HZ:
+            g.append(p)
+        else:
+            groups.append([p])
+    known = [float(f) for sg in band.get("segments", []) if sg.get("mode") == "fm" for f in sg.get("frequencies_hz", []) or []]
+    for g in groups:
+        top = max(g, key=lambda p: p["snr_db"])
+        w = [10 ** (p["snr_db"] / 10) for p in g]
+        rf = sum(a * p["rf_hz"] for a, p in zip(w, g)) / sum(w)
+        ch = min(known, key=lambda f: abs(f - rf), default=None)
+        if ch is None or abs(ch - rf) > 3000:
+            ch = round(rf / 10000) * 10000
+            ch = ch if abs(ch - rf) <= 4000 else rf
+        out.append(dict(top, rf_hz=float(ch), offset_hz=top["offset_hz"] + ch - top["rf_hz"]))
+    return sorted(out, key=lambda p: -p["snr_db"])
+
+
 def confirm_peaks(first_peaks, second_peaks, cfg):
     tolerance = float(
         cfg.get("confirm_tolerance_hz", 200)
@@ -1654,12 +1685,13 @@ def main():
                 continue          # Satelliten nimmt der Scheduler bei jedem Überflug auf (sat_pass.py)
             cfg = effective_config(base_cfg, band)
             band = dict(band, step_hz=int(plan_by_band[name].get("step_hz", band["step_hz"])))   # Frequenzraster
-            hw_dev = cfg["device"]
+            hw_dev, way = cfg["device"], None
             if plan_by_band[name].get("via") == "rtlhf":
                 # Kurzwelle mit dem Stick: Gerät „rtlhf“ (48-kHz-Fenster wie die PMSDR); ppm stellt rtl_sdr ein
                 cfg = dict(cfg, device="rtlhf", frequency_correction_ppm=0.0)
                 hw_dev = "rtlsdr"
-                print(f"Band       : {name} mit dem Stick (Kurzwelle per Direktabtastung)")
+                way = "tuner" if band["start_hz"] >= RTL_TUNER_MIN else "direct"
+                print(f"Band       : {name} mit dem Stick ({'über den Tuner' if way == 'tuner' else 'Kurzwelle per Direktabtastung'})")
             if not hw[hw_dev]["present"]:
                 missing.append(name)
                 print(f"Band       : {name} übersprungen – {DEVICE_NAMES.get(cfg['device'], cfg['device'])} nicht angeschlossen")
@@ -1669,7 +1701,7 @@ def main():
             dev_obj = get_device(cfg["device"], cfg)
             CUR_ANTENNA[0] = antenna_label(cfg["device"], (band["start_hz"] + band["stop_hz"]) / 2)
             CUR_DEVICE[0] = cfg["device"]
-            applog("DEBUG", "scanner", "band_start", band=name, device=cfg["device"], tunes=len(plan_by_band[name]))
+            applog("DEBUG", "scanner", "band_start", band=name, device=cfg["device"], tunes=len(plan_by_band[name].get("centers_hz") or []), rx_path=way)
             _band_t0, _band_p0, _band_r0 = time.time(), total_peaks, total_rejected
 
             centers = list(
@@ -1985,6 +2017,10 @@ def main():
                     )
                 ]
 
+                hf_window = cfg.get("device", "pmsdr") in ("pmsdr", "rtlhf")      # 48-kHz-Fenster: FM je Kanal ein Treffer
+                if hf_window:
+                    candidates = merge_fm(candidates, band)
+
                 total_scans += 1
 
                 if not candidates:
@@ -2031,6 +2067,8 @@ def main():
                     )
                 ]
 
+                if hf_window:
+                    second_peaks = merge_fm(second_peaks, band)
                 confirmed = confirm_peaks(
                     candidates,
                     second_peaks,
@@ -2041,7 +2079,8 @@ def main():
                 dedupe_hz = max(float(cfg.get("min_peak_spacing_hz", 250)), 200.0)
                 unique = []
                 for p in confirmed:
-                    if any(abs(p["rf_hz"] - r) < dedupe_hz for r in band_seen_rf):
+                    fm = hf_window and (classify_segment(band, p["rf_hz"]) or {}).get("mode") == "fm"
+                    if any(abs(p["rf_hz"] - r) < (FM_SAME_HZ if fm else dedupe_hz) for r in band_seen_rf):
                         continue
                     band_seen_rf.append(p["rf_hz"])
                     unique.append(p)

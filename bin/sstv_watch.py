@@ -137,7 +137,8 @@ def _publish(png, img, band, seg, dial, side, rf, lvl, dev, cfg, t_img):
         import publish as PUB
         if not PUB.cfg().get("enabled"):
             return
-        kind = {"PmsdrDevice": "PMSDR (Kurzwelle)", "RtlHfDevice": "RTL-SDR (Direktabtastung)",
+        direct = bool(getattr(getattr(dev, "rtl", None), "ds_flags", None))       # 12/11/10 m und Blog V4: Tuner (1.8.280)
+        kind = {"PmsdrDevice": "PMSDR (Kurzwelle)", "RtlHfDevice": "RTL-SDR (Direktabtastung)" if direct else "RTL-SDR",
                 "RtlNarrowDevice": "RTL-SDR"}.get(type(dev).__name__, type(dev).__name__)
         ant = (cfg.get("antennas") or {}).get("pmsdr" if "PMSDR" in kind else "rtlsdr")
         rows = [["Band", band.get("name")], ["Einstellung", f"{dial / 1e6:.4f} MHz {side}"],

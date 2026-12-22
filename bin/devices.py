@@ -685,9 +685,14 @@ def effective_config(base_cfg, band):
     return cfg
 
 
+RTL_TUNER_MIN = 24_000_000                                # ab hier hört der Tuner des Sticks
+
+
 class RtlHfDevice:
-    """Kurzwelle mit dem RTL-Stick per Direktabtastung (Q-Zweig) – sieht für den Scanner aus wie die PMSDR:
-    48-kHz-I/Q-Fenster um die Mitte, gleiche Methoden (tune, capture, capture_slot, record, rerecord).
+    """Kurzwelle mit dem RTL-Stick – sieht für den Scanner aus wie die PMSDR: 48-kHz-I/Q-Fenster um die Mitte, gleiche
+    Methoden (tune, capture, capture_slot, record, rerecord). Unter 24 MHz per Direktabtastung (Q-Zweig, am Tuner vorbei,
+    keine Verstärkung), ab 24 MHz über den Tuner mit der eingestellten Verstärkung wie Live und die Bakenrunde (1.8.280 –
+    vorher auch 12, 11 und 10 m per Direktabtastung, und die endet bei 28,8 MHz: 10 m war nur halb dabei).
     Der Stick nimmt mit 240 kS/s auf, 60 kHz neben der Mitte abgestimmt (kein Gleichanteil/IF-Rest in der
     Fenstermitte), daraus wird das 48-kHz-Fenster herausgerechnet. Damit laufen Sprach-, FT8-, CW-, RTTY- und
     SSTV-Erkennung unverändert. Daten kommen in der I/Q-Lage der PMSDR (iq_conjugate), so dass alle Leser
@@ -695,6 +700,7 @@ class RtlHfDevice:
     name = "rtlhf"
     WIDE = 240000
     OFFSET = 60000
+    _below, _ds, _gain = 0, [], None                       # Direktabtastung unter _below Hz mit diesen Schaltern
 
     def __init__(self, cfg):
         import sdrcaps as SC
@@ -702,6 +708,7 @@ class RtlHfDevice:
         self.rate = 48000
         self.center = None
         self.rtl = RtlDevice(dict(cfg, sample_rate=self.WIDE))
+        self._gain = self.rtl.gain
         try:
             import sticks as STK
             main = STK.effective_main()
@@ -712,19 +719,26 @@ class RtlHfDevice:
             ok, why = SC.hf_ok(main)
             if not ok:
                 raise RuntimeError(f"Kurzwelle mit dem Stick: {why}")
-            self.rtl.ds_flags = []
+            self._path(0)
         else:
-            flags = SC.tool_flags().get("rtl_sdr")
-            if not flags:
-                raise RuntimeError("Kurzwelle mit dem Stick: der installierte Treiber kann keine Direktabtastung (rtl_sdr ohne -D)")
-            self.rtl.ds_flags, self.rtl.gain = list(flags), None
+            self._below, self._ds = RTL_TUNER_MIN, list(SC.tool_flags().get("rtl_sdr") or [])
+            self._path(0 if self._ds else RTL_TUNER_MIN)
         self.conj = bool(cfg.get("iq_conjugate", False))   # Lage wie bei der PMSDR liefern
+
+    def _path(self, center):
+        """Weg durch den Stick für diese Frequenz: Direktabtastung oder Tuner mit Verstärkung."""
+        direct = center < self._below
+        if direct and not self._ds:
+            raise RuntimeError("Kurzwelle mit dem Stick: der installierte Treiber kann keine Direktabtastung (rtl_sdr ohne -D)")
+        self.rtl.ds_flags = list(self._ds) if direct else []
+        self.rtl.gain = None if direct else self._gain
 
     def tune(self, center):
         self.center = int(center)
+        self._path(self.center)
 
     def _tuner_flags(self):
-        """Kurzwelle: Direktabtastung (keine Verstärkung); UKW (RtlNarrowDevice): Verstärkung des Sticks."""
+        """Direktabtastung: ihre Schalter, keine Verstärkung; über den Tuner: Verstärkung des Sticks."""
         ds = list(self.rtl.ds_flags or [])
         return ds if ds else (["-g", str(self.rtl.gain)] if self.rtl.gain else [])
 
@@ -885,7 +899,8 @@ class RtlNarrowDevice(RtlHfDevice):
         self.rate = 48000
         self.center = None
         self.rtl = RtlDevice(dict(cfg, sample_rate=self.WIDE))
-        self.rtl.ds_flags = []
+        self._gain = self.rtl.gain
+        self._path(0)
         self.conj = bool(cfg.get("iq_conjugate", False))
 
 

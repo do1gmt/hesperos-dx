@@ -535,7 +535,7 @@ D.resolve_device = lambda c, hw=None: c
 st = {"active_device": "rtlsdr", "selected_bands": ["40m", "10m", "2m"], "selected_segments": {}}
 plan = {p["name"]: p for p in SP.make_plan(None, st)}
 assert plan.get("40m", {}).get("via") == "rtlhf" and plan["2m"].get("via") is None, plan.keys()
-assert max(plan["10m"]["centers_hz"]) <= 28_800_000, max(plan["10m"]["centers_hz"])
+assert max(plan["10m"]["centers_hz"]) >= 29_680_000, max(plan["10m"]["centers_hz"])   # 1.8.280: 10 m ganz, über den Tuner
 PY
 echo "== 21 Bandplan je Land (IARU-Region)"
 python3 - <<'PY' && ok "DE unverändert, USA: Bänder, APRS 144.390, Simplex 146.520, Relais ±600 kHz, FRS/GMRS, Plan" || bad "Bandplan je Land"
@@ -4335,7 +4335,7 @@ heltec = glob.glob(sys.argv[2] + "/by-id/*heltec*")[0]                    # 1.8.
 assert s["servers"] and s["state"] != "connected" and s["unused"] == [M.port_id(heltec)], s["unused"]
 src = Path(sys.argv[1]); m = (src / "bin" / "mesh.py").read_text(); js = (src / "web" / "app.js").read_text()
 assert "time.time() - t0 > (HAT_RETRY_S if is_tcp(p) else 900)" in m and "(st.unused || []).length" in js and "automatisch erkennen (alle Geräte)" in js
-assert "Kann dieser Stick Kurzwelle empfangen (Direktabtastung, bis 28,8 MHz)?" in js and "Kurzwelle bleibt der PMSDR" not in js and "'an (Direktabtastung)'" in js
+assert "Kann dieser Stick Kurzwelle empfangen (unter 24 MHz per Direktabtastung)?" in js and "Kurzwelle bleibt der PMSDR" not in js and "'an (Direktabtastung)'" in js
 assert '<span>Kurzwelle <button type="button" class="info-btn" data-info="Kann dieser Stick' in js
 PY
 pkill -f "mesh_fake.py $MF" 2>/dev/null; rm -rf "$MF"
@@ -22527,5 +22527,105 @@ console.log('ok');
 JS
 fi
 rm -f /tmp/hsp_err332.json
+echo "== 333 Scan mit dem Stick: 12, 11 und 10 m über den Tuner statt per Direktabtastung, 10 m bis 29,7 MHz, FM auf Kurzwelle je Kanal ein Treffer (1.8.280)"
+printf '#!/bin/sh\necho "$@" >> /tmp/hsp_rtl333.log\nexec python3 "%s/devtools/fakebin/rtl_sdr" "$@"\n' "$PWD" > /tmp/hsp_rtl333.sh; chmod +x /tmp/hsp_rtl333.sh; rm -f /tmp/hsp_rtl333.log
+(cd bin && timeout 200 python3 - <<'PY') && ok "Stick: unter 24 MHz Direktabtastung ohne Verstärkung, ab 24 MHz Tuner mit Verstärkung – bei kurzen und langen Aufnahmen und FT8-Takten, auch im Wechsel; ohne Direktabtastung im Treiber nur unter 24 MHz eine Fehlermeldung; Blog V4L und schmales UKW-Fenster unverändert; 10 m im Plan bis 29,7 MHz" || bad "Stick: Weg je Frequenz"
+import os, shlex
+import devices as D, sdrcaps as SC, sticks as STK, scan_plan as SP
+smart = {"kind": "rtl", "manufacturer": "Nooelec", "product": "NESDR SMArt v5", "tuner": "Rafael Micro R860"}
+v4l = {"kind": "rtl", "manufacturer": "RTLSDRBlog", "product": "Blog V4L", "tuner": "Rafael Micro R820T"}
+STK.effective_main = lambda *a, **k: smart
+STK.rtl_params = lambda rtl: {"d": "0", "node": None, "gain": 29.7, "ppm": 1}
+SC.tool_flags = lambda refresh=False: {"rtl_sdr": ["-D", "2"], "rtl_fm": ["-E", "direct2"]}
+D.kill_orphan_rtl = lambda: 0
+cfg = {"rtlsdr": {"binary": "/tmp/hsp_rtl333.sh"}}
+def cmds():
+    x = [shlex.split(l) for l in open("/tmp/hsp_rtl333.log")]; os.unlink("/tmp/hsp_rtl333.log"); return x
+def way(c):
+    return ("direct" if c[c.index("-D"):c.index("-D") + 2] == ["-D", "2"] else "?") if "-D" in c else "tuner", c[c.index("-g") + 1] if "-g" in c else None
+dev = D.RtlHfDevice(cfg)
+for f, want in ((14_074_000, ("direct", None)), (28_074_000, ("tuner", "29.7")), (21_074_000, ("direct", None)), (24_915_000, ("tuner", "29.7")), (29_600_000, ("tuner", "29.7"))):
+    dev.tune(f); i, q = dev.capture(0.5); assert len(i) > 24000
+    c, = cmds(); assert way(c) == want and int(c[c.index("-f") + 1]) == f + 60000, (f, c)
+dev.tune(28_680_000); i, q = dev.capture(13); assert len(i) >= 13 * 48000 - 50; c, = cmds(); assert way(c) == ("tuner", "29.7"), c
+dev.tune(14_074_000); dev.capture_slot(3.0, lead_s=0.2); assert {way(c) for c in cmds()} == {("direct", None)}
+dev.tune(28_180_000); dev.capture_slot(3.0, lead_s=0.2); assert {way(c) for c in cmds()} == {("tuner", "29.7")}
+SC.tool_flags = lambda refresh=False: {}                                  # Treiber ohne -D
+dev = D.RtlHfDevice(cfg); dev.tune(28_400_000); dev.capture(0.2); assert way(cmds()[0]) == ("tuner", "29.7")
+try:
+    dev.tune(14_074_000); raise SystemExit("Kurzwelle ohne Direktabtastung")
+except RuntimeError as e:
+    assert "keine Direktabtastung" in str(e)
+SC.tool_flags = lambda refresh=False: {"rtl_sdr": ["-D", "2"]}
+n = D.RtlNarrowDevice(cfg); n.tune(145_500_000); n.capture(0.2); assert way(cmds()[0]) == ("tuner", "29.7")
+STK.effective_main = lambda *a, **k: v4l; SC.hf_ok = lambda m: (True, "")
+v = D.RtlHfDevice(cfg)
+for f in (14_074_000, 29_600_000):
+    v.tune(f); v.capture(0.2); assert way(cmds()[0]) == ("tuner", "29.7"), f
+# Plan
+D.hf_via_rtl = lambda: True; D.resolve_device = lambda c, hw=None: c
+plan = lambda seg=None: {p["name"]: p for p in SP.make_plan(None, {"active_device": "rtlsdr", "selected_bands": ["20m", "12m", "11m", "10m"], "selected_segments": seg or {}})}
+p = plan(); assert all(x["via"] == "rtlhf" for x in p.values()) and set(p) == {"20m", "12m", "11m", "10m"}
+c = p["10m"]["centers_hz"]; assert min(c) == 28_000_000 and max(c) >= 29_680_000 and all(b - a <= 30_000 for a, b in zip(c, c[1:])), (min(c), max(c))
+c = plan({"10m": ["fm"]})["10m"]["centers_hz"]; assert 29_600_000 in c and min(c) >= 29_090_000, c
+import sstv_watch as SW, inspect
+assert 'if direct else "RTL-SDR"' in inspect.getsource(SW._publish)
+print("ok")
+PY
+(cd bin && timeout 60 python3 - <<'PY') && ok "FM auf Kurzwelle: viele Spitzen einer Aussendung werden ein Treffer auf dem Kanal (Bandplan oder 10-kHz-Raster), Nachbarkanäle bleiben getrennt, CW und Sprache unverändert" || bad "FM auf Kurzwelle zusammenfassen"
+import json
+import scanner as S
+bands = {b["name"]: b for b in json.load(open("../config/scanner.default.json"))["ranges"]}
+pk = lambda rf, snr=15.0: {"rf_hz": float(rf), "offset_hz": float(rf - 29_600_000), "level_db": -40.0, "snr_db": snr}
+m = lambda ps, b="10m": [(round(p["rf_hz"]), p["snr_db"]) for p in S.merge_fm(ps, bands[b])]
+fm = [29_595_037, 29_595_787, 29_597_656, 29_597_908, 29_602_092, 29_602_347, 29_604_192, 29_604_954]
+assert m([pk(f, 14 + k % 3) for k, f in enumerate(fm)] + [pk(29_600_100, 25)]) == [(29_600_000, 25)]
+x = S.merge_fm([pk(29_597_000, 20), pk(29_602_800, 20)], bands["10m"])
+assert len(x) == 2, x                                                    # Lücke zu groß: nicht blind zusammengezogen
+r = S.merge_fm([pk(29_600_400, 20)], bands["10m"])[0]; assert r["rf_hz"] == 29_600_000 and r["offset_hz"] == 0.0, r
+assert m([pk(29_649_500, 40), pk(29_651_000, 20), pk(29_661_000, 30)]) == [(29_650_000, 40), (29_660_000, 30)]     # zwei Kanäle
+assert m([pk(29_155_000, 20)]) == [(29_155_000, 20)]                       # genau zwischen zwei Kanälen: bleibt
+assert m([pk(28_010_000), pk(28_010_900), pk(28_500_000), pk(28_501_500)]) == [(28_010_000, 15.0), (28_010_900, 15.0), (28_500_000, 15.0), (28_501_500, 15.0)]
+ch = [f for sg in bands["11m"]["segments"] if sg["id"] == "cb" for f in sg["frequencies_hz"]][8]
+assert m([pk(ch - 2200, 18), pk(ch + 300, 24), pk(ch + 2300, 17)], "11m") == [(ch, 24)]
+print("ok")
+PY
+(cd bin && FAKE_SIGNALS="29600000:fm,29110000:fm" PMSDR_FAKE_HW=rtlsdr timeout 400 python3 - <<'PY') && ok "Durchlauf mit nachgebautem Stick: zwei FM-Sender auf 10 m (29,110 und 29,600 MHz) werden je ein Treffer – alle Aufnahmen über den Tuner; Protokoll nennt Weg und Zahl der Abstimmungen" || bad "Scan 10 m mit dem Stick"
+import json, os, runpy, shlex, sqlite3, sys
+from pathlib import Path
+import sticks as STK, sdrcaps as SC, devices as D, applog
+STK.effective_main = lambda *a, **k: {"kind": "rtl", "manufacturer": "Nooelec", "product": "NESDR SMArt v5", "tuner": "Rafael Micro R860"}
+STK.rtl_params = lambda rtl: {"d": "0", "node": None, "gain": 29.7, "ppm": 0}
+SC.tool_flags = lambda refresh=False: {"rtl_sdr": ["-D", "2"], "rtl_fm": ["-E", "direct2"]}
+D.kill_orphan_rtl = lambda: 0
+B = Path("..").resolve()
+sp, cp = B / "config" / "web_settings.json", B / "config" / "scanner.json"
+s0, c0 = sp.read_text(), cp.read_text()
+logs = []
+applog.log = lambda lv, comp, ev, **k: logs.append((ev, k))
+try:
+    s = json.loads(s0); s.update(active_device="auto", selected_bands=["10m"], selected_segments={"10m": ["fm"]}, schedules=[]); sp.write_text(json.dumps(s))
+    c = json.loads(c0); c["rtlsdr"] = dict(c.get("rtlsdr") or {}, binary="/tmp/hsp_rtl333.sh"); c["record_seconds"] = 2; cp.write_text(json.dumps(c))
+    if os.path.exists("/tmp/hsp_rtl333.log"):
+        os.unlink("/tmp/hsp_rtl333.log")
+    sys.argv = ["scanner.py", "--once"]
+    try:
+        runpy.run_path("scanner.py", run_name="__main__")
+    except SystemExit as e:
+        assert not e.code, e
+finally:
+    sp.write_text(s0); cp.write_text(c0)
+hits = sorted(k["rf_hz"] for ev, k in logs if ev == "hit")
+assert hits == [29_110_000, 29_600_000], hits
+b = next(k for ev, k in logs if ev == "band_start"); assert b["rx_path"] == "tuner" and b["tunes"] > 10 and b["device"] == "rtlhf", b
+cm = [shlex.split(l) for l in open("/tmp/hsp_rtl333.log")]
+assert cm and all("-D" not in x and "-g" in x for x in cm), cm[:2]
+print("ok")
+PY
+rm -f /tmp/hsp_rtl333.sh /tmp/hsp_rtl333.log
+grep -q "Kurzwelle (160–15 m per Direktabtastung, 12–10 m über den Tuner – Kurzwellenantenne nötig)." "$SRC/web/app.js" \
+  && grep -q "HF are scanned (160–15 m by direct sampling, 12–10 m via the tuner – HF antenna needed)." "$SRC/web/i18n.js" \
+  && ! grep -q "bis 28,8 MHz" "$SRC/web/app.js" "$SRC/web/i18n.js" \
+  && ok "Texte zum Stick auf Kurzwelle deutsch und englisch" || bad "Stick auf Kurzwelle: Texte"
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

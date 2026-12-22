@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.8.280 – 2026-12-22
+
+- **Scan with the stick: 12, 11 and 10 m through the tuner.** The scan sent the whole block from 160 to 10 m through
+  direct sampling. That ends at 28.8 MHz, so the upper half of 10 m – FM simplex, repeaters, satellites at 29 MHz – was
+  missing, and there was no gain. Now direct sampling is used only below 24 MHz (as in Live and the beacon round); above,
+  the tuner receives with the stick's gain setting. 10 m is scanned up to 29.7 MHz and takes about twice as long; choose
+  segments under *Bands & modes* to shorten it. 160–15 m, the PMSDR and the Blog V4/V4L are unchanged.
+- **FM on shortwave is one hit per channel** (CB, 10 m – stick and PMSDR): one FM transmission shows many peaks, each
+  became a hit of its own. They are now combined and moved to the channel (frequency from the band plan or 10-kHz steps).
+- **Fix:** the log entry *band search started* showed 7 tunings for every band; now the real number, and for the stick
+  the way (`direct` or `tuner`).
+- Website: an SSTV image from 10 m no longer says *direct sampling*.
+- Self-test 333; 20 and 111 adjusted.
+
 ## 1.8.279 – 2026-12-22
 
 - **Fix: SSTV frequency pool skipped shortwave when the PMSDR was plugged in but set to *none* (no antenna).** The pool

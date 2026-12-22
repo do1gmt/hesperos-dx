@@ -324,7 +324,7 @@ Airspy or HackRF are not supported. All RTL sticks behave the same on VHF/UHF. T
 |---|---|---|
 | **RTL-SDR Blog V4** (tuner R828D) – recommended | built-in **upconverter**: no mirror signals around 14.4 MHz, gain control works on HF too | separate filtered HF/VHF/UHF inputs, 1 ppm TCXO, aluminium case, bias tee. The V4 is being phased out because the R828D tuner is no longer made; stocks remain for a while. |
 | **RTL-SDR Blog V4L** (tuner R828S) – successor | same upconverter as the V4 | simpler input filter (diplexer, no notch filters): slightly more sensitive, but strong broadcast or pager transmitters nearby overload it sooner. |
-| Nooelec NESDR SMArt v5, RTL-SDR Blog V3 | **direct sampling** (Q branch, up to 28.8 MHz) | works for strong signals, but no gain control, strong stations mirror into other frequencies, and weak signals are lost. The beacon watch uses it on 20/17/15 m again since 1.8.277. |
+| Nooelec NESDR SMArt v5, RTL-SDR Blog V3 | **direct sampling** below 24 MHz (Q branch); 12, 11 and 10 m via the tuner with gain | works for strong signals, but no gain control, strong stations mirror into other frequencies, and weak signals are lost. The beacon watch uses it on 20/17/15 m again since 1.8.277. |
 
 **Recommendation:** an RTL-SDR Blog V4 or V4L as the main stick. A second stick you already have (e.g. a NESDR
 SMArt) can stay for 2 m/70 cm or as a spare. For the NCDXF beacons on 20/17/15 m the **radio** is still the most
@@ -373,7 +373,7 @@ measured against the noise floor; from 15 dB (adjustable) it counts as heard. Re
 (`eibi_log`, not the hit list); the card *Shortwave broadcasting in the scan* shows the last check (station,
 transmitter with distance, SNR, ✓) and per band how many were heard in the last 24 h – a propagation picture.
 Options: max. windows per scan, threshold, only broadcasts targeting Europe/global. Tapping a row tunes Live to it
-in AM. Works with the PMSDR or the stick (direct sampling up to 28.8 MHz).
+in AM. Works with the PMSDR or a stick that does shortwave (direct sampling below 24 MHz).
 
 **Utility decoders in Live:** besides FT8/FT4, APRS, POCSAG, CW, RTTY and SSTV, Live decodes **NAVTEX**
 (SITOR-B, 518/490/4209.5 kHz: CCIR 476 with the FEC repetition, complete messages `ZCZC … NNNN` with station,
@@ -757,8 +757,10 @@ countries can be added the same way – pull requests welcome.
 **Shortwave without a PMSDR:** sticks with direct sampling on the Q branch (Nooelec NESDR SMArt v5, RTL-SDR
 Blog V3) also receive 100 kHz – 28.8 MHz. Hesperos DX recognises them (*System → Devices*: "HF via direct
 sampling"), switches direct sampling on below 24 MHz (Live and scan; the driver's syntax `-D` / `-D 2` /
-`-E direct2` is detected automatically) and then offers the HF bands for the stick as well – the same voice,
-FT8/FT4, CW/RTTY and SSTV detection as with the PMSDR. There is no gain control in this mode (in Live the gain
+`-E direct2` is detected automatically), receives 12, 11 and 10 m through the tuner with the stick's gain (in the scan since
+1.8.280 – before by direct sampling too, which ends at 28.8 MHz, so the upper half of 10 m with FM and satellites was missing)
+and then offers the HF bands for the stick as well (FM on CB and 10 m counts as one hit per channel) – the same voice,
+FT8/FT4, CW/RTTY and SSTV detection as with the PMSDR. There is no gain control in direct sampling (in Live the gain
 field stays in place, greyed out as *n/a (HF)*, since 1.8.197), and an HF antenna
 (long wire, dipole) has to be connected to the stick. The RTL-SDR Blog V4/V4L does not use direct sampling: it has a built-in upconverter and needs the newer driver (see *Which stick?*).
 An overload here cannot be turned down: the status line says so since 1.8.224 (*attenuator in front or more distance
