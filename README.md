@@ -1536,7 +1536,9 @@ running. The background search of the SSTV pool gives up the stick for the round
 background search cannot use the stick; during the radio part, Live, sending and the pool cannot use the radio.
 
 Every measurement goes into `data/beacons.db` (kept 90 days, part of the backup; frequency, keyed/carrier and receiver
-since 1.8.243), the daily mean of the heard measurements per beacon and band is kept for good. The page shows what a
+since 1.8.243), the daily mean of the heard measurements per beacon and band is kept for good. NCDXF measurements from
+before the recognition by Morse call sign (1.8.277) are deleted once by 1.8.278 – real beacons and other signals cannot
+be told apart in them –, also in an older backup restored later; pool beacons stay. The page shows what a
 round would hear now and how long it takes, and what is left out and why (radio not set up, stick not plugged in).
 Since 1.8.246 the page has two cards: *Beacons* (round, NCDXF bands, pool) and *Beacon list* (month, CSV, mailbox,
 website and the two tables below; its header shows the month and how many of the listed beacons were heard). On a PC

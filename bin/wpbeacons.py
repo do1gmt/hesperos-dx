@@ -205,6 +205,16 @@ def send(month, settings, log=None):
     return r
 
 
+def resend(months):
+    """Schon geschickte Monate wieder vormerken, weil sich ihre Zahlen geändert haben (1.8.278) – gehen mit dem nächsten
+    after_round hinaus."""
+    st = _state()
+    again = set(months) & set(st.get("sent") or {})
+    if again:
+        st["pending"] = sorted(set(st.get("pending") or []) | again)[-6:]
+        _save_state(st)
+
+
 def after_round(settings, now=None, log=None):
     """Nach einer Bakenrunde: laufender Monat, beim Monatswechsel der letzte, dazu alles noch Vorgemerkte."""
     if not enabled(settings):

@@ -5545,6 +5545,26 @@ def _beacon_purge_direct():
         APPLOG.log("WARN", "beacons", "beacon_purge_failed", error=str(e)[:160])
 
 
+def _beacon_purge_unproven():
+    """Einmal nach dem Update (1.8.278): NCDXF-Messungen von vor 1.8.277 löschen (beacons.purge_unproven), danach die
+    betroffenen Monate neu auf die Webseite. 1.8.277 lief zum ersten Mal, als data/device_auto.done entstand."""
+    import beacons as BC
+    try:
+        try:
+            before = (BASE / "data" / "device_auto.done").stat().st_mtime
+        except OSError:
+            before = time.time()
+        r = BC.purge_unproven(before)
+        if r and r[0]:
+            APPLOG.log("INFO", "beacons", "beacon_purged_old", n=r[0], months=",".join(r[1]) or None)
+        if r and r[1]:
+            import wpbeacons as WB
+            WB.resend(r[1])
+            _beacon_web_after()
+    except Exception as e:
+        APPLOG.log("WARN", "beacons", "beacon_purge_failed", error=str(e)[:160])
+
+
 def _beacon_pmsdr_open():
     """PMSDR für die Runde öffnen (1.8.274): Steuerung (FIFO) und Soundkarte wie bei der Kurzwellensuche.
     → (Gerät, pm für beacons.pmsdr_blocks)."""
@@ -5841,6 +5861,7 @@ def _beacon_web_info(st):
 def beacon_loop():
     time.sleep(30)
     _beacon_purge_direct()                                       # 1.8.270, einmal
+    _beacon_purge_unproven()                                     # 1.8.278, einmal je Datenbank
     while True:
         try:
             beacon_tick(time.time())

@@ -73,6 +73,7 @@ CALLS = tuple(b[0] for b in BEACONS)
 OFF_AIR = ("4U1UN", "VE8AT", "VR2B", "5Z4B", "YV5B")          # laut NCDXF außer Betrieb (Stand 22.12.2026) – nur Anzeige
 BANDS = (("20m", 14_100_000), ("17m", 18_110_000), ("15m", 21_150_000), ("12m", 24_930_000), ("10m", 28_200_000))
 BAND_NAMES = tuple(b for b, _ in BANDS)
+DB_PROVEN = 1                                                 # user_version der Datenbank: NCDXF nur am Morsemuster erkannt
 INTERVALS = (1, 2, 3, 4)
 CYCLE_S, SLOT_S = 180, 10
 TONE_HZ = 700                 # Funkgerät TONE_HZ unter der Bakenfrequenz (USB) → Ton bei TONE_HZ
@@ -764,6 +765,40 @@ def purge_direct(path=None):
                            "SUM(heard), COUNT(*) FROM obs WHERE t>=? AND t<? GROUP BY call, band", (d, a, a + 86400))
             db.commit()
             return len(ts)
+        finally:
+            db.close()
+
+
+def purge_unproven(before, path=None):
+    """Einmal je Datenbank aufräumen (1.8.278): NCDXF-Messungen von vor 1.8.277 zählten jedes Signal, das an- und ausging –
+    echte Baken und Fremdsignale lassen sich darin nicht mehr trennen. Löscht sie (Beginn vor before), dazu ihre
+    Tagesmittel; der Tag von before wird aus dem Rest neu gerechnet. Pool-Baken bleiben, wie sie sind.
+    Dass aufgeräumt ist, steht in der Datenbank selbst (user_version) – auch eine alte, später zurückgespielte Sicherung
+    wird so noch bereinigt. → (Zahl gelöschter Messungen, betroffene Monate) oder None (nichts zu tun)."""
+    if not Path(path or DB).exists():
+        return None
+    q = ",".join("?" * len(CALLS))
+    b = ",".join("?" * len(BANDS))
+    ncdxf = f"call IN ({q}) AND band IN ({b})"
+    who = CALLS + BAND_NAMES
+    freqs = tuple(f for _, f in BANDS)
+    with _db_lock:
+        db = _db(path)
+        try:
+            if db.execute("PRAGMA user_version").fetchone()[0] >= DB_PROVEN:
+                return None
+            last = _day(before)
+            means = lambda: set(db.execute(f"SELECT day, call, band, heard, n FROM daily WHERE day<=? AND {ncdxf}", (last,) + who))
+            old = means()
+            n = db.execute(f"DELETE FROM obs WHERE t<? AND {ncdxf} AND (f IS NULL OR f IN ({b}))", (int(before),) + who + freqs).rowcount
+            db.execute(f"DELETE FROM daily WHERE day<=? AND {ncdxf}", (last,) + who)
+            db.execute("INSERT INTO daily SELECT strftime('%Y-%m-%d', t, 'unixepoch') d, call, band, AVG(CASE WHEN heard THEN snr END), "
+                       f"MAX(CASE WHEN heard THEN snr END), SUM(heard), COUNT(*) FROM obs WHERE t<? AND {ncdxf} GROUP BY d, call, band",
+                       (_day_start(last) + 86400,) + who)
+            ms = sorted({r[0][:7] for r in old - means()})
+            db.execute(f"PRAGMA user_version={DB_PROVEN}")
+            db.commit()
+            return n, ms
         finally:
             db.close()
 

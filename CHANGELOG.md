@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.8.278 – 2026-12-22
+
+- **Old NCDXF measurements are deleted once.** Everything measured before 1.8.277 counted any signal that went on and off
+  as the beacon; real beacons and ghosts cannot be told apart in it. The update removes these measurements and their
+  daily means shortly after the start and sends the affected months to the website again. Measurements since 1.8.277 and
+  all beacons of your own list stay. An older backup restored later is cleaned up as well.
+- Logged: `beacon_purged_old` with number and months.
+- Self-test 331.
+
 ## 1.8.277 – 2026-12-22
 
 - **NCDXF beacons are recognised by their Morse callsign.** Until now *any* signal that went on and off in the window

@@ -22382,5 +22382,58 @@ const need = (t, ...xs) => { for (const x of xs) if (!t.includes(x)) throw new E
 })().catch(e => { console.log('FEHLER ' + e.message); process.exit(1); });
 JS
 fi
+echo "== 331 Alte NCDXF-Messungen (vor der Erkennung am Morse-Rufzeichen) einmal löschen, Webseite neu (1.8.278)"
+(cd bin && timeout 120 python3 - <<'PY') && ok "NCDXF-Messungen von vor 1.8.277 und ihre Tagesmittel weg (auch wenn die Einzelwerte schon abgelaufen sind), neuere und alle Pool-Baken unverändert – auch am selben Tag; nur einmal je Datenbank, alte Sicherung wird noch bereinigt; Protokoll, schon geschickte Monate gehen neu auf die Webseite" || bad "Baken: alte Messungen löschen"
+import os, shutil, sqlite3, tempfile, time
+from pathlib import Path
+import beacons as B, webapp as W, wpbeacons as WB
+tmp = Path(tempfile.mkdtemp())
+now = int(time.time())
+cut = now // 86400 * 86400 - 3 * 86400 + 12 * 3600                     # 1.8.277 lief zum ersten Mal: vor 3 Tagen, 12:00
+day = lambda t: time.strftime("%Y-%m-%d", time.gmtime(t))
+mk = lambda t, call, band, snr, f, dev="rtlsdr", heard=True, **kw: dict({"t": t, "call": call, "band": band, "snr": snr, "tone": 0.0, "heard": heard, "f": f, "dev": dev, "keyed": True}, **kw)
+db = tmp / "b.db"
+old, new = cut - 3600, cut + 3600
+B.save([mk(old - 40 * 86400, "VR2B", "12m", 20.0, 24_930_000), mk(old, "YV5B", "20m", 30.0, 14_100_000, "trx"), mk(old, "OH2B", "20m", 25.0, 14_100_000), mk(new, "OH2B", "20m", 9.0, 14_100_000),
+        mk(old, "ZS6DN", "10m", 0.0, None, heard=False),
+        mk(old, "DB0ABC", "2m", 14.0, 144_444_000), mk(new, "DB0ABC", "2m", 10.0, 144_444_000), mk(old, "OH2B", "6m", 11.0, 50_400_000), mk(old - 40 * 86400, "DK0WCY", "30m", 8.0, 10_144_000)], db)
+con = sqlite3.connect(db)                                               # Tagesmittel, dessen Einzelwerte schon abgelaufen sind
+con.execute("INSERT INTO daily VALUES ('2026-01-05', 'YV5B', '20m', 22.0, 30.0, 4, 9)"); con.execute("INSERT INTO daily VALUES ('2026-01-05', 'DB0ABC', '2m', 12.0, 15.0, 3, 9)")
+con.commit(); con.close()
+bak = tmp / "sicherung.db"; shutil.copy(db, bak)
+rd = lambda p, q: [tuple(r) for r in sqlite3.connect(p).execute(q)]
+assert B.purge_unproven(cut, tmp / "fehlt.db") is None and not (tmp / "fehlt.db").exists()
+n, ms = B.purge_unproven(cut, db)
+assert n == 4 and ms == sorted({"2026-01", day(old - 40 * 86400)[:7], day(old)[:7]}), (n, ms)
+assert sorted(rd(db, "SELECT call, band, snr FROM obs")) == [("DB0ABC", "2m", 10.0), ("DB0ABC", "2m", 14.0), ("DK0WCY", "30m", 8.0), ("OH2B", "20m", 9.0), ("OH2B", "6m", 11.0)]
+assert sorted(rd(db, "SELECT day, call, band, mean, heard, n FROM daily")) == sorted([("2026-01-05", "DB0ABC", "2m", 12.0, 3, 9), (day(cut), "DB0ABC", "2m", 12.0, 2, 2),
+    (day(cut), "OH2B", "6m", 11.0, 1, 1), (day(cut), "OH2B", "20m", 9.0, 1, 1), (day(old - 40 * 86400), "DK0WCY", "30m", 8.0, 1, 1)]), rd(db, "SELECT * FROM daily")
+B.save([mk(old, "OH2B", "17m", 7.0, 18_110_000)], db)                      # nur einmal je Datenbank
+assert B.purge_unproven(cut, db) is None and len(rd(db, "SELECT 1 FROM obs")) == 6
+# Pi-Seite: Zeitpunkt aus der Marke von 1.8.277, Protokoll, Webseite; eine alte Sicherung wird noch bereinigt
+mark = W.BASE / "data" / "device_auto.done"; mark.parent.mkdir(parents=True, exist_ok=True); mark.write_text("rtlsdr"); os.utime(mark, (cut, cut))
+logs, web = [], []
+W.APPLOG.log = lambda lv, comp, ev, **kw: logs.append((ev, kw))
+B.DB = bak
+WB.STATE = tmp / "web.json"
+WB._save_state({"sent": {day(old)[:7]: 1}, "pending": []})
+W._beacon_web_after = lambda: web.append(WB.state()["pending"])
+W._beacon_purge_unproven(); W._beacon_purge_unproven()
+assert logs == [("beacon_purged_old", {"n": 4, "months": ",".join(ms)})] and web == [[day(old)[:7]]], (logs, web)
+assert rd(bak, "SELECT snr FROM obs WHERE call='OH2B' AND band='20m'") == [(9.0,)]
+# frische Datenbank: Messungen nach dem ersten Start bleiben, ohne Protokoll
+B.DB = tmp / "neu.db"; logs.clear(); web.clear()
+B.save([mk(new, "OH2B", "20m", 9.0, 14_100_000)])
+W._beacon_purge_unproven()
+assert not logs and not web and len(rd(B.DB, "SELECT 1 FROM obs")) == 1 and len(rd(B.DB, "SELECT 1 FROM daily")) == 1
+src = open("webapp.py", encoding="utf-8").read()
+assert src.index("    _device_auto_once()  ") < src.index("target=beacon_loop") and "    _beacon_purge_unproven()  " in src
+mark.unlink()
+print("ok")
+PY
+grep -q "'beacon_purged_old': 'Baken: alte NCDXF-Messungen gelöscht (vor der Erkennung am Morse-Rufzeichen)'" "$SRC/web/app.js" \
+  && grep -q "'Baken: alte NCDXF-Messungen gelöscht (vor der Erkennung am Morse-Rufzeichen)': 'Beacons: old NCDXF measurements deleted" "$SRC/web/i18n.js" \
+  && grep -q "'Baken: Aufräumen alter Messungen fehlgeschlagen': 'Beacons: clean-up of old measurements failed'" "$SRC/web/i18n.js" \
+  && ok "Protokolltexte deutsch und englisch" || bad "Baken: Texte zum Aufräumen"
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi
