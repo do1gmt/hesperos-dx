@@ -52,6 +52,17 @@ WantedBy=multi-user.target
 | `frequency_correction_ppm` | crystal correction, measure it on a known carrier | `0` |
 | `pmsdr_soundcard_usb` | USB IDs of the sound card (`["0ccd:00b1"]`); `[]` = detect by `alsa_name` | Aureon 7.1 USB |
 
+**Sound card:** the PMSDR delivers I and Q as a **stereo line-level** signal (left = I, right = Q) on its 3.5 mm jack.
+It needs a USB sound card with a **stereo line input** – a headset adapter with only a microphone input does not work
+(mono: Q is missing, and the input is meant for microphone levels). Supported without settings: the TerraTec Aureon
+7.1 USB (input "Line", set by Hesperos DX) and, since 1.8.274, the **Behringer UCA202/UCA222** (TI PCM2902, cinch
+input; cable 3.5 mm stereo jack → 2× cinch, white = L = I, red = R = Q, into *INPUT*). Many radios have the same
+PCM2902 chip built in ("USB Audio CODEC") – the sound card set up for the radio (Settings → radio) is never taken as
+the PMSDR's card. If USB and LSB come out mirrored, set `iq_conjugate` instead of swapping cables.
+
+**Beacon watch:** since 1.8.274 the beacon round uses the PMSDR below 24 MHz when no radio is ready (see the README,
+*Beacons*).
+
 The control program must run as a service named **`pmsdr-control`**: the dashboard shows “plugged in – control
 program missing” when `/usr/local/bin/pmsdr` does not exist (install the update) and “plugged in – control not
 running” when the service is not active (unplug the PMSDR and plug it in again).

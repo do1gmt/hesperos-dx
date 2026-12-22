@@ -162,7 +162,7 @@ function hsp_bcn_clean_station($st)
             $bands[] = $b;
         }
     }
-    $rx = array_values(array_intersect(array('rtlsdr', 'trx'), isset($st['receivers']) && is_array($st['receivers']) ? $st['receivers'] : array()));
+    $rx = array_values(array_intersect(array('rtlsdr', 'pmsdr', 'trx'), isset($st['receivers']) && is_array($st['receivers']) ? $st['receivers'] : array()));
     $first = isset($st['first_day']) ? (string) $st['first_day'] : '';
     return array('call' => hsp_bcn_txt(isset($st['call']) ? $st['call'] : '', 16), 'name' => hsp_bcn_txt(isset($st['name']) ? $st['name'] : '', 60),
                  'site' => hsp_bcn_txt(isset($st['site']) ? $st['site'] : '', 80),
@@ -730,7 +730,7 @@ function hsp_bcn_render_all($stations, $tables, $month, $o)
     }
     wp_enqueue_script('hsp-bcn', HSP_BCN_URL . 'assets/baken.js', array(), HSP_BCN_VERSION, true);
     $rx_label = function ($r) {
-        return $r === 'rtlsdr' ? hsp_bcn_t('Stick (RTL-SDR)', 'stick (RTL-SDR)') : hsp_bcn_t('Funkgerät', 'radio');
+        return $r === 'rtlsdr' ? hsp_bcn_t('Stick (RTL-SDR)', 'stick (RTL-SDR)') : ($r === 'pmsdr' ? 'PMSDR' : hsp_bcn_t('Funkgerät', 'radio'));
     };
     ob_start();
     echo '<div class="hsp-bcn hsp-bcn-multi">';

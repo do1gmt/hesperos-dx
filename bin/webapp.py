@@ -3883,7 +3883,7 @@ def _dev_can(dev, f):
         t = TRX.cfg(_pool_cache["st"] if _pool_cache["st"] is not None else read_json(SETTINGS, {}))
         return bool(t["enabled"] and t.get("rx") and t.get("audio") and 30_000 <= f < TRX.RX_MAX_HZ)
     if dev == "pmsdr":
-        return f < 30_000_000
+        return f < 30_000_000 and not (_beacon["running"] and _beacon.get("dev") == "pmsdr")   # Bakenrunde (1.8.274)
     if dev == "rtlsdr":
         return f >= 24_000_000 and not _beacon_wants("rtlsdr")  # Bakenrunde mit dem Stick (1.8.243)
     return False
@@ -4270,6 +4270,8 @@ def _bg_wanted(c, now, main):
         if dev == main.device or not (hw.get(dev) or {}).get("present"):
             continue
         if dev == "rtlsdr" and _beacon_wants("rtlsdr"):           # Bakenrunde hat den Stick (1.8.243)
+            continue
+        if dev == "pmsdr" and _beacon["running"] and _beacon.get("dev") == "pmsdr":   # … oder die PMSDR (1.8.274)
             continue
         if dev not in _bg and _bg_state["retry"].get(dev, 0) > now:
             continue
@@ -5141,6 +5143,21 @@ def _beacon_trx_why(st):
     return None
 
 
+def _beacon_pmsdr_why():
+    """Kann die Runde die PMSDR nehmen? (1.8.274) – None oder der Grund."""
+    try:
+        hw = DEV.detect_hardware().get("pmsdr") or {}
+    except Exception:
+        return "PMSDR nicht angesteckt"
+    if not hw.get("usb"):
+        return "PMSDR nicht angesteckt"
+    if not hw.get("audio"):
+        return "Soundkarte der PMSDR fehlt (Aureon oder Behringer UCA202)"
+    if hw.get("control") not in ("active", "activating"):
+        return "PMSDR-Steuerung läuft nicht"
+    return None
+
+
 def _beacon_stick_why():
     try:
         return None if (DEV.detect_hardware().get("rtlsdr") or {}).get("present") else "Stick nicht angesteckt"
@@ -5180,7 +5197,7 @@ def _beacon_upconv():
 def _beacon_round_items(c, now, stick_why, trx_why):
     """round_items mit dem Stick unter 24 MHz, wo erlaubt; beim Aufwärtsmischer ist das keine Direktabtastung."""
     import beacons as BC
-    items, skipped = BC.round_items(c, now, stick_why, trx_why, _beacon_stick_hf())
+    items, skipped = BC.round_items(c, now, stick_why, trx_why, _beacon_stick_hf(), _beacon_pmsdr_why())
     if _beacon_upconv():
         for i in items:
             i["direct"] = False
@@ -5254,15 +5271,18 @@ def beacon_run(t0, c, items=None):
         items, _ = beacon_plan(c, read_json(SETTINGS, {}), t0)
     acc, stopped, failed, errors, parts = [], False, False, [], 0
     try:
-        for dev in ("rtlsdr", "trx"):
+        devs = ("rtlsdr", "pmsdr", "trx")                       # 1.8.274: PMSDR zwischen Stick und Funkgerät
+        for k, dev in enumerate(devs):
             its = [i for i in items if i["dev"] == dev]
             if not its or _beacon["stop"]:
                 continue
             parts += 1
-            _beacon.update(dev=dev, rest_later=BC.slot_count([i for i in items if i["dev"] == "trx"]) if dev == "rtlsdr" else 0)
+            _beacon.update(dev=dev, rest_later=BC.slot_count([i for i in items if i["dev"] in devs[k + 1:]]) if dev != "trx" else 0)
             try:
                 if dev == "rtlsdr":
                     _beacon_stick(its, t0, acc)
+                elif dev == "pmsdr":
+                    _beacon_pmsdr(its, t0, acc)
                 else:
                     _beacon_trx(its, t0, acc)
             except BC.Interrupted:
@@ -5335,18 +5355,19 @@ def _bstick_touch(force=False):
             pass
 
 
-def _beacon_foreign_yield(cache_s=0.0):
-    """Bittet jemand anderes um den Stick (Überflug, Zeitplan, !scan)? → Grund oder None."""
+def _beacon_foreign_yield(cache_s=0.0, dev="rtlsdr"):
+    """Bittet jemand anderes um den Stick (Überflug, Zeitplan, !scan)? → Grund oder None.
+    1.8.274: für die PMSDR zählen Überflüge und Senden nicht (die laufen über Stick bzw. Funkgerät)."""
     now = time.time()
-    if cache_s and now - _bstick["fy_t"] < cache_s:
+    if cache_s and now - _bstick["fy_t"] < cache_s and _bstick.get("fy_dev") == dev:
         return _bstick["fy"]
     fy = None
     if LIVE_YIELD.exists():
         y = read_json(LIVE_YIELD, {}) or {}
-        if y.get("why") != "beacon":
+        if y.get("why") != "beacon" and not (dev == "pmsdr" and y.get("sat")):
             fy = (f"Überflug {y['sat']}" if y.get("sat") else f"Zeitplan „{y.get('name') or ''}“" if y.get("why") == "schedule"
                   else "Scan (MeshCore)" if y.get("why") == "scan" else "Vorrang")
-    _bstick.update(fy_t=now, fy=fy)
+    _bstick.update(fy_t=now, fy=fy, fy_dev=dev)
     return fy
 
 
@@ -5355,38 +5376,48 @@ def _stick_stop():
     return bool(_beacon["stop"]) or _beacon_foreign_yield(1.0) is not None
 
 
-def _beacon_stick_acquire():
-    """Stick für die Runde holen: Scan oder Überflug abwarten, Live darauf anhalten, Hintergrund-Suche freigeben."""
+def _pmsdr_stop():
+    _bstick_touch()
+    return bool(_beacon["stop"]) or _beacon_foreign_yield(1.0, "pmsdr") is not None
+
+
+def _beacon_stick_acquire(dev="rtlsdr"):
+    """Stick für die Runde holen: Scan oder Überflug abwarten, Live darauf anhalten, Hintergrund-Suche freigeben.
+    1.8.274: ebenso die PMSDR (dev="pmsdr")."""
     import beacons as BC
+    name = "PMSDR" if dev == "pmsdr" else "Stick"
     t_start, t_live = time.time(), None
     while True:
         now = time.time()
         if _beacon["stop"]:
             raise BC.Interrupted([])
         if now - t_start > BEACON_WAIT_MAX_S:
-            raise RuntimeError(f"Stick blieb belegt ({_beacon.get('paused') or 'Scan'})")
-        fy = _beacon_foreign_yield()
+            raise RuntimeError(f"{name} blieb belegt ({_beacon.get('paused') or 'Scan'})")
+        fy = _beacon_foreign_yield(0.0, dev)
         if fy:
             BEACON_STICK.unlink(missing_ok=True)
             _beacon["paused"] = fy
             time.sleep(1.0)
             continue
-        if not LIVE_YIELD.exists():                              # Live und Dauerwache auf dem Stick: anhalten
-            write_json(LIVE_YIELD, {"why": "beacon", "device": "rtlsdr", "until": (_beacon.get("end") or now) + 1800, "t": now})
+        y0 = (read_json(LIVE_YIELD, {}) or {}) if LIVE_YIELD.exists() else None
+        # Live und Dauerwache darauf anhalten; die Pause eines anderen Geräts der Runde nur übernehmen, wenn dort nichts auf
+        # das Weiterlaufen wartet (sonst ginge Live auf dem Stick nach der Runde nicht wieder an)
+        if y0 is None or (y0.get("why") == "beacon" and y0.get("device") != dev and not _watch.get("resume")):
+            write_json(LIVE_YIELD, {"why": "beacon", "device": dev, "until": (_beacon.get("end") or now) + 1800, "t": now})
         _bstick_touch(force=True)                                # ab jetzt startet der Zeitplaner keinen Scan
         if scan_running():
             _beacon["paused"] = "Scan läuft"
             time.sleep(2.0)
             continue
-        if _live_on("rtlsdr"):
+        if _live_on(dev):
             t_live = t_live or now
             if now - t_live > 30:
-                raise RuntimeError("Live auf dem Stick ließ sich nicht anhalten")
+                raise RuntimeError(f"Live auf {'der PMSDR' if dev == 'pmsdr' else 'dem Stick'} ließ sich nicht anhalten")
             _beacon["paused"] = "Live hält an"
             time.sleep(0.5)
             continue
-        if "rtlsdr" in _bg:
-            _bg_free("rtlsdr", "Bakenrunde")
+        if dev in _bg:
+            _bg_free(dev, "Bakenrunde")
             time.sleep(1.0)
             continue
         _beacon["paused"] = None
@@ -5430,10 +5461,27 @@ def _beacon_purge_direct():
         APPLOG.log("WARN", "beacons", "beacon_purge_failed", error=str(e)[:160])
 
 
-def _beacon_stick(its, t0, acc):
-    """Stick-Teil der Runde: NCDXF 12/10 m im 3-min-Takt, dann die Pool-Baken; bei Vorrang anhalten und weitermachen."""
+def _beacon_pmsdr_open():
+    """PMSDR für die Runde öffnen (1.8.274): Steuerung (FIFO) und Soundkarte wie bei der Kurzwellensuche.
+    → (Gerät, pm für beacons.pmsdr_blocks)."""
+    sc = scanner_config()
+    d = DEV.PmsdrDevice(sc)
+    return d, {"tune": d.tune, "card": d.card, "dev": d.dev, "rate": d.rate, "conj": bool(sc.get("iq_conjugate", False)),
+               "ppm": float(sc.get("frequency_correction_ppm", 0.0) or 0.0)}
+
+
+def _beacon_pmsdr(its, t0, acc):
+    """PMSDR-Teil der Runde (1.8.274): Kurzwelle mit echten Bandfiltern statt Direktabtastung – wie der Stick-Teil."""
+    _beacon_stick(its, t0, acc, dev="pmsdr")
+
+
+def _beacon_stick(its, t0, acc, dev="rtlsdr"):
+    """Stick-Teil der Runde: NCDXF 12/10 m im 3-min-Takt, dann die Pool-Baken; bei Vorrang anhalten und weitermachen.
+    1.8.274: derselbe Ablauf mit der PMSDR (dev="pmsdr", Übersteuerung der Soundkarte wird immer geprüft)."""
     import beacons as BC
-    rtl = _beacon_rtl()
+    pm_dev, pm = None, None
+    stop_f = _pmsdr_stop if dev == "pmsdr" else _stick_stop
+    rtl = _beacon_rtl() if dev == "rtlsdr" else None
     ds_flags = None
     if any(it.get("direct") for it in its):                      # Kurzwelle per Direktabtastung (1.8.267)
         import sdrcaps as SC
@@ -5444,6 +5492,12 @@ def _beacon_stick(its, t0, acc):
             return rtl, None
         return dict(rtl, direct=ds_flags, gain=0), clips
 
+    def _blocks(it, clips):
+        if dev == "pmsdr":
+            return BC.pmsdr_blocks(it["f"], pm, stop=stop_f, clip=clips)
+        r_it, c_it = _rtl_for(it, clips)
+        return BC.stick_blocks(it["f"], r_it, stop=stop_f, clip=c_it)
+
     def _unclipped(it, rows, clips):
         if not clips:
             return rows
@@ -5452,7 +5506,9 @@ def _beacon_stick(its, t0, acc):
             APPLOG.log("INFO", "beacons", "beacon_overload", band=it["band"], call=it.get("call"), rejected=n,
                        clip_pct=round(worst * 100, 1))
         return keep
-    _beacon_stick_acquire()
+    _beacon_stick_acquire(dev)
+    if dev == "pmsdr":
+        pm_dev, pm = _beacon_pmsdr_open()
     try:
         i, tries, first = 0, 0, True
         while i < len(its):
@@ -5466,18 +5522,17 @@ def _beacon_stick(its, t0, acc):
                 if it["kind"] == "ncdxf":
                     # 1.8.268: nächster 10-s-Platz statt nächster 3-min-Takt – vorher kostete jedes weitere Band fast 3 min
                     ts = t0 if (first and t0 % BC.SLOT_S == 0 and t0 >= time.time() + 2.5) else BC.next_slot(time.time() + 3.0)
-                    _beacon_wait_until(ts - 2.0, _stick_stop)
+                    _beacon_wait_until(ts - 2.0, stop_f)
                     _beacon.update(done0=done_before, rest=BC.slot_count(its[i + 1:]) + _beacon.get("rest_later", 0))
-                    r_it, c_it = _rtl_for(it, clips)
-                    blocks = BC.stick_blocks(it["f"], r_it, stop=_stick_stop, clip=c_it)
+                    blocks = _blocks(it, clips)
                     try:
-                        rows = BC.run_round([it["band"]], None, blocks, ts, rate=BC.FS, state=_beacon, stop=_stick_stop, iq=True)
+                        rows = BC.run_round([it["band"]], None, blocks, ts, rate=BC.FS, state=_beacon, stop=stop_f, iq=True)
                     finally:
                         blocks.close()
                     _beacon["done"] = done_before + len(BC.CALLS)
                 else:
                     if first and t0 > time.time():
-                        _beacon_wait_until(t0, _stick_stop)
+                        _beacon_wait_until(t0, stop_f)
                     # PI4-Baken (1.8.254) brauchen die volle Minute – die nächste passende Bake vorziehen
                     j, minute = BC.pool_next(its[i:], time.time())
                     if j:
@@ -5485,31 +5540,30 @@ def _beacon_stick(its, t0, acc):
                         it = its[i]
                         _beacon.update(band=it["band"], call=it.get("call"))
                     if minute:
-                        _beacon_wait_until(minute + BC.PI4_FROM - BC.PI4_LEAD_S, _stick_stop)
+                        _beacon_wait_until(minute + BC.PI4_FROM - BC.PI4_LEAD_S, stop_f)
                     clips.clear()
-                    r_it, c_it = _rtl_for(it, clips)
-                    blocks = BC.stick_blocks(it["f"], r_it, stop=_stick_stop, clip=c_it)
+                    blocks = _blocks(it, clips)
                     try:
                         if minute:
-                            m = BC.measure_pi4(blocks, BC.FS, minute, it["call"], 0.0, BC.iq_win(it["f"]), _stick_stop, loc=it.get("loc"))
+                            m = BC.measure_pi4(blocks, BC.FS, minute, it["call"], 0.0, BC.iq_win(it["f"]), stop_f, loc=it.get("loc"))
                             _pi4_status_log(m, it)
                         else:
-                            m = BC.measure_entry(blocks, BC.FS, it["dwell"], 0.0, BC.iq_win(it["f"]), _stick_stop)
+                            m = BC.measure_entry(blocks, BC.FS, it["dwell"], 0.0, BC.iq_win(it["f"]), stop_f)
                     finally:
                         blocks.close()
                     rows = [dict(m, call=it["call"], band=it["band"], f=it["f"], stages=0)] if m else []
                     _beacon["done"] = done_before + 1
-                acc.extend(dict(r, dev="rtlsdr") for r in _offair_checked(_unclipped(it, rows, clips), "rtlsdr"))
+                acc.extend(dict(r, dev=dev) for r in _offair_checked(_unclipped(it, rows, clips), dev))
                 i, tries, first = i + 1, 0, False
             except BC.Interrupted as e:
-                acc.extend(dict(r, dev="rtlsdr") for r in _offair_checked(_unclipped(it, e.rows, clips), "rtlsdr"))
+                acc.extend(dict(r, dev=dev) for r in _offair_checked(_unclipped(it, e.rows, clips), dev))
                 if _beacon["stop"]:
                     raise
-                why = _beacon_foreign_yield() or "Vorrang"           # Überflug oder Zeitplan: Stick sofort hergeben
+                why = _beacon_foreign_yield(0.0, dev) or "Vorrang"           # Überflug oder Zeitplan: Stick sofort hergeben
                 BEACON_STICK.unlink(missing_ok=True)
                 _beacon["paused"] = why
                 APPLOG.log("INFO", "beacons", "beacon_round_paused", reason=why, band=it["band"], call=it.get("call"))
-                _beacon_stick_acquire()
+                _beacon_stick_acquire(dev)
                 APPLOG.log("INFO", "beacons", "beacon_round_resumed", reason=why)
                 if it["kind"] == "ncdxf":                            # angefangenes Band: Gemessenes bleibt, weiter
                     _beacon["done"] = done_before + len(BC.CALLS)
@@ -5525,6 +5579,8 @@ def _beacon_stick(its, t0, acc):
                 i, tries, first = i + 1, 0, False
     finally:
         BEACON_STICK.unlink(missing_ok=True)
+        if pm_dev is not None:
+            pm_dev.close()
 
 
 # ---- Funkgerät

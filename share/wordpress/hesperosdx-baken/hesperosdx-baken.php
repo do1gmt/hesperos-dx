@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       Hesperos DX Baken
  * Description:       Empfängt die Bakenmessungen von Hesperos DX (NCDXF/IARU-Baken und eigener Bakenpool) und zeigt sie als Monatsmatrix – Antippen einer Bake öffnet Stundenprofil, Tagesmittel und wann zuletzt gehört; PI4-Baken mit „PI4 ✓“, wenn das Rufzeichen erkannt wurde. Kurzcode: [hesperos_baken]
- * Version:           1.5.0
+ * Version:           1.5.1
  * Plugin URI:        https://github.com/do1gmt/hesperos-dx
  * Requires at least: 5.6
  * Requires PHP:      7.4
@@ -35,7 +35,7 @@ if (!defined('ABSPATH')) {
 if (defined('HSP_BCN_VERSION')) {
     return;
 }
-define('HSP_BCN_VERSION', '1.5.0');
+define('HSP_BCN_VERSION', '1.5.1');
 define('HSP_BCN_DIR', plugin_dir_path(__FILE__));
 define('HSP_BCN_URL', plugin_dir_url(__FILE__));
 define('HSP_BCN_NS', 'hsp-bcn/v1');

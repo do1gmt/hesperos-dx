@@ -128,7 +128,7 @@ def payload(month, settings, db=None):
     loc = loc[:prec] if prec in (4, 6) and len(loc) >= prec else ""
     loc = loc[:2].upper() + loc[2:4] + loc[4:6].lower() if loc else ""
     station = {"call": settings.get("my_call") or "", "name": name, "site": pc.get("site") or "", "loc": loc,
-               "receivers": [d for d in ("rtlsdr", "trx") if d in meta["devs"]], "bands": meta["bands"],
+               "receivers": [d for d in ("rtlsdr", "pmsdr", "trx") if d in meta["devs"]], "bands": meta["bands"],
                "last": meta["last"], "first_day": meta["first_day"]}
     return {"v": 1, "month": month, "generated": int(time.time()), "version": ver,
             "station": station,

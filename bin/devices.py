@@ -277,8 +277,13 @@ class PmsdrDevice:
                 return int(m.group(1)), device
         # Name nicht gefunden: Karte über die USB-Kennung suchen (ALSA benennt sie je nach Kernel anders)
         ids, _ = _pmsdr_audio_cfg()
+        if ids is None:                                   # Vorgabe: Aureon, sonst eine UCA202 (nicht die des Funkgeräts)
+            cc = codec_cards()
+            if cc and not any(f.read_text().strip().lower() in ("0ccd:00b1",) for f in ASOUND.glob("card*/usbid")
+                              if f.exists()):
+                return cc[0], device
         ids = ids or USB_IDS["aureon"]
-        for f in sorted(Path("/proc/asound").glob("card*/usbid")):
+        for f in sorted(ASOUND.glob("card*/usbid")):
             try:
                 vid, pid = f.read_text().strip().lower().split(":")
             except Exception:
@@ -290,7 +295,7 @@ class PmsdrDevice:
         if usb_there:
             raise RuntimeError(f"Soundkarte '{name}' steckt (USB), wird aber nicht als Soundkarte erkannt – "
                                "Stecker der Soundkarte ziehen und neu stecken oder den Pi neu starten")
-        raise RuntimeError(f"Soundkarte '{name}' nicht gefunden – ist die Soundkarte der PMSDR angesteckt?")
+        raise RuntimeError(f"Soundkarte '{name}' nicht gefunden – ist die Soundkarte der PMSDR (Aureon oder Behringer UCA202) angesteckt?")
 
     @staticmethod
     def _open_fifo(path, wait_s=20.0):
@@ -915,6 +920,43 @@ USB_IDS = {
     "pmsdr_usb": {("04d8", "000c")},                     # PMSDR USB Board (IW3AUT)
     "aureon": {("0ccd", "00b1")},                        # TerraTec Aureon 7.1 USB (I/Q der PMSDR)
 }
+# 1.8.274: Behringer UCA202/UCA222 (TI PCM2902, Stereo-Line-Eingang) als Soundkarte der PMSDR. Denselben Baustein haben
+# viele Funkgeräte eingebaut („USB Audio CODEC“) – die Soundkarte des Funkgeräts zählt deshalb nie als PMSDR-Karte.
+CODEC_IDS = {("08bb", "2902")}
+ASOUND = Path("/proc/asound")
+
+
+def _trx_card_index():
+    """ALSA-Nummer der Soundkarte, die als Funkgerät eingerichtet ist (Einstellungen → Funkgerät), sonst None."""
+    try:
+        st = json.loads((BASE / "config" / "web_settings.json").read_text(encoding="utf-8"))
+        a = str(((st.get("trx") or {}) if isinstance(st.get("trx"), dict) else {}).get("audio") or "")
+    except Exception:
+        return None
+    m = re.search(r"CARD=([^,]+)", a)
+    if not m:
+        return None
+    try:
+        name = (ASOUND / m.group(1)).resolve().name          # /proc/asound/CODEC → card2
+        return int(name[4:]) if name.startswith("card") else None
+    except Exception:
+        return None
+
+
+def codec_cards(ids=None):
+    """ALSA-Nummern angesteckter PCM2902-Soundkarten ohne die des Funkgeräts (1.8.274)."""
+    ids = ids or CODEC_IDS
+    skip = _trx_card_index()
+    out = []
+    for f in sorted(ASOUND.glob("card*/usbid")):
+        try:
+            vid, pid = f.read_text().strip().lower().split(":")
+            n = int(f.parent.name[4:])
+        except Exception:
+            continue
+        if (vid, pid) in ids and n != skip:
+            out.append(n)
+    return out
 
 
 def pmsdr_control_problem():
@@ -989,6 +1031,8 @@ def _detect_hardware():
         for k, ids in usb_ids.items():
             if (vid, pid) in ids:
                 seen[k].append(d.name)
+    if fake is None and not seen["aureon"] and ids_cfg is None and codec_cards():
+        seen["aureon"].append("uca202")                   # 1.8.274: Behringer UCA202/UCA222 an der PMSDR
     if fake is None and not seen["aureon"] and ids_cfg is not None and not ids_cfg and alsa_name:
         try:
             r = subprocess.run(["env", "LC_ALL=C", "arecord", "-l"], capture_output=True, text=True, timeout=3)

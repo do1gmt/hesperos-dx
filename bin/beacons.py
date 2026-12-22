@@ -87,6 +87,8 @@ DWELL_CHOICES = (20, 30, 60, 90)
 DWELL_DEFAULT, DWELL_MGM = 30, 60
 RADII = (50, 100, 150, 200, 300, 400, 500)
 IQ_WIDE, IQ_OFF = 240_000, 60_000                             # Stick: Abtastrate, Ablage der Abstimmung über der Bake
+PM_OFF = 10_000                                                # PMSDR (1.8.274): Abstimmung 10 kHz über der Bake (weg vom Gleichanteil)
+PM_MIN, PM_MAX = 100_000, 55_000_000                           # PMSDR: bis 55 MHz
 NO_DATA_S = 6.0
 ENTRY_OVERHEAD_S = 2                                          # je Bake: rtl_sdr starten, einschwingen
 PI4_FROM, PI4_TO = -0.3, 57.0                                 # PI4-Bake: gehört wird von … bis (s zur vollen Minute)
@@ -303,13 +305,15 @@ def next_slot(t):
 
 
 # ---------------------------------------------------------------- Rundenplan
-def round_items(c, now, stick_why=None, trx_why=None, stick_hf=None):
+def round_items(c, now, stick_why=None, trx_why=None, stick_hf=None, pmsdr_why="keine PMSDR"):
     """Was eine Runde jetzt hört und womit: [{kind, band, f, call, dwell, dev}], dazu was ausgelassen wird und warum.
     Ab 24 MHz der Stick (stick_why = None heißt: steckt); darunter – oder ohne Stick bis 56 MHz – das Funkgerät
     (trx_why = None heißt: eingerichtet). Reihenfolge: erst alles mit dem Stick, dann das Funkgerät; je Empfänger
     zuerst die NCDXF-Bänder (an den 3-min-Takt gebunden), dann der Pool nach Frequenz.
     1.8.267: stick_hf = (von, bis) in Hz, wenn der Stick Kurzwelle per Direktabtastung kann – dann hört er unter 24 MHz,
-    solange kein Funkgerät bereit ist (das Funkgerät hat dort Vorrang). Solche Einträge tragen "direct": True."""
+    solange kein Funkgerät bereit ist (das Funkgerät hat dort Vorrang). Solche Einträge tragen "direct": True.
+    1.8.274: pmsdr_why = None heißt: PMSDR bereit – sie hört unter 24 MHz (und ohne Stick bis 55 MHz), wenn kein
+    Funkgerät bereit ist; vor dem Stick mit Aufwärtsmischer. Reihenfolge der Teile: Stick, PMSDR, Funkgerät."""
     items, skipped = [], []
 
     def dev_for(f):
@@ -317,6 +321,8 @@ def round_items(c, now, stick_why=None, trx_why=None, stick_hf=None):
             return "rtlsdr", None
         if f < 56_000_000 and not trx_why:
             return "trx", None
+        if PM_MIN <= f <= PM_MAX and not pmsdr_why:
+            return "pmsdr", None                                 # Kurzwelle mit der PMSDR (1.8.274)
         if f < STICK_MIN and not stick_why and stick_hf and stick_hf[0] <= f <= stick_hf[1]:
             return "rtlsdr", None                                # Kurzwelle mit dem Stick (Direktabtastung)
         if f < STICK_MIN:
@@ -344,7 +350,7 @@ def round_items(c, now, stick_why=None, trx_why=None, stick_hf=None):
             items.append(x)
         else:
             skipped.append({"what": e["call"], "band": x["band"], "why": why})
-    order = {"rtlsdr": 0, "trx": 1}
+    order = {"rtlsdr": 0, "pmsdr": 1, "trx": 2}
     items.sort(key=lambda i: (order[i["dev"]], i["kind"] != "ncdxf", i["f"]))
     return items, skipped
 
@@ -358,7 +364,7 @@ def round_seconds(items):
     if all(isinstance(i, str) for i in items):
         return len(items) * CYCLE_S
     s, first = 0, True
-    for dev in ("rtlsdr", "trx"):
+    for dev in ("rtlsdr", "pmsdr", "trx"):
         its = [i for i in items if i["dev"] == dev]
         if not its:
             continue
@@ -636,6 +642,78 @@ def stick_blocks(f_hz, rtl, stop=lambda: False, block_s=0.25, clip=None):
             n_out += len(y)
     finally:
         _stop_proc(p)
+
+
+def pmsdr_blocks(f_hz, pm, stop=lambda: False, block_s=0.25, clip=None, reader=None):
+    """I/Q der PMSDR um f_hz wie stick_blocks: (Zeit des ersten Werts, komplexer Block bei FS), Bake bei 0 Hz (1.8.274).
+    pm = {tune(hz), card, dev, rate, conj, ppm}: die PMSDR wird PM_OFF über der Bake abgestimmt (ihr Quarz um ppm
+    verschoben, wie bei der Kurzwellensuche), die Soundkarte liefert links I, rechts Q mit 16 Bit; gemischt und
+    heruntergerechnet wird Stück für Stück ohne Naht. clip bekommt je Stück (Zeit, Anteil der Werte am Anschlag).
+    reader: nur für den Selbsttest (liefert Rohbytes statt arecord)."""
+    import select
+    import subprocess
+    import numpy as np
+    from math import gcd
+    from scipy.signal import resample_poly
+    rate = int(pm.get("rate") or 48000)
+    ppm = float(pm.get("ppm") or 0.0)
+    center = int(round((int(f_hz) + PM_OFF) / (1.0 + ppm * 1e-6)))
+    pm["tune"](center)
+    off = int(f_hz) - center * (1.0 + ppm * 1e-6)                   # Bake im Basisband (≈ −PM_OFF)
+    w = -2.0 * math.pi * off / rate
+    g = gcd(rate, FS)
+    up, down = FS // g, rate // g
+    H = 10 * max(up, down)
+    need = int(rate * block_s) * 4
+    p = None
+    if reader is None:
+        p = subprocess.Popen(["arecord", "-q", "-D", f"plughw:{pm['card']},{pm.get('dev', 0)}", "-f", "S16_LE", "-r", str(rate),
+                              "-c", "2", "-t", "raw"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        fd = p.stdout.fileno()
+
+        def reader():
+            r, _, _ = select.select([fd], [], [], NO_DATA_S + 2)       # Soundkarte öffnen dauert am Pi über 1 s
+            if not r:
+                raise RuntimeError(f"Soundkarte der PMSDR liefert keine Daten ({NO_DATA_S + 2:.0f} s)")
+            b = os.read(fd, 1 << 16)
+            if not b:
+                raise RuntimeError("arecord beendet – Soundkarte der PMSDR belegt oder abgezogen?")
+            return b
+    buf, tail, n_in, n_out, t0 = bytearray(), np.zeros(0, np.complex64), 0, 0, None
+    try:
+        while not stop():
+            chunk = reader()
+            if t0 is None:
+                t0 = time.time() - (len(chunk) // 4) / rate
+            buf += chunk
+            if len(buf) < need:
+                continue
+            k = len(buf) // 4 * 4
+            a = np.frombuffer(bytes(buf[:k]), dtype="<i2").reshape(-1, 2)
+            del buf[:k]
+            if clip is not None:
+                clip.append((t0 + n_in / rate, float(np.count_nonzero(np.abs(a.astype(np.int32)) >= 32700)) / a.size))
+            i = a[:, 0].astype(np.float32) / 32768.0
+            q = a[:, 1].astype(np.float32) / 32768.0
+            z = (i - 1j * q) if pm.get("conj") else (i + 1j * q)
+            z = (z * np.exp(1j * np.mod(w * np.arange(n_in, n_in + len(z), dtype=np.float64), 2 * math.pi))).astype(np.complex64)
+            n_in += len(z)
+            zz = np.concatenate([tail, z])
+            # wie stick_blocks: nur Werte, deren Filter ganz in zz liegt; Länge auf Vielfache von down
+            m = (len(zz) - 2 * H) // down * down
+            if m <= 0:
+                tail = zz
+                continue
+            seg = zz[:m + 2 * H]
+            y = resample_poly(seg, up, down)
+            a0 = H * up // down
+            y = y[a0:a0 + m * up // down].astype(np.complex64)
+            tail = zz[m:]
+            yield t0 + n_out / FS, y
+            n_out += len(y)
+    finally:
+        if p is not None:
+            _stop_proc(p)
 
 
 def drop_offair(rows):
@@ -1070,12 +1148,12 @@ def csv_text(month, call=None, path=None):
             q = ("SELECT t, call, band, snr, heard, stages, tone, f, keyed, dev, mgm, pi4, pi4_dt, off_hz, pi4_msg FROM obs WHERE t>=? AND t<?"
                  + (" AND call=?" if call else "") + " ORDER BY t, band")
             for t, c, band, snr, heard, stages, tone, fq, keyed, dev, mgm, p4, pdt, oh, pm in db.execute(q, (a, b, call) if call else (a, b)):
-                stick = dev == "rtlsdr"
+                stick = dev in ("rtlsdr", "pmsdr")                # I/Q: Ton = Ablage (1.8.274: auch die PMSDR)
                 fq = fq or dict(BANDS).get(band) or 0
                 w.writerow([time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(t)), c, band, f"{fq / 1e6:.3f}", f"{snr:.1f}",
                             "ja" if heard else "nein", stages, "" if stick else f"{tone:.0f}",
                             f"{tone:.0f}" if stick else f"{tone - TONE_HZ:.0f}", "" if keyed is None else ("ja" if keyed else "nein"),
-                            "Stick" if stick else "Funkgerät",
+                            {"rtlsdr": "Stick", "pmsdr": "PMSDR"}.get(dev, "Funkgerät"),
                             "" if mgm != "PI4" else ("–" if p4 is None else f"{p4:.0f}"), "" if pdt is None else f"{pdt:.2f}",
                             "" if oh is None else f"{oh:.1f}",
                             {"call": "rufzeichen", "loc": "locator", None: ""}.get(pm, pm or "")])   # 1.8.257

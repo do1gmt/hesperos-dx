@@ -571,7 +571,7 @@
       b.disabled = !present;
       let state = present ? sub[id] : 'nicht angeschlossen';
       if (!present && id === 'pmsdr' && hw.pmsdr && (hw.pmsdr.usb || hw.pmsdr.audio))
-        state = hw.pmsdr.usb ? 'Soundkarte (Aureon) fehlt' : 'PMSDR-Platine fehlt';
+        state = hw.pmsdr.usb ? 'Soundkarte (Aureon oder UCA202) fehlt' : 'PMSDR-Platine fehlt';
       if (present && id === 'pmsdr' && hw.pmsdr.control && !['active', 'unbekannt'].includes(hw.pmsdr.control))
         state = `<span class="warn-text">${hw.pmsdr.control === 'fehlt' ? 'steckt – Steuerprogramm fehlt (Update einspielen)' : `steckt – Steuerung läuft nicht (${esc(hw.pmsdr.control)})`}</span>`;
       b.innerHTML = `<b>${esc(short(id))}${id === 'rtlsdr' && settings.rtl_serial ? ` <small class="stick-sn no-i18n">SN ${esc(settings.rtl_serial)}</small>` : ''}</b>${state}`;
@@ -3055,7 +3055,7 @@
   const bcnBand = b => String(b || '').replace(/^(\d+)(c?m)$/, '$1 $2');
   const bcnMhz = f => (f / 1e6).toFixed(3).replace('.', DS);
   const bcnMonLabel = m => `${EN ? MON[Number(m.slice(5)) - 1] : m.slice(5)}${EN ? ' ' : '/'}${m.slice(0, 4)}`;
-  const bcnDev = dv => dv === 'rtlsdr' ? (EN ? 'stick' : 'Stick') : dv === 'trx' ? (EN ? 'radio' : 'Funkgerät') : dv;
+  const bcnDev = dv => dv === 'rtlsdr' ? (EN ? 'stick' : 'Stick') : dv === 'trx' ? (EN ? 'radio' : 'Funkgerät') : dv === 'pmsdr' ? 'PMSDR' : dv;
   const bcnErr = e => (EN ? 'Error: ' : 'Fehler: ') + I18N.t(e.message);
   async function loadBeacons(month, force) {
     clearTimeout(bcnPoll);
@@ -3071,7 +3071,7 @@
     const s = d.state || {}, c = d.cfg || {};
     if (s.running) {
       if (s.t0 && Date.now() / 1000 < s.t0) return (EN ? `Round starts at ${tfmt(s.t0, { date: false })}` : `Runde beginnt um ${tfmt(s.t0, { date: false })}`);
-      const dev = s.dev ? (EN ? ` · with the ${bcnDev(s.dev)}` : ` · mit dem ${bcnDev(s.dev)}`) : '';
+      const dev = s.dev ? (EN ? ` · with the ${bcnDev(s.dev)}` : ` · mit ${s.dev === 'pmsdr' ? 'der' : 'dem'} ${bcnDev(s.dev)}`) : '';
       if (s.paused) return (EN ? `Round paused: ${I18N.t(s.paused)} – it carries on afterwards · ${s.done || 0} of ${s.total || 0}` : `Runde pausiert: ${s.paused} – geht danach weiter · ${s.done || 0} von ${s.total || 0}`) + dev;
       if (s.wait_until && Date.now() / 1000 < s.wait_until) return (EN ? `Round running: waiting for the 3-minute cycle of the NCDXF beacons (${tfmt(s.wait_until, { date: false })}) · ${s.done || 0} of ${s.total || 0}` : `Runde läuft: wartet auf den 3-Minuten-Takt der NCDXF-Baken (${tfmt(s.wait_until, { date: false })}) · ${s.done || 0} von ${s.total || 0}`) + dev;
       return (EN ? `Round running: ${s.band ? bcnBand(s.band) : '…'}${s.call ? ' · ' + s.call : ''} · ${s.done || 0} of ${s.total || 0} · until ${tfmt(s.end, { date: false })}`
@@ -3279,7 +3279,7 @@
       const last = v.last_heard ? (EN ? `last heard ${tfmt(v.last_heard.t)} (${bcnDb(v.last_heard.snr)} dB)` : `zuletzt gehört ${tfmt(v.last_heard.t)} (${bcnDb(v.last_heard.snr)} dB)`) : (EN ? 'not heard yet' : 'noch nicht gehört');
       const kind = r => r.keyed == null || b || r.mgm === 'PI4' ? '' : r.keyed ? (EN ? ' keyed' : ' getastet') : (EN ? ' carrier' : ' Träger');
       const hz1 = h => `${h > 0 ? '+' : ''}${String((Math.round(h * 10) / 10).toFixed(1)).replace('.', DS)} Hz`;
-      const off = r => r.mgm === 'PI4' ? (r.heard && r.off_hz != null ? ' ' + hz1(r.off_hz) : '') : r.dev === 'rtlsdr' && r.heard && r.tone ? ` ${r.tone > 0 ? '+' : ''}${Math.round(r.tone)} Hz` : '';
+      const off = r => r.mgm === 'PI4' ? (r.heard && r.off_hz != null ? ' ' + hz1(r.off_hz) : '') : (r.dev === 'rtlsdr' || r.dev === 'pmsdr') && r.heard && r.tone ? ` ${r.tone > 0 ? '+' : ''}${Math.round(r.tone)} Hz` : '';
       const p4st = c => `⚠ ${PI4ST[c] ? (EN ? PI4ST[c][1] : PI4ST[c][0]) : esc(c)}`;   // 1.8.257: Zustandsmeldung
       const p4 = r => r.mgm !== 'PI4' ? '' : r.pi4 != null ? ` · PI4 ${bcnDb(r.pi4)} dB${r.pi4_msg === 'loc' ? (EN ? ' (locator)' : ' (Locator)') : ''}`
         : r.pi4_msg ? ` · PI4 ${p4st(r.pi4_msg)}` : ' · PI4 –';

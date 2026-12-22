@@ -20093,7 +20093,7 @@ def fake_stick(f, rtl, stop=lambda: False, block_s=0.25, clip=None):
         yield from blocks(zz, time.time(), 8000)
 B.stick_blocks = fake_stick
 W._beacon_rtl = lambda: {"binary": "x", "d": "0", "ppm": 2, "gain": 0}
-W._beacon_stick_acquire = lambda: None
+W._beacon_stick_acquire = lambda *a: None
 W._beacon_foreign_yield = lambda *a: None
 its = [dict(i, dwell=20 if i["call"] == "DL0CWA" else 60) for i in items]
 W._beacon.update(running=True, stop=False, done=0, total=2, end=time.time() + 300)
@@ -21416,7 +21416,7 @@ TS = 0
 B.stick_blocks = fake_blocks
 B.run_round = fake_round
 W._beacon_rtl = lambda: {"binary": "x", "d": "0", "ppm": 0, "gain": 29.7}
-W._beacon_stick_acquire = lambda: None
+W._beacon_stick_acquire = lambda *a: None
 W._beacon_foreign_yield = lambda *a: None
 def fake_wait(ts, stop):
     global TS
@@ -21464,7 +21464,7 @@ waits = []
 def fake_wait(ts, stop):
     waits.append((ts, time.time()))
 W._beacon_wait_until = fake_wait
-W._beacon_stick_acquire = lambda: None
+W._beacon_stick_acquire = lambda *a: None
 W._beacon_foreign_yield = lambda *a: None
 W._beacon_rtl = lambda: {"binary": "x", "d": "0", "ppm": 0, "gain": 0}
 def _empty_blocks(f, rtl, stop=lambda: False, block_s=0.25, clip=None):
@@ -21810,5 +21810,128 @@ assert N.english('RTL-SDR Blog V4L: der installierte rtl-sdr-Treiber kennt den e
   && grep -q "' · shortwave via the built-in upconverter'" "$SRC/web/i18n.js" \
   && grep -q '### Which stick? (hardware recommendation)' "$SRC/README.md" \
   && ok "Hinweis mit Baubefehl (deutsch/englisch), Bauskript, Anzeige in System → Geräte, Hardwareempfehlung im README" || bad "Blog V4/V4L: Hinweis, Skript, Doku"
+echo "== 327 Bakenrunde mit der PMSDR: Kurzwelle mit Bandfiltern, Soundkarte UCA202 (1.8.274)"
+(cd bin && timeout 120 python3 - <<'PY') && ok "Plan: unter 24 MHz die PMSDR, wenn kein Funkgerät bereit ist (Funkgerät hat Vorrang, Stick über 24 MHz); Reihenfolge Stick → PMSDR → Funkgerät; PMSDR-I/Q (16 Bit, Quarzkorrektur, Konjugation) mit der Bake bei 0 Hz ohne Naht; Übersteuerung der Soundkarte gezählt; Teil der Runde mit der PMSDR wie mit dem Stick (Messungen als pmsdr, Gerät geschlossen); Bereitschaft der PMSDR mit Grund" || bad "Bakenrunde PMSDR"
+import time
+import numpy as np
+import beacons as B
+c = {"ncdxf": True, "bands": ["20m", "17m", "15m", "12m", "10m"], "entries": []}
+it, sk = B.round_items(c, time.time(), None, "Funkgerät nicht angeschlossen", None, None)
+assert [(i["band"], i["dev"]) for i in it] == [("12m", "rtlsdr"), ("10m", "rtlsdr"), ("20m", "pmsdr"), ("17m", "pmsdr"), ("15m", "pmsdr")], it
+assert not sk and not any(i["direct"] for i in it)
+it, _ = B.round_items(c, time.time(), None, None, None, None)                          # Funkgerät bereit: Vorrang
+assert [i["dev"] for i in it] == ["rtlsdr", "rtlsdr", "trx", "trx", "trx"], it
+it, _ = B.round_items(c, time.time(), "Stick nicht angesteckt", "kein Funkgerät", None, None)   # ohne Stick bis 55 MHz
+assert {i["dev"] for i in it} == {"pmsdr"} and len(it) == 5, it
+it, sk = B.round_items(c, time.time(), None, "kein Funkgerät")                         # ohne PMSDR wie bisher
+assert [i["band"] for i in it] == ["12m", "10m"] and len(sk) == 3, (it, sk)
+assert B.round_seconds([i for i in B.round_items(c, time.time(), None, "x", None, None)[0]]) > 5 * B.CYCLE_S
+# I/Q der PMSDR: Bake 300 Hz über der Sollfrequenz, Quarz +20 ppm, Konjugation
+for conj, ppm in ((False, 0.0), (True, 20.0)):
+    rate, f = 48000, 14_100_000
+    tuned = []
+    pm = {"tune": tuned.append, "rate": rate, "conj": conj, "ppm": ppm, "card": 0}
+    center = int(round((f + B.PM_OFF) / (1 + ppm * 1e-6)))
+    t = np.arange(rate * 3) / rate
+    z = 0.3 * np.exp(2j * np.pi * (f + 300 - center * (1 + ppm * 1e-6)) * t)
+    if conj:
+        z = np.conj(z)
+    a = np.stack([(z.real * 32767).astype("<i2"), (z.imag * 32767).astype("<i2")], 1)
+    a[:4800] = 32767                                                                   # 0,1 s am Anschlag
+    raw = a.tobytes()
+    parts = iter([raw[k:k + 4096] for k in range(0, len(raw), 4096)])
+    def rd():
+        try:
+            return next(parts)
+        except StopIteration:
+            raise RuntimeError("Ende")
+    clips, ys, ts = [], [], []
+    try:
+        for tt, y in B.pmsdr_blocks(f, pm, clip=clips, reader=rd):
+            ys.append(y); ts.append(tt)
+    except RuntimeError:
+        pass
+    assert tuned == [center], tuned
+    y = np.concatenate(ys)
+    assert abs(len(y) / B.FS - 3.0) < 0.3, len(y)
+    sp = np.abs(np.fft.fft(y[8000:16000]))
+    pk = np.fft.fftfreq(8000, 1 / B.FS)[sp.argmax()]
+    assert abs(pk - 300) <= 1, pk
+    d = np.angle(y[8001:16000] * np.conj(y[8000:15999]))
+    assert d.std() < 1e-3 and abs(d.mean() - 2 * np.pi * 300 / B.FS) < 1e-3, (d.std(), d.mean())   # keine Naht
+    assert all(abs((ts[k + 1] - ts[k]) - len(ys[k]) / B.FS) < 1e-6 for k in range(len(ts) - 1))
+    assert clips and clips[0][1] > 0.05 and max(fr for _, fr in clips[2:]) < 0.01, clips[:3]
+# Teil der Runde mit der PMSDR
+import webapp as W
+calls = {"acq": [], "closed": 0}
+class FakePm:
+    def close(self):
+        calls["closed"] += 1
+W._beacon_stick_acquire = lambda dev="rtlsdr": calls["acq"].append(dev)
+W._beacon_pmsdr_open = lambda: (FakePm(), {"tune": lambda hz: None, "rate": 48000})
+def fake_blocks(f, pm, stop=None, clip=None, **kw):
+    clip.append((time.time(), 0.0))
+    yield from ()
+B.pmsdr_blocks = fake_blocks
+B.stick_blocks = lambda *a, **k: (_ for _ in ()).throw(SystemExit("Stick statt PMSDR"))
+def fake_round(bands, tune, blocks, ts, **kw):
+    blocks.close()
+    return [{"t": ts + 10 * k, "band": bands[0], "call": cl, "heard": cl == "W6WX", "snr": 7.0 if cl == "W6WX" else 0.0} for k, cl in enumerate(B.CALLS)]
+B.run_round = fake_round
+B.next_slot = lambda t: int(time.time())
+W._beacon_wait_until = lambda ts, stop: None
+its = [i for i in B.round_items(c, time.time(), None, "x", None, None)[0] if i["dev"] == "pmsdr"]
+W._beacon.update(running=True, stop=False, done=0, total=54, end=time.time() + 900, dev="pmsdr")
+acc = []
+W._beacon_pmsdr(its, int(time.time()), acc)
+assert calls["acq"] == ["pmsdr"] and calls["closed"] == 1, calls
+assert len(acc) == 3 * len(B.CALLS) and {r["dev"] for r in acc} == {"pmsdr"} and {r["band"] for r in acc} == {"20m", "17m", "15m"}
+assert W._dev_can("pmsdr", 7_074_000) is False                                      # Hintergrund-Suche lässt sie frei
+W._beacon.update(running=False, dev=None)
+assert W._dev_can("pmsdr", 7_074_000) is True
+# Bereitschaft
+import devices as DEV
+for hw, want in (({"usb": False}, "PMSDR nicht angesteckt"), ({"usb": True, "audio": False}, "Soundkarte der PMSDR fehlt (Aureon oder Behringer UCA202)"),
+                 ({"usb": True, "audio": True, "control": "inactive"}, "PMSDR-Steuerung läuft nicht"),
+                 ({"usb": True, "audio": True, "control": "active"}, None)):
+    DEV.detect_hardware = lambda max_age=10.0, hw=hw: {"pmsdr": hw}
+    assert W._beacon_pmsdr_why() == want, (hw, W._beacon_pmsdr_why())
+print("ok")
+PY
+(cd bin && timeout 60 python3 - <<'PY') && ok "Behringer UCA202 (PCM2902) zählt als Soundkarte der PMSDR – die gleiche Karte im Funkgerät (Einstellungen → Funkgerät) nie; Aureon bleibt Vorgabe; CSV und Webseite nennen die PMSDR als Empfänger" || bad "PMSDR: Soundkarte UCA202"
+import json, os, tempfile
+from pathlib import Path
+import devices as DEV
+tmp = Path(tempfile.mkdtemp())
+(tmp / "asound" / "card1").mkdir(parents=True); (tmp / "asound" / "card2").mkdir()
+(tmp / "asound" / "card1" / "usbid").write_text("08bb:2902\n"); (tmp / "asound" / "card2" / "usbid").write_text("08bb:2902\n")
+os.symlink("card2", tmp / "asound" / "CODEC_1")
+DEV.ASOUND = tmp / "asound"
+DEV.BASE = tmp
+(tmp / "config").mkdir()
+(tmp / "config" / "web_settings.json").write_text(json.dumps({"trx": {"audio": "plughw:CARD=CODEC_1,DEV=0"}}))
+assert DEV._trx_card_index() == 2 and DEV.codec_cards() == [1], DEV.codec_cards()
+(tmp / "config" / "web_settings.json").write_text("{}")
+assert DEV.codec_cards() == [1, 2]
+(tmp / "config" / "web_settings.json").write_text(json.dumps({"trx": {"audio": "plughw:CARD=CODEC_1,DEV=0"}}))
+(tmp / "asound" / "card1" / "usbid").write_text("0ccd:00b1\n")                      # nur die Karte des Funkgeräts: keine
+assert DEV.codec_cards() == []
+import beacons as B, wpbeacons as WP
+db = tmp / "b.db"
+B.save([{"t": 1797940800, "band": "20m", "call": "4X6TU", "heard": True, "snr": 9.0, "tone": 12.0, "f": 14_100_000, "dev": "pmsdr", "stages": 3}], db)
+csv = B.csv_text("2026-12", path=db)
+row = csv.splitlines()[1].split(";")
+assert row[10] == "PMSDR" and row[7] == "" and row[8] == "12", row
+src = Path(WP.__file__).read_text()
+assert '("rtlsdr", "pmsdr", "trx")' in src
+print("ok")
+PY
+grep -q "('rtlsdr', 'pmsdr', 'trx')" "$SRC/share/wordpress/hesperosdx-baken/includes/baken-plugin.php" \
+  && grep -q "define('HSP_BCN_VERSION', '1.5.1');" "$SRC/share/wordpress/hesperosdx-baken/hesperosdx-baken.php" \
+  && grep -q "Stable tag: 1.5.1" "$SRC/share/wordpress/hesperosdx-baken/readme.txt" \
+  && grep -q "dv === 'pmsdr' ? 'PMSDR'" "$SRC/web/app.js" \
+  && grep -q "'Soundkarte der PMSDR fehlt (Aureon oder Behringer UCA202)': 'PMSDR sound card missing (Aureon or Behringer UCA202)'" "$SRC/web/i18n.js" \
+  && grep -q "PMSDR blieb belegt" "$SRC/web/i18n.js" \
+  && ok "Plugin 1.5.1 mit PMSDR, Anzeige und Texte deutsch/englisch" || bad "PMSDR: Plugin und Texte"
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

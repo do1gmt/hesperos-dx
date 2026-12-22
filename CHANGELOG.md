@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.8.274 – 2026-12-22
+
+- **Beacon round with the PMSDR.** When no radio is ready, the PMSDR now measures below 24 MHz – 20, 17 and 15 m of
+  the NCDXF network and pool beacons (without a stick up to 55 MHz). It is a real shortwave receiver with band filters,
+  so the round runs on the SDRs alone: stick for 12/10 m and VHF/UHF, PMSDR for shortwave, no radio needed. Priority
+  below 24 MHz: radio, PMSDR, stick with upconverter. Order of a round: stick, PMSDR, radio. Live, the continuous watch
+  and the background search on the PMSDR pause for its part (satellite passes do not interrupt it); overload of its
+  sound card discards the affected measurements. Plan and status show *(PMSDR)*, reasons when it is missing ("PMSDR
+  not plugged in", "PMSDR sound card missing", "PMSDR control is not running"). CSV column *empfaenger* "PMSDR".
+- **Behringer UCA202/UCA222 as the PMSDR's sound card** (stereo line input, PCM2902) besides the TerraTec Aureon –
+  found without settings. The same chip in a radio ("USB Audio CODEC") is never taken: the card set up for the radio
+  is skipped. Texts about a missing card name both.
+- **Website plugin 1.5.1:** the PMSDR appears as receiver in the station card.
+- Docs: PMSDR cabling (stereo line input, no microphone input), beacon receivers in the README.
+- Self-test 327.
+
 ## 1.8.273 – 2026-12-22
 
 - **RTL-SDR Blog V4 and V4L supported.** Both have a built-in upconverter for shortwave. Hesperos DX recognises the
