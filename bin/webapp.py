@@ -5123,12 +5123,19 @@ def beacon_state():
     return {k: _beacon.get(k) for k in keys}
 
 
+ASOUND_DIR = Path("/proc/asound")       # je Soundkarte ein Eintrag mit ihrem Namen (CARD=…)
+
+
 def _beacon_trx_why(st):
     """Kann die Runde das Funkgerät nehmen? Nur hören: CAT-Anschluss und Soundkarte genügen."""
     import trx as TRX
     c = TRX.cfg(st)
     if not c["audio"] or (c["model"] != 1 and not c["port"]):
         return "Funkgerät nicht eingerichtet (Live → Senden mit dem Funkgerät: CAT-Anschluss und Soundkarte)"
+    # 1.8.265: eingerichtet, aber nicht angeschlossen – vorher scheiterte dann jede Runde an der Soundkarte
+    card = TRX.card_of(c["audio"])
+    if (c["model"] != 1 and not Path(c["port"]).exists()) or (card and not (ASOUND_DIR / card).exists()):
+        return "Funkgerät nicht angeschlossen (CAT-Anschluss oder Soundkarte fehlt)"
     if TRX.tx_state().get("active"):
         return "Das Funkgerät sendet gerade"
     return None

@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.8.265 – 2026-12-22
+
+- **Fix: beacon round with a radio that is not connected.** The round only checked that CAT port and sound card were
+  set up, not that they are there; with the radio unplugged every round failed after the stick part with "sound card of
+  the radio delivers nothing" (every hour, warning in the log). Now the bands below 24 MHz are left out with "Radio not
+  connected (CAT port or sound card missing)", shown in the plan like any other reason.
+- Self-test 295 extended (port missing, sound card missing, model without CAT, plan without the radio's bands).
+
 ## 1.8.264 – 2026-12-21
 
 - **Stick through rtl_tcp for the frequency pool and the background search:** the stick is opened once by `rtl_tcp`

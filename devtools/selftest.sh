@@ -1617,6 +1617,7 @@ echo "== 52 WLAN repariert sich selbst, Ausweich-WLAN, schwacher Empfang"
 (cd bin && python3 - <<'PY') && ok "Stufen nach 2/5/9/14 min, Meldung beim Wiederkommen, Ausweich-WLAN unter dem Haupt-WLAN, Kabel = nichts tun" || bad "WLAN-Selbstheilung"
 import tempfile
 from pathlib import Path
+from pathlib import Path
 import netheal as N, notices as NT
 d = Path(tempfile.mkdtemp())
 NT.FILE = d / "n.json"; NT.LOCK = d / "n.lock"; N.LOG = d / "wifi_log.json"
@@ -2570,6 +2571,7 @@ PY
 echo "== 71 Station umbenannt: Sicherungsordner zieht mit"
 (cd bin && timeout 30 python3 - <<'PY') && ok "Ordner umbenannt, mit bestehendem zusammengeführt ohne Überschreiben, bei fehlendem Stick nachgeholt, auch mehrfach und hin und zurück" || bad "Sicherungsordner bei Umbenennung"
 import tempfile
+from pathlib import Path
 from pathlib import Path
 import storage as STO
 tmp = Path(tempfile.mkdtemp())
@@ -6763,6 +6765,7 @@ class H(BaseHTTPRequestHandler):
             got.append(body); b = json.dumps({"ok": True, "saved": len(body["packets"])}).encode()
             self.send_response(200); self.end_headers(); self.wfile.write(b)
 import tempfile
+from pathlib import Path
 W.STATS_FILE = os.path.join(tempfile.mkdtemp(), "wpmesh_stats.json")         # nie in data/ des Repos
 srv = ThreadingHTTPServer(("127.0.0.1", 0), H); threading.Thread(target=srv.serve_forever, daemon=True).start()
 st = {"publish": {"url": f"http://127.0.0.1:{srv.server_address[1]}", "user": "u", "app_password": "geheim-123"},
@@ -7080,6 +7083,7 @@ PY
 echo "== 174 Nextcloud-Zwischenspeicher: liegengebliebener rclone-Ordner verdirbt die Speicherkarte nicht (1.8.122)"
 (cd bin && timeout 60 python3 - <<'PY') && ok "Reste eines abgebrochenen Laufs (Ordner und Dateien rclone-spool…) werden weggeräumt, die Karte wird genommen; fremde Dateien bleiben" || bad "Zwischenspeicher-Reste"
 import tempfile
+from pathlib import Path
 from pathlib import Path
 import remote as RM
 d = Path(tempfile.mkdtemp()) / ".rclone-spool"; d.mkdir()
@@ -9690,6 +9694,7 @@ JS
 echo "== 244 Übersicht „Jetzt“: auch Live-Dekodierungen, nicht nur Scan-Treffer (1.8.194)"
 (cd bin && timeout 60 python3 - <<'PY') && ok "Live (heard mit negativem peak_id) je Band und Betriebsart zusammengefasst, Zahl der Rufzeichen, mit Scan-Treffern nach Zeit gemischt, höchstens 5, älter als 3 h weg" || bad "Jetzt mit Live"
 import tempfile
+from pathlib import Path
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
 import webapp as W, stations as ST
@@ -10444,6 +10449,7 @@ PY
 (cd bin && timeout 120 python3 - <<'PY') && ok "Sicherung: Spielraum unter der Grenze des eigenen Dienstes (Dateicache frei, RAM-Ordner nicht); Datenbank-Kopie nur in den RAM, wenn sie mit 150 MB Rest darunter passt, sonst Karte; ohne Grenze wie bisher" || bad "Datenbank-Kopie unter der Dienstgrenze"
 import tempfile
 from pathlib import Path
+from pathlib import Path
 import memcg as MC, backup as BK, storage as STO
 d = Path(tempfile.mkdtemp()); cg = d / "system.slice" / "hesperosdx-web.service"; cg.mkdir(parents=True)
 pr = d / "cgroup"; pr.write_text("0::/system.slice/hesperosdx-web.service\n")
@@ -10933,6 +10939,7 @@ class Dev:
     def capture_slot(self, slot): return np.zeros(48000, np.float32), np.zeros(48000, np.float32), time.time() - 20
 FW.decode = lambda *a, **k: []
 import tempfile
+from pathlib import Path
 dec = Path(tempfile.mkdtemp()) / "fake_ft8"; dec.write_text("")
 a = len(BO.observations("40m"))
 assert FW.watch_ft8(Dev(), {"name": "40m"}, {"mode": "ft8", "frequencies_hz": [7074000]}, {"ft8_decoder": str(dec)}, log=lambda *x: None) == []
@@ -17283,6 +17290,9 @@ W.beacon_tick(hh - 20); W._beacon["last_t0"] = hh; W.beacon_tick(hh - 15)
 assert started == [(hh, "Zeitplan")], started
 W.beacon_start = orig_start
 # Runde mit nachgebautem Funkgerät und Tonstrom; Live läuft auf dem Funkgerät und hält an
+import tempfile as _tf
+from pathlib import Path
+W.ASOUND_DIR = Path(_tf.mkdtemp()); (W.ASOUND_DIR / "X").mkdir()       # Soundkarte „X“ steckt (1.8.265)
 W.SIO.update(W.SETTINGS, lambda st: st.__setitem__("trx", {"enabled": True, "model": 1, "audio": "plughw:CARD=X,DEV=0"}))
 tuned = []
 TRX.tune = lambda c_, hz, mode: tuned.append((hz, mode))
@@ -17685,7 +17695,18 @@ s0 = W.read_json(W.SETTINGS, {}); s0["my_locator"] = "AB12cd"; s0.pop("trx", Non
 # Funkgerät: nur hören braucht CAT-Anschluss und Soundkarte, nicht „Senden erlauben“
 TRX.tx_state = lambda: {}
 assert "nicht eingerichtet" in W._beacon_trx_why({"trx": {"enabled": True, "model": 1027, "audio": "plughw:CARD=X,DEV=0"}})
-assert W._beacon_trx_why({"trx": {"enabled": False, "model": 1027, "port": "/dev/ttyUSB0", "audio": "plughw:CARD=X,DEV=0"}}) is None
+import tempfile
+from pathlib import Path
+_snd = Path(tempfile.mkdtemp()); (_snd / "X").mkdir(); W.ASOUND_DIR = _snd           # Soundkarte „X“ steckt
+_port = _snd / "ttyUSB0"; _port.write_text("")
+assert W._beacon_trx_why({"trx": {"enabled": False, "model": 1027, "port": str(_port), "audio": "plughw:CARD=X,DEV=0"}}) is None
+# 1.8.265: eingerichtet, aber nicht angeschlossen (CAT-Anschluss oder Soundkarte fehlt) → Funkgerät auslassen
+assert W._beacon_trx_why({"trx": {"model": 1027, "port": str(_snd / "fehlt"), "audio": "plughw:CARD=X,DEV=0"}}) == "Funkgerät nicht angeschlossen (CAT-Anschluss oder Soundkarte fehlt)"
+assert W._beacon_trx_why({"trx": {"model": 1027, "port": str(_port), "audio": "plughw:CARD=Y,DEV=0"}}) == "Funkgerät nicht angeschlossen (CAT-Anschluss oder Soundkarte fehlt)"
+assert W._beacon_trx_why({"trx": {"model": 1, "audio": "plughw:CARD=X,DEV=0"}}) is None                 # Modell ohne CAT
+_items, _skip = B.round_items({"ncdxf": True, "bands": ["20m", "10m"], "entries": []}, time.time(), None,
+                               W._beacon_trx_why({"trx": {"model": 1027, "port": str(_snd / "fehlt"), "audio": "plughw:CARD=X,DEV=0"}}))
+assert [i["band"] for i in _items] == ["10m"] and _skip == [{"what": "NCDXF 20m", "band": "20m", "why": "Funkgerät nicht angeschlossen (CAT-Anschluss oder Soundkarte fehlt)"}], (_items, _skip)
 # Stick nachbauen
 W._beacon_stick_why = lambda: None
 W._beacon_rtl = lambda: {"binary": "/tmp/hsp_fake_rtl.py", "d": "0", "ppm": 0, "gain": 0}

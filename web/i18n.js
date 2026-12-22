@@ -718,6 +718,7 @@
     'Baken: eine Bake ausgelassen (Empfänger)': 'Beacons: one beacon skipped (receiver)', 'Baken: Baken im Umkreis eingetragen': 'Beacons: beacons nearby added',
     'Baken: Liste eingefügt': 'Beacons: list pasted', 'gefunden': 'found', 'eingetragen': 'added', 'kein Platz mehr': 'no room left', 'schon da': 'already there',
     'nicht verstanden': 'not understood', 'Baken aus dem Pool': 'beacons from the pool', 'ausgelassen': 'skipped', 'NCDXF-Baken': 'NCDXF beacons', 'Umkreis (km)': 'Radius (km)',
+    'Funkgerät nicht angeschlossen (CAT-Anschluss oder Soundkarte fehlt)': 'Radio not connected (CAT port or sound card missing)',
     'Funkgerät nicht eingerichtet (Live → Senden mit dem Funkgerät: CAT-Anschluss und Soundkarte)': 'Radio not set up (Live → Transmit with the radio: CAT port and sound card)',
     'unter 24 MHz nur über das Funkgerät': 'below 24 MHz only through the radio',
     'Keine Bake eingeschaltet': 'No beacon switched on', 'Live hält an': 'Live is pausing', 'Vorrang': 'priority',

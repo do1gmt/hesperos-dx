@@ -1420,7 +1420,9 @@ and keeps daily and monthly means.
 
 **Receivers:** from 24 MHz up the RTL-SDR stick (12 and 10 m of the NCDXF network, pool beacons on 10, 6, 4 and 2 m,
 70 cm and 23 cm), below that the radio (20, 17 and 15 m of the NCDXF network, pool beacons below 24 MHz; without a stick
-the radio takes everything up to 56 MHz). The round first does everything on the stick, then the radio; NCDXF bands
+the radio takes everything up to 56 MHz). If the radio is set up but not connected – its CAT port or its sound card
+is missing – its bands are left out with that reason instead of failing every round (since 1.8.265). The round first
+does everything on the stick, then the radio; NCDXF bands
 start on their 3-minute step. The stick records I/Q at 240 kS/s tuned 60 kHz above the beacon (its DC spike stays far
 outside) and brings it down to 8 kHz with the beacon at 0 Hz; the radio is tuned 700 Hz below in USB, so the tone lies
 at 700 Hz. Neither receiver is exactly on frequency, so the strongest tone is searched for in a window around the
