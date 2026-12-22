@@ -168,6 +168,12 @@ def is_active(nid):
     return bool(_load().get(nid, {}).get("active"))
 
 
+def active_title(nid):
+    """Titel eines offenen Hinweises oder None (1.8.271)."""
+    r = _load().get(nid) or {}
+    return r.get("title") if r.get("active") else None
+
+
 # ---------------------------------------------------------------- Englische Fassung der Hinweise
 # Die Prüfungen schreiben deutsch; für die englische Oberfläche wird beim Anlegen eine englische Fassung
 # daneben gelegt (r["en"]). Erst ganze Sätze, dann Muster mit Werten. Was nicht passt, bleibt deutsch.

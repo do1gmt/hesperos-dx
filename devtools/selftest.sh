@@ -21589,5 +21589,29 @@ grep -q "'beacon_band_rejected': 'Baken: Band verworfen – Bake außer Betrieb 
   && grep -q "'Baken: Messungen der Direktabtastung gelöscht': 'Beacons: direct-sampling measurements deleted'" "$SRC/web/i18n.js" \
   && grep -q "12 und 10 m mit dem Stick, 20, 17 und 15 m über das Funkgerät</span>" "$SRC/web/index.html" \
   && ok "Protokolltexte deutsch und englisch, Text beim Haken wieder „20, 17 und 15 m über das Funkgerät“" || bad "Bakenrunde 1.8.270: Texte"
+echo "== 323 Hinweis „Stick liefert keine Daten“ einer früheren Sitzung verschwindet, sobald der Empfänger wieder 30 s liefert (1.8.271)"
+(cd bin && timeout 60 python3 - <<'PY') && ok "Hinweis einer früheren Live-Sitzung: verschwindet nach 30 s Datenfluss desselben Empfängers (vorher blieb er tagelang), nicht vorher, nicht durch einen anderen Empfänger, nur einmal je Sitzung geprüft" || bad "Live: alter Stillstand-Hinweis"
+import time
+import live as L, notices as NT
+def raise_old(title):
+    NT.raise_("live_stall", "warn", "live", title, "x", notify=False)
+raise_old("Stick liefert keine Daten (7.1650 MHz)")
+assert NT.active_title("live_stall") == "Stick liefert keine Daten (7.1650 MHz)"
+def sess(dev):
+    s = L.LiveSession({"rtlsdr": {}}, dev, 7_165_000, "usb", 0.0, None)
+    s._data_wait, s._data_t = True, time.time()
+    return s
+pm = sess("pmsdr"); pm._flow_since = time.time() - 40; pm._stall_check(time.time())
+assert NT.is_active("live_stall")                                  # anderer Empfänger räumt nicht auf
+s = sess("rtlsdr"); s._flow_since = time.time() - 10; s._stall_check(time.time())
+assert NT.is_active("live_stall")                                  # erst nach 30 s
+s._flow_since = time.time() - 31; s._stall_check(time.time())
+assert not NT.is_active("live_stall") and NT._load()["live_stall"]["resolved_note"] == "liefert wieder Daten"
+raise_old("Stick liefert keine Daten (14.2300 MHz)")
+s._stall_check(time.time())
+assert NT.is_active("live_stall")                                  # je Sitzung nur einmal nachgesehen
+NT.clear("live_stall", "Test")
+print("ok")
+PY
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

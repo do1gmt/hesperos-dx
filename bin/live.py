@@ -268,6 +268,18 @@ class LiveSession:
                 except Exception:
                     pass
             return
+        # 1.8.271: offener Hinweis einer früheren Sitzung (z. B. vor einem Neustart des Pools) – liefert dieser Empfänger
+        # 30 s am Stück, ist er vorbei. Vorher räumte nur die Sitzung auf, die ihn ausgelöst hatte; er blieb tagelang stehen.
+        if (not st["n"] and not getattr(self, "_stall_swept", False) and self._data_wait and self._flow_since
+                and now - self._flow_since >= STALL_OK_S):
+            self._stall_swept = True
+            try:
+                import notices as NT
+                title = NT.active_title("live_stall") or ""
+                if title.startswith(self._stall_name() + " liefert keine Daten"):
+                    NT.clear("live_stall", "liefert wieder Daten")
+            except Exception:
+                pass
         if st["n"] and self._data_wait and self._flow_since and now - self._flow_since >= STALL_OK_S:
             self._stall_log("INFO", "live_stall_end", device=self.device, freq_hz=int(self.freq_hz), attempts=st["n"],
                             seconds=round(self._flow_since - st["since"]) if st["since"] else None, resets=st.get("resets") or None)

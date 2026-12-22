@@ -1482,7 +1482,8 @@ running. Before, Live simply waited – for minutes up to hours: nothing was dec
 frequency pool did not switch on (retuning waits for the next block). Now Live restarts the receiver's program (rtl_sdr;
 arecord for the PMSDR and the radio) after 5 s without data. From the third attempt in a row it waits 30 s between
 attempts and shows the notice *The stick delivers no data*; retuning (for example by the pool) ends the wait at once.
-Once data has been flowing again for 30 s the notice goes away. The status line under the waterfall says what is
+Once data has been flowing again for 30 s the notice goes away – since 1.8.271 also when it came from an earlier
+Live session (for example before the pool was restarted); before, such a notice could stay for days. The status line under the waterfall says what is
 happening, and the waterfall is greyed out meanwhile. If restarting does not help, the stick hangs on USB: from the
 second attempt in a row (since 1.8.237) Live resets the main stick on USB – like unplugging it – at most every 10 min
 (log `live_usb_reset`); with several sticks and no known main stick nothing is reset. While the receiver delivers no

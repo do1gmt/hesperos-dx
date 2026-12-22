@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.8.271 – 2026-12-22
+
+- **Fix: notice "Stick delivers no data" stayed for days.** Only the Live session that raised it could clear it; when
+  the pool was restarted meanwhile (new session), nobody did – the notice from 19 December stood until today although
+  the stick has delivered data all the time since. Now any session of the same receiver clears an open notice once it
+  has had 30 s of data in a row (once per session; another receiver does not clear it).
+- Self-test 323.
+
 ## 1.8.270 – 2026-12-22
 
 - **Beacon round: shortwave with the stick switched off again.** The direct sampling of 1.8.267 "heard" beacons that are
