@@ -649,7 +649,7 @@ add_shortcode('hesperos_baken', function ($atts) {
     $tables = in_array($a['baken'], array('alle', 'ncdxf', 'pool'), true) ? $a['baken'] : 'alle';
     $month = isset($_GET['hsp_bcn_monat']) ? preg_replace('/[^0-9-]/', '', (string) $_GET['hsp_bcn_monat']) : $a['monat'];
     // Station (1.2.0): fest im Kurzcode – sonst die angetippte (Adresse), sonst die Vorgabe aus Einstellungen → Baken,
-    // sonst die, die zuletzt geschickt hat. Steckbriefe zum Umschalten nur ohne feste Station und bei mehreren Pis.
+    // sonst die, die zuletzt geschickt hat. 1.5.0: mehrere Pis ohne feste Station → alle nebeneinander (Vorgabe zuerst).
     $fixed = hsp_bcn_txt($a['station'], 40);
     $stations = hsp_bcn_stations();
     $station = $fixed;
@@ -660,37 +660,85 @@ add_shortcode('hesperos_baken', function ($atts) {
     if ($station === '' && $o['station'] !== '' && isset($stations[$o['station']])) {
         $station = $o['station'];
     }
-    list($hit, $months) = hsp_bcn_pick($station, $month);
-    $d = $hit ? apply_filters('hsp_bcn_data', hsp_bcn_load($hit['id'])) : null;
     if (!empty($o['css'])) {                                   // auch für den Hinweis „noch keine Daten“ (1.1.0)
         wp_enqueue_style('hsp-bcn', HSP_BCN_URL . 'assets/baken.css', array(), HSP_BCN_VERSION);
         if (trim((string) $o['custom_css']) !== '') {
             wp_add_inline_style('hsp-bcn', wp_strip_all_tags((string) $o['custom_css']));
         }
     }
+    // 1.5.0: mehrere Pis und keine feste Station → alle Stationen nebeneinander, ohne Umschalten über die Steckbriefe
+    if ($fixed === '' && count($stations) > 1) {
+        return hsp_bcn_render_all($stations, $tables, $month, $o);
+    }
+    list($hit, $months) = hsp_bcn_pick($station, $month);
+    $d = $hit ? apply_filters('hsp_bcn_data', hsp_bcn_load($hit['id'])) : null;
     if (!$d) {
         return '<div class="hsp-bcn hsp-bcn-empty">' . esc_html(hsp_bcn_t('Noch keine Bakendaten – sie kommen nach der nächsten Bakenrunde von Hesperos DX.',
                                                                            'No beacon data yet – it arrives after the next beacon round of Hesperos DX.')) . '</div>';
     }
     wp_enqueue_script('hsp-bcn', HSP_BCN_URL . 'assets/baken.js', array(), HSP_BCN_VERSION, true);
+    return hsp_bcn_render_one($hit, $months, $d, $tables, $o, '');
+});
+
+/** Eine Station mit der Vorlage zeigen. $anchor: Sprungziel bei mehreren Stationen (1.5.0), $note: Satz statt Tabellen. */
+function hsp_bcn_render_one($hit, $months, $d, $tables, $o, $anchor, $note = '')
+{
     $cur = $hit ? hsp_bcn_station_key((string) get_post_meta($hit['id'], '_hsp_bcn_station_key', true)) : '';
-    $cards = array();
-    if ($fixed === '' && count($stations) > 1) {
-        foreach ($stations as $k => $s) {
-            $sd = $k === $cur ? $d : hsp_bcn_load($s['id']);
-            $cards[] = array('key' => $k, 'on' => $k === $cur, 'st' => $sd && isset($sd['station']) ? $sd['station'] : array('name' => $s['name']),
-                             'first' => $s['first'], 'updated' => $s['updated'],
-                             'url' => add_query_arg('hsp_bcn_station', $k, remove_query_arg(array('hsp_bcn_station', 'hsp_bcn_monat'))));
-        }
-    }
     $ctx = array('d' => $d, 'view' => hsp_bcn_view($d, $tables), 'months' => $months, 'month' => $d['month'], 'opts' => $o,
-                 'en' => hsp_bcn_en(), 'station' => $cur, 'cards' => $cards,
+                 'en' => hsp_bcn_en(), 'station' => $cur, 'cards' => array(), 'anchor' => $anchor, 'note' => $note,
                  'csv' => add_query_arg(array('hsp_bcn_csv' => 1, 'monat' => $d['month'], 'station' => $cur), home_url('/')));
     $tpl = locate_template('hesperosdx-baken/baken.php');
     ob_start();
     include $tpl ? $tpl : HSP_BCN_DIR . 'templates/baken.php';
     return ob_get_clean();
-});
+}
+
+/** Alle Stationen (1.5.0): oben die Steckbriefe als Sprungmarken, darunter je Station ihre Tabellen nebeneinander (auf dem
+ *  Handy untereinander). Reihenfolge fest: die Vorgabe-Station aus Einstellungen → Baken zuerst, dann nach Name – so
+ *  springen die Spalten nicht, je nachdem welcher Pi zuletzt geschickt hat. Gewählter Monat gilt für alle; hat eine
+ *  Station darin nichts gemessen, steht das in ihrer Spalte. */
+function hsp_bcn_render_all($stations, $tables, $month, $o)
+{
+    $keys = array_keys($stations);
+    usort($keys, function ($a, $b) use ($stations, $o) {
+        if ($o['station'] !== '' && ($a === $o['station']) !== ($b === $o['station'])) {
+            return $a === $o['station'] ? -1 : 1;
+        }
+        return strcasecmp($stations[$a]['name'], $stations[$b]['name']) ?: strcmp($a, $b);
+    });
+    $cards = array();
+    $cols = array();
+    foreach ($keys as $k) {
+        $s = $stations[$k];
+        list($hit, $months) = hsp_bcn_pick($k, $month);
+        $d = $hit ? apply_filters('hsp_bcn_data', hsp_bcn_load($hit['id'])) : null;
+        if (!$d) {
+            continue;
+        }
+        $anchor = 'hsp-bcn-st-' . $k;
+        $note = ($month !== '' && $hit['month'] !== $month)
+            ? sprintf(hsp_bcn_t('Im %s hat diese Station nichts gemessen – gezeigt wird ihr letzter Monat.',
+                                'This station measured nothing in %s – showing its latest month.'), date_i18n('F Y', strtotime($month . '-15')))
+            : '';
+        $cards[] = array('key' => $k, 'on' => false, 'st' => isset($d['station']) ? $d['station'] : array('name' => $s['name']),
+                         'first' => $s['first'], 'updated' => $s['updated'], 'url' => '#' . $anchor);
+        $cols[] = hsp_bcn_render_one($hit, $months, $d, $tables, $o, $anchor, $note);
+    }
+    if (!$cols) {
+        return '<div class="hsp-bcn hsp-bcn-empty">' . esc_html(hsp_bcn_t('Noch keine Bakendaten – sie kommen nach der nächsten Bakenrunde von Hesperos DX.',
+                                                                           'No beacon data yet – it arrives after the next beacon round of Hesperos DX.')) . '</div>';
+    }
+    wp_enqueue_script('hsp-bcn', HSP_BCN_URL . 'assets/baken.js', array(), HSP_BCN_VERSION, true);
+    $rx_label = function ($r) {
+        return $r === 'rtlsdr' ? hsp_bcn_t('Stick (RTL-SDR)', 'stick (RTL-SDR)') : hsp_bcn_t('Funkgerät', 'radio');
+    };
+    ob_start();
+    echo '<div class="hsp-bcn hsp-bcn-multi">';
+    $stpl = locate_template('hesperosdx-baken/stations.php');
+    include $stpl ? $stpl : HSP_BCN_DIR . 'templates/stations.php';
+    echo '<div class="hsp-bcn-side">' . implode('', $cols) . '</div></div>';   // phpcs:ignore – Vorlagen maskieren selbst
+    return ob_get_clean();
+}
 
 /** Daten für die Details (Antippen einer Bake) – nur was die Anzeige braucht, sicher in <script type="application/json">. */
 function hsp_bcn_json_for_js($ctx)
@@ -785,13 +833,13 @@ function hsp_bcn_settings_page()
             <?php foreach (array('alle' => hsp_bcn_t('NCDXF und Pool', 'NCDXF and pool'), 'ncdxf' => 'NCDXF', 'pool' => hsp_bcn_t('nur Pool', 'pool only')) as $k => $l) : ?>
               <option value="<?php echo esc_attr($k); ?>" <?php selected($o['tables'], $k); ?>><?php echo esc_html($l); ?></option>
             <?php endforeach; ?></select></td></tr>
-          <tr><th><?php echo esc_html(hsp_bcn_t('Station auf der Seite', 'Station on the page')); ?></th><td><select name="hsp_bcn_opts[station]">
-            <option value=""><?php echo esc_html(hsp_bcn_t('die zuletzt geschickt hat', 'the one that sent last')); ?></option>
+          <tr><th><?php echo esc_html(hsp_bcn_t('Erste Station', 'First station')); ?></th><td><select name="hsp_bcn_opts[station]">
+            <option value=""><?php echo esc_html(hsp_bcn_t('keine – alle nach Name', 'none – all by name')); ?></option>
             <?php foreach ($stations as $k => $s) : ?>
               <option value="<?php echo esc_attr($k); ?>" <?php selected($o['station'], $k); ?>><?php echo esc_html($s['name']); ?></option>
             <?php endforeach; ?></select>
-            <p class="description"><?php echo esc_html(hsp_bcn_t('Schicken mehrere Pis, zeigt die Seite über der Matrix je Pi einen Steckbrief zum Umschalten (nicht bei station="…" im Kurzcode).',
-                                                                'If several Pis send, the page shows a profile per Pi above the matrix to switch between them (not with station="…" in the shortcode).')); ?></p></td></tr>
+            <p class="description"><?php echo esc_html(hsp_bcn_t('Schicken mehrere Pis, zeigt die Seite alle Stationen nebeneinander – diese zuerst, die anderen nach Name; oben je Pi ein Steckbrief, der zur Station springt (nicht bei station="…" im Kurzcode).',
+                                                                'If several Pis send, the page shows all stations side by side – this one first, the others by name; above, a profile per Pi that jumps to its station (not with station="…" in the shortcode).')); ?></p></td></tr>
           <tr><th><?php echo esc_html(hsp_bcn_t('Details', 'Details')); ?></th><td>
             <label><input type="checkbox" name="hsp_bcn_opts[hours]" value="1" <?php checked($o['hours'], 1); ?>> <?php echo esc_html(hsp_bcn_t('Stundenprofil (UTC)', 'Hour profile (UTC)')); ?></label><br>
             <label><input type="checkbox" name="hsp_bcn_opts[days]" value="1" <?php checked($o['days'], 1); ?>> <?php echo esc_html(hsp_bcn_t('Tagesmittel', 'Daily means')); ?></label></td></tr>

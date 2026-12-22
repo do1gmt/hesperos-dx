@@ -149,8 +149,10 @@ Das zweite Plugin **Hesperos DX Baken** (`share/wordpress/hesperosdx-baken/`) ze
 Einstellungen → Station; vorher das Rufzeichen – da überschrieben sich zwei Pis mit demselben Rufzeichen, vorhandene
 Monate ziehen beim nächsten Senden um). Schicken mehrere Pis, steht über der Matrix je Pi ein **Steckbrief**: Name,
 Rufzeichen, Ortsbeschreibung, Locator (so genau wie am Pi gewählt), Empfänger (Stick, Funkgerät) und Bänder des
-Monats, letzte Messung, Daten seit. Antippen zeigt dessen Matrix; welcher zuerst erscheint: Einstellungen → Baken →
-*Station auf der Seite* (Vorgabe: der, der zuletzt geschickt hat).
+Monats, letzte Messung, Daten seit. Seit Plugin 1.5.0 stehen **alle Stationen gleich nebeneinander** (auf dem Handy
+untereinander), jede mit ihren Tabellen, ihrem Stand und ihrem CSV-Knopf; der Steckbrief springt zur Station, statt
+umzuschalten. Reihenfolge fest: Einstellungen → Baken → *Erste Station* zuerst, dann nach Name. Der gewählte Monat gilt
+für alle; hat eine Station darin nichts gemessen, steht das in ihrer Spalte.
 
 **Anzeige:** Matrix der NCDXF/IARU-Baken × Bänder und Tabelle der weiteren Baken – Mittel der Tagesmittel in dB über
 dem Rauschen, darunter wie oft gehört, Farbe nach Stärke; Baken, die NCDXF als außer Betrieb führt, und Baken, die

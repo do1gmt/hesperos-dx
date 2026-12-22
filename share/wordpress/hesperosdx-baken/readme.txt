@@ -1,7 +1,7 @@
 === Hesperos DX Baken ===
 Requires at least: 5.6
 Requires PHP: 7.4
-Stable tag: 1.4.0
+Stable tag: 1.5.0
 License: GPL-3.0-or-later
 
 Empfängt die Bakenmessungen von Hesperos DX und zeigt sie als Monatsmatrix.
@@ -61,6 +61,15 @@ the beacons and not its own locator. Access: the SSTV gallery user (role SSTV re
 "Baken-Melder", each with an application password; in Hesperos DX: Settings → Website (WordPress) → "Beacons to the website".
 
 == Changelog ==
+= 1.5.0 =
+* Mehrere Pis (Hesperos DX 1.8.269): alle Stationen stehen gleich nebeneinander (auf dem Handy untereinander), jede mit
+  ihren Tabellen, ihrem Stand und ihrem CSV-Knopf – kein Umschalten mehr über die Steckbriefe. Die Steckbriefe oben
+  springen zur Station. Feste Reihenfolge: Vorgabe-Station zuerst, dann nach Name. Der gewählte Monat gilt für alle; hat
+  eine Station darin nichts gemessen, steht das in ihrer Spalte. Kurzcode mit station="…" zeigt weiter nur diese.
+  Neue Vorlage templates/stations.php für die Steckbriefe.
+* Several Pis: all stations side by side (stacked on a phone), each with its tables, timestamp and CSV button – no more
+  switching via the station cards, which now jump to the station. The chosen month applies to all.
+
 = 1.4.0 =
 * PI4-Zustand (Hesperos DX 1.8.258): ⚠ hinter dem Rufzeichen einer Bake, die im Monat in PI4 einen Zustand gemeldet hat
   (/ UNLOCK, / VCOULK, / GPSERR, / ERROR, / PROTEC, / INTRUD), mit Erklärung unter den Tabellen; in den Details

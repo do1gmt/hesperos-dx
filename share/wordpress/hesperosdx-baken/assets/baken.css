@@ -60,6 +60,15 @@
 .hsp-bcn-st-site { font-weight: 600; }
 .hsp-bcn-st-muted { color: var(--hsp-bcn-muted); font-size: .8rem; }
 
+/* 1.5.0: mehrere Stationen nebeneinander (je Station eine Spalte, auf schmalen Bildschirmen untereinander);
+   innerhalb einer Spalte stehen ihre Tabellen untereinander */
+.hsp-bcn-multi { display: block; }
+.hsp-bcn-side { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 30rem), 1fr)); gap: 1.6rem; align-items: start; }
+.hsp-bcn-side > .hsp-bcn { margin: 0; max-width: none; min-width: 0; scroll-margin-top: 1rem; }
+.hsp-bcn-side .hsp-bcn-cards.hsp-bcn-two { grid-template-columns: minmax(0, 1fr); }
+.hsp-bcn-side .hsp-bcn-cards > .hsp-bcn-card:only-child { max-width: none; }
+.hsp-bcn-note { margin: 0 0 .8rem; color: var(--hsp-bcn-muted); }
+
 /* Kästen: nebeneinander, wenn Platz ist, sonst untereinander */
 .hsp-bcn-cards { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.2rem; align-items: start; }
 .hsp-bcn-cards > .hsp-bcn-card:only-child { max-width: 46rem; }

@@ -18428,22 +18428,33 @@ $st4 = json_decode($GLOBALS['M'][$r4['id']]['_hsp_bcn_data'], true)['station'];
 if ($r4['id'] !== $r3['id'] || $st4['loc'] !== '' || $st4['first_day'] !== '') $fail('falscher Locator/Tag angenommen');
 call_user_func($post['callback'], new Req(json_encode($v2)));
 $many = call_user_func($GLOBALS['SC']['hesperos_baken'], array());
-if (substr_count($many, '<a class="hsp-bcn-st') !== 2 || substr_count($many, 'aria-current="true"') !== 1) $fail('Steckbriefe ' . substr_count($many, '<a class="hsp-bcn-st'));
-foreach (array('<a class="hsp-bcn-st hsp-bcn-st-on" href="/baken/?hsp_bcn_station=verein-pi" aria-current="true">', 'Verein-Pi <small>', 'Vereinsheim Fürth', 'Locator AB12cd',
-               'Stick (RTL-SDR), Funkgerät · 10 m, 2 m', 'letzte Messung 2025-12-20', 'Daten seit ', 'href="/baken/?hsp_bcn_station=' . $k1 . '"') as $want) {
+// 1.5.0: alle Stationen nebeneinander – Steckbriefe springen zur Station, nichts umzuschalten
+if (substr_count($many, '<a class="hsp-bcn-st') !== 2 || strpos($many, 'aria-current') !== false || strpos($many, 'hsp_bcn_station=') !== false) $fail('Steckbriefe ' . substr_count($many, '<a class="hsp-bcn-st'));
+if (strpos($many, '<div class="hsp-bcn hsp-bcn-multi">') === false || substr_count($many, '<script type="application/json" class="hsp-bcn-data">') !== 2
+    || substr_count($many, 'class="hsp-bcn-station"') !== 2 || strpos($many, '<div class="hsp-bcn-side">') === false) $fail('beide Stationen nebeneinander');
+foreach (array('<a class="hsp-bcn-st" href="#hsp-bcn-st-verein-pi">', 'id="hsp-bcn-st-verein-pi"', 'id="hsp-bcn-st-' . $k1 . '"', 'Verein-Pi <small>', 'Vereinsheim Fürth', 'Locator AB12cd',
+               'Stick (RTL-SDR), Funkgerät · 10 m, 2 m', 'letzte Messung 2025-12-20', 'Daten seit ', 'href="#hsp-bcn-st-' . $k1 . '"', 'station=verein-pi', 'station=' . $k1) as $want) {
     if (strpos($many, $want) === false) $fail('Steckbrief: ' . $want);
 }
 if (strpos($many, 'AB12cd') !== false && strpos(json_encode($stored), 'AB12cd') !== false) $fail('Locator des ersten Pi (aus) auf der Seite');
+// feste Reihenfolge nach Name (Vorgabe zuerst), egal wer zuletzt geschickt hat
+$n1 = $GLOBALS['M'][$id]['_hsp_bcn_station']; $first = strcasecmp($n1, 'Verein-Pi') < 0 ? $k1 : 'verein-pi'; $second = $first === $k1 ? 'verein-pi' : $k1;
+if (strpos($many, 'id="hsp-bcn-st-' . $first . '"') > strpos($many, 'id="hsp-bcn-st-' . $second . '"')) $fail('Reihenfolge nach Name');
 $_GET['hsp_bcn_station'] = $k1; $sel = call_user_func($GLOBALS['SC']['hesperos_baken'], array()); unset($_GET['hsp_bcn_station']);
-if (strpos($sel, 'href="/baken/?hsp_bcn_station=' . $k1 . '" aria-current="true"') === false || strpos($sel, 'station=' . $k1) === false) $fail('Station über die Adresse');
-$GLOBALS['O']['hsp_bcn_opts'] = array('station' => $k1); $def = call_user_func($GLOBALS['SC']['hesperos_baken'], array()); $GLOBALS['O']['hsp_bcn_opts'] = array();
-if (strpos($def, 'href="/baken/?hsp_bcn_station=' . $k1 . '" aria-current="true"') === false) $fail('Vorgabe-Station');
+if (substr_count($sel, 'class="hsp-bcn-station"') !== 2) $fail('alte Adresse mit Station zeigt trotzdem alle');
+$GLOBALS['O']['hsp_bcn_opts'] = array('station' => $second); $def = call_user_func($GLOBALS['SC']['hesperos_baken'], array()); $GLOBALS['O']['hsp_bcn_opts'] = array();
+if (strpos($def, 'id="hsp-bcn-st-' . $second . '"') > strpos($def, 'id="hsp-bcn-st-' . $first . '"')) $fail('Vorgabe-Station zuerst');
+$_GET['hsp_bcn_monat'] = '2030-01'; $nomon = call_user_func($GLOBALS['SC']['hesperos_baken'], array()); unset($_GET['hsp_bcn_monat']);
+if (substr_count($nomon, '<p class="hsp-bcn-note">Im ') !== 2 || strpos($nomon, 'hat diese Station nichts gemessen – gezeigt wird ihr letzter Monat.') === false) $fail('Monat ohne Messungen');
+if (strpos($many, 'hsp-bcn-note') !== false) $fail('Hinweis ohne gewählten Monat');
 $fix = call_user_func($GLOBALS['SC']['hesperos_baken'], array('station' => 'Verein-Pi'));
 if (strpos($fix, 'hsp-bcn-stations') !== false || strpos($fix, '<span class="hsp-bcn-station">Verein-Pi</span>') === false) $fail('feste Station');
 $bycall = call_user_func($GLOBALS['SC']['hesperos_baken'], array('station' => $d['station']['call']));
 if (strpos($bycall, 'hsp-bcn-stations') !== false || strpos($bycall, 'data-month=') === false) $fail('Station über das Rufzeichen');
 $GLOBALS['LOCALE'] = 'en_US'; $enm = call_user_func($GLOBALS['SC']['hesperos_baken'], array()); $GLOBALS['LOCALE'] = 'de_DE';
 if (strpos($enm, 'stick (RTL-SDR), radio · 10 m, 2 m') === false || strpos($enm, 'data since ') === false || strpos($enm, 'aria-label="Stations"') === false) $fail('Steckbrief englisch');
+$_GET['hsp_bcn_monat'] = '2030-01'; $GLOBALS['LOCALE'] = 'en_US'; $enn = call_user_func($GLOBALS['SC']['hesperos_baken'], array()); $GLOBALS['LOCALE'] = 'de_DE'; unset($_GET['hsp_bcn_monat']);
+if (strpos($enn, 'This station measured nothing in ') === false) $fail('Hinweis englisch');
 // Umzug: Monate unter dem alten Schlüssel (Rufzeichen) mit demselben Stationsnamen ziehen mit
 $oid = wp_insert_post(array('post_type' => 'hsp_bcn_month', 'post_title' => 'Alt-Pi · 2026-01'));
 $okey = hsp_bcn_station_key($d['station']['call']);
@@ -21476,6 +21487,46 @@ r = A.xota_refresh({"my_locator": "AB12CD", "afutools": {"api_key": "afu_test", 
 assert r["error"] is None and q and q[-1]["limit"] == ["500"] and A.XOTA_LIMIT == 500, q
 srv.shutdown()
 print("ok")
+PY
+echo "== 321 Baken auf der Webseite: alle Stationen nebeneinander, Steckbriefe springen statt umzuschalten (Plugin 1.5.0, 1.8.269)"
+if command -v node >/dev/null && node -e "require('jsdom')" 2>/dev/null; then
+    timeout 60 node - "$SRC" <<'JS' | grep -q '^ok$' && ok "Plugin-Skript 1.5.0 (jsdom): zwei Stationen in einem Rahmen – Antippen klappt die Details nur in der eigenen Station auf, nochmal zu; der Rahmen selbst greift nicht ein" || bad "Baken-Plugin: mehrere Stationen im Skript"
+const { JSDOM } = require('jsdom'); const fs = require('fs'); const src = process.argv[2];
+const block = (id, call) => `<div class="hsp-bcn" id="${id}" data-month="2026-12"><table class="hsp-bcn-matrix"><tbody>
+  <tr class="hsp-bcn-row" data-call="${call}" tabindex="0" aria-expanded="false"><th>${call}</th><td>1</td></tr></tbody></table>
+  <script type="application/json" class="hsp-bcn-data">${JSON.stringify({ en: false, info: { [call]: { kind: 'pool' } }, details: { [call]: {} }, cells: { [call]: {} } })}</script></div>`;
+const html = `<div class="hsp-bcn hsp-bcn-multi"><nav class="hsp-bcn-stations"><a class="hsp-bcn-st" href="#a">A</a></nav>
+  <div class="hsp-bcn-side">${block('a', 'DL0AAA')}${block('b', 'DB0BBB')}</div></div>`;
+const dom = new JSDOM(`<!doctype html><body>${html}</body>`, { runScripts: 'outside-only' });
+const w = dom.window, d = w.document;
+w.eval(fs.readFileSync(src + '/share/wordpress/hesperosdx-baken/assets/baken.js', 'utf8'));
+const rowB = d.querySelector('#b tr.hsp-bcn-row');
+rowB.dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+const det = () => [...d.querySelectorAll('tr.hsp-bcn-detail')].map(t => t.closest('.hsp-bcn').id).sort();
+if (JSON.stringify(det()) !== '["b"]' || rowB.getAttribute('aria-expanded') !== 'true') { console.log('auf ' + JSON.stringify(det())); process.exit(1); }
+const rowA = d.querySelector('#a tr.hsp-bcn-row');
+rowA.dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+if (JSON.stringify(det()) !== '["a","b"]') { console.log('zweite ' + JSON.stringify(det())); process.exit(1); }
+rowB.dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+if (JSON.stringify(det()) !== '["a"]') { console.log('zu ' + JSON.stringify(det())); process.exit(1); }
+console.log('ok');
+JS
+fi
+python3 - "$SRC" <<'PY' && ok "Plugin 1.5.0: Version überall gleich, Vorlage stations.php mit Sprungmarken, Seite nebeneinander (CSS), Einstellung „Erste Station“ deutsch und englisch, Changelog" || bad "Baken-Plugin 1.5.0: Dateien"
+import sys, re
+from pathlib import Path
+P = Path(sys.argv[1]) / "share/wordpress/hesperosdx-baken"
+main, rd, inc = (P / "hesperosdx-baken.php").read_text(), (P / "readme.txt").read_text(), (P / "includes/baken-plugin.php").read_text()
+ver = re.search(r"define\('HSP_BCN_VERSION', '([\d.]+)'\);", main).group(1)
+assert tuple(map(int, ver.split("."))) >= (1, 5, 0) and f" * Version:           {ver}" in main and f"Stable tag: {ver}" in rd and "= 1.5.0 =" in rd
+st = (P / "templates/stations.php").read_text()
+assert "if (!defined('ABSPATH'))" in st and '<a class="hsp-bcn-st" href="<?php echo esc_attr($c[\'url\']); ?>">' in st and "aria-current" not in st
+tpl = (P / "templates/baken.php").read_text()
+assert "hsp-bcn-stations" not in tpl and "id=\"<?php echo esc_attr($ctx['anchor']); ?>\"" in tpl and '<p class="hsp-bcn-note">' in tpl
+css = (P / "assets/baken.css").read_text()
+assert ".hsp-bcn-side { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 30rem), 1fr));" in css
+assert ".hsp-bcn-side .hsp-bcn-cards.hsp-bcn-two { grid-template-columns: minmax(0, 1fr); }" in css
+assert "hsp_bcn_t('Erste Station', 'First station')" in inc and "'none – all by name'" in inc and "locate_template('hesperosdx-baken/stations.php')" in inc
 PY
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

@@ -1,12 +1,14 @@
 /* Hesperos DX Baken – Antippen einer Bake klappt darunter die Details auf (je Band Mittel, bestes, wie oft gehört,
    zuletzt gehört, PI4 (1.3.0), Stundenprofil UTC, Tagesmittel); nochmal antippen oder „▲ zuklappen“ klappt sie zu, die Zeile bleibt
-   im Bild. Monatswahl lädt die Seite mit dem gewählten Monat. Ohne JavaScript bleibt die Matrix lesbar. */
+   im Bild. Monatswahl lädt die Seite mit dem gewählten Monat. Ohne JavaScript bleibt die Matrix lesbar.
+   1.5.0: mehrere Stationen nebeneinander – jede ist ein eigener Block mit eigenen Daten. */
 (function () {
   'use strict';
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; });
   }
   function init(box) {
+    if (box.classList.contains('hsp-bcn-multi')) return;          // 1.5.0: Rahmen um mehrere Stationen – jede für sich
     var el = box.querySelector('script.hsp-bcn-data');
     if (!el) return;
     var D;

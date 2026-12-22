@@ -1028,9 +1028,11 @@ per plugin whether this user may send.
 
 **Several Pis (since 1.8.248, plugin 1.2.0):** every Pi has its own entry (its station name). The page then shows a
 profile per Pi above the matrix – name, call, the place description entered on the Pi (*Place for the profile*),
-locator, receivers (stick, radio) and bands of the month, last measurement and since when there is data; tapping one
-shows its matrix, and *Settings → Beacons → Station on the page* picks the first. `station="…"` in the shortcode (name
-or call) fixes one station without profiles. **Locator on the website** is chosen per Pi: none (default), 4 characters
+locator, receivers (stick, radio) and bands of the month, last measurement and since when there is data. Since plugin
+1.5.0 (Hesperos DX 1.8.269) all stations are shown **side by side** at once (stacked on a phone), each with its tables,
+timestamp and CSV button; a profile jumps to its station instead of switching. The order is fixed: *Settings → Beacons →
+First station* first, then by name; the chosen month applies to all. `station="…"` in the shortcode (name or call) fixes
+one station without profiles. **Locator on the website** is chosen per Pi: none (default), 4 characters
 (square, about 100 × 50 km) or 6 characters (about 5 × 2.5 km) – the Pi only sends what you chose.
 
 **Caching plugins (plugin 1.2.1, since 1.8.250):** page caches such as WP-Optimize served the beacon page up to a day

@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.8.269 – 2026-12-22
+
+- **Beacon plugin 1.5.0: all stations side by side.** With several Pis the beacon page showed one station at a time –
+  the one that sent last – and the others only after tapping their profile at the top (so the shortwave beacons of
+  one Pi only appeared after a click). Now every station is shown at once, side by side (stacked on a phone), each with
+  its own tables, timestamp and CSV button; the profiles jump to their station. Fixed order: the default station from
+  *Settings → Beacons → First station*, then by name. The chosen month applies to all; a station without measurements
+  in it says so. `station="…"` in the shortcode still shows only that one. New template `templates/stations.php`.
+  Update the plugin in WordPress (ZIP from the dashboard as before).
+- Self-test 321 (page script with two stations, files); 298 adjusted to the new page.
+
 ## 1.8.268 – 2026-12-22
 
 - **Fix: beacon round took nearly twice as long as shown.** After each band the stick waited for the next full 3-minute

@@ -3,7 +3,9 @@
  * Vorlage der Baken-Anzeige. Zum Anpassen ins Theme kopieren nach  <theme>/hesperosdx-baken/baken.php
  * Zur Verfügung: $ctx = array('d' => Monatsdaten, 'view' => array('ncdxf' => [...], 'pool' => [...], 'bands' => [...]),
  *                             'months' => [...], 'month' => 'JJJJ-MM', 'opts' => Einstellungen, 'en' => bool, 'csv' => URL,
- *                             'station' => Schlüssel der gezeigten Station, 'cards' => Steckbriefe bei mehreren Pis (1.2.0))
+ *                             'station' => Schlüssel der gezeigten Station, 'anchor' => Sprungziel (1.5.0, bei mehreren Pis),
+ *                             'note' => Hinweis statt Daten im gewählten Monat (1.5.0))
+ * Die Steckbriefe mehrerer Pis stehen seit 1.5.0 in templates/stations.php (einmal über allen Stationen).
  */
 if (!defined('ABSPATH')) {
     exit;
@@ -18,30 +20,10 @@ $cell = function ($c) {
          . '</b><small>' . esc_html($c['heard'] . '/' . $c['n']) . '</small></td>';
 };
 $station = $d['station']['name'] ?: $d['station']['call'];
-$rx_label = function ($r) {
-    return $r === 'rtlsdr' ? hsp_bcn_t('Stick (RTL-SDR)', 'stick (RTL-SDR)') : hsp_bcn_t('Funkgerät', 'radio');
-};
-$cards = isset($ctx['cards']) ? $ctx['cards'] : array();
 $pi4_any = false;                                              // 1.3.0: PI4-Bake in der Tabelle → Erklärung unten
 $pi4_warn = false;                                             // 1.4.0: Zustandsmeldung → Erklärung zu ⚠
 ?>
-<div class="hsp-bcn" data-month="<?php echo esc_attr($ctx['month']); ?>">
-  <?php if ($cards) : ?>
-    <nav class="hsp-bcn-stations" aria-label="<?php echo esc_attr(hsp_bcn_t('Stationen', 'Stations')); ?>">
-      <?php foreach ($cards as $c) : $s = $c['st']; $last = !empty($s['last']) ? $s['last'] : $c['updated']; ?>
-        <a class="hsp-bcn-st<?php echo $c['on'] ? ' hsp-bcn-st-on' : ''; ?>" href="<?php echo esc_url($c['url']); ?>"<?php echo $c['on'] ? ' aria-current="true"' : ''; ?>>
-          <span class="hsp-bcn-st-name"><?php echo esc_html(!empty($s['name']) ? $s['name'] : (isset($s['call']) ? $s['call'] : '')); ?><?php if (!empty($s['call']) && !empty($s['name'])) : ?> <small><?php echo esc_html($s['call']); ?></small><?php endif; ?></span>
-          <?php if (!empty($s['site'])) : ?><span class="hsp-bcn-st-site"><?php echo esc_html($s['site']); ?></span><?php endif; ?>
-          <?php if (!empty($s['loc'])) : ?><span class="hsp-bcn-st-row">Locator <?php echo esc_html($s['loc']); ?></span><?php endif; ?>
-          <?php if (!empty($s['receivers']) || !empty($s['bands'])) : ?><span class="hsp-bcn-st-row"><?php echo esc_html(implode(' · ', array_filter(array(
-              implode(', ', array_map($rx_label, isset($s['receivers']) ? $s['receivers'] : array())),
-              implode(', ', array_map('hsp_bcn_band_label', isset($s['bands']) ? $s['bands'] : array())))))); ?></span><?php endif; ?>
-          <span class="hsp-bcn-st-row hsp-bcn-st-muted"><?php echo esc_html(($last ? hsp_bcn_t('letzte Messung ', 'last measurement ') . gmdate('Y-m-d H:i', $last) . ' UTC · ' : '')
-              . hsp_bcn_t('Daten seit ', 'data since ') . date_i18n('F Y', strtotime($c['first'] . '-15'))); ?></span>
-        </a>
-      <?php endforeach; ?>
-    </nav>
-  <?php endif; ?>
+<div class="hsp-bcn"<?php if (!empty($ctx['anchor'])) : ?> id="<?php echo esc_attr($ctx['anchor']); ?>"<?php endif; ?> data-month="<?php echo esc_attr($ctx['month']); ?>">
   <div class="hsp-bcn-head">
     <div class="hsp-bcn-title">
       <span class="hsp-bcn-station"><?php echo esc_html($station); ?></span>
@@ -68,6 +50,7 @@ $pi4_warn = false;                                             // 1.4.0: Zustand
     </div>
   </div>
 
+  <?php if (!empty($ctx['note'])) : ?><p class="hsp-bcn-note"><?php echo esc_html($ctx['note']); ?></p><?php endif; ?>
   <div class="hsp-bcn-cards<?php echo $v['ncdxf'] && $v['pool'] ? ' hsp-bcn-two' : ''; ?>">
   <?php if ($v['ncdxf']) : $t_nc = hsp_bcn_t('Internationales Bakennetz NCDXF/IARU', 'International Beacon Project NCDXF/IARU'); ?>
     <section class="hsp-bcn-card">
