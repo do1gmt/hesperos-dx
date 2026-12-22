@@ -531,7 +531,7 @@ def overview():
         dup = bool(d and d["kind"] == "rtl" and not _by_serial_ok(d, rtl))
         out.append(dict(r, label=_label(r), present=d is not None, port=(d or {}).get("port") or r.get("port"),
                         duplicate=dup, generic=r["kind"] == "rtl" and generic_serial(r.get("serial")),
-                        v4=r["kind"] == "rtl" and ("v4" in (r.get("product") or "").lower() or r.get("tuner") == "Rafael Micro R828D")))
+                        v4=r["kind"] == "rtl" and ("v4" in (r.get("product") or "").lower() or r.get("tuner") in ("Rafael Micro R828D", "Rafael Micro R828S"))))
     try:                                                      # Fähigkeiten (Bereich, Kurzwelle) je RTL-Stick
         import sdrcaps as SC
         for r in out:
@@ -540,6 +540,8 @@ def overview():
                 ok, why = SC.hf_ok(r)
                 r["caps"] = {"min_hz": c["min_hz"], "max_hz": c["max_hz"], "hf": c["hf"], "hf_ok": ok, "hf_why": why,
                              "model": c["model"]}
+                if c["hf"] == "upconverter":                  # 1.8.273: Treiber kennt den Blog V4/V4L → keine Warnung
+                    r["v4"] = not ok
     except Exception:
         pass
     out.sort(key=lambda r: (not r["present"], {"main": 0, None: 1, "spare": 2, "ignore": 3}.get(r.get("role"), 4), r["label"]))

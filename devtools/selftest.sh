@@ -21728,5 +21728,87 @@ PY
 grep -q "'beacon_tune_failed': 'Baken: Funkgerät hat nicht umgestimmt – Band verworfen'" "$SRC/web/app.js" \
   && grep -q "'Baken: Funkgerät hat nicht umgestimmt – Band verworfen': 'Beacons: radio did not retune – band discarded'" "$SRC/web/i18n.js" \
   && ok "Protokolltext beacon_tune_failed deutsch und englisch" || bad "Bakenrunde: Text Umstimmen"
+echo "== 326 RTL-SDR Blog V4/V4L: Aufwärtsmischer statt Direktabtastung, Treiber geprüft (1.8.273)"
+(cd bin && timeout 120 python3 - <<'PY') && ok "Blog V4 (R828D) und V4L (Produkt „Blog V4L“, Tuner meldet sich als R820T) erkannt; Treiber an der Kennung in der Bibliothek geprüft (je Stand zwischengespeichert, V4 und V4L getrennt); mit Treiber Kurzwelle ohne -D und mit Verstärkung – Live, Kurzwellensuche und Bakenrunde 20/17/15 m mit dem Stick; ohne Treiber Hinweis statt Kurzwelle; NESDR SMArt v5 bleibt bei Direktabtastung" || bad "Blog V4/V4L"
+import os, json, tempfile, time
+from pathlib import Path
+import sdrcaps as SC
+tmp = Path(tempfile.mkdtemp())
+SC.DRIVER_CACHE = tmp / "sdr_driver.json"
+lib = tmp / "librtlsdr.so.0"
+lib.write_bytes(b"\0Found Rafael Micro R828D tuner\0RTLSDRBlog\0Blog V4\0")     # alter Blog-Treiber: V4 ja, V4L nein
+SC._librtlsdr = lambda: str(lib)
+SC.tool_flags = lambda refresh=False: {"rtl_sdr": ["-D", "2"], "rtl_fm": ["-E", "direct2"]}
+v4 = {"kind": "rtl", "manufacturer": "RTLSDRBlog", "product": "RTL-SDR Blog", "tuner": "Rafael Micro R828D"}
+v4l = {"kind": "rtl", "manufacturer": "RTLSDRBlog", "product": "Blog V4L", "tuner": "Rafael Micro R820T"}
+v3 = {"kind": "rtl", "manufacturer": "RTLSDRBlog", "product": "Blog V3", "tuner": "Rafael Micro R820T"}
+smart = {"kind": "rtl", "manufacturer": "Nooelec", "product": "NESDR SMArt v5", "tuner": "Rafael Micro R860"}
+c = SC.caps(v4);  assert (c["model"], c["hf"], c["marker"]) == ("RTL-SDR Blog V4", "upconverter", "Blog V4"), c
+c = SC.caps(v4l); assert (c["model"], c["hf"], c["marker"]) == ("RTL-SDR Blog V4L", "upconverter", "Blog V4L"), c
+assert SC.caps(v3)["hf"] == "direct_q" and SC.caps(smart)["hf"] == "direct_q"
+assert SC.hf_ok(v4)[0] and not SC.hf_ok(v4l)[0], (SC.hf_ok(v4), SC.hf_ok(v4l))
+assert "neueren rtl-sdr-Treiber" in SC.hf_ok(v4l)[1] and "eingebauten Aufwärtsmischer" in SC.hf_ok(v4)[1]
+cache = json.loads(SC.DRIVER_CACHE.read_text())
+assert sorted(cache.values()) == [False, True] and len(cache) == 2, cache          # V4 und V4L beide behalten
+# gelesen wird nur nach einer Änderung: Inhalt anders, Stand gleich → Ergebnis aus dem Zwischenspeicher
+st = os.stat(lib)
+lib.write_bytes(b"\0Blog V4\0Blog V4L\0"); os.utime(lib, (st.st_atime, st.st_mtime))
+assert not SC.blog_driver(b"Blog V4L")
+os.utime(lib, (st.st_atime, st.st_mtime + 60))                                      # neuer Treiber gebaut
+assert SC.blog_driver(b"Blog V4L") and SC.hf_ok(v4l)[0]
+assert SC.direct_flags(v4l) == [] and SC.direct_flags(v4) == [] and SC.direct_flags(smart) == ["-D", "2"]
+assert SC.direct_flags(smart, "rtl_fm") == ["-E", "direct2"]
+assert not SC.blog_driver(b"Blog V4", lib=str(tmp / "fehlt.so"))
+# Live: kein -D, Aufwärtsmischer gemerkt
+import sticks as STK, live as L
+STK.effective_main = lambda *a, **k: v4l
+class S: pass
+s = S()
+assert L.LiveSession._direct(s, 14_074_000, "rtl_sdr") == [] and s.upconv and not s.direct
+STK.effective_main = lambda *a, **k: smart
+assert L.LiveSession._direct(s, 14_074_000, "rtl_sdr") == ["-D", "2"] and s.direct and not s.upconv
+# Kurzwellensuche mit dem Stick: keine Direktabtastung, Verstärkung bleibt
+import devices as D
+STK.effective_main = lambda *a, **k: v4l
+d = D.RtlHfDevice({"gain": 30, "ppm": 0})
+assert d.rtl.ds_flags == [] and "-D" not in d._tuner_flags(), d._tuner_flags()
+STK.effective_main = lambda *a, **k: smart
+d = D.RtlHfDevice({"gain": 30, "ppm": 0})
+assert d.rtl.ds_flags == ["-D", "2"] and d._tuner_flags() == ["-D", "2"]
+lib.write_bytes(b"\0nur alter Treiber\0"); os.utime(lib, (st.st_atime, st.st_mtime + 120))
+STK.effective_main = lambda *a, **k: v4l
+try:
+    D.RtlHfDevice({"gain": 30}); raise SystemExit("Kurzwelle ohne passenden Treiber")
+except RuntimeError as e:
+    assert "neueren rtl-sdr-Treiber" in str(e), e
+# Bakenrunde: mit Treiber hört der Stick 20/17/15 m (ohne Direktabtastung), ohne Treiber nur das Funkgerät
+import webapp as W
+c = {"ncdxf": True, "bands": ["20m", "17m", "15m", "12m", "10m"], "entries": []}
+items, skipped = W._beacon_round_items(c, time.time(), None, "Funkgerät nicht angeschlossen")
+assert [i["band"] for i in items] == ["12m", "10m"], items                         # kein Treiber
+lib.write_bytes(b"\0Blog V4\0Blog V4L\0"); os.utime(lib, (st.st_atime, st.st_mtime + 180))
+items, skipped = W._beacon_round_items(c, time.time(), None, "Funkgerät nicht angeschlossen")
+assert sorted((i["band"], i["dev"], i["direct"]) for i in items) == sorted((b, "rtlsdr", False) for b in ("20m", "17m", "15m", "12m", "10m")), items
+assert not skipped, skipped
+items, _ = W._beacon_round_items(c, time.time(), None, None)                      # Funkgerät bereit: Vorrang unter 24 MHz
+assert sorted((i["band"], i["dev"]) for i in items if i["f"] < 24e6) == [("15m", "trx"), ("17m", "trx"), ("20m", "trx")], items
+STK.effective_main = lambda *a, **k: smart                                       # Direktabtastung bleibt für die Baken aus
+items, _ = W._beacon_round_items(c, time.time(), None, "Funkgerät nicht angeschlossen")
+assert [i["band"] for i in items] == ["12m", "10m"], items
+print("ok")
+PY
+grep -q 'c\["hf"\] == "upconverter" and not SC.hf_ok(main)\[0\]' "$SRC/bin/health.py" \
+  && grep -q 'c\["hf"\] != "upconverter" and not SC.tool_flags' "$SRC/bin/health.py" \
+  && grep -q 'sudo bash bin/build_rtlsdr_blog.sh' "$SRC/bin/health.py" \
+  && grep -q '"Kurzwelle braucht einen neueren Treiber": "HF needs a newer driver"' "$SRC/bin/notices.py" \
+  && (cd bin && python3 -c "
+import notices as N
+assert N.english('RTL-SDR Blog V4L: der installierte rtl-sdr-Treiber kennt den eingebauten Aufwärtsmischer nicht – ohne ihn stimmt der Stick auch oberhalb von 24 MHz ungenau ab.').startswith('RTL-SDR Blog V4L: the installed rtl-sdr driver')") \
+  && bash -n "$SRC/bin/build_rtlsdr_blog.sh" && [ -x "$SRC/bin/build_rtlsdr_blog.sh" ] \
+  && grep -q 'ld.so.conf.d/00-hesperos-rtlsdr-blog.conf' "$SRC/bin/build_rtlsdr_blog.sh" \
+  && grep -q 'Kurzwelle über den eingebauten Aufwärtsmischer' "$SRC/web/app.js" \
+  && grep -q "' · shortwave via the built-in upconverter'" "$SRC/web/i18n.js" \
+  && grep -q '### Which stick? (hardware recommendation)' "$SRC/README.md" \
+  && ok "Hinweis mit Baubefehl (deutsch/englisch), Bauskript, Anzeige in System → Geräte, Hardwareempfehlung im README" || bad "Blog V4/V4L: Hinweis, Skript, Doku"
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

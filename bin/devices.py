@@ -697,10 +697,22 @@ class RtlHfDevice:
         self.rate = 48000
         self.center = None
         self.rtl = RtlDevice(dict(cfg, sample_rate=self.WIDE))
-        flags = SC.tool_flags().get("rtl_sdr")
-        if not flags:
-            raise RuntimeError("Kurzwelle mit dem Stick: der installierte Treiber kann keine Direktabtastung (rtl_sdr ohne -D)")
-        self.rtl.ds_flags, self.rtl.gain = list(flags), None
+        try:
+            import sticks as STK
+            main = STK.effective_main()
+        except Exception:
+            main = None
+        if main and SC.caps(main).get("hf") == "upconverter":
+            # 1.8.273: RTL-SDR Blog V4/V4L – Aufwärtsmischer, keine Direktabtastung; Verstärkung wie auf UKW
+            ok, why = SC.hf_ok(main)
+            if not ok:
+                raise RuntimeError(f"Kurzwelle mit dem Stick: {why}")
+            self.rtl.ds_flags = []
+        else:
+            flags = SC.tool_flags().get("rtl_sdr")
+            if not flags:
+                raise RuntimeError("Kurzwelle mit dem Stick: der installierte Treiber kann keine Direktabtastung (rtl_sdr ohne -D)")
+            self.rtl.ds_flags, self.rtl.gain = list(flags), None
         self.conj = bool(cfg.get("iq_conjugate", False))   # Lage wie bei der PMSDR liefern
 
     def tune(self, center):

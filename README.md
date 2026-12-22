@@ -308,12 +308,45 @@ same daily for hits older than the chosen age.
 | Power supply | a **good** supply directly at the Pi: **at least 3 A, better 5 A** (the official 27 W supply for the Pi 5). Weak or cheap supplies cause undervoltage – sticks drop out, recordings break off, the SD card can suffer. |
 | Active USB hub (recommended) | a USB hub **with its own power supply** for the SDR stick, the MeshCore node and – if used – the PMSDR with its sound card. Together they draw more current than the Pi's USB ports should deliver. |
 | USB cables | real **data cables**, as short as possible – a pure charging cable powers a MeshCore node but it is never found. |
-| RTL-SDR stick | any RTL2832U stick (RTL-SDR Blog V3/V4, Nooelec NESDR, …) – VHF/UHF and satellites; with direct sampling also shortwave |
+| RTL-SDR stick | any RTL2832U stick (RTL-SDR Blog V3/V4/V4L, Nooelec NESDR, …) – VHF/UHF and satellites; shortwave by direct sampling or, better, by an upconverter – see *Which stick?* below |
 | Antenna | a discone or a vertical works for strong passes; a turnstile or QFH is better for satellites; a separate HF antenna for shortwave |
 | PMSDR (optional) | shortwave 160–10 m, needs a USB sound card for I/Q and its control program – see [docs/pmsdr.md](docs/pmsdr.md) |
 | MeshCore node (optional) | e.g. Heltec V3/V4 or a RAK board with the firmware **"Companion Radio (USB)"** – messages, nodes, adverts, answer bot (see *Mesh (MeshCore)*); optionally a second board as room server or repeater on the Pi |
 | LoRa HAT with GPS (optional) | e.g. the Waveshare SX1262 LoRaWAN/GNSS HAT (868 MHz) on the pin header – set up under *System → Devices → HAT on the pin header*; GPS gives the Pi its time and position (see *HAT on the pin header*) |
 | SSD (optional) | instead of the SD card for long-term operation – see *SD card or SSD* |
+
+### Which stick? (hardware recommendation)
+
+Hesperos DX works with sticks based on the **RTL2832U** (it uses `rtl_sdr` and `rtl_tcp`). Other SDRs such as SDRplay,
+Airspy or HackRF are not supported. All RTL sticks behave the same on VHF/UHF. The difference is **shortwave**:
+
+| Stick | Shortwave | Notes |
+|---|---|---|
+| **RTL-SDR Blog V4** (tuner R828D) – recommended | built-in **upconverter**: no mirror signals around 14.4 MHz, gain control works on HF too | separate filtered HF/VHF/UHF inputs, 1 ppm TCXO, aluminium case, bias tee. The V4 is being phased out because the R828D tuner is no longer made; stocks remain for a while. |
+| **RTL-SDR Blog V4L** (tuner R828S) – successor | same upconverter as the V4 | simpler input filter (diplexer, no notch filters): slightly more sensitive, but strong broadcast or pager transmitters nearby overload it sooner. |
+| Nooelec NESDR SMArt v5, RTL-SDR Blog V3 | **direct sampling** (Q branch, up to 28.8 MHz) | works for strong signals, but no gain control, strong stations mirror into other frequencies, and weak signals are lost. For this reason the beacon watch does **not** measure 20/17/15 m with such a stick (1.8.270). |
+
+**Recommendation:** an RTL-SDR Blog V4 or V4L as the main stick. A second stick you already have (e.g. a NESDR
+SMArt) can stay for 2 m/70 cm or as a spare. For the NCDXF beacons on 20/17/15 m the **radio** is still the most
+accurate receiver (real S-meter, proper HF filtering), if one is connected via CAT.
+
+**Driver for the V4/V4L (needed once):** the `rtl-sdr` package of Raspberry Pi OS / Debian does not know the
+upconverter of these sticks yet – without the newer driver they tune inaccurately and shortwave does not work.
+Hesperos DX checks the installed driver (*System → Devices* and a notice *HF needs a newer driver*). To build the
+driver of the RTL-SDR Blog project once (a few minutes on a Pi 5):
+
+```
+cd ~/HesperosDX && sudo bash bin/build_rtlsdr_blog.sh
+```
+
+It installs into `/usr/local` and is loaded in front of the package's library. The Debian package stays installed, so
+updates of Hesperos DX do not undo it. Unplug and replug the stick afterwards. To go back to the package's driver:
+`sudo bash bin/build_rtlsdr_blog.sh --remove`. The V4 is known to the RTL-SDR Blog driver for a long time; for the V4L
+make sure the build is recent (the script always fetches the current version).
+
+With the driver installed, Hesperos DX uses the upconverter automatically (1.8.273): no direct sampling, the normal
+gain setting applies on shortwave too, and the beacon watch measures 20/17/15 m with the stick as well
+(marked *(Stick)* in the beacon plan).
 
 **Stations:** every heard callsign is kept (FT8/FT4, APRS, CW, RTTY – scan and Live), nothing is deleted. The full
 record (`heard`, one row per reception) stays for ADIF and details; a summary per callsign (`station`) is kept up
@@ -711,7 +744,7 @@ sampling"), switches direct sampling on below 24 MHz (Live and scan; the driver'
 `-E direct2` is detected automatically) and then offers the HF bands for the stick as well – the same voice,
 FT8/FT4, CW/RTTY and SSTV detection as with the PMSDR. There is no gain control in this mode (in Live the gain
 field stays in place, greyed out as *n/a (HF)*, since 1.8.197), and an HF antenna
-(long wire, dipole) has to be connected to the stick. The RTL-SDR Blog V4 needs the Blog driver for HF.
+(long wire, dipole) has to be connected to the stick. The RTL-SDR Blog V4/V4L does not use direct sampling: it has a built-in upconverter and needs the newer driver (see *Which stick?*).
 An overload here cannot be turned down: the status line says so since 1.8.224 (*attenuator in front or more distance
 to the transmitter* instead of *reduce gain*) – the distortion arises in the converter, software cannot remove it.
 If more than 10 % of the values stay at the limit for more than 5 s (in any band), a notice appears once

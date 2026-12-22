@@ -493,11 +493,14 @@ def check_software(st):
         import sticks as STK
         main = STK.effective_main()
         c = SC.caps(main) if main else None
-        if c and c["hf"] == "upconverter":
-            NT.raise_("hf_driver", "info", "hardware", "Kurzwelle braucht einen anderen Treiber",
-                      f"{c['model']}: {c['note']}.", fix="Treiber selbst übersetzen (README) – bis dahin nur ab 24 MHz.",
-                      notify=False)
-        elif c and c["hf"] and not SC.tool_flags().get("rtl_sdr"):
+        if c and c["hf"] == "upconverter" and not SC.hf_ok(main)[0]:
+            # 1.8.273: RTL-SDR Blog V4/V4L – der Treiber des Pakets kennt den Stick (noch) nicht; einmal neu bauen
+            NT.raise_("hf_driver", "info", "hardware", "Kurzwelle braucht einen neueren Treiber",
+                      f"{c['model']}: der installierte rtl-sdr-Treiber kennt den eingebauten Aufwärtsmischer nicht – "
+                      "ohne ihn stimmt der Stick auch oberhalb von 24 MHz ungenau ab.",
+                      fix="Einmal den Treiber des RTL-SDR-Blog bauen (dauert auf dem Pi einige Minuten, danach Stick ab- "
+                          "und wieder anstecken):", cmd="cd ~/HesperosDX && sudo bash bin/build_rtlsdr_blog.sh", notify=False)
+        elif c and c["hf"] and c["hf"] != "upconverter" and not SC.tool_flags().get("rtl_sdr"):
             NT.raise_("hf_driver", "info", "hardware", "Treiber ohne Direktabtastung",
                       f"{c['model']} könnte Kurzwelle, der installierte Treiber aber nicht.",
                       fix="Paket rtl-sdr aktualisieren:", cmd="sudo apt update && sudo apt install -y rtl-sdr", notify=False)

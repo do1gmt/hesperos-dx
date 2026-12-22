@@ -270,7 +270,7 @@ EN_EXACT = {
     "Dateisystem nur noch lesbar": "File system is read-only", "Hohe Schreiblast auf der SD-Karte": "High write load on the SD card",
     "Arbeitsspeicher und zram voll": "Memory and zram full", "Keine Zugriffsrechte auf den Stick": "No access rights to the stick", "Name hesperosdx.local schon vergeben": "Name hesperosdx.local already taken", "Neue Adresse im Netz: hesperosdx.local": "New address in the network: hesperosdx.local", "WLAN-Stromsparen ist an": "Wi-Fi power saving is on", "Unterspannung jetzt": "Undervoltage now", "Pi gedrosselt": "Pi throttled",
     "Uhr nicht synchron": "Clock not synchronised", "Bahndaten veraltet": "Orbital elements outdated",
-    "Kurzwelle braucht einen anderen Treiber": "HF needs a different driver", "Treiber ohne Direktabtastung": "Driver without direct sampling",
+    "Kurzwelle braucht einen anderen Treiber": "HF needs a different driver", "Kurzwelle braucht einen neueren Treiber": "HF needs a newer driver", "Treiber ohne Direktabtastung": "Driver without direct sampling",
     "Hängender Überflug beendet": "Hanging pass ended", "Speicherkarte meldet Fehler": "SD card reports errors",
     "Dateisystem meldet Fehler": "File system reports errors", "Lese-/Schreibfehler auf einem Laufwerk": "Read/write errors on a drive",
     "Speicher voll – der Kernel hat einen Prozess beendet": "Out of memory – the kernel ended a process",
@@ -307,12 +307,16 @@ EN_EXACT = {
     "Im Protokoll kurz vor der Uhrzeit nach Fehlern sehen.": "Look for errors in the log shortly before that time.",
     "Installieren:": "Install:", "Internetverbindung prüfen; von Hand holen:": "Check the internet connection; fetch manually:",
     "Treiber selbst übersetzen (README) – bis dahin nur ab 24 MHz.": "Build the driver yourself (README) – until then only from 24 MHz.",
+    "Einmal den Treiber des RTL-SDR-Blog bauen (dauert auf dem Pi einige Minuten, danach Stick ab- und wieder anstecken):":
+        "Build the RTL-SDR Blog driver once (takes a few minutes on the Pi, then unplug and replug the stick):",
     "Paket rtl-sdr aktualisieren:": "Update the rtl-sdr package:",
     "Kommt das öfter vor: USB-Kabel/Netzteil prüfen, Stick an einen USB-2-Port.": "If this happens often: check USB cable/power supply, stick on a USB 2 port.",
     "USB-Stick einstecken bzw. Netzwerkfreigabe einhängen, Zielordner unter System → Sicherung prüfen.": "Plug in the USB stick or mount the network share, check the target folder under System → Backup.",
     "Router, WLAN bzw. Netzwerkkabel prüfen.": "Check the router, Wi-Fi or network cable.",
 }
 EN_RX = [
+    (r"^(.+): der installierte rtl-sdr-Treiber kennt den eingebauten Aufwärtsmischer nicht – ohne ihn stimmt der Stick auch oberhalb von 24 MHz ungenau ab\.$",
+     r"\1: the installed rtl-sdr driver does not know the built-in upconverter – without it the stick also tunes inaccurately above 24 MHz."),   # 1.8.273
     (r"^Wavelog nicht erreichbar \((.+)\)$", r"Wavelog not reachable (\1)"),    # 1.8.86
     (r"^Wavelog antwortet mit (\d+)$", r"Wavelog answers with \1"),
     (r"^(.+) – Hesperos DX darf die serielle Schnittstelle nicht öffnen\.$", r"\1 – Hesperos DX may not open the serial port."),

@@ -8255,12 +8255,12 @@
           + (r.single && role !== 'main' && role !== 'spare' ? ` <span class="badge b-main">${EN ? 'IN USE (ONLY STICK)' : 'WIRD BENUTZT (EINZIGER STICK)'}</span>` : '');
       const where = r.present ? `steckt · Port ${esc(r.port || '?')}` : `zuletzt gesehen ${fmtSeen(r.last_seen)}`;
       const cp = r.caps, fmtR = h => h >= 1e9 ? (h / 1e9).toFixed(2).replace('.', DS) + ' GHz' : h >= 1e6 ? Math.round(h / 1e6) + ' MHz' : Math.round(h / 1e3) + ' kHz';
-      const capTxt = cp ? `${fmtR(cp.hf_ok ? cp.min_hz : Math.max(cp.min_hz, 24e6))} – ${fmtR(cp.max_hz)}${cp.hf_ok ? ' · Kurzwelle per Direktabtastung' : cp.hf ? ' · Kurzwelle möglich, aber: ' + esc(cp.hf_why) : ''}` : null;
+      const capTxt = cp ? `${fmtR(cp.hf_ok ? cp.min_hz : Math.max(cp.min_hz, 24e6))} – ${fmtR(cp.max_hz)}${cp.hf_ok ? (cp.hf === 'upconverter' ? ' · Kurzwelle über den eingebauten Aufwärtsmischer' : ' · Kurzwelle per Direktabtastung') : cp.hf ? ' · Kurzwelle möglich, aber: ' + esc(cp.hf_why) : ''}` : null;
       const info = [`Seriennummer <span class="no-i18n">${esc(r.serial || '–')}</span>`, r.kind === 'rtl' ? `Tuner <span class="no-i18n">${esc(r.tuner || '?')}</span>` : null, capTxt].filter(Boolean).join(' · ');
       const warn = [];
       if (r.duplicate) warn.push('Dieser Stick lässt sich nicht sicher über seine Seriennummer ansprechen (gleiche Nummer wie ein anderer Stick, oder eine Nummer wie 00000001, die rtl_sdr als Gerätenummer liest). Hesperos DX nimmt dann die USB-Reihenfolge – die kann sich ändern. Eigene Seriennummer schreiben (dafür die anderen Sticks abziehen).');
       else if (r.generic && r.present && d.rtl_present > 1) warn.push('Seriennummer ab Werk (bei vielen Sticks gleich). Solange nur ein solcher Stick steckt, kein Problem – sonst eigene Nummer schreiben.');
-      if (r.v4) warn.push('RTL-SDR Blog V4 (Tuner R828D): braucht den rtl-sdr-Treiber von rtl-sdr.com, sonst stimmt er falsch ab.');
+      if (r.v4) warn.push('RTL-SDR Blog V4/V4L: braucht den neueren rtl-sdr-Treiber (sudo bash bin/build_rtlsdr_blog.sh), sonst stimmt er falsch ab.');
       if (r.note) warn.push(r.note + ' – dieser Eintrag kann vergessen werden.');
       let body = '';
       if (r.kind === 'rtl') {

@@ -386,7 +386,8 @@ class LiveSession:
             import live_dsp as DSP
             f = int(freq_hz) if freq_hz is not None else self.freq_hz
             m = mode if mode is not None else self.mode
-            same_ds = (f + DSP.TUNE_OFFSET < 24_000_000) == bool(getattr(self, "direct", False))
+            below = f + DSP.TUNE_OFFSET < 24_000_000 and not getattr(self, "upconv", False)   # V4: kein Wechsel
+            same_ds = below == bool(getattr(self, "direct", False))
             if (self._tcp_live() and same_ds and gain is None and not self.scan
                     and m != "wfm" and self.mode != "wfm"):
                 self.freq_hz, self.mode = f, m
@@ -532,8 +533,12 @@ class LiveSession:
         ok, why = SC.hf_ok(main)
         if not ok:
             raise RuntimeError(f"unter 24 MHz nicht möglich: {why}")
-        self.direct = True
-        return list(SC.tool_flags().get(tool) or [])
+        flags = SC.direct_flags(main, tool)
+        # 1.8.273: RTL-SDR Blog V4/V4L – Aufwärtsmischer im Stick, der Treiber stimmt selbst ab: keine Direktabtastung,
+        # Verstärkung und Regelung wie oberhalb von 24 MHz
+        self.upconv = not flags
+        self.direct = bool(flags)
+        return flags
 
     def _rtl_fm_cmd(self, freq_hz):
         rtl = self.cfg.get("rtlsdr", {}) if isinstance(self.cfg.get("rtlsdr"), dict) else {}

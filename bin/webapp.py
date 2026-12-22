@@ -5150,9 +5150,8 @@ def _beacon_stick_why():
 
 def _beacon_stick_hf():
     """Kann der Haupt-Stick Kurzwelle per Direktabtastung? → (von, bis) in Hz oder None (1.8.267, wie Live).
-    Seit 1.8.270 aus (BEACON_STICK_HF): None."""
-    if not BEACON_STICK_HF:
-        return None
+    Seit 1.8.270 für die Direktabtastung aus (BEACON_STICK_HF): None. 1.8.273: RTL-SDR Blog V4/V4L mit eingebautem
+    Aufwärtsmischer (keine Spiegelungen um 14,4 MHz, mit Verstärkung) darf – mit passendem Treiber."""
     try:
         import sdrcaps as SC
         import sticks as STK
@@ -5160,16 +5159,37 @@ def _beacon_stick_hf():
         ok, _ = SC.hf_ok(main)
         if not ok:
             return None
+        if SC.caps(main).get("hf") != "upconverter" and not BEACON_STICK_HF:
+            return None
         rng = SC.caps(main).get("hf_range") or (100e3, 28.8e6)
         return (float(rng[0]), float(rng[1]))
     except Exception:
         return None
 
 
+def _beacon_upconv():
+    """Haupt-Stick mit eingebautem Aufwärtsmischer (RTL-SDR Blog V4/V4L)? (1.8.273)"""
+    try:
+        import sdrcaps as SC
+        import sticks as STK
+        return SC.caps(STK.effective_main()).get("hf") == "upconverter"
+    except Exception:
+        return False
+
+
+def _beacon_round_items(c, now, stick_why, trx_why):
+    """round_items mit dem Stick unter 24 MHz, wo erlaubt; beim Aufwärtsmischer ist das keine Direktabtastung."""
+    import beacons as BC
+    items, skipped = BC.round_items(c, now, stick_why, trx_why, _beacon_stick_hf())
+    if _beacon_upconv():
+        for i in items:
+            i["direct"] = False
+    return items, skipped
+
+
 def beacon_plan(c, st, now):
     """Was eine Runde jetzt hört (beacons.round_items mit dem Zustand von Stick und Funkgerät)."""
-    import beacons as BC
-    return BC.round_items(c, now, _beacon_stick_why(), _beacon_trx_why(st), _beacon_stick_hf())
+    return _beacon_round_items(c, now, _beacon_stick_why(), _beacon_trx_why(st))
 
 
 # 1.8.270: Kurzwelle mit dem Stick (Direktabtastung, 1.8.267) für die Bakenrunde wieder aus – sie „hörte“ Baken, die
@@ -5630,7 +5650,7 @@ def beacons_info(month):
     if not month and ms and m not in ms:
         m = ms[0]
     stick_why, trx_why = _beacon_stick_why(), _beacon_trx_why(st)
-    items, skipped = BC.round_items(c, time.time(), stick_why, trx_why, _beacon_stick_hf())
+    items, skipped = _beacon_round_items(c, time.time(), stick_why, trx_why)
     loc = st.get("my_locator") or ""
     plan = {"n": len(items), "est_s": BC.round_seconds(items) if items else 0, "skipped": skipped,
             "ncdxf": [{"band": i["band"], "dev": i["dev"], "direct": bool(i.get("direct"))} for i in items if i["kind"] == "ncdxf"],

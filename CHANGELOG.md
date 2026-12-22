@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.8.273 – 2026-12-22
+
+- **RTL-SDR Blog V4 and V4L supported.** Both have a built-in upconverter for shortwave. Hesperos DX recognises the
+  V4 (tuner R828D) and the new V4L (product "Blog V4L"; its R828S tuner reports itself as R820T) and no longer uses
+  direct sampling for them: no mirror signals around 14.4 MHz, and the normal gain setting applies on shortwave too –
+  in Live, the HF scan with the stick and the beacon round. With such a stick the beacon round measures 20/17/15 m
+  with the stick as well (*(Stick)* in the plan) when no radio is ready; the radio keeps priority. Direct sampling
+  (NESDR SMArt v5, Blog V3) stays off for beacons.
+- **Driver check and build script.** The `rtl-sdr` package of Raspberry Pi OS does not know these sticks yet. Hesperos
+  DX checks whether the loaded driver knows them (identifier in the library, cached per library state) and shows the
+  notice *HF needs a newer driver* with the command `sudo bash bin/build_rtlsdr_blog.sh`: it builds the RTL-SDR Blog
+  driver once into `/usr/local`, loads it in front of the package's library and keeps the package (`--remove` goes
+  back). The stick list under *System → Devices* shows "shortwave via the built-in upconverter" or the missing
+  driver; the old warning about the V4 only appears while the driver is missing.
+- **Fix:** with such a stick the notice *Driver without direct sampling* could appear although it does not need it.
+- **README: hardware recommendation** (*Which stick?*): Blog V4/V4L vs. direct-sampling sticks, driver note, second
+  stick for VHF/UHF, the radio as the most accurate beacon receiver.
+- Self-test 326.
+
 ## 1.8.272 – 2026-12-22
 
 - **Beacons: note on connecting the radio.** When 20, 17 and 15 m are left out because the radio is not connected or
