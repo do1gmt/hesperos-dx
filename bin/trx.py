@@ -274,10 +274,24 @@ def _rig(c, *args, timeout=6):
         return _rig_now(c, *args, timeout=timeout)
 
 
+MODE_FAMILY = {"USB": "usb", "PKTUSB": "usb", "LSB": "lsb", "PKTLSB": "lsb", "FM": "fm", "PKTFM": "fm", "FMN": "fm",
+               "AM": "am", "PKTAM": "am"}
+
+
 def tune(c, freq_hz, mode):
-    """Funkgerät auf Frequenz und Betriebsart stellen (Live über das Funkgerät)."""
-    m = {"usb": "USB", "lsb": "LSB", "am": "AM", "nfm": "FM", "wfm": "FM"}.get(mode, "USB")
-    _rig(c, "F", int(freq_hz), "M", m, 0)
+    """Funkgerät auf Frequenz und Betriebsart stellen (Live über das Funkgerät, Bakenrunde).
+    1.8.272: Passt die eingestellte Betriebsart schon zum Seitenband (USB oder DATA-USB = PKTUSB …), wird nur die
+    Frequenz gestellt – vorher schaltete jedes Umstimmen DATA weg und änderte damit Filter und Tonweg des Funkgeräts.
+    mode: usb/lsb/am/nfm/wfm oder ein Hamlib-Name (z. B. „pktusb“ aus TRX.status beim Zurückstellen)."""
+    m = {"usb": "USB", "lsb": "LSB", "am": "AM", "nfm": "FM", "wfm": "FM"}.get(mode) or (str(mode).upper() if str(mode).upper() in MODE_FAMILY else "USB")
+    try:
+        cur = (_rig(c, "m") or [""])[0].strip().upper()
+    except RuntimeError:
+        cur = ""
+    if cur and MODE_FAMILY.get(cur) == MODE_FAMILY.get(m) and (m == cur or m not in ("PKTUSB", "PKTLSB", "PKTFM", "PKTAM")):
+        _rig(c, "F", int(freq_hz))
+    else:
+        _rig(c, "F", int(freq_hz), "M", m, 0)
 
 
 def _rig_now(c, *args, timeout=6):

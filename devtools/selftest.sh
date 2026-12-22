@@ -13428,6 +13428,16 @@ with open(T.TXDIR / "cat.lock", "w") as lk:
         assert "belegt" in str(e)
 T.tune(c, 14_230_000, "usb"); assert calls[-1] == ("F", 14230000, "M", "USB", 0)
 T.tune(c, 3_730_000, "lsb"); assert calls[-1] == ("F", 3730000, "M", "LSB", 0)
+# 1.8.272: DATA (Hamlib PKTUSB/PKTLSB) bleibt – passt das Seitenband schon, nur die Frequenz
+_cur = {"m": "PKTUSB"}
+T._rig_now = lambda c, *a, timeout=6: (calls.append(a), [_cur["m"], "3000"] if a == ("m",) else [])[1]
+T.tune(c, 14_100_000, "usb"); assert calls[-2:] == [("m",), ("F", 14100000)], calls[-2:]
+_cur["m"] = "USB"; T.tune(c, 14_100_000, "usb"); assert calls[-1] == ("F", 14100000)
+T.tune(c, 3_700_000, "lsb"); assert calls[-1] == ("F", 3700000, "M", "LSB", 0)
+_cur["m"] = "PKTLSB"; T.tune(c, 7_000_000, "lsb"); assert calls[-1] == ("F", 7000000)
+_cur["m"] = "USB"; T.tune(c, 14_100_000, "pktusb"); assert calls[-1] == ("F", 14100000, "M", "PKTUSB", 0)   # zurück auf DATA
+_cur["m"] = "PKTUSB"; T.tune(c, 145_500_000, "nfm"); assert calls[-1] == ("F", 145500000, "M", "FM", 0)
+T._rig_now = lambda c, *a, timeout=6: calls.append(a) or ""
 # Live über das Funkgerät mit einer gespielten Soundkarte: 1,2-kHz-Ton → Wasserfall neben der Frequenz, 24 kHz an
 # Dekoder und Browser, Umstimmen per CAT ohne Neustart der Soundkarte
 fake = Path("/tmp/hsp_fakebin"); fake.mkdir(exist_ok=True)
@@ -17296,7 +17306,7 @@ W.ASOUND_DIR = Path(_tf.mkdtemp()); (W.ASOUND_DIR / "X").mkdir()       # Soundka
 W.SIO.update(W.SETTINGS, lambda st: st.__setitem__("trx", {"enabled": True, "model": 1, "audio": "plughw:CARD=X,DEV=0"}))
 tuned = []
 TRX.tune = lambda c_, hz, mode: tuned.append((hz, mode))
-TRX.status = lambda c_: {"freq_hz": 14_230_000, "mode": "USB"}
+TRX.status = lambda c_: {"freq_hz": tuned[-1][0] if tuned else 14_230_000, "mode": "USB"}   # 1.8.272: meldet zurück, was gestellt ist
 TRX.apply_rx_level = lambda c_: None
 TRX.tx_state = lambda: {}
 t0 = 180 * 10_000_000
@@ -17324,7 +17334,7 @@ except ValueError as e:
 assert not W._dev_can("trx", 14_230_000)
 W.beacon_run(t0, B.cfg({"beacons": {"bands": ["20m"]}}))
 assert stopper.y["why"] == "beacon" and stopper.y["until"] >= t0 + 180, stopper.y
-assert tuned == [(14_099_300, "usb")], tuned                 # vorher lief Live: keine Rückkehr auf die alte Frequenz durch die Runde
+assert tuned == [(14_099_300, "usb"), (14_099_300, "usb")], tuned   # vorab geprüft (1.8.272), dann im Takt; vorher lief Live: keine Rückkehr
 assert W._beacon["last"]["slots"] == 18 and not W._beacon["running"] and logs[-1][0] == "beacon_round_done", (W._beacon, logs[-1])
 # danach: Live auf dem Funkgerät läuft weiter (watch_tick sieht die Runde als vorbei)
 assert W._yield_done(json.loads(W.LIVE_YIELD.read_text()), time.time())
@@ -17344,7 +17354,7 @@ W._live = None
 # ohne Live vorher: Funkgerät danach wieder auf die alte Frequenz
 tuned.clear(); W._beacon.update(running=True, stop=False, t0=t0, end=t0 + 180, total=18)
 W.beacon_run(t0, B.cfg({"beacons": {"bands": ["20m"]}}))
-assert tuned == [(14_099_300, "usb"), (14_230_000, "usb")], tuned
+assert tuned == [(14_099_300, "usb"), (14_099_300, "usb"), (14_230_000, "usb")], tuned   # vorab geprüft (1.8.272), im Takt, zurück
 # Senden während der Runde
 W._beacon["running"] = True
 assert W.beacon_busy()
@@ -21550,7 +21560,7 @@ W.APPLOG.log = lambda lv, comp, ev, **kw: logs.append((lv, ev, kw))
 assert [r["call"] for r in W._offair_checked(rows, "trx")] == ["4U1UN", "KH6RS"]
 assert logs == [("WARN", "beacon_band_rejected", {"band": "20m", "call": "VR2B", "rejected": 3, "device": "trx"})], logs
 src = (W.BASE / "bin" / "webapp.py").read_text()
-assert src.count('_offair_checked(rows, "trx")') == 1 and src.count('_offair_checked(e.rows, "trx")') == 1 and src.count('_offair_checked(_unclipped(it, ') == 2
+assert src.count('_offair_checked(_tuned(rows), "trx")') == 1 and src.count('_offair_checked(_tuned(e.rows), "trx")') == 1 and src.count('_offair_checked(_unclipped(it, ') == 2   # 1.8.272: nach der Prüfung des Umstimmens
 # Aufräumen: nur Stick unter 24 MHz
 db = tempfile.mktemp(suffix=".db")
 t0 = int(time.time()) - 3600
@@ -21613,5 +21623,110 @@ assert NT.is_active("live_stall")                                  # je Sitzung 
 NT.clear("live_stall", "Test")
 print("ok")
 PY
+echo "== 324 Baken: Hinweis zum Anschließen des Funkgeräts unter der Planzeile, wenn seine Bänder fehlen (1.8.272)"
+(cd bin && python3 -c "import json, webapp as W; json.dump({'settings': W.load_settings(), 'bandplan': {'bands': W.bandplan(), 'modes': W.MODE_LABELS}}, open('/tmp/hsp_set324.json', 'w'))")
+if command -v node >/dev/null && node -e "require('jsdom')" 2>/dev/null; then
+    timeout 120 node - "$SRC" /tmp/hsp_set324.json <<'JS' | grep -q '^ok$' && ok "jsdom: Funkgerät nicht angeschlossen/eingerichtet und 20/17/15 m ausgelassen → Hinweis (Anschließen, wo einrichten, AGC/Rauschsperre, USB 700 Hz) mit Knopf, der zu „SSTV senden (Funkgerät)“ führt; Funkgerät bereit oder sendet gerade → kein Hinweis – deutsch und englisch" || bad "Baken: Hinweis Funkgerät"
+const { JSDOM } = require('jsdom'); process.on('unhandledRejection', () => {});
+const fs = require('fs');
+const src = process.argv[2], all = JSON.parse(fs.readFileSync(process.argv[3], 'utf8'));
+const html = fs.readFileSync(src + '/web/index.html', 'utf8').replace(/<script[^>]*src=[^>]*><\/script>/g, '');
+const NOT = 'Funkgerät nicht angeschlossen (CAT-Anschluss oder Soundkarte fehlt)';
+const run = async (lang, why) => {
+  const dom = new JSDOM(html, { runScripts: 'outside-only', url: 'http://localhost/', pretendToBeVisual: true });
+  const w = dom.window, d = w.document;
+  const resp = o => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(o), text: () => Promise.resolve(JSON.stringify(o)), headers: { get: () => 'application/json' } });
+  const skipped = why ? ['20m', '17m', '15m'].map(b => ({ what: 'NCDXF ' + b, band: b, why })) : [];
+  const B = { cfg: { enabled: true, interval_h: 1, bands: ['20m', '17m', '15m', '12m', '10m'], ncdxf: true, entries: [], radius_km: 150 }, trx_why: why, stick: true, has_loc: true, list_n: 269,
+    plan: { n: 2, est_s: 380, pool: 0, ncdxf: [{ band: '12m', dev: 'rtlsdr', direct: false }, { band: '10m', dev: 'rtlsdr', direct: false }], devs: ['rtlsdr'], skipped },
+    state: { running: false, next: Math.floor(Date.now() / 1000) + 1800 }, pool: [], radii: [50, 100, 150], dwells: [20, 30], max_entries: 40,
+    beacons: [], bands: [['20m', 14100000], ['17m', 18110000], ['15m', 21150000], ['12m', 24930000], ['10m', 28200000]].map(([name, hz]) => ({ name, hz })),
+    months: ['2026-12'], month: '2026-12', intervals: [1, 2, 3, 4], matrix: {} };
+  w.fetch = (u, o) => { const url = String(u);
+    if (url.startsWith('/api/beacons')) return resp(B);
+    if (url.startsWith('/api/settings')) return resp(all.settings);
+    if (url.startsWith('/api/bandplan')) return resp(all.bandplan);
+    if (url.startsWith('/api/status')) return resp({ state: 'idle', hardware: {} });
+    return resp({}); };
+  w.confirm = () => true; w.scrollTo = () => {}; w.Element.prototype.scrollIntoView = () => {};
+  w.matchMedia = q => ({ matches: false, addEventListener() {}, addListener() {} });
+  w.localStorage.setItem('lang', lang);
+  w.eval(fs.readFileSync(src + '/web/i18n.js', 'utf8'));
+  w.eval(fs.readFileSync(src + '/web/app.js', 'utf8'));
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const $ = id => d.getElementById(id);
+  await sleep(500);
+  d.querySelector('.tabs-main [data-main="empfang"]').click(); await sleep(200);
+  [...d.querySelectorAll('#subTabs [data-sview]')].find(b => b.dataset.ssub === 'baken').click(); await sleep(400);
+  return { w, d, $, sleep };
+};
+(async () => {
+  for (const lang of ['de', 'en']) {
+    const de = lang === 'de';
+    for (const why of [NOT, 'Funkgerät nicht eingerichtet (Live → Senden mit dem Funkgerät: CAT-Anschluss und Soundkarte)']) {
+      const { $, sleep, d } = await run(lang, why);
+      const h = $('bcnTrxHint');
+      if (h.hidden) throw new Error('Hinweis fehlt ' + lang);
+      const t = h.textContent;
+      const want = de ? ['20, 17 und 15 m hört das Funkgerät.', 'CAT-Kabel und Soundkarte an den Pi', 'Empfang → SSTV → „SSTV senden (Funkgerät)“', '„Senden erlauben“ braucht es dafür nicht', 'AGC aus oder langsam', 'USB 700 Hz unter der Bake', 'Funkgerät einrichten →']
+        : ['20, 17 and 15 m are heard by the radio.', 'CAT cable and sound card to the Pi', 'Reception → SSTV → “Send SSTV (radio)”', '“Allow transmitting” is not needed', 'AGC off or slow', 'USB 700 Hz below the beacon', 'Set up the radio →'];
+      for (const x of want) if (!t.includes(x)) throw new Error(lang + ' Text: ' + x + ' | ' + t);
+      $('bcnTrxGo').click(); await sleep(200);
+      const p = $('panel-sstvtrx');
+      if (p.hidden || p.closest('[hidden]') || !d.querySelector('#subTabs [data-ssub="sstv"][aria-pressed="true"]')) throw new Error('Knopf führt nicht zum Funkgerät');
+    }
+    for (const why of [null, 'Das Funkgerät sendet gerade']) {
+      const { $ } = await run(lang, why);
+      if (!$('bcnTrxHint').hidden) throw new Error('Hinweis ohne Grund ' + why);
+    }
+  }
+  console.log('ok');
+})().catch(e => { console.log('FEHLER ' + e.message); process.exit(1); });
+JS
+fi
+rm -f /tmp/hsp_set324.json
+echo "== 325 Bakenrunde mit Funkgerät: Umstimmen geprüft (vorab und je Band zurückgelesen), DATA bleibt (1.8.272)"
+(cd bin && timeout 120 python3 - <<'PY') && ok "Funkgerät-Teil: folgt das Funkgerät nicht (meldet andere Frequenz), endet er mit dem Grund statt auf der falschen Frequenz zu messen; scheitert das Umstimmen eines Bands, wird nur dieses Band verworfen und protokolliert (vorher verschluckt)" || bad "Bakenrunde: Umstimmen prüfen"
+import time
+import beacons as B, webapp as W, trx as TRX
+logs = []
+W.APPLOG.log = lambda lv, comp, ev, **kw: logs.append((ev, kw))
+W._beacon_trx_why = lambda st: None
+W._live_on_trx = lambda: False
+TRX.cfg = lambda st: {"audio": "x", "model": 1027, "port": "/dev/null", "baud": 38400}
+TRX.apply_rx_level = lambda tc: None
+def _no_audio(audio, rate=48000, block_s=0.1, stop=lambda: False):
+    yield from ()
+B.arecord_blocks = _no_audio
+its = [{"kind": "ncdxf", "band": b, "f": dict(B.BANDS)[b], "call": None, "dwell": 180, "dev": "trx"} for b in ("20m", "17m")]
+W._beacon.update(running=True, stop=False, done=0, total=36, end=time.time() + 600)
+# 1) Funkgerät folgt nicht
+rig = {"f": 7_074_000}
+TRX.tune = lambda tc, hz, mode: None
+TRX.status = lambda tc: {"freq_hz": rig["f"], "mode": "USB"}
+try:
+    W._beacon_trx(list(its), int(time.time()) + 5, []); raise SystemExit("gemessen, obwohl das Funkgerät nicht folgt")
+except RuntimeError as e:
+    assert str(e) == "Funkgerät folgt nicht: meldet 7.0740 MHz statt 14.0993 MHz", e
+# 2) zweites Band scheitert: nur dieses verworfen
+def tune(tc, hz, mode):
+    if hz == dict(B.BANDS)["17m"] - B.TONE_HZ:
+        raise RuntimeError("Funkgerät antwortet nicht (CAT-Kabel, Anschluss, Geschwindigkeit?)")
+    rig["f"] = hz
+TRX.tune = tune
+def fake_round(bands, tune_cb, blocks, ts, **kw):
+    for b in bands:
+        tune_cb(dict(B.BANDS)[b] - B.TONE_HZ)
+    return [{"t": ts, "band": "20m", "call": "W6WX", "heard": True, "snr": 9.0}, {"t": ts + 180, "band": "17m", "call": "W6WX", "heard": True, "snr": 11.0}]
+B.run_round = fake_round
+acc = []
+W._beacon_trx(list(its), int(time.time()) + 5, acc)
+assert [(r["band"], r["dev"]) for r in acc] == [("20m", "trx")], acc
+assert [kw for e, kw in logs if e == "beacon_tune_failed"] == [{"freq_hz": 18_109_300, "error": "Funkgerät antwortet nicht (CAT-Kabel, Anschluss, Geschwindigkeit?)"}], logs
+print("ok")
+PY
+grep -q "'beacon_tune_failed': 'Baken: Funkgerät hat nicht umgestimmt – Band verworfen'" "$SRC/web/app.js" \
+  && grep -q "'Baken: Funkgerät hat nicht umgestimmt – Band verworfen': 'Beacons: radio did not retune – band discarded'" "$SRC/web/i18n.js" \
+  && ok "Protokolltext beacon_tune_failed deutsch und englisch" || bad "Bakenrunde: Text Umstimmen"
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

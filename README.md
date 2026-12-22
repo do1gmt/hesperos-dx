@@ -1428,7 +1428,11 @@ only the radio is used: 1.8.267 tried the stick by direct sampling, but it "hear
 (mirror images around 14.4 MHz and overload, with no filter in front of the converter), so 1.8.270 switched it off again
 and deleted those measurements once. **Plausibility check** (since 1.8.270): if a measurement "hears" a beacon that
 NCDXF lists as off the air, there is a foreign signal in the search window on that band – the whole band of that pass is
-discarded and logged (`beacon_band_rejected`), on the stick and on the radio. The round first
+discarded and logged (`beacon_band_rejected`), on the stick and on the radio. If the radio's bands are left out because it is not
+connected or not set up, a note under the round plan says how to connect it and what to set on it (AGC off or slow,
+squelch off; Hesperos sets USB 700 Hz below the beacon), with a button to *Send SSTV (radio)* (since 1.8.272). Retuning the radio keeps its DATA mode
+(PKTUSB) when the sideband already fits, and every band is read back – a radio that does not follow ends its part with
+the reason, a band without the right frequency is discarded (log `beacon_tune_failed`). The round first
 does everything on the stick, then the radio. Each NCDXF band takes 3 minutes; since every 3-minute window that
 starts on a 10-second slot contains all 18 beacons once, the next band starts on the next slot (since 1.8.268 – before,
 every further band on the stick waited for the next full 3-minute step, which nearly doubled the round). The stick records I/Q at 240 kS/s tuned 60 kHz above the beacon (its DC spike stays far

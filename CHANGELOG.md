@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.8.272 – 2026-12-22
+
+- **Beacons: note on connecting the radio.** When 20, 17 and 15 m are left out because the radio is not connected or
+  not set up, a note under the round plan says how to connect it (CAT cable and sound card, then model, CAT port and
+  sound card under Reception → SSTV → *Send SSTV (radio)*; *Allow transmitting* is not needed) and what to set on the
+  radio (AGC off or slow, squelch off, preamp as needed; Hesperos sets USB 700 Hz below the beacon), with a button that
+  goes there. German and English.
+- **Fix: radio kept DATA mode switched off.** Every retune sent "USB" along with the frequency, so a radio in DATA
+  (Hamlib PKTUSB) dropped out of it – in the beacon round and in Live through the radio. Now the mode is read first; if
+  the sideband already fits (USB or DATA-USB, LSB or DATA-LSB, FM …), only the frequency is set. Restoring the radio
+  after the round puts DATA back too.
+- **Fix: beacon round measured on the wrong frequency when the radio did not retune.** Retuning ran in a thread of the
+  round and an error vanished there. Now the first band is tuned beforehand and read back – if the radio does not
+  follow, its part ends with the reason ("Radio does not follow: reports … instead of …"); every band is read back,
+  a band without the right frequency is discarded and logged (`beacon_tune_failed`).
+- Self-tests 324 and 325; 279 and 294 adjusted.
+
 ## 1.8.271 – 2026-12-22
 
 - **Fix: notice "Stick delivers no data" stayed for days.** Only the Live session that raised it could clear it; when

@@ -5508,6 +5508,16 @@ def _beacon_stick(its, t0, acc):
 
 
 # ---- Funkgerät
+def _trx_tune_checked(tc, hz):
+    """Funkgerät stimmen und die Frequenz zurücklesen (1.8.272) – RuntimeError, wenn es nicht folgt."""
+    import trx as TRX
+    TRX.tune(tc, hz, "usb")
+    got = TRX.status(tc).get("freq_hz")
+    if got is None or abs(int(got) - int(hz)) > 100:
+        raise RuntimeError(f"Funkgerät folgt nicht: meldet {got / 1e6:.4f} MHz statt {hz / 1e6:.4f} MHz" if got else
+                           "Funkgerät meldet keine Frequenz")
+
+
 def _beacon_trx(its, t0, acc):
     """Funkgerät-Teil der Runde: NCDXF-Bänder (je 3 min, im Takt) und Pool-Baken unter 24 MHz, alles in USB."""
     import beacons as BC
@@ -5544,13 +5554,27 @@ def _beacon_trx(its, t0, acc):
             ts = t0 if (t0 % BC.SLOT_S == 0 and t0 >= time.time() + 1.5) else BC.next_slot(time.time() + 3.0)   # 1.8.268
             _beacon["done0"] = _beacon["done"]
             _beacon["rest"] = len(pe)
+            # 1.8.272: Umstimmen prüfen. Vorher lief es in einem Faden der Runde, ein Fehler verschwand dort – die Runde
+            # maß dann auf der alten Frequenz weiter. Jetzt: erstes Band vorab stimmen und zurücklesen (klappt das nicht,
+            # endet der Funkgerät-Teil mit dem Grund); je Band zurücklesen, ein Band ohne richtige Frequenz wird verworfen.
+            _trx_tune_checked(tc, dict(BC.BANDS)[nc[0]["band"]] - BC.TONE_HZ)
+            bad_hz = set()
+
+            def _tune(hz):
+                try:
+                    _trx_tune_checked(tc, hz)
+                except Exception as e:
+                    bad_hz.add(hz)
+                    APPLOG.log("WARN", "beacons", "beacon_tune_failed", freq_hz=int(hz), error=str(e)[:160])
+
+            def _tuned(rows):
+                return [r for r in rows if dict(BC.BANDS).get(r.get("band"), 0) - BC.TONE_HZ not in bad_hz]
             try:
-                rows = BC.run_round([i["band"] for i in nc], lambda hz: TRX.tune(tc, hz, "usb"), blocks, ts,
-                                    state=_beacon, stop=stop)
+                rows = BC.run_round([i["band"] for i in nc], _tune, blocks, ts, state=_beacon, stop=stop)
             except BC.Interrupted as e:
-                acc.extend(dict(r, dev="trx") for r in _offair_checked(e.rows, "trx"))
+                acc.extend(dict(r, dev="trx") for r in _offair_checked(_tuned(e.rows), "trx"))
                 raise
-            acc.extend(dict(r, dev="trx") for r in _offair_checked(rows, "trx"))
+            acc.extend(dict(r, dev="trx") for r in _offair_checked(_tuned(rows), "trx"))
         pe = list(pe)
         while pe:
             if stop():

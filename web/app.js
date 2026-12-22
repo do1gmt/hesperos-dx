@@ -2082,7 +2082,7 @@
     'hat_room_posted': 'Room-Server auf dem HAT: Beitrag als Server geschrieben', 'hat_room_deleted': 'Room-Server auf dem HAT: Beiträge gelöscht',
     'hat_room_set': 'Room-Server auf dem HAT: Einstellungen geändert',
     // 1.8.242
-    'beacon_round_started': 'Baken: Runde gestartet', 'beacon_round_done': 'Baken: Runde fertig', 'beacon_round_failed': 'Baken: Runde fehlgeschlagen', 'beacon_overload': 'Baken: Messung verworfen – Stick übersteuert (Direktabtastung)', 'beacon_band_rejected': 'Baken: Band verworfen – Bake außer Betrieb „gehört“ (Störung auf dem Band)', 'beacon_purged': 'Baken: Messungen der Direktabtastung gelöscht', 'beacon_purge_failed': 'Baken: Aufräumen der Direktabtastung fehlgeschlagen',
+    'beacon_round_started': 'Baken: Runde gestartet', 'beacon_round_done': 'Baken: Runde fertig', 'beacon_round_failed': 'Baken: Runde fehlgeschlagen', 'beacon_overload': 'Baken: Messung verworfen – Stick übersteuert (Direktabtastung)', 'beacon_band_rejected': 'Baken: Band verworfen – Bake außer Betrieb „gehört“ (Störung auf dem Band)', 'beacon_tune_failed': 'Baken: Funkgerät hat nicht umgestimmt – Band verworfen', 'beacon_purged': 'Baken: Messungen der Direktabtastung gelöscht', 'beacon_purge_failed': 'Baken: Aufräumen der Direktabtastung fehlgeschlagen',
     'beacon_round_skipped': 'Baken: Runde ausgelassen', 'beacon_round_stopped': 'Baken: Runde von Hand abgebrochen', 'beacon_settings': 'Baken: Einstellung geändert',
     'beacon_sent': 'Baken: CSV verschickt', 'beacon_loop_failed': 'Baken: Fehler im Zeitplan',
     'beacon_round_paused': 'Baken: Runde pausiert (Vorrang)', 'beacon_round_resumed': 'Baken: Runde geht weiter', 'beacon_item_failed': 'Baken: eine Bake ausgelassen (Empfänger)',
@@ -3183,6 +3183,8 @@
     $('bcnNear').title = d.has_loc === false ? (EN ? 'Enter your own locator first (Settings → Station)' : 'Erst den eigenen Locator eintragen (Einstellungen → Station)')
       : (EN ? `From the IARU Region 1 beacon list (${d.list_n || 0} operational), computed on the Pi` : `Aus der Bakenliste der IARU Region 1 (${d.list_n || 0} in Betrieb), gerechnet auf dem Pi`);
     $('bcnPlan').textContent = bcnPlanText(d);
+    // 1.8.272: Funkgerät fehlt und seine Bänder bleiben draußen → wie man es anschließt und einstellt
+    $('bcnTrxHint').hidden = !(d.trx_why && /^Funkgerät nicht /.test(d.trx_why) && ((d.plan && d.plan.skipped) || []).some(x => x.why === d.trx_why));
     $('bcnState').textContent = bcnStateText(d);
     $('bcnPpm').hidden = !d.pi4_ppm;
     if (d.pi4_ppm) $('bcnPpm').textContent = bcnPpmText(d.pi4_ppm, d.ppm_set);
@@ -3693,6 +3695,7 @@
     $('ssNext').textContent = live ? (preview ? 'am Himmel' : 'läuft') : dt < 60 ? `in ${dt} min` : `in ${Math.floor(dt / 60)}:${String(dt % 60).padStart(2, '0')} h`;
     $('ssNextLbl').textContent = `Überflug ${p.name.split(' (')[0]} · ${Math.round(p.max_el)}°${p.min_km ? ` · ↓ ${Number(p.min_km).toLocaleString(I18N.locale)} km` : ''}`;
   }
+  $('bcnTrxGo').addEventListener('click', () => { showView('scan', 'sstv'); scrollToPanel($('panel-sstvtrx')); });   // 1.8.272
   document.querySelectorAll('#scanStats [data-go]').forEach(b => b.addEventListener('click', () => {
     const go = b.dataset.go;
     if (go === 'sat') { scrollToPanel($('panel-sat')); return; }

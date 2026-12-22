@@ -698,6 +698,10 @@
     'Baken: Band verworfen – Bake außer Betrieb „gehört“ (Störung auf dem Band)': 'Beacons: band discarded – off-air beacon “heard” (interference on the band)',
     'Baken: Messungen der Direktabtastung gelöscht': 'Beacons: direct-sampling measurements deleted',
     'Baken: Aufräumen der Direktabtastung fehlgeschlagen': 'Beacons: clean-up of direct-sampling measurements failed',
+    '20, 17 und 15 m hört das Funkgerät. Anschließen: CAT-Kabel und Soundkarte an den Pi, dann unter Empfang → SSTV → „SSTV senden (Funkgerät)“ Modell, CAT-Anschluss und Soundkarte wählen – „Senden erlauben“ braucht es dafür nicht. Am Funkgerät: AGC aus oder langsam, Rauschsperre aus, Vorverstärker nach Bedarf. Hesperos stellt je Band USB 700 Hz unter der Bake ein.':
+      '20, 17 and 15 m are heard by the radio. To connect it: CAT cable and sound card to the Pi, then under Reception → SSTV → “Send SSTV (radio)” choose model, CAT port and sound card – “Allow transmitting” is not needed for this. On the radio: AGC off or slow, squelch off, preamp as needed. Hesperos sets USB 700 Hz below the beacon on each band.',
+    'Funkgerät einrichten →': 'Set up the radio →',
+    'Baken: Funkgerät hat nicht umgestimmt – Band verworfen': 'Beacons: radio did not retune – band discarded',
     'Baken: Runde gestartet': 'Beacons: round started', 'Baken: Runde fertig': 'Beacons: round done', 'Baken: Runde fehlgeschlagen': 'Beacons: round failed',
     'Baken: Runde ausgelassen': 'Beacons: round skipped', 'Baken: Runde von Hand abgebrochen': 'Beacons: round stopped by hand', 'Baken: Einstellung geändert': 'Beacons: setting changed',
     'Baken: CSV verschickt': 'Beacons: CSV sent', 'Baken: Fehler im Zeitplan': 'Beacons: error in the schedule',
