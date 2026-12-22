@@ -90,12 +90,16 @@ def payload(month, settings, db=None):
             beacons.append({"call": call, "kind": "ncdxf", "place": place, "country": de, "country_en": en, "loc": loc,
                             "off": call in BC.OFF_AIR})
             seen.add(call)
+    heard = lambda call, band=None: any((v or {}).get("heard") for b, v in (mx.get(call) or {}).items() if band in (None, b))
     for e in c["entries"]:
+        if not e.get("on") and not heard(e["call"], BC.band_of(e["f"])):
+            seen.add(e["call"])                                # 1.8.270: am Pi aus und im Monat nie gehört → nicht zeigen
+            continue
         beacons.append({"call": e["call"], "kind": "pool", "band": BC.band_of(e["f"]), "f": e["f"], "loc": e.get("loc") or "",
                         "qth": e.get("qth") or "", **({"mgm": "PI4"} if e.get("mgm") == "PI4" else {})})
         seen.add(e["call"])
     for call, bands in sorted(mx.items()):                     # Messungen von Baken, die nicht mehr im Pool stehen
-        if call not in seen:
+        if call not in seen and heard(call):                   # 1.8.270: nur, wenn im Monat gehört
             for band in sorted(bands, key=BC.band_rank):
                 beacons.append({"call": call, "kind": "pool", "band": band, "gone": True})
             seen.add(call)

@@ -5149,7 +5149,10 @@ def _beacon_stick_why():
 
 
 def _beacon_stick_hf():
-    """Kann der Haupt-Stick Kurzwelle per Direktabtastung? → (von, bis) in Hz oder None (1.8.267, wie Live)."""
+    """Kann der Haupt-Stick Kurzwelle per Direktabtastung? → (von, bis) in Hz oder None (1.8.267, wie Live).
+    Seit 1.8.270 aus (BEACON_STICK_HF): None."""
+    if not BEACON_STICK_HF:
+        return None
     try:
         import sdrcaps as SC
         import sticks as STK
@@ -5167,6 +5170,11 @@ def beacon_plan(c, st, now):
     """Was eine Runde jetzt hört (beacons.round_items mit dem Zustand von Stick und Funkgerät)."""
     import beacons as BC
     return BC.round_items(c, now, _beacon_stick_why(), _beacon_trx_why(st), _beacon_stick_hf())
+
+
+# 1.8.270: Kurzwelle mit dem Stick (Direktabtastung, 1.8.267) für die Bakenrunde wieder aus – sie „hörte“ Baken, die
+# außer Betrieb sind (Spiegelungen um 14,4 MHz, Übersteuerung ohne Filter). Unter 24 MHz nur das Funkgerät.
+BEACON_STICK_HF = False
 
 
 def _skip_text(skipped):
@@ -5376,6 +5384,32 @@ def _beacon_wait_until(ts, stop):
     _beacon["wait_until"] = None
 
 
+def _offair_checked(rows, dev):
+    """1.8.270: Band verwerfen, auf dem eine Bake „gehört“ wurde, die außer Betrieb ist (beacons.drop_offair)."""
+    import beacons as BC
+    keep, bad = BC.drop_offair(rows)
+    for band, call, n in bad:
+        APPLOG.log("WARN", "beacons", "beacon_band_rejected", band=band, call=call, rejected=n, device=dev)
+    return keep
+
+
+def _beacon_purge_direct():
+    """Einmal nach dem Update (1.8.270): Messungen aus der Direktabtastung löschen, danach die Webseite neu schicken."""
+    import beacons as BC
+    mark = BASE / "data" / "beacons_purge_direct.done"
+    if mark.exists():
+        return
+    try:
+        n = BC.purge_direct()
+        mark.parent.mkdir(parents=True, exist_ok=True)
+        mark.write_text(str(n), encoding="utf-8")
+        if n:
+            APPLOG.log("INFO", "beacons", "beacon_purged", n=n)
+            _beacon_web_after()
+    except Exception as e:
+        APPLOG.log("WARN", "beacons", "beacon_purge_failed", error=str(e)[:160])
+
+
 def _beacon_stick(its, t0, acc):
     """Stick-Teil der Runde: NCDXF 12/10 m im 3-min-Takt, dann die Pool-Baken; bei Vorrang anhalten und weitermachen."""
     import beacons as BC
@@ -5445,10 +5479,10 @@ def _beacon_stick(its, t0, acc):
                         blocks.close()
                     rows = [dict(m, call=it["call"], band=it["band"], f=it["f"], stages=0)] if m else []
                     _beacon["done"] = done_before + 1
-                acc.extend(dict(r, dev="rtlsdr") for r in _unclipped(it, rows, clips))
+                acc.extend(dict(r, dev="rtlsdr") for r in _offair_checked(_unclipped(it, rows, clips), "rtlsdr"))
                 i, tries, first = i + 1, 0, False
             except BC.Interrupted as e:
-                acc.extend(dict(r, dev="rtlsdr") for r in _unclipped(it, e.rows, clips))
+                acc.extend(dict(r, dev="rtlsdr") for r in _offair_checked(_unclipped(it, e.rows, clips), "rtlsdr"))
                 if _beacon["stop"]:
                     raise
                 why = _beacon_foreign_yield() or "Vorrang"           # Überflug oder Zeitplan: Stick sofort hergeben
@@ -5514,9 +5548,9 @@ def _beacon_trx(its, t0, acc):
                 rows = BC.run_round([i["band"] for i in nc], lambda hz: TRX.tune(tc, hz, "usb"), blocks, ts,
                                     state=_beacon, stop=stop)
             except BC.Interrupted as e:
-                acc.extend(dict(r, dev="trx") for r in e.rows)
+                acc.extend(dict(r, dev="trx") for r in _offair_checked(e.rows, "trx"))
                 raise
-            acc.extend(dict(r, dev="trx") for r in rows)
+            acc.extend(dict(r, dev="trx") for r in _offair_checked(rows, "trx"))
         pe = list(pe)
         while pe:
             if stop():
@@ -5603,6 +5637,7 @@ def _beacon_web_info(st):
 
 def beacon_loop():
     time.sleep(30)
+    _beacon_purge_direct()                                       # 1.8.270, einmal
     while True:
         try:
             beacon_tick(time.time())

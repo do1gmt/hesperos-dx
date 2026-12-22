@@ -152,7 +152,8 @@ Rufzeichen, Ortsbeschreibung, Locator (so genau wie am Pi gewählt), Empfänger 
 Monats, letzte Messung, Daten seit. Seit Plugin 1.5.0 stehen **alle Stationen gleich nebeneinander** (auf dem Handy
 untereinander), jede mit ihren Tabellen, ihrem Stand und ihrem CSV-Knopf; der Steckbrief springt zur Station, statt
 umzuschalten. Reihenfolge fest: Einstellungen → Baken → *Erste Station* zuerst, dann nach Name. Der gewählte Monat gilt
-für alle; hat eine Station darin nichts gemessen, steht das in ihrer Spalte.
+für alle; hat eine Station darin nichts gemessen, steht das in ihrer Spalte. Pool-Baken, die am Pi ausgeschaltet sind und im
+Monat nie gehört wurden, schickt der Pi seit 1.8.270 nicht mehr mit (ebenso nie gehörte, die nicht mehr im Pool stehen).
 
 **Anzeige:** Matrix der NCDXF/IARU-Baken × Bänder und Tabelle der weiteren Baken – Mittel der Tagesmittel in dB über
 dem Rauschen, darunter wie oft gehört, Farbe nach Stärke; Baken, die NCDXF als außer Betrieb führt, und Baken, die

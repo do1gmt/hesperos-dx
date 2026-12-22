@@ -638,6 +638,43 @@ def stick_blocks(f_hz, rtl, stop=lambda: False, block_s=0.25, clip=None):
         _stop_proc(p)
 
 
+def drop_offair(rows):
+    """Plausibilität (1.8.270): „hört“ die Messung auf einem Band eine Bake, die laut NCDXF außer Betrieb ist, liegt dort
+    ein fremdes Signal im Suchfenster – dann ist keiner Messung dieses Bands in diesem Durchgang zu trauen.
+    → (behaltene Messungen, [(Band, Rufzeichen der Bake außer Betrieb, Zahl verworfen)])."""
+    bad = {}
+    for r in rows:
+        if r.get("call") in OFF_AIR and r.get("heard"):
+            bad.setdefault(r.get("band"), r["call"])
+    if not bad:
+        return list(rows), []
+    keep = [r for r in rows if r.get("band") not in bad]
+    return keep, [(band, call, sum(1 for r in rows if r.get("band") == band)) for band, call in bad.items()]
+
+
+def purge_direct(path=None):
+    """Einmal aufräumen (1.8.270): Messungen des Sticks unter 24 MHz (Direktabtastung, 1.8.267–1.8.269) waren nicht
+    verlässlich – löschen und die Tagesmittel der betroffenen Tage neu rechnen. → Zahl gelöschter Messungen."""
+    if not Path(path or DB).exists():
+        return 0
+    with _db_lock:
+        db = _db(path)
+        try:
+            ts = [r[0] for r in db.execute("SELECT t FROM obs WHERE dev='rtlsdr' AND f IS NOT NULL AND f<?", (STICK_MIN,))]
+            if not ts:
+                return 0
+            db.execute("DELETE FROM obs WHERE dev='rtlsdr' AND f IS NOT NULL AND f<?", (STICK_MIN,))
+            for d in sorted({_day(x) for x in ts}):
+                a = _day_start(d)
+                db.execute("DELETE FROM daily WHERE day=?", (d,))
+                db.execute("INSERT INTO daily SELECT ?, call, band, AVG(CASE WHEN heard THEN snr END), MAX(CASE WHEN heard THEN snr END), "
+                           "SUM(heard), COUNT(*) FROM obs WHERE t>=? AND t<? GROUP BY call, band", (d, a, a + 86400))
+            db.commit()
+            return len(ts)
+        finally:
+            db.close()
+
+
 def run_round(bands, tune, blocks, t0, rate=48000, state=None, stop=lambda: False, iq=False):
     """NCDXF-Bänder hören: bands = Namen in Reihenfolge, je Band 3 min ab t0 (auf 180 s ausgerichtet). Funkgerät:
     tune(hz) stellt es kurz vor jedem Band (eigener Faden, der Ton fließt weiter). Stick (iq=True, tune=None): ein

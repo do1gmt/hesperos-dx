@@ -2082,7 +2082,7 @@
     'hat_room_posted': 'Room-Server auf dem HAT: Beitrag als Server geschrieben', 'hat_room_deleted': 'Room-Server auf dem HAT: Beiträge gelöscht',
     'hat_room_set': 'Room-Server auf dem HAT: Einstellungen geändert',
     // 1.8.242
-    'beacon_round_started': 'Baken: Runde gestartet', 'beacon_round_done': 'Baken: Runde fertig', 'beacon_round_failed': 'Baken: Runde fehlgeschlagen', 'beacon_overload': 'Baken: Messung verworfen – Stick übersteuert (Direktabtastung)',
+    'beacon_round_started': 'Baken: Runde gestartet', 'beacon_round_done': 'Baken: Runde fertig', 'beacon_round_failed': 'Baken: Runde fehlgeschlagen', 'beacon_overload': 'Baken: Messung verworfen – Stick übersteuert (Direktabtastung)', 'beacon_band_rejected': 'Baken: Band verworfen – Bake außer Betrieb „gehört“ (Störung auf dem Band)', 'beacon_purged': 'Baken: Messungen der Direktabtastung gelöscht', 'beacon_purge_failed': 'Baken: Aufräumen der Direktabtastung fehlgeschlagen',
     'beacon_round_skipped': 'Baken: Runde ausgelassen', 'beacon_round_stopped': 'Baken: Runde von Hand abgebrochen', 'beacon_settings': 'Baken: Einstellung geändert',
     'beacon_sent': 'Baken: CSV verschickt', 'beacon_loop_failed': 'Baken: Fehler im Zeitplan',
     'beacon_round_paused': 'Baken: Runde pausiert (Vorrang)', 'beacon_round_resumed': 'Baken: Runde geht weiter', 'beacon_item_failed': 'Baken: eine Bake ausgelassen (Empfänger)',

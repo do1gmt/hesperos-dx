@@ -695,6 +695,9 @@
     'Zahl = Mittel der Tagesmittel in dB über dem Rauschen (nur gehörte Messungen), darunter wie oft gehört. Eine Bake antippen zeigt alles über ihre Signale.':
       'Number = mean of the daily means in dB above the noise (heard measurements only), below it how often heard. Tap a beacon for everything about its signals.',
     'Baken: Messung verworfen – Stick übersteuert (Direktabtastung)': 'Beacons: measurement discarded – stick overloaded (direct sampling)',
+    'Baken: Band verworfen – Bake außer Betrieb „gehört“ (Störung auf dem Band)': 'Beacons: band discarded – off-air beacon “heard” (interference on the band)',
+    'Baken: Messungen der Direktabtastung gelöscht': 'Beacons: direct-sampling measurements deleted',
+    'Baken: Aufräumen der Direktabtastung fehlgeschlagen': 'Beacons: clean-up of direct-sampling measurements failed',
     'Baken: Runde gestartet': 'Beacons: round started', 'Baken: Runde fertig': 'Beacons: round done', 'Baken: Runde fehlgeschlagen': 'Beacons: round failed',
     'Baken: Runde ausgelassen': 'Beacons: round skipped', 'Baken: Runde von Hand abgebrochen': 'Beacons: round stopped by hand', 'Baken: Einstellung geändert': 'Beacons: setting changed',
     'Baken: CSV verschickt': 'Beacons: CSV sent', 'Baken: Fehler im Zeitplan': 'Beacons: error in the schedule',
@@ -709,8 +712,8 @@
     // 1.8.243 – Bakenpool, Stick
     'Hesperos hört Baken reihum ab, misst ihre Stärke über dem Rauschen und bildet Tages- und Monatsmittel. Ab 24 MHz hört der Stick (10 m bis 23 cm), darunter das Funkgerät. Solange die Runde den Stick hat, warten Scans; Überflüge und Zeitplan-Scans gehen vor, die Runde macht danach weiter. Live auf dem Empfänger der Runde hält an und läuft danach weiter.':
       'Hesperos listens to beacons in turn, measures their strength above the noise and forms daily and monthly means. From 24 MHz up the stick listens (10 m to 23 cm), below that the radio. While the round has the stick, scans wait; passes and schedule scans come first, the round carries on afterwards. Live on the round’s receiver pauses and carries on afterwards.',
-    'Internationales Bakennetz NCDXF/IARU – 18 Baken, jede alle 3 Minuten je Band 10 Sekunden; 12 und 10 m mit dem Stick, 20, 17 und 15 m über das Funkgerät – ohne Funkgerät mit dem Stick (Direktabtastung), wenn er Kurzwelle kann':
-      'International Beacon Project NCDXF/IARU – 18 beacons, each for 10 seconds every 3 minutes per band; 12 and 10 m with the stick, 20, 17 and 15 m through the radio – without a radio with the stick (direct sampling) if it can do shortwave',
+    'Internationales Bakennetz NCDXF/IARU – 18 Baken, jede alle 3 Minuten je Band 10 Sekunden; 12 und 10 m mit dem Stick, 20, 17 und 15 m über das Funkgerät':
+      'International Beacon Project NCDXF/IARU – 18 beacons, each for 10 seconds every 3 minutes per band; 12 and 10 m with the stick, 20, 17 and 15 m through the radio',
     'Bakenpool': 'Beacon pool', '+ Bake': '+ Beacon', 'Umkreis': 'Radius', 'Baken im Umkreis eintragen': 'Add the beacons nearby', 'Liste einfügen': 'Paste a list',
     'Eine Bake pro Zeile: Frequenz, Rufzeichen und – wenn bekannt – Locator, getrennt durch Leerzeichen, Tab oder Semikolon, z. B. „144,486 DL0PR JO44JH“. Steht die Bake in der Bakenliste der IARU Region 1, reicht das Rufzeichen; Frequenz, Locator und Ort kommen dann von dort.':
       'One beacon per line: frequency, call sign and – if known – locator, separated by spaces, tabs or semicolons, e.g. “144.486 DL0PR JO44JH”. If the beacon is in the IARU Region 1 beacon list, the call sign is enough; frequency, locator and place then come from there.',

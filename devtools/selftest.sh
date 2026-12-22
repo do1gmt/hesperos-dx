@@ -18215,7 +18215,8 @@ for x in ("", "-wal", "-shm"):                   # Messungen früherer Abschnitt
     W.Path(str(B.DB) + x).unlink(missing_ok=True)
 B.save([{"t": now - 300, "call": "OH2B", "band": "10m", "snr": 18.4, "tone": 702.0, "heard": True, "stages": 2, "f": 28_200_000, "dev": "rtlsdr", "keyed": True},
         {"t": now - 200, "call": "DL0AAA", "band": "2m", "snr": 12.0, "tone": -150.0, "heard": True, "stages": 0, "f": 144_410_000, "dev": "rtlsdr", "keyed": False},
-        {"t": now - 100, "call": "DL0OLD", "band": "6m", "snr": 3.0, "tone": 0.0, "heard": False, "stages": 0, "f": 50_400_000, "dev": "rtlsdr", "keyed": True}])
+        {"t": now - 100, "call": "DL0OLD", "band": "6m", "snr": 3.0, "tone": 0.0, "heard": True, "stages": 0, "f": 50_400_000, "dev": "rtlsdr", "keyed": True},
+        {"t": now - 100, "call": "DL0NIX", "band": "6m", "snr": None, "tone": 0.0, "heard": False, "stages": 0, "f": 50_410_000, "dev": "rtlsdr", "keyed": False}])   # 1.8.270: nie gehört, nicht mehr im Pool → nicht auf die Webseite
 st = W.read_json(W.SETTINGS, {})
 st.update(my_locator="AB12cd", my_call="N0CALL")
 st["beacons"] = B.validate({"entries": [{"f": "144.410", "call": "DL0AAA", "loc": "AB12ce", "qth": "Nahort"}]}, {})
@@ -18227,6 +18228,7 @@ assert pl["station"]["call"] == "N0CALL" and pl["month"] == mo and pl["ncdxf_ban
 kinds = {b["call"]: b for b in pl["beacons"]}
 assert kinds["OH2B"]["kind"] == "ncdxf" and kinds["OH2B"]["loc"] == "KP20eh" and kinds["DL0AAA"]["f"] == 144_410_000 and kinds["DL0AAA"]["qth"] == "Nahort"
 assert kinds["DL0OLD"]["gone"] and kinds["DL0OLD"]["band"] == "6m" and kinds["4U1UN"]["off"]
+assert "DL0NIX" not in kinds
 assert pl["cells"]["OH2B"]["10m"]["mean"] == 18.4 and pl["details"]["DL0AAA"]["2m"]["last_heard"]["snr"] == 12.0 and "recent" not in pl["details"]["DL0AAA"]["2m"]
 h = pl["details"]["OH2B"]["10m"]["hours"]; assert all(isinstance(k, str) for k in h) and len(pl["details"]["OH2B"]["10m"]["days"]) == 1
 json.dump(pl, open("/tmp/hsp_bcn298.json", "w"))
@@ -21398,7 +21400,7 @@ def fake_blocks(f, rtl, stop=lambda: False, block_s=0.25, clip=None):
     yield from ()
 def fake_round(bands, tune, blocks, ts, **kw):
     list(blocks)
-    return [{"t": ts, "call": "4U1UN", "heard": True, "snr": 12.0}, {"t": ts + 10, "call": "VE8AT", "heard": True, "snr": 30.0},
+    return [{"t": ts, "call": "KH6RS", "heard": True, "snr": 12.0}, {"t": ts + 10, "call": "ZL6B", "heard": True, "snr": 30.0},
             {"t": ts + 20, "call": "W6WX", "heard": False, "snr": None}]
 TS = 0
 B.stick_blocks = fake_blocks
@@ -21416,7 +21418,7 @@ W._beacon.update(running=True, stop=False, done=0, total=36, end=time.time() + 6
 acc = []
 W._beacon_stick(its, int(time.time()) + 600, acc)
 assert seen == [(14_100_000, ["-D", "2"], 0, True), (28_200_000, None, 29.7, False)], seen
-assert [(r["band"] if "band" in r else None, r["call"]) for r in acc] == [(None, "4U1UN"), (None, "W6WX"), (None, "4U1UN"), (None, "VE8AT"), (None, "W6WX")], acc
+assert [(r["band"] if "band" in r else None, r["call"]) for r in acc] == [(None, "KH6RS"), (None, "W6WX"), (None, "KH6RS"), (None, "ZL6B"), (None, "W6WX")], acc
 assert all(r["dev"] == "rtlsdr" for r in acc)
 ov = [kw for e, kw in logs if e == "beacon_overload"]
 assert ov == [{"band": "20m", "call": None, "rejected": 1, "clip_pct": 30.0}], logs
@@ -21433,9 +21435,7 @@ PY
 grep -q "const k = x.direct ? 'rtlsdr_ds' : x.dev;" "$SRC/web/app.js" && grep -q "'stick, direct sampling' : 'Stick, Direktabtastung'" "$SRC/web/app.js" \
   && grep -q "'beacon_overload': 'Baken: Messung verworfen – Stick übersteuert (Direktabtastung)'" "$SRC/web/app.js" \
   && grep -q "'Baken: Messung verworfen – Stick übersteuert (Direktabtastung)': 'Beacons: measurement discarded – stick overloaded (direct sampling)'" "$SRC/web/i18n.js" \
-  && grep -q "ohne Funkgerät mit dem Stick (Direktabtastung), wenn er Kurzwelle kann</span>" "$SRC/web/index.html" \
-  && grep -q "without a radio with the stick (direct sampling) if it can do shortwave" "$SRC/web/i18n.js" \
-  && ok "Dashboard: Planzeile „NCDXF … (Stick, Direktabtastung)“, Text beim Haken und Protokolltext deutsch und englisch" || bad "Bakenrunde Kurzwelle: Texte"
+  && ok "Dashboard: Planzeile „NCDXF … (Stick, Direktabtastung)“ und Protokolltext deutsch und englisch (Text beim Haken seit 1.8.270 wieder ohne Stick)" || bad "Bakenrunde Kurzwelle: Texte"
 rm -f /tmp/hsp_fake_ds.py /tmp/hsp_fake_ds.args
 echo "== 320 Bakenrunde: weitere Bänder ab dem nächsten 10-s-Platz statt dem nächsten 3-min-Takt; afu.tools Parks & Gipfel mit höchstens 500 (1.8.268)"
 (cd bin && timeout 120 python3 - <<'PY') && ok "Bakenrunde: jedes 3-min-Fenster ab einem 10-s-Platz enthält alle 18 Baken; Stick- und Funkgerät-Teil beginnen weitere Bänder am nächsten 10-s-Platz (vorher bis zu 3 min warten); geschätzte Dauer passt (5 Bänder ≈ 16 min statt real 30); Parks & Gipfel fragen mit limit=500" || bad "Bakenrunde: Takt / afu.tools-Grenze"
@@ -21528,5 +21528,66 @@ assert ".hsp-bcn-side { display: grid; grid-template-columns: repeat(auto-fit, m
 assert ".hsp-bcn-side .hsp-bcn-cards.hsp-bcn-two { grid-template-columns: minmax(0, 1fr); }" in css
 assert "hsp_bcn_t('Erste Station', 'First station')" in inc and "'none – all by name'" in inc and "locate_template('hesperosdx-baken/stations.php')" in inc
 PY
+echo "== 322 Bakenrunde: Direktabtastung wieder aus, Band verworfen wenn eine Bake außer Betrieb „gehört“ wird, Fehlmessungen gelöscht; Webseite ohne abgeschaltete, nie gehörte Pool-Baken (1.8.270)"
+(cd bin && timeout 120 python3 - <<'PY') && ok "Bakenrunde: Kurzwelle nur übers Funkgerät (Stick nicht mehr unter 24 MHz); Messung „hört“ eine Bake außer Betrieb → ganzes Band dieses Durchgangs verworfen und protokolliert (Stick und Funkgerät), andere Bänder bleiben; Messungen des Sticks unter 24 MHz einmal gelöscht, Tagesmittel neu, Webseite neu geschickt, nur einmal; Webseite: Pool-Baken am Pi aus und im Monat nie gehört (auch nicht mehr im Pool) nicht geschickt, gehörte bleiben" || bad "Bakenrunde: Plausibilität und Aufräumen"
+import time, json, os, tempfile
+from pathlib import Path
+import beacons as B, webapp as W, wpbeacons as WB
+# Direktabtastung aus
+assert W.BEACON_STICK_HF is False and W._beacon_stick_hf() is None
+W._beacon_stick_why = lambda: None
+W._beacon_trx_why = lambda st: "Funkgerät nicht angeschlossen (CAT-Anschluss oder Soundkarte fehlt)"
+items, skip = W.beacon_plan({"ncdxf": True, "bands": ["20m", "10m"], "entries": []}, {}, time.time())
+assert [i["band"] for i in items] == ["10m"] and [s["what"] for s in skip] == ["NCDXF 20m"], (items, skip)
+# Plausibilität
+rows = [{"band": "20m", "call": "W6WX", "heard": True}, {"band": "20m", "call": "VR2B", "heard": True},
+        {"band": "20m", "call": "ZL6B", "heard": False}, {"band": "17m", "call": "4U1UN", "heard": False}, {"band": "17m", "call": "KH6RS", "heard": True}]
+keep, bad = B.drop_offair(rows)
+assert [r["call"] for r in keep] == ["4U1UN", "KH6RS"] and bad == [("20m", "VR2B", 3)], (keep, bad)
+assert B.drop_offair(rows[2:]) == (rows[2:], [])
+logs = []
+W.APPLOG.log = lambda lv, comp, ev, **kw: logs.append((lv, ev, kw))
+assert [r["call"] for r in W._offair_checked(rows, "trx")] == ["4U1UN", "KH6RS"]
+assert logs == [("WARN", "beacon_band_rejected", {"band": "20m", "call": "VR2B", "rejected": 3, "device": "trx"})], logs
+src = (W.BASE / "bin" / "webapp.py").read_text()
+assert src.count('_offair_checked(rows, "trx")') == 1 and src.count('_offair_checked(e.rows, "trx")') == 1 and src.count('_offair_checked(_unclipped(it, ') == 2
+# Aufräumen: nur Stick unter 24 MHz
+db = tempfile.mktemp(suffix=".db")
+t0 = int(time.time()) - 3600
+mk = lambda dev, f, band, call, snr: {"t": t0, "band": band, "call": call, "snr": snr, "tone": 0, "heard": True, "f": f, "dev": dev}
+B.save([mk("rtlsdr", 14_100_000, "20m", "VR2B", 29.7), mk("rtlsdr", 28_200_000, "10m", "OH2B", 12.0), mk("trx", 14_100_000, "20m", "OH2B", 9.0)], db)
+month = time.strftime("%Y-%m", time.gmtime(t0))
+assert B.matrix(month, db)["VR2B"]["20m"]["heard"] == 1
+assert B.purge_direct(db) == 1 and B.purge_direct(db) == 0
+mx = B.matrix(month, db)
+assert "VR2B" not in mx and mx["OH2B"]["10m"]["heard"] == 1 and mx["OH2B"]["20m"]["heard"] == 1, mx
+# einmal nach dem Update: Marke, Protokoll, Webseite neu
+sent = []
+W._beacon_web_after = lambda: sent.append(1)
+B.DB = Path(db)
+B.save([mk("rtlsdr", 18_110_000, "17m", "KH6RS", 20.0)], db)
+mark = W.BASE / "data" / "beacons_purge_direct.done"; mark.unlink(missing_ok=True); logs.clear()
+W._beacon_purge_direct(); W._beacon_purge_direct()
+assert mark.read_text() == "1" and sent == [1] and [e for _, e, _ in logs] == ["beacon_purged"] and logs[0][2] == {"n": 1}, (sent, logs)
+# Webseite: abgeschaltete, nie gehörte Pool-Baken weg
+B.save([{"t": t0, "band": "2m", "call": "DB0FGB", "snr": 14.0, "tone": 0, "heard": True, "f": 144_444_000, "dev": "rtlsdr"},
+        {"t": t0, "band": "2m", "call": "HB9F", "snr": None, "tone": 0, "heard": False, "f": 144_426_000, "dev": "rtlsdr"},
+        {"t": t0, "band": "2m", "call": "DB0OLD", "snr": None, "tone": 0, "heard": False, "f": 144_400_000, "dev": "rtlsdr"},
+        {"t": t0, "band": "2m", "call": "DB0GON", "snr": 8.0, "tone": 0, "heard": True, "f": 144_410_000, "dev": "rtlsdr"}], db)
+st = {"beacons": {"enabled": True, "ncdxf": False, "bands": ["10m"], "entries": [
+    {"f": 144_444_000, "call": "DB0FGB", "dwell": 30, "on": False},     # aus, aber gehört → bleibt
+    {"f": 144_426_000, "call": "HB9F", "dwell": 30, "on": False},       # aus, nie gehört → weg
+    {"f": 144_475_000, "call": "DB0HRF", "dwell": 30, "on": True}]}}    # an, nie gemessen → bleibt
+p = WB.payload(month, st, db)
+pool = sorted((b["call"], bool(b.get("gone"))) for b in p["beacons"] if b["kind"] == "pool")
+assert pool == [("DB0FGB", False), ("DB0GON", True), ("DB0HRF", False)], pool
+os.unlink(db)
+print("ok")
+PY
+grep -q "'beacon_band_rejected': 'Baken: Band verworfen – Bake außer Betrieb „gehört“ (Störung auf dem Band)'" "$SRC/web/app.js" \
+  && grep -q "'Baken: Band verworfen – Bake außer Betrieb „gehört“ (Störung auf dem Band)': 'Beacons: band discarded – off-air beacon “heard” (interference on the band)'" "$SRC/web/i18n.js" \
+  && grep -q "'Baken: Messungen der Direktabtastung gelöscht': 'Beacons: direct-sampling measurements deleted'" "$SRC/web/i18n.js" \
+  && grep -q "12 und 10 m mit dem Stick, 20, 17 und 15 m über das Funkgerät</span>" "$SRC/web/index.html" \
+  && ok "Protokolltexte deutsch und englisch, Text beim Haken wieder „20, 17 und 15 m über das Funkgerät“" || bad "Bakenrunde 1.8.270: Texte"
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

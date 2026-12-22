@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.8.270 – 2026-12-22
+
+- **Beacon round: shortwave with the stick switched off again.** The direct sampling of 1.8.267 "heard" beacons that are
+  off the air (4U1UN, VE8AT, VR2B, 5Z4B up to 30 dB) – mirror images around 14.4 MHz and overload, with no filter in
+  front of the converter. Below 24 MHz only the radio again. The stick's measurements below 24 MHz are deleted once
+  after the update (daily means recomputed, website sent again; log `beacon_purged`).
+- **Plausibility check:** if a measurement "hears" a beacon that NCDXF lists as off the air, the whole band of that
+  pass is discarded and logged (`beacon_band_rejected`) – on the stick and on the radio.
+- **Website:** pool beacons switched off on the Pi and never heard in the month are no longer sent (nor never-heard
+  beacons that left the pool), so a Pi does not show a table of "0/24".
+- Self-test 322; 298 and 319 adjusted.
+
 ## 1.8.269 – 2026-12-22
 
 - **Beacon plugin 1.5.0: all stations side by side.** With several Pis the beacon page showed one station at a time –
