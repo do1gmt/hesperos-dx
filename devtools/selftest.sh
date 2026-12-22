@@ -20059,7 +20059,7 @@ import webapp as W
 FM = int(time.time()) + 3
 B.next_minute = lambda t: FM
 seen = []
-def fake_stick(f, rtl, stop=lambda: False, block_s=0.25):
+def fake_stick(f, rtl, stop=lambda: False, block_s=0.25, clip=None):
     seen.append((f, round(time.time() - FM, 1)))
     if f == 144_471_000:
         zz = pi4.synth("OZ7IGY", t0=-1.0, dur=59.0, snr_db=-20, df=-7.5, carrier_db=-10, seed=8)
@@ -21312,5 +21312,119 @@ assert "(_retry_s(d) if d.get(\"error\") else WX_REFRESH_S)" in src and "RETRY_S
 srv.shutdown()
 print("ok")
 PY
+echo "== 319 Bakenrunde: Kurzwelle mit dem Stick per Direktabtastung, wenn kein Funkgerät bereit ist; übersteuerte Messungen verworfen (1.8.267)"
+cat > /tmp/hsp_fake_ds.py <<'PYF'
+#!/usr/bin/env python3
+import os, sys, numpy as np
+open(os.environ["FAKE_DS_ARGS"], "w").write(" ".join(sys.argv[1:]))
+rng = np.random.default_rng(3)
+n = 240000 * 2                                   # 2 s I/Q
+u = np.clip(rng.normal(127.5, 10, 2 * n), 0, 255).astype(np.uint8)
+u[: 2 * 240000][::10] = 255                      # erste Sekunde: jeder 10. Wert am Anschlag (10 %)
+sys.stdout.buffer.write(u.tobytes()); sys.stdout.flush()
+PYF
+chmod +x /tmp/hsp_fake_ds.py
+(cd bin && FAKE_DS_ARGS=/tmp/hsp_fake_ds.args timeout 120 python3 - <<'PY') && ok "Bakenrunde: ohne Funkgerät hört ein Kurzwellen-Stick 20/17/15 m und Pool-Baken unter 24 MHz per Direktabtastung (mit Funkgerät bleibt es beim Funkgerät, ohne Kurzwelle ausgelassen, außerhalb des Bereichs nicht); rtl_sdr mit den Schaltern der Direktabtastung ohne Verstärkung; Anteil am Anschlag je Rohstück; Messungen mit mehr als 2 % am Anschlag verworfen (NCDXF je 10-s-Fenster, Pool-Bake ganz) und protokolliert; Plan nennt die Direktabtastung" || bad "Bakenrunde: Kurzwelle mit dem Stick"
+import time, json, os
+import beacons as B, webapp as W, applog
+# Plan: welches Gerät hört was
+c = {"ncdxf": True, "bands": ["20m", "17m", "15m", "12m", "10m"],
+     "entries": [{"f": 14_100_500, "call": "DL0ABC", "dwell": 20, "on": True}, {"f": 50_000_000, "call": "DB0ABC", "dwell": 20, "on": True}]}
+HF = (100e3, 28.8e6)
+items, skip = B.round_items(c, time.time(), None, "Funkgerät nicht angeschlossen (CAT-Anschluss oder Soundkarte fehlt)", HF)
+d = {(i["band"], i.get("call")): (i["dev"], i["direct"]) for i in items}
+assert d == {("20m", None): ("rtlsdr", True), ("17m", None): ("rtlsdr", True), ("15m", None): ("rtlsdr", True),
+             ("12m", None): ("rtlsdr", False), ("10m", None): ("rtlsdr", False),
+             ("20m", "DL0ABC"): ("rtlsdr", True), ("6m", "DB0ABC"): ("rtlsdr", False)}, d
+assert skip == []
+assert [i["band"] for i in items if i["kind"] == "ncdxf"] == ["20m", "17m", "15m", "12m", "10m"]    # nach Frequenz
+items, skip = B.round_items(c, time.time(), None, None, HF)                     # Funkgerät bereit: es hört Kurzwelle
+assert {i["band"]: i["dev"] for i in items if i["kind"] == "ncdxf"} == {"20m": "trx", "17m": "trx", "15m": "trx", "12m": "rtlsdr", "10m": "rtlsdr"}
+assert not any(i["direct"] for i in items)
+items, skip = B.round_items(c, time.time(), None, "kein Funkgerät", None)       # Stick ohne Kurzwelle
+assert [s["what"] for s in skip] == ["NCDXF 20m", "NCDXF 17m", "NCDXF 15m", "DL0ABC"] and all(s["why"] == "kein Funkgerät" for s in skip)
+items, skip = B.round_items(c, time.time(), None, "kein Funkgerät", (15e6, 28.8e6))   # außerhalb des Bereichs
+assert [s["what"] for s in skip] == ["NCDXF 20m", "DL0ABC"]
+items, skip = B.round_items(c, time.time(), "Stick nicht angesteckt", "kein Funkgerät", HF)
+assert not items
+# Übersteuerung: NCDXF je 10-s-Fenster, Pool-Bake ganz
+rows = [{"t": 1000, "call": "4U1UN"}, {"t": 1010, "call": "VE8AT"}, {"t": 1020, "call": "W6WX"}]
+clips = [(1000.5, 0.0), (1005, 0.01), (1011, 0.20), (1015, 0.0), (1021, 0.0)]
+keep, n, worst = B.drop_clipped(rows, clips, B.SLOT_S)
+assert [r["call"] for r in keep] == ["4U1UN", "W6WX"] and n == 1 and abs(worst - 0.10) < 1e-9, (keep, n, worst)
+keep, n, worst = B.drop_clipped([{"t": 1000, "call": "DL0ABC"}], clips, None)
+assert n == 1 and keep == []                                                     # Mittel 4,2 % > 2 %
+assert B.drop_clipped(rows, [], B.SLOT_S) == (rows, 0, 0.0)
+# rtl_sdr: Schalter der Direktabtastung, keine Verstärkung, Anteil am Anschlag
+cl = []
+g = B.stick_blocks(14_100_000, {"binary": "/tmp/hsp_fake_ds.py", "d": "0", "ppm": 0, "gain": 38.6, "direct": ["-D", "2"]}, clip=cl)
+try:
+    for _ in g:
+        pass
+except RuntimeError:                                         # Ersatz endet nach 2 s
+    pass
+args = open("/tmp/hsp_fake_ds.args").read().split()
+assert args[args.index("-f") + 1] == str(14_100_000 + B.IQ_OFF) and "-D" in args and args[args.index("-D") + 1] == "2" and "-g" not in args, args
+assert cl and max(f for _, f in cl) > 0.08 and min(f for _, f in cl) < 0.01, [round(f, 3) for _, f in cl]
+cl2 = []
+try:
+    for _ in B.stick_blocks(28_200_000, {"binary": "/tmp/hsp_fake_ds.py", "d": "0", "ppm": 0, "gain": 38.6}):
+        pass
+except RuntimeError:
+    pass
+args = open("/tmp/hsp_fake_ds.args").read().split()
+assert "-D" not in args and args[args.index("-g") + 1] == "38.6", args                  # ab 24 MHz wie bisher
+# Stick-Teil der Runde: Direktabtastung mit den Schaltern des Treibers, übersteuerte Bake verworfen und protokolliert
+import sdrcaps as SC
+SC.tool_flags = lambda refresh=False: {"rtl_sdr": ["-D", "2"]}
+logs = []
+W.APPLOG.log = lambda lv, comp, ev, **kw: logs.append((ev, kw))
+seen = []
+def fake_blocks(f, rtl, stop=lambda: False, block_s=0.25, clip=None):
+    seen.append((f, rtl.get("direct"), rtl.get("gain"), clip is not None))
+    if clip is not None:
+        clip.extend([(TS + 1, 0.0), (TS + 11, 0.3), (TS + 21, 0.0)])
+    yield from ()
+def fake_round(bands, tune, blocks, ts, **kw):
+    list(blocks)
+    return [{"t": ts, "call": "4U1UN", "heard": True, "snr": 12.0}, {"t": ts + 10, "call": "VE8AT", "heard": True, "snr": 30.0},
+            {"t": ts + 20, "call": "W6WX", "heard": False, "snr": None}]
+TS = 0
+B.stick_blocks = fake_blocks
+B.run_round = fake_round
+W._beacon_rtl = lambda: {"binary": "x", "d": "0", "ppm": 0, "gain": 29.7}
+W._beacon_stick_acquire = lambda: None
+W._beacon_foreign_yield = lambda *a: None
+def fake_wait(ts, stop):
+    global TS
+    TS = int(ts + 2.0)
+W._beacon_wait_until = fake_wait
+its = [{"kind": "ncdxf", "band": "20m", "f": 14_100_000, "call": None, "dwell": 180, "dev": "rtlsdr", "direct": True},
+       {"kind": "ncdxf", "band": "10m", "f": 28_200_000, "call": None, "dwell": 180, "dev": "rtlsdr", "direct": False}]
+W._beacon.update(running=True, stop=False, done=0, total=36, end=time.time() + 600)
+acc = []
+W._beacon_stick(its, int(time.time()) + 600, acc)
+assert seen == [(14_100_000, ["-D", "2"], 0, True), (28_200_000, None, 29.7, False)], seen
+assert [(r["band"] if "band" in r else None, r["call"]) for r in acc] == [(None, "4U1UN"), (None, "W6WX"), (None, "4U1UN"), (None, "VE8AT"), (None, "W6WX")], acc
+assert all(r["dev"] == "rtlsdr" for r in acc)
+ov = [kw for e, kw in logs if e == "beacon_overload"]
+assert ov == [{"band": "20m", "call": None, "rejected": 1, "clip_pct": 30.0}], logs
+# Seite „Baken“: Plan nennt die Direktabtastung
+W._beacon_stick_why = lambda: None
+W._beacon_trx_why = lambda st: "Funkgerät nicht angeschlossen (CAT-Anschluss oder Soundkarte fehlt)"
+W._beacon_stick_hf = lambda: HF
+st = W.read_json(W.SETTINGS, {}); st["beacons"] = {"enabled": True, "interval_h": 1, "bands": ["20m", "10m"], "ncdxf": True, "entries": []}
+W.write_json(W.SETTINGS, st)
+info = W.beacons_info(None)
+assert info["plan"]["ncdxf"] == [{"band": "20m", "dev": "rtlsdr", "direct": True}, {"band": "10m", "dev": "rtlsdr", "direct": False}], info["plan"]
+print("ok")
+PY
+grep -q "const k = x.direct ? 'rtlsdr_ds' : x.dev;" "$SRC/web/app.js" && grep -q "'stick, direct sampling' : 'Stick, Direktabtastung'" "$SRC/web/app.js" \
+  && grep -q "'beacon_overload': 'Baken: Messung verworfen – Stick übersteuert (Direktabtastung)'" "$SRC/web/app.js" \
+  && grep -q "'Baken: Messung verworfen – Stick übersteuert (Direktabtastung)': 'Beacons: measurement discarded – stick overloaded (direct sampling)'" "$SRC/web/i18n.js" \
+  && grep -q "ohne Funkgerät mit dem Stick (Direktabtastung), wenn er Kurzwelle kann</span>" "$SRC/web/index.html" \
+  && grep -q "without a radio with the stick (direct sampling) if it can do shortwave" "$SRC/web/i18n.js" \
+  && ok "Dashboard: Planzeile „NCDXF … (Stick, Direktabtastung)“, Text beim Haken und Protokolltext deutsch und englisch" || bad "Bakenrunde Kurzwelle: Texte"
+rm -f /tmp/hsp_fake_ds.py /tmp/hsp_fake_ds.args
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

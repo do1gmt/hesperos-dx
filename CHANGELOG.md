@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.8.267 – 2026-12-22
+
+- **Beacon round: shortwave with the stick.** Without a radio ready, a stick that can do shortwave by direct sampling
+  now takes 20, 17 and 15 m of the NCDXF network and pool beacons below 24 MHz (before they were simply left out). The
+  radio keeps priority when it is connected. rtl_sdr runs with the driver's direct-sampling switch and without gain.
+- **Overload:** in direct sampling every raw block counts the samples at the limit of the converter; a measurement with
+  more than 2 % at the limit during its window is discarded and logged (`beacon_overload`), not stored with a wrong value.
+- The round plan names it ("NCDXF 20 m, 17 m, 15 m (stick, direct sampling)"), and the text at the tick box says when
+  the stick takes over.
+- Self-test 319 (who hears what, direct-sampling switches, overload per window, plan text, German and English).
+
 ## 1.8.266 – 2026-12-22
 
 - **Fix: afu.tools asked again every 15 minutes after an error.** Parks & summits and repeaters only waited before the

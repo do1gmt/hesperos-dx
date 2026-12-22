@@ -5148,10 +5148,25 @@ def _beacon_stick_why():
         return "Stick nicht angesteckt"
 
 
+def _beacon_stick_hf():
+    """Kann der Haupt-Stick Kurzwelle per Direktabtastung? → (von, bis) in Hz oder None (1.8.267, wie Live)."""
+    try:
+        import sdrcaps as SC
+        import sticks as STK
+        main = STK.effective_main()
+        ok, _ = SC.hf_ok(main)
+        if not ok:
+            return None
+        rng = SC.caps(main).get("hf_range") or (100e3, 28.8e6)
+        return (float(rng[0]), float(rng[1]))
+    except Exception:
+        return None
+
+
 def beacon_plan(c, st, now):
     """Was eine Runde jetzt hört (beacons.round_items mit dem Zustand von Stick und Funkgerät)."""
     import beacons as BC
-    return BC.round_items(c, now, _beacon_stick_why(), _beacon_trx_why(st))
+    return BC.round_items(c, now, _beacon_stick_why(), _beacon_trx_why(st), _beacon_stick_hf())
 
 
 def _skip_text(skipped):
@@ -5365,6 +5380,24 @@ def _beacon_stick(its, t0, acc):
     """Stick-Teil der Runde: NCDXF 12/10 m im 3-min-Takt, dann die Pool-Baken; bei Vorrang anhalten und weitermachen."""
     import beacons as BC
     rtl = _beacon_rtl()
+    ds_flags = None
+    if any(it.get("direct") for it in its):                      # Kurzwelle per Direktabtastung (1.8.267)
+        import sdrcaps as SC
+        ds_flags = list(SC.tool_flags().get("rtl_sdr") or [])
+
+    def _rtl_for(it, clips):
+        if not it.get("direct"):
+            return rtl, None
+        return dict(rtl, direct=ds_flags, gain=0), clips
+
+    def _unclipped(it, rows, clips):
+        if not clips:
+            return rows
+        keep, n, worst = BC.drop_clipped(rows, clips, BC.SLOT_S if it["kind"] == "ncdxf" else None)
+        if n:
+            APPLOG.log("INFO", "beacons", "beacon_overload", band=it["band"], call=it.get("call"), rejected=n,
+                       clip_pct=round(worst * 100, 1))
+        return keep
     _beacon_stick_acquire()
     try:
         i, tries, first = 0, 0, True
@@ -5374,12 +5407,14 @@ def _beacon_stick(its, t0, acc):
                 raise BC.Interrupted([])
             _beacon.update(band=it["band"], call=it.get("call"))
             rows, done_before = [], _beacon["done"]
+            clips = []
             try:
                 if it["kind"] == "ncdxf":
                     ts = t0 if (first and t0 % BC.CYCLE_S == 0 and t0 >= time.time() + 2.5) else BC.next_cycle(time.time() + 3.0)
                     _beacon_wait_until(ts - 2.0, _stick_stop)
                     _beacon.update(done0=done_before, rest=BC.slot_count(its[i + 1:]) + _beacon.get("rest_later", 0))
-                    blocks = BC.stick_blocks(it["f"], rtl, stop=_stick_stop)
+                    r_it, c_it = _rtl_for(it, clips)
+                    blocks = BC.stick_blocks(it["f"], r_it, stop=_stick_stop, clip=c_it)
                     try:
                         rows = BC.run_round([it["band"]], None, blocks, ts, rate=BC.FS, state=_beacon, stop=_stick_stop, iq=True)
                     finally:
@@ -5396,7 +5431,9 @@ def _beacon_stick(its, t0, acc):
                         _beacon.update(band=it["band"], call=it.get("call"))
                     if minute:
                         _beacon_wait_until(minute + BC.PI4_FROM - BC.PI4_LEAD_S, _stick_stop)
-                    blocks = BC.stick_blocks(it["f"], rtl, stop=_stick_stop)
+                    clips.clear()
+                    r_it, c_it = _rtl_for(it, clips)
+                    blocks = BC.stick_blocks(it["f"], r_it, stop=_stick_stop, clip=c_it)
                     try:
                         if minute:
                             m = BC.measure_pi4(blocks, BC.FS, minute, it["call"], 0.0, BC.iq_win(it["f"]), _stick_stop, loc=it.get("loc"))
@@ -5407,10 +5444,10 @@ def _beacon_stick(its, t0, acc):
                         blocks.close()
                     rows = [dict(m, call=it["call"], band=it["band"], f=it["f"], stages=0)] if m else []
                     _beacon["done"] = done_before + 1
-                acc.extend(dict(r, dev="rtlsdr") for r in rows)
+                acc.extend(dict(r, dev="rtlsdr") for r in _unclipped(it, rows, clips))
                 i, tries, first = i + 1, 0, False
             except BC.Interrupted as e:
-                acc.extend(dict(r, dev="rtlsdr") for r in e.rows)
+                acc.extend(dict(r, dev="rtlsdr") for r in _unclipped(it, e.rows, clips))
                 if _beacon["stop"]:
                     raise
                 why = _beacon_foreign_yield() or "Vorrang"           # Überflug oder Zeitplan: Stick sofort hergeben
@@ -5534,10 +5571,10 @@ def beacons_info(month):
     if not month and ms and m not in ms:
         m = ms[0]
     stick_why, trx_why = _beacon_stick_why(), _beacon_trx_why(st)
-    items, skipped = BC.round_items(c, time.time(), stick_why, trx_why)
+    items, skipped = BC.round_items(c, time.time(), stick_why, trx_why, _beacon_stick_hf())
     loc = st.get("my_locator") or ""
     plan = {"n": len(items), "est_s": BC.round_seconds(items) if items else 0, "skipped": skipped,
-            "ncdxf": [{"band": i["band"], "dev": i["dev"]} for i in items if i["kind"] == "ncdxf"],
+            "ncdxf": [{"band": i["band"], "dev": i["dev"], "direct": bool(i.get("direct"))} for i in items if i["kind"] == "ncdxf"],
             "pool": sum(1 for i in items if i["kind"] == "pool"),
             "pi4": sum(1 for i in items if i["kind"] == "pool" and i.get("mgm") == "PI4"),
             "devs": sorted({i["dev"] for i in items})}

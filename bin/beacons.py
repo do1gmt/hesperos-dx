@@ -297,11 +297,13 @@ def next_cycle(t):
 
 
 # ---------------------------------------------------------------- Rundenplan
-def round_items(c, now, stick_why=None, trx_why=None):
+def round_items(c, now, stick_why=None, trx_why=None, stick_hf=None):
     """Was eine Runde jetzt hört und womit: [{kind, band, f, call, dwell, dev}], dazu was ausgelassen wird und warum.
     Ab 24 MHz der Stick (stick_why = None heißt: steckt); darunter – oder ohne Stick bis 56 MHz – das Funkgerät
     (trx_why = None heißt: eingerichtet). Reihenfolge: erst alles mit dem Stick, dann das Funkgerät; je Empfänger
-    zuerst die NCDXF-Bänder (an den 3-min-Takt gebunden), dann der Pool nach Frequenz."""
+    zuerst die NCDXF-Bänder (an den 3-min-Takt gebunden), dann der Pool nach Frequenz.
+    1.8.267: stick_hf = (von, bis) in Hz, wenn der Stick Kurzwelle per Direktabtastung kann – dann hört er unter 24 MHz,
+    solange kein Funkgerät bereit ist (das Funkgerät hat dort Vorrang). Solche Einträge tragen "direct": True."""
     items, skipped = [], []
 
     def dev_for(f):
@@ -309,6 +311,8 @@ def round_items(c, now, stick_why=None, trx_why=None):
             return "rtlsdr", None
         if f < 56_000_000 and not trx_why:
             return "trx", None
+        if f < STICK_MIN and not stick_why and stick_hf and stick_hf[0] <= f <= stick_hf[1]:
+            return "rtlsdr", None                                # Kurzwelle mit dem Stick (Direktabtastung)
         if f < STICK_MIN:
             return None, trx_why or "unter 24 MHz nur über das Funkgerät"
         if f >= 56_000_000:
@@ -319,7 +323,8 @@ def round_items(c, now, stick_why=None, trx_why=None):
             f = dict(BANDS)[b]
             dev, why = dev_for(f)
             if dev:
-                items.append({"kind": "ncdxf", "band": b, "f": f, "call": None, "dwell": CYCLE_S, "dev": dev})
+                items.append({"kind": "ncdxf", "band": b, "f": f, "call": None, "dwell": CYCLE_S, "dev": dev,
+                              "direct": dev == "rtlsdr" and f < STICK_MIN})
             else:
                 skipped.append({"what": "NCDXF " + b, "band": b, "why": why})
     for e in c.get("entries") or []:
@@ -327,7 +332,8 @@ def round_items(c, now, stick_why=None, trx_why=None):
             continue
         dev, why = dev_for(e["f"])
         x = {"kind": "pool", "band": band_of(e["f"]), "f": e["f"], "call": e["call"], "dwell": e["dwell"], "dev": dev,
-             "mgm": e.get("mgm") or "", "loc": e.get("loc") or ""}             # loc: PI4 sucht auch den Locator (1.8.257)
+             "mgm": e.get("mgm") or "", "loc": e.get("loc") or "",             # loc: PI4 sucht auch den Locator (1.8.257)
+             "direct": dev == "rtlsdr" and e["f"] < STICK_MIN}
         if dev:
             items.append(x)
         else:
@@ -542,12 +548,35 @@ def _stop_proc(p):
             return
 
 
-def stick_blocks(f_hz, rtl, stop=lambda: False, block_s=0.25):
+CLIP_MAX = 0.02          # Direktabtastung: mehr als 2 % der Rohwerte am Anschlag → Messung verworfen (1.8.267)
+
+
+def drop_clipped(rows, clips, window_s=None, limit=CLIP_MAX):
+    """Messungen verwerfen, während derer der Wandler übersteuert war. clips = [(Zeit, Anteil am Anschlag)] je
+    Rohstück aus stick_blocks; window_s = SLOT_S für NCDXF (je Bake ihr 10-s-Fenster ab r["t"]), None = alles
+    (Pool-Bake). → (behaltene Messungen, Zahl verworfen, schlimmster Anteil)."""
+    if not clips:
+        return list(rows), 0, 0.0
+    keep, worst = [], 0.0
+    for r in rows:
+        if window_s and r.get("t") is not None:
+            sel = [fr for t, fr in clips if r["t"] <= t < r["t"] + window_s]
+        else:
+            sel = [fr for _, fr in clips]
+        fr = sum(sel) / len(sel) if sel else 0.0
+        worst = max(worst, fr)
+        if fr <= limit:
+            keep.append(r)
+    return keep, len(rows) - len(keep), worst
+
+
+def stick_blocks(f_hz, rtl, stop=lambda: False, block_s=0.25, clip=None):
     """I/Q vom Stick um f_hz als (Zeit des ersten Werts, komplexer Block bei FS) mit der Bake bei 0 Hz. rtl_sdr läuft
     durchgehend, IQ_OFF über der Bake abgestimmt (der Gleichanteil des Sticks liegt so weit außerhalb des Fensters);
     gemischt und heruntergerechnet wird Stück für Stück mit Überlappung, ohne Naht (Wert k gehört zur Zeit des
     Rohwerts k·30). rtl = {binary, d, ppm, gain,
-    bias_t} (webapp._beacon_rtl)."""
+    bias_t} (webapp._beacon_rtl), dazu direct = Schalter der Direktabtastung für rtl_sdr (Kurzwelle, 1.8.267 –
+    dann ohne Verstärkung). clip: Liste, bekommt je Rohstück (Zeit, Anteil der Werte am Anschlag 0/255)."""
     import select
     import subprocess
     import numpy as np
@@ -555,7 +584,9 @@ def stick_blocks(f_hz, rtl, stop=lambda: False, block_s=0.25):
     W, down = IQ_WIDE, IQ_WIDE // FS
     cmd = [rtl.get("binary") or "rtl_sdr", "-f", str(int(f_hz) + IQ_OFF), "-s", str(W), "-d", str(rtl.get("d", "0")),
            "-p", str(int(rtl.get("ppm") or 0))]
-    if rtl.get("gain"):
+    if rtl.get("direct"):
+        cmd += [str(x) for x in rtl["direct"]]
+    elif rtl.get("gain"):
         cmd += ["-g", str(rtl["gain"])]
     if rtl.get("bias_t"):
         cmd += ["-T"]
@@ -582,6 +613,8 @@ def stick_blocks(f_hz, rtl, stop=lambda: False, block_s=0.25):
             k = len(buf) // 2 * 2
             u = np.frombuffer(bytes(buf[:k]), dtype=np.uint8).reshape(-1, 2)
             del buf[:k]
+            if clip is not None:
+                clip.append((t0 + n_in / W, float(np.count_nonzero((u == 0) | (u == 255))) / u.size))
             z = ((u[:, 0].astype(np.float32) - 127.5) + 1j * (u[:, 1].astype(np.float32) - 127.5)) / 127.5
             z = (z * np.exp(1j * np.mod(w * np.arange(n_in, n_in + len(z), dtype=np.float64), 2 * math.pi))).astype(np.complex64)
             n_in += len(z)

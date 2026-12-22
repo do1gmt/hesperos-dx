@@ -2082,7 +2082,7 @@
     'hat_room_posted': 'Room-Server auf dem HAT: Beitrag als Server geschrieben', 'hat_room_deleted': 'Room-Server auf dem HAT: Beiträge gelöscht',
     'hat_room_set': 'Room-Server auf dem HAT: Einstellungen geändert',
     // 1.8.242
-    'beacon_round_started': 'Baken: Runde gestartet', 'beacon_round_done': 'Baken: Runde fertig', 'beacon_round_failed': 'Baken: Runde fehlgeschlagen',
+    'beacon_round_started': 'Baken: Runde gestartet', 'beacon_round_done': 'Baken: Runde fertig', 'beacon_round_failed': 'Baken: Runde fehlgeschlagen', 'beacon_overload': 'Baken: Messung verworfen – Stick übersteuert (Direktabtastung)',
     'beacon_round_skipped': 'Baken: Runde ausgelassen', 'beacon_round_stopped': 'Baken: Runde von Hand abgebrochen', 'beacon_settings': 'Baken: Einstellung geändert',
     'beacon_sent': 'Baken: CSV verschickt', 'beacon_loop_failed': 'Baken: Fehler im Zeitplan',
     'beacon_round_paused': 'Baken: Runde pausiert (Vorrang)', 'beacon_round_resumed': 'Baken: Runde geht weiter', 'beacon_item_failed': 'Baken: eine Bake ausgelassen (Empfänger)',
@@ -3093,8 +3093,9 @@
     if (p.n) {
       const what = [];
       const byDev = {};
-      (p.ncdxf || []).forEach(x => (byDev[x.dev] = byDev[x.dev] || []).push(bcnBand(x.band)));
-      Object.entries(byDev).forEach(([dv, bs]) => what.push(`NCDXF ${bs.join(', ')} (${bcnDev(dv)})`));
+      // 1.8.267: Kurzwelle mit dem Stick (Direktabtastung) eigens genannt
+      (p.ncdxf || []).forEach(x => { const k = x.direct ? 'rtlsdr_ds' : x.dev; (byDev[k] = byDev[k] || []).push(bcnBand(x.band)); });
+      Object.entries(byDev).forEach(([dv, bs]) => what.push(`NCDXF ${bs.join(', ')} (${dv === 'rtlsdr_ds' ? (EN ? 'stick, direct sampling' : 'Stick, Direktabtastung') : bcnDev(dv)})`));
       if (p.pool) what.push((EN ? `${p.pool} ${p.pool === 1 ? 'beacon' : 'beacons'} from the pool` : `${p.pool} ${p.pool === 1 ? 'Bake' : 'Baken'} aus dem Pool`)
         + (p.pi4 ? (EN ? ` (${p.pi4} with PI4, one whole minute each)` : ` (${p.pi4} mit PI4, je eine ganze Minute)`) : ''));
       out.push((EN ? 'A round now: ' : 'Eine Runde jetzt: ') + what.join(EN ? ' and ' : ' und ') + (EN ? ` · about ${Math.max(1, Math.round(p.est_s / 60))} min` : ` · etwa ${Math.max(1, Math.round(p.est_s / 60))} min`));
