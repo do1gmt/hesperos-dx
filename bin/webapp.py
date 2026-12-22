@@ -5160,8 +5160,12 @@ def _beacon_trx_why(st):
     1.8.275: nicht, wenn unter System → Geräte → Funkgerät „Bakenrunde darf das Funkgerät nutzen“ aus ist."""
     import trx as TRX
     c = TRX.cfg(st)
+    if not c["enabled"]:                                     # 1.8.276: „eingerichtet“ zählt (seit 1.8.275 eigener Haken)
+        return "Funkgerät nicht eingerichtet (System → Geräte → Funkgerät: CAT-Anschluss und Soundkarte)"
     if not c["beacons"]:
         return "Bakenrunde nutzt das Funkgerät nicht (System → Geräte → Funkgerät)"
+    if c["model"] == 1:                                      # 1.8.276: der Hamlib-Dummy hört nichts und stimmt nicht ab
+        return "Test ohne Funkgerät (Hamlib-Dummy) – für die Bakenrunde nicht nutzbar"
     return _trx_conn_why(c)
 
 

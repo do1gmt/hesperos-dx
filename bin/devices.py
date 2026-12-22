@@ -930,7 +930,12 @@ def _trx_card_index():
     """ALSA-Nummer der Soundkarte, die als Funkgerät eingerichtet ist (Einstellungen → Funkgerät), sonst None."""
     try:
         st = json.loads((BASE / "config" / "web_settings.json").read_text(encoding="utf-8"))
-        a = str(((st.get("trx") or {}) if isinstance(st.get("trx"), dict) else {}).get("audio") or "")
+        t = (st.get("trx") or {}) if isinstance(st.get("trx"), dict) else {}
+        # 1.8.276: nur ein eingerichtetes, echtes Funkgerät belegt die Karte – nicht der Hamlib-Dummy (Modell 1) und nicht
+        # eine Soundkarte, die nur noch in einer ausgeschalteten Einrichtung steht
+        if not t.get("enabled") or int(t.get("model") or 1027) == 1:
+            return None
+        a = str(t.get("audio") or "")
     except Exception:
         return None
     m = re.search(r"CARD=([^,]+)", a)

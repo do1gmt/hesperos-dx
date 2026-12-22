@@ -1482,7 +1482,8 @@ the stick is not used by direct sampling: 1.8.267 tried it, but it "heard" beaco
 and deleted those measurements once. A stick with a built-in upconverter (RTL-SDR Blog V4/V4L, 1.8.273) may take
 20/17/15 m. **PMSDR** (since 1.8.274): if no radio is ready, the PMSDR hears below 24 MHz (and, without a stick, up to
 55 MHz) – a real shortwave receiver with band filters, so the stick stays free for VHF/UHF and the radio is not needed
-at all. Priority below 24 MHz: radio, then PMSDR, then a stick with upconverter. The round runs the stick part first,
+at all. Priority below 24 MHz: radio, then PMSDR, then a stick with upconverter. The radio counts only when *Radio set up* is ticked
+and it is a real model – not the Hamlib dummy (since 1.8.276). The round runs the stick part first,
 then the PMSDR, then the radio; Live, the continuous watch and the background search on the PMSDR pause for its part
 (satellite passes do not interrupt it – they use the stick). The plan shows *(PMSDR)*, the CSV column *empfaenger*
 "PMSDR", and the website plugin (1.5.1) lists it as receiver. Overload of its sound card (values at the limit) discards

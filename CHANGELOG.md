@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.8.276 – 2026-12-22
+
+- **Fix: PMSDR not found when its sound card was still set as the radio's.** The UCA202 stood as sound card in the radio
+  setup (with *Test without a radio* and *set up* off); the rule "the radio's card is never the PMSDR's" then hid it and
+  the PMSDR counted as not plugged in. Now only a radio that is set up and real (not the Hamlib dummy) holds its card.
+- **Fix: the beacon round used the Hamlib dummy as radio** (and a radio that is not set up): the dummy cannot tune, so
+  the part ended with "Radio does not follow: reports 145.0000 MHz". Now the round takes the radio only when *Radio set
+  up* is ticked and it is a real model; otherwise 20/17/15 m go to the PMSDR (reason in the plan). The note under the
+  beacon plan names the *Radio set up* tick.
+- Self-tests 294, 295, 327 and 328 adjusted.
+
 ## 1.8.275 – 2026-12-22
 
 - **Radio set up under System → Devices.** New card *Radio* under *System → Devices & network*: *Radio set up*, model,

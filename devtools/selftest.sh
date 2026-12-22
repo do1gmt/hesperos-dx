@@ -17306,7 +17306,8 @@ W.beacon_start = orig_start
 import tempfile as _tf
 from pathlib import Path
 W.ASOUND_DIR = Path(_tf.mkdtemp()); (W.ASOUND_DIR / "X").mkdir()       # Soundkarte „X“ steckt (1.8.265)
-W.SIO.update(W.SETTINGS, lambda st: st.__setitem__("trx", {"enabled": True, "model": 1, "audio": "plughw:CARD=X,DEV=0"}))
+(W.ASOUND_DIR / "ttyUSB0").write_text("")                              # 1.8.276: echtes Modell statt Hamlib-Dummy
+W.SIO.update(W.SETTINGS, lambda st: st.__setitem__("trx", {"enabled": True, "model": 1027, "port": str(W.ASOUND_DIR / "ttyUSB0"), "audio": "plughw:CARD=X,DEV=0"}))
 tuned = []
 TRX.tune = lambda c_, hz, mode: tuned.append((hz, mode))
 TRX.status = lambda c_: {"freq_hz": tuned[-1][0] if tuned else 14_230_000, "mode": "USB"}   # 1.8.272: meldet zurück, was gestellt ist
@@ -17712,13 +17713,14 @@ import tempfile
 from pathlib import Path
 _snd = Path(tempfile.mkdtemp()); (_snd / "X").mkdir(); W.ASOUND_DIR = _snd           # Soundkarte „X“ steckt
 _port = _snd / "ttyUSB0"; _port.write_text("")
-assert W._beacon_trx_why({"trx": {"enabled": False, "model": 1027, "port": str(_port), "audio": "plughw:CARD=X,DEV=0"}}) is None
+assert W._beacon_trx_why({"trx": {"enabled": True, "model": 1027, "port": str(_port), "audio": "plughw:CARD=X,DEV=0"}}) is None
+assert W._beacon_trx_why({"trx": {"enabled": False, "tx": False, "model": 1027, "port": str(_port), "audio": "plughw:CARD=X,DEV=0"}}).startswith("Funkgerät nicht eingerichtet")   # 1.8.276
 # 1.8.265: eingerichtet, aber nicht angeschlossen (CAT-Anschluss oder Soundkarte fehlt) → Funkgerät auslassen
-assert W._beacon_trx_why({"trx": {"model": 1027, "port": str(_snd / "fehlt"), "audio": "plughw:CARD=X,DEV=0"}}) == "Funkgerät nicht angeschlossen (CAT-Anschluss oder Soundkarte fehlt)"
-assert W._beacon_trx_why({"trx": {"model": 1027, "port": str(_port), "audio": "plughw:CARD=Y,DEV=0"}}) == "Funkgerät nicht angeschlossen (CAT-Anschluss oder Soundkarte fehlt)"
-assert W._beacon_trx_why({"trx": {"model": 1, "audio": "plughw:CARD=X,DEV=0"}}) is None                 # Modell ohne CAT
+assert W._beacon_trx_why({"trx": {"enabled": True, "model": 1027, "port": str(_snd / "fehlt"), "audio": "plughw:CARD=X,DEV=0"}}) == "Funkgerät nicht angeschlossen (CAT-Anschluss oder Soundkarte fehlt)"
+assert W._beacon_trx_why({"trx": {"enabled": True, "model": 1027, "port": str(_port), "audio": "plughw:CARD=Y,DEV=0"}}) == "Funkgerät nicht angeschlossen (CAT-Anschluss oder Soundkarte fehlt)"
+assert W._beacon_trx_why({"trx": {"enabled": True, "model": 1, "audio": "plughw:CARD=X,DEV=0"}}) == "Test ohne Funkgerät (Hamlib-Dummy) – für die Bakenrunde nicht nutzbar"   # 1.8.276
 _items, _skip = B.round_items({"ncdxf": True, "bands": ["20m", "10m"], "entries": []}, time.time(), None,
-                               W._beacon_trx_why({"trx": {"model": 1027, "port": str(_snd / "fehlt"), "audio": "plughw:CARD=X,DEV=0"}}))
+                               W._beacon_trx_why({"trx": {"enabled": True, "model": 1027, "port": str(_snd / "fehlt"), "audio": "plughw:CARD=X,DEV=0"}}))
 assert [i["band"] for i in _items] == ["10m"] and _skip == [{"what": "NCDXF 20m", "band": "20m", "why": "Funkgerät nicht angeschlossen (CAT-Anschluss oder Soundkarte fehlt)"}], (_items, _skip)
 # Stick nachbauen
 W._beacon_stick_why = lambda: None
@@ -21912,11 +21914,14 @@ os.symlink("card2", tmp / "asound" / "CODEC_1")
 DEV.ASOUND = tmp / "asound"
 DEV.BASE = tmp
 (tmp / "config").mkdir()
-(tmp / "config" / "web_settings.json").write_text(json.dumps({"trx": {"audio": "plughw:CARD=CODEC_1,DEV=0"}}))
+(tmp / "config" / "web_settings.json").write_text(json.dumps({"trx": {"enabled": True, "model": 1027, "audio": "plughw:CARD=CODEC_1,DEV=0"}}))
 assert DEV._trx_card_index() == 2 and DEV.codec_cards() == [1], DEV.codec_cards()
+for t in ({"enabled": False, "model": 1027}, {"enabled": True, "model": 1}):         # 1.8.276: aus oder Hamlib-Dummy → frei
+    (tmp / "config" / "web_settings.json").write_text(json.dumps({"trx": dict(t, audio="plughw:CARD=CODEC_1,DEV=0")}))
+    assert DEV._trx_card_index() is None and DEV.codec_cards() == [1, 2], t
 (tmp / "config" / "web_settings.json").write_text("{}")
 assert DEV.codec_cards() == [1, 2]
-(tmp / "config" / "web_settings.json").write_text(json.dumps({"trx": {"audio": "plughw:CARD=CODEC_1,DEV=0"}}))
+(tmp / "config" / "web_settings.json").write_text(json.dumps({"trx": {"enabled": True, "model": 1027, "audio": "plughw:CARD=CODEC_1,DEV=0"}}))
 (tmp / "asound" / "card1" / "usbid").write_text("0ccd:00b1\n")                      # nur die Karte des Funkgeräts: keine
 assert DEV.codec_cards() == []
 import beacons as B, wpbeacons as WP
@@ -22019,7 +22024,7 @@ assert T.audio_partner(None, audio) is None
 assert T.stable_port("/dev/serial/by-id/usb-x") == "/dev/serial/by-id/usb-x" and T.stable_port("/dev/ttyUSB9") == "/dev/ttyUSB9"
 # Bakenrunde: abgewählt → Grund, sonst Anschluss-Prüfung wie bisher
 import webapp as W
-assert W._beacon_trx_why({"trx": {"beacons": False, "audio": "x", "port": "/dev/null"}}) == "Bakenrunde nutzt das Funkgerät nicht (System → Geräte → Funkgerät)"
+assert W._beacon_trx_why({"trx": {"enabled": True, "beacons": False, "audio": "x", "port": "/dev/null"}}) == "Bakenrunde nutzt das Funkgerät nicht (System → Geräte → Funkgerät)"
 assert W._beacon_trx_why({"trx": {}}) == "Funkgerät nicht eingerichtet (System → Geräte → Funkgerät: CAT-Anschluss und Soundkarte)"
 T.ports = lambda exclude=(): [{"id": "/dev/ttyUSB0", "name": "Silicon Labs CP2102 (ttyUSB0)", "usb": "1-1.2.1"}]
 T.audio_devices = lambda: [dict(audio[0], usb="1-1.2.1")]
