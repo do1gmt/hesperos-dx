@@ -1428,8 +1428,9 @@ turn down and is less sensitive than a radio, so these values are not directly c
 measurement keeps its receiver (`dev`, and the frequency shows the band). If more than 2 % of the raw samples hit the
 limit of the converter during a beacon's 10-second window (or during a pool beacon), that measurement is discarded
 instead of stored with a wrong value (log `beacon_overload`). The round first
-does everything on the stick, then the radio; NCDXF bands
-start on their 3-minute step. The stick records I/Q at 240 kS/s tuned 60 kHz above the beacon (its DC spike stays far
+does everything on the stick, then the radio. Each NCDXF band takes 3 minutes; since every 3-minute window that
+starts on a 10-second slot contains all 18 beacons once, the next band starts on the next slot (since 1.8.268 – before,
+every further band on the stick waited for the next full 3-minute step, which nearly doubled the round). The stick records I/Q at 240 kS/s tuned 60 kHz above the beacon (its DC spike stays far
 outside) and brings it down to 8 kHz with the beacon at 0 Hz; the radio is tuned 700 Hz below in USB, so the tone lies
 at 700 Hz. Neither receiver is exactly on frequency, so the strongest tone is searched for in a window around the
 nominal position: ±300 Hz, on the stick at least 2 ppm of the frequency (±864 Hz on 70 cm, ±2.6 kHz on 23 cm); the ppm

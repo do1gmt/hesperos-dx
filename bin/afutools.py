@@ -916,6 +916,7 @@ def los_progress(settings=None):
 
 # ---------------------------------------------------------------- Schritt 7: Parks und Gipfel in der Nähe (1.8.102)
 XOTA = BASE / "data" / "afutools_xota.json"
+XOTA_LIMIT = 500                           # höchstens so viele Parks/Gipfel je Abfrage (Grenze von afu.tools)
 _XO = {"mtime": None, "data": None}
 
 
@@ -945,7 +946,8 @@ def xota_refresh(settings=None, log=None, force=False):
         return d
     new = dict(d, tried_ts=time.time(), tried_near=c["locator"][:6], tried_km=c["km"])
     try:
-        r = _get("/spots", {"near": c["locator"][:6], "km": c["km"], "limit": 1000}, c["api_key"])
+        # 1.8.268: afu.tools erlaubt höchstens 500 (vorher 1000 → 422 „limit: Input should be less than or equal to 500“)
+        r = _get("/spots", {"near": c["locator"][:6], "km": c["km"], "limit": XOTA_LIMIT}, c["api_key"])
         refs = []
         for x in r.get("spots") or []:
             try:

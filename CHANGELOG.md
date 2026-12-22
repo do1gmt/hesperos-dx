@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.8.268 – 2026-12-22
+
+- **Fix: beacon round took nearly twice as long as shown.** After each band the stick waited for the next full 3-minute
+  step of the NCDXF network, so every further band cost almost 3 minutes extra (five bands: about 30 min instead of the
+  15 shown). Every 3-minute window starting on any 10-second slot contains all 18 beacons once, so further bands – and
+  the radio's part after the stick – now start on the next slot. The estimate in the plan matches again.
+- **Fix: afu.tools parks & summits** asked for 1000 references; afu.tools allows at most 500 (its reason, now in the log
+  since 1.8.266: "limit: Input should be less than or equal to 500"). Now 500.
+- Self-test 320 (slots, start of the second band, estimate, limit=500); 295 adjusted to the new estimate.
+
 ## 1.8.267 – 2026-12-22
 
 - **Beacon round: shortwave with the stick.** Without a radio ready, a stick that can do shortwave by direct sampling

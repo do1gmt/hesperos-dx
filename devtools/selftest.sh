@@ -17604,7 +17604,7 @@ noon = 86400 * 20000 + 10 * 3600 + 1800
 it, sk = B.round_items(c, noon, None, None)
 assert [(i["kind"], i["band"], i["call"], i["dev"]) for i in it] == [("ncdxf", "10m", None, "rtlsdr"), ("pool", "6m", "DL0DDD", "rtlsdr"),
     ("pool", "2m", "DL0AAA", "rtlsdr"), ("ncdxf", "20m", None, "trx"), ("pool", "30m", "DK0WCY", "trx")] and not sk, it
-assert B.slot_count(it) == 39 and B.round_seconds(it) == 180 + 32 * 2 + 90 + 180 + 32 and B.round_seconds(["20m", "15m"]) == 360
+assert B.slot_count(it) == 39 and B.round_seconds(it) == 180 + 32 * 2 + 10 + 180 + 32 and B.round_seconds(["20m", "15m"]) == 360
 it, sk = B.round_items(c, noon + 3600, "Stick nicht angesteckt", "Funkgerät nicht eingerichtet")
 assert it == [] and [(x["what"], x["why"]) for x in sk] == [("NCDXF 20m", "Funkgerät nicht eingerichtet"), ("NCDXF 10m", "Stick nicht angesteckt"),
     ("DK0WCY", "Funkgerät nicht eingerichtet"), ("DL0AAA", "Stick nicht angesteckt")], sk          # 6 m außerhalb des Zeitfensters
@@ -21426,5 +21426,56 @@ grep -q "const k = x.direct ? 'rtlsdr_ds' : x.dev;" "$SRC/web/app.js" && grep -q
   && grep -q "without a radio with the stick (direct sampling) if it can do shortwave" "$SRC/web/i18n.js" \
   && ok "Dashboard: Planzeile „NCDXF … (Stick, Direktabtastung)“, Text beim Haken und Protokolltext deutsch und englisch" || bad "Bakenrunde Kurzwelle: Texte"
 rm -f /tmp/hsp_fake_ds.py /tmp/hsp_fake_ds.args
+echo "== 320 Bakenrunde: weitere Bänder ab dem nächsten 10-s-Platz statt dem nächsten 3-min-Takt; afu.tools Parks & Gipfel mit höchstens 500 (1.8.268)"
+(cd bin && timeout 120 python3 - <<'PY') && ok "Bakenrunde: jedes 3-min-Fenster ab einem 10-s-Platz enthält alle 18 Baken; Stick- und Funkgerät-Teil beginnen weitere Bänder am nächsten 10-s-Platz (vorher bis zu 3 min warten); geschätzte Dauer passt (5 Bänder ≈ 16 min statt real 30); Parks & Gipfel fragen mit limit=500" || bad "Bakenrunde: Takt / afu.tools-Grenze"
+import time, json, threading
+import beacons as B, webapp as W
+assert B.next_slot(1000.0) == 1000 and B.next_slot(1000.1) == 1010 and B.next_slot(1179) == 1180
+for t0 in (3600 * 10 + 70, 3600 * 10 + 130):                     # beliebiger Platz: alle 18 Baken je Band einmal
+    for bi in range(5):
+        assert sorted(B.beacon_at(bi, t0 + k * B.SLOT_S) for k in range(18)) == sorted(B.CALLS)
+its = [{"kind": "ncdxf", "band": b, "f": dict(B.BANDS)[b], "call": None, "dwell": 180, "dev": "rtlsdr", "direct": False} for b in ("12m", "10m")]
+assert B.round_seconds(its) == 2 * 190
+five = [{"kind": "ncdxf", "band": b, "f": dict(B.BANDS)[b], "call": None, "dwell": 180, "dev": "rtlsdr", "direct": dict(B.BANDS)[b] < B.STICK_MIN} for b in B.BAND_NAMES]
+assert 900 <= B.round_seconds(five) <= 1000, B.round_seconds(five)
+# Stick-Teil: zweites Band beginnt wenige Sekunden nach dem ersten, nicht erst am nächsten 3-min-Takt
+waits = []
+def fake_wait(ts, stop):
+    waits.append((ts, time.time()))
+W._beacon_wait_until = fake_wait
+W._beacon_stick_acquire = lambda: None
+W._beacon_foreign_yield = lambda *a: None
+W._beacon_rtl = lambda: {"binary": "x", "d": "0", "ppm": 0, "gain": 0}
+def _empty_blocks(f, rtl, stop=lambda: False, block_s=0.25, clip=None):
+    yield from ()
+B.stick_blocks = _empty_blocks
+B.run_round = lambda bands, tune, blocks, ts, **kw: []
+W._beacon.update(running=True, stop=False, done=0, total=36, end=time.time() + 600)
+W._beacon_stick(list(its), (int(time.time()) + 600) // 10 * 10 + 3, [])     # t0 nicht auf einem Platz: sofort nächster Platz
+assert len(waits) == 2
+for ts, now in waits:
+    start = ts + 2.0                                              # gewartet wird bis 2 s vor dem Fenster
+    assert start % B.SLOT_S == 0 and 3.0 <= start - now <= 3.0 + B.SLOT_S + 0.5, (start, now)
+src = (W.BASE / "bin" / "webapp.py").read_text()
+assert "else BC.next_slot(time.time() + 3.0)   # 1.8.268" in src and "BC.next_cycle(" not in src
+# afu.tools: Parks & Gipfel mit limit=500
+from http.server import BaseHTTPRequestHandler, HTTPServer
+import urllib.request, urllib.parse, afutools as A
+q = []
+class H(BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+    def do_GET(self):
+        q.append(urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query))
+        b = json.dumps({"spots": [], "quellenangabe": {}}).encode()
+        self.send_response(200); self.send_header("Content-Type", "application/json"); self.end_headers(); self.wfile.write(b)
+srv = HTTPServer(("127.0.0.1", 0), H); threading.Thread(target=srv.serve_forever, daemon=True).start()
+A.API = f"http://127.0.0.1:{srv.server_port}/api/v1"
+urllib.request.install_opener(urllib.request.build_opener(urllib.request.ProxyHandler({})))
+A.XOTA.unlink(missing_ok=True)
+r = A.xota_refresh({"my_locator": "AB12CD", "afutools": {"api_key": "afu_test", "km": 50, "features": {"xota": True}}}, force=True)
+assert r["error"] is None and q and q[-1]["limit"] == ["500"] and A.XOTA_LIMIT == 500, q
+srv.shutdown()
+print("ok")
+PY
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

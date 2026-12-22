@@ -296,6 +296,12 @@ def next_cycle(t):
     return int(math.ceil(t / CYCLE_S) * CYCLE_S)
 
 
+def next_slot(t):
+    """Nächster 10-s-Platz ab t (1.8.268). Jedes 3-min-Fenster ab einem beliebigen Platz enthält alle 18 Baken einmal
+    (beacon_at rechnet mit der Uhrzeit) – ein weiteres Band muss nicht auf den nächsten vollen 3-min-Takt warten."""
+    return int(math.ceil(t / SLOT_S) * SLOT_S)
+
+
 # ---------------------------------------------------------------- Rundenplan
 def round_items(c, now, stick_why=None, trx_why=None, stick_hf=None):
     """Was eine Runde jetzt hört und womit: [{kind, band, f, call, dwell, dev}], dazu was ausgelassen wird und warum.
@@ -357,7 +363,7 @@ def round_seconds(items):
         if not its:
             continue
         nc = [i for i in its if i["kind"] == "ncdxf"]
-        s += len(nc) * CYCLE_S + (CYCLE_S // 2 if nc and not first else 0)
+        s += len(nc) * (CYCLE_S + (SLOT_S if len(nc) > 1 else 0)) + (SLOT_S if nc and not first else 0)
         s += sum(i["dwell"] + ENTRY_OVERHEAD_S for i in its if i["kind"] == "pool" and i.get("mgm") != "PI4")
         n_pi4 = sum(1 for i in its if i["kind"] == "pool" and i.get("mgm") == "PI4")
         s += n_pi4 * 60 + (30 if n_pi4 else 0)                  # je PI4-Bake eine Minute, im Mittel 30 s bis zur ersten

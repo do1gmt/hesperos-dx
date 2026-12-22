@@ -5410,7 +5410,8 @@ def _beacon_stick(its, t0, acc):
             clips = []
             try:
                 if it["kind"] == "ncdxf":
-                    ts = t0 if (first and t0 % BC.CYCLE_S == 0 and t0 >= time.time() + 2.5) else BC.next_cycle(time.time() + 3.0)
+                    # 1.8.268: nächster 10-s-Platz statt nächster 3-min-Takt – vorher kostete jedes weitere Band fast 3 min
+                    ts = t0 if (first and t0 % BC.SLOT_S == 0 and t0 >= time.time() + 2.5) else BC.next_slot(time.time() + 3.0)
                     _beacon_wait_until(ts - 2.0, _stick_stop)
                     _beacon.update(done0=done_before, rest=BC.slot_count(its[i + 1:]) + _beacon.get("rest_later", 0))
                     r_it, c_it = _rtl_for(it, clips)
@@ -5506,7 +5507,7 @@ def _beacon_trx(its, t0, acc):
         nc = [i for i in its if i["kind"] == "ncdxf"]
         pe = [i for i in its if i["kind"] == "pool"]
         if nc:
-            ts = t0 if (t0 % BC.CYCLE_S == 0 and t0 >= time.time() + 1.5) else BC.next_cycle(time.time() + 3.0)
+            ts = t0 if (t0 % BC.SLOT_S == 0 and t0 >= time.time() + 1.5) else BC.next_slot(time.time() + 3.0)   # 1.8.268
             _beacon["done0"] = _beacon["done"]
             _beacon["rest"] = len(pe)
             try:
