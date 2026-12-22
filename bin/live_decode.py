@@ -315,13 +315,15 @@ def flush_heard():
 
 
 class LiveDecoders:
+    device = None                             # Empfänger von Live (pmsdr/rtlsdr), für die Antenne daran (1.8.277)
+
     @property
     def antenna(self):
         """Antenne des Live-Empfangs auf der eingestellten Frequenz (Antennen-Wahl „Live“, 1.8.33) – für Stationen,
         PSK Reporter und Bilder; bei „automatisch nach Band“ wechselt sie mit der Frequenz."""
         try:
             import antennas as AN
-            return AN.label("live", self.freq_hz or None) or self._antenna
+            return AN.label("live", self.freq_hz or None, self.device) or self._antenna
         except Exception:
             return self._antenna
 

@@ -17182,9 +17182,14 @@ echo "== 294 Baken-Monitor: NCDXF-Sendeplan, Messung im Suchfenster (USB-Versatz
 (cd bin && timeout 300 python3 - <<'PY') && ok "Messung: getastete Bake über der Schwelle gehört (Stärke stimmt auf wenige dB), Rauschen und Dauerträger nicht, Ton bis ±300 Hz neben der Sollage gefunden, weiter weg nicht; Sendeplan wie bei NCDXF; Runde: Funkgerät je Band 700 Hz unter der Bakenfrequenz kurz vor Beginn gestimmt, jede Messung der richtigen Bake zugeordnet (auch bei krummen Blockgrößen); Tagesmittel = Mittel der gehörten, Monat = Mittel der Tagesmittel; Rohdaten nach 90 Tagen weg, Tageswerte bleiben; CSV" || bad "Baken: Messung und Runde"
 import math, tempfile, time
 import numpy as np
-import beacons as B
+import beacons as B, ncdxf as NX
 rate = 48000
 rng = np.random.default_rng(7)
+def keyed10(call, fs):                                                # 1.8.277: Bake mit ihrem Morse-Rufzeichen und den vier Strichen
+    e = np.zeros(10 * fs, np.float32)
+    for a, b, db in NX.schedule(call):
+        e[int(a * fs):int(b * fs)] = 10 ** (-db / 20)
+    return e
 def cw(snr_db, tone=780.0, keyed=True, secs=8.8):
     n = int(secs * rate); t = np.arange(n) / rate
     x = rng.normal(0, 0.05, n)
@@ -17210,6 +17215,8 @@ assert B.round_seconds(["20m", "15m"]) == 360
 # Runde über einen künstlichen Tonstrom: starke Baken an bekannter Stelle, krumme Blockgröße
 t0 = h + 3600
 strong = {"OH2B": 25, "CS3B": 12, "4X6TU": 9}
+key = {c: keyed10(c, rate) for c in strong}
+key["YV5B"] = keyed10("DL0ABC", rate); strong["YV5B"] = 25              # 1.8.277: fremdes CW auf dem Platz von YV5B zählt nicht
 tuned, tunes = {"hz": None}, []
 def tune(hz):
     tunes.append((hz, round(clock["t"] - t0, 1))); tuned["hz"] = hz
@@ -17226,7 +17233,7 @@ def blocks():
                 if c in strong:
                     a = math.sqrt(2 * 0.0025 / 1000 * 10 ** (strong[c] / 10))
                     sel = np.array([B.beacon_at(bi, u) == c for u in tt[:: 600]]).repeat(600)[:n]
-                    x = x + a * sel * ((tt * 1000 // 55).astype(int) % 3 != 0) * np.sin(2 * np.pi * 760 * tt)
+                    x = x + a * sel * key[c][((tt % 10) * rate).astype(int) % (10 * rate)] * np.sin(2 * np.pi * 760 * tt)
                     break
         yield t, x.astype(np.float32)
         clock["t"] = t + n / rate
@@ -17241,6 +17248,8 @@ assert [hz for hz, _ in tunes] == [14_099_300, 21_149_300] and all(-1.0 <= when 
 heard = {(r["band"], r["call"]) for r in rows if r["heard"]}
 assert heard == {("20m", "OH2B"), ("20m", "CS3B"), ("20m", "4X6TU"), ("15m", "OH2B"), ("15m", "CS3B"), ("15m", "4X6TU")}, heard
 assert all(abs(r["snr"] - strong[r["call"]]) < 4 for r in rows if r["heard"]), [(r["call"], r["snr"]) for r in rows if r["heard"]]
+assert all(r["score"] > 0.8 and abs(r["dt"]) < 0.05 for r in rows if r["heard"]), [(r["call"], r["score"], r["dt"]) for r in rows if r["heard"]]
+assert {(r["band"], r["call"]) for r in rows if r["foreign"]} == {("20m", "YV5B"), ("15m", "YV5B")}, [(r["call"], r["snr"], r["score"]) for r in rows if r["foreign"]]
 assert [r["t"] for r in rows if r["band"] == "20m"] == [t0 + 10 * i for i in range(18)]
 # abbrechen
 try:
@@ -17289,9 +17298,10 @@ logs = []
 orig = W.APPLOG.log
 W.APPLOG.log = lambda lv, comp, ev, **kw: (logs.append((ev, kw)), orig(lv, comp, ev, **kw))[1]
 s0 = W.read_json(W.SETTINGS, {}); s0["my_locator"] = "AB12cd"; s0.pop("trx", None); W.write_json(W.SETTINGS, s0)
-# ohne Funkgerät: ausgelassen mit Grund
+# ohne Funkgerät (und mit einem Stick ohne Kurzwelle, ohne PMSDR): ausgelassen mit Grund
+W._beacon_stick_why = lambda: None; W._beacon_stick_hf = lambda: None; W._beacon_pmsdr_why = lambda: "PMSDR nicht angesteckt"
 c = B.cfg({"beacons": {"enabled": True, "interval_h": 1, "bands": ["20m"]}})
-assert "nicht eingerichtet" in W.beacon_start(3600 * 100, c, "Zeitplan") and not W._beacon["running"] and logs[-1][0] == "beacon_round_skipped"
+assert "erst ab 24 MHz" in W.beacon_start(3600 * 100, c, "Zeitplan") and not W._beacon["running"] and logs[-1][0] == "beacon_round_skipped"
 # Zeitplan: zur vollen Stunde, nicht zweimal
 started = []
 orig_start = W.beacon_start
@@ -17546,7 +17556,7 @@ CSV
 (cd bin && FAKE_LOG=/tmp/hsp_fake_rtl.log timeout 300 python3 - <<'PY') && ok "Messung im I/Q-Spektrum: Bake bei 0 Hz, Versatz bis 2 ppm (70 cm ±864 Hz, 23 cm ±2,6 kHz) gefunden, weiter weg nicht; Pool-Bake: getastet und Träger gehört (vermerkt), NCDXF nur getastet; Stick: rtl_sdr 60 kHz über der Bake mit ppm und Verstärkung, nahtlos heruntergerechnet (Träger ohne Einbrüche an den Stücken), Zeitachse stimmt; NCDXF 10 m über I/Q den richtigen Baken zugeordnet; Rundenplan: Stick ab 24 MHz, Funkgerät darunter, Gründe fürs Auslassen; Pool prüfen (Frequenz, Rufzeichen, Locator, Hörzeit, Zeitfenster, doppelt, höchstens 40); Liste einfügen (Leerzeichen, Semikolon mit Komma, Komma-Liste, kHz/Hz), ergänzt aus der IARU-Liste; Umkreis: nur in Betrieb, im Bereich des Sticks, nach Entfernung; alte Datenbank bekommt die neuen Spalten; CSV mit Ablage, getastet, Empfänger" || bad "Bakenpool: Messung, Plan, Liste"
 import math, os, sqlite3, tempfile, time
 import numpy as np
-import beacons as B
+import beacons as B, ncdxf as NX
 FS = B.FS
 rng = np.random.default_rng(11)
 def iq(snr, df=0.0, keyed=True, secs=8.0):
@@ -17593,6 +17603,11 @@ del os.environ["FAKE_NOISE"]
 t0 = 180 * 10_000_000
 bi = B.BAND_NAMES.index("10m")
 strong = {"OH2B": 22, "CS3B": 11}
+key = {}
+for c in strong:                                                     # 1.8.277: Morse-Rufzeichen und vier Striche statt Piepser
+    key[c] = np.zeros(10 * FS)
+    for a, b, db in NX.schedule(c):
+        key[c][int(a * FS):int(b * FS)] = 10 ** (-db / 20)
 def blocks():
     t, n = t0 - 3.0, 1999
     while True:
@@ -17602,7 +17617,7 @@ def blocks():
         for c, snr in strong.items():
             sel = np.repeat([x == c for x in calls], 100)[:n].astype(float)
             if sel.any():
-                z = z + math.sqrt(2 * 0.0025 / FS * 24 * 10 ** (snr / 10)) * sel * ((tt * 1000 // 55).astype(int) % 3 != 0) * np.exp(2j * np.pi * -210 * tt)
+                z = z + math.sqrt(2 * 0.0025 / FS * 24 * 10 ** (snr / 10)) * sel * key[c][((tt % 10) * FS).astype(int) % (10 * FS)] * np.exp(2j * np.pi * -210 * tt)
         yield t, z.astype(np.complex64)
         t += n / FS
 st = {"done0": 4, "rest": 6}
@@ -17616,12 +17631,12 @@ c = B.cfg({"beacons": {"bands": ["20m", "10m"], "entries": [
     {"f": 50_410_000, "call": "DL0DDD", "on": True, "from": "10:00", "to": "11:00"}]}})
 noon = 86400 * 20000 + 10 * 3600 + 1800
 it, sk = B.round_items(c, noon, None, None)
-assert [(i["kind"], i["band"], i["call"], i["dev"]) for i in it] == [("ncdxf", "10m", None, "rtlsdr"), ("pool", "6m", "DL0DDD", "rtlsdr"),
-    ("pool", "2m", "DL0AAA", "rtlsdr"), ("ncdxf", "20m", None, "trx"), ("pool", "30m", "DK0WCY", "trx")] and not sk, it
-assert B.slot_count(it) == 39 and B.round_seconds(it) == 180 + 32 * 2 + 10 + 180 + 32 and B.round_seconds(["20m", "15m"]) == 360
+assert [(i["kind"], i["band"], i["call"], i["dev"]) for i in it] == [("pool", "6m", "DL0DDD", "rtlsdr"),
+    ("pool", "2m", "DL0AAA", "rtlsdr"), ("ncdxf", "20m", None, "trx"), ("ncdxf", "10m", None, "trx"), ("pool", "30m", "DK0WCY", "trx")] and not sk, it   # 1.8.277: Funkgerät bis 30 MHz
+assert B.slot_count(it) == 39 and B.round_seconds(it) == 32 * 2 + 10 + 2 * 190 + 32 and B.round_seconds(["20m", "15m"]) == 360
 it, sk = B.round_items(c, noon + 3600, "Stick nicht angesteckt", "Funkgerät nicht eingerichtet")
-assert it == [] and [(x["what"], x["why"]) for x in sk] == [("NCDXF 20m", "Funkgerät nicht eingerichtet"), ("NCDXF 10m", "Stick nicht angesteckt"),
-    ("DK0WCY", "Funkgerät nicht eingerichtet"), ("DL0AAA", "Stick nicht angesteckt")], sk          # 6 m außerhalb des Zeitfensters
+assert it == [] and [(x["what"], x["why"]) for x in sk] == [(w, "Stick nicht angesteckt") for w in
+    ("NCDXF 20m", "NCDXF 10m", "DK0WCY", "DL0AAA")], sk          # 6 m außerhalb des Zeitfensters
 it, sk = B.round_items(c, noon, "Stick nicht angesteckt", None)                    # ohne Stick: bis 56 MHz übers Funkgerät
 assert [(i["band"], i["dev"]) for i in it] == [("20m", "trx"), ("10m", "trx"), ("30m", "trx"), ("6m", "trx")] and [x["what"] for x in sk] == ["DL0AAA"], (it, sk)
 it, _ = B.round_items(dict(c, ncdxf=False), noon, None, None)
@@ -17721,7 +17736,7 @@ assert W._beacon_trx_why({"trx": {"enabled": True, "model": 1027, "port": str(_p
 assert W._beacon_trx_why({"trx": {"enabled": True, "model": 1, "audio": "plughw:CARD=X,DEV=0"}}) == "Test ohne Funkgerät (Hamlib-Dummy) – für die Bakenrunde nicht nutzbar"   # 1.8.276
 _items, _skip = B.round_items({"ncdxf": True, "bands": ["20m", "10m"], "entries": []}, time.time(), None,
                                W._beacon_trx_why({"trx": {"enabled": True, "model": 1027, "port": str(_snd / "fehlt"), "audio": "plughw:CARD=X,DEV=0"}}))
-assert [i["band"] for i in _items] == ["10m"] and _skip == [{"what": "NCDXF 20m", "band": "20m", "why": "Funkgerät nicht angeschlossen (CAT-Anschluss oder Soundkarte fehlt)"}], (_items, _skip)
+assert [i["band"] for i in _items] == ["10m"] and _skip == [{"what": "NCDXF 20m", "band": "20m", "why": "dieser Stick empfängt erst ab 24 MHz – darunter braucht es PMSDR, Funkgerät oder einen Stick mit Kurzwelle"}], (_items, _skip)
 # Stick nachbauen
 W._beacon_stick_why = lambda: None
 W._beacon_rtl = lambda: {"binary": "/tmp/hsp_fake_rtl.py", "d": "0", "ppm": 0, "gain": 0}
@@ -21367,10 +21382,10 @@ assert d == {("20m", None): ("rtlsdr", True), ("17m", None): ("rtlsdr", True), (
 assert skip == []
 assert [i["band"] for i in items if i["kind"] == "ncdxf"] == ["20m", "17m", "15m", "12m", "10m"]    # nach Frequenz
 items, skip = B.round_items(c, time.time(), None, None, HF)                     # Funkgerät bereit: es hört Kurzwelle
-assert {i["band"]: i["dev"] for i in items if i["kind"] == "ncdxf"} == {"20m": "trx", "17m": "trx", "15m": "trx", "12m": "rtlsdr", "10m": "rtlsdr"}
+assert {i["band"]: i["dev"] for i in items if i["kind"] == "ncdxf"} == {b: "trx" for b in ("20m", "17m", "15m", "12m", "10m")}   # 1.8.277: bis 30 MHz
 assert not any(i["direct"] for i in items)
 items, skip = B.round_items(c, time.time(), None, "kein Funkgerät", None)       # Stick ohne Kurzwelle
-assert [s["what"] for s in skip] == ["NCDXF 20m", "NCDXF 17m", "NCDXF 15m", "DL0ABC"] and all(s["why"] == "kein Funkgerät" for s in skip)
+assert [s["what"] for s in skip] == ["NCDXF 20m", "NCDXF 17m", "NCDXF 15m", "DL0ABC"] and all("erst ab 24 MHz" in s["why"] for s in skip)
 items, skip = B.round_items(c, time.time(), None, "kein Funkgerät", (15e6, 28.8e6))   # außerhalb des Bereichs
 assert [s["what"] for s in skip] == ["NCDXF 20m", "DL0ABC"]
 items, skip = B.round_items(c, time.time(), "Stick nicht angesteckt", "kein Funkgerät", HF)
@@ -21548,24 +21563,24 @@ echo "== 322 Bakenrunde: Direktabtastung wieder aus, Band verworfen wenn eine Ba
 import time, json, os, tempfile
 from pathlib import Path
 import beacons as B, webapp as W, wpbeacons as WB
-# Direktabtastung aus
-assert W.BEACON_STICK_HF is False and W._beacon_stick_hf() is None
+# Direktabtastung für die Baken: seit 1.8.277 wieder an (Bake am Morsemuster erkannt); ohne Kurzwelle im Stick bleibt 20 m aus
+assert not hasattr(W, "BEACON_STICK_HF") and not hasattr(B, "drop_offair")
+W._beacon_stick_hf = lambda: None
+W._beacon_pmsdr_why = lambda: "PMSDR nicht angesteckt"
 W._beacon_stick_why = lambda: None
 W._beacon_trx_why = lambda st: "Funkgerät nicht angeschlossen (CAT-Anschluss oder Soundkarte fehlt)"
 items, skip = W.beacon_plan({"ncdxf": True, "bands": ["20m", "10m"], "entries": []}, {}, time.time())
 assert [i["band"] for i in items] == ["10m"] and [s["what"] for s in skip] == ["NCDXF 20m"], (items, skip)
-# Plausibilität
-rows = [{"band": "20m", "call": "W6WX", "heard": True}, {"band": "20m", "call": "VR2B", "heard": True},
-        {"band": "20m", "call": "ZL6B", "heard": False}, {"band": "17m", "call": "4U1UN", "heard": False}, {"band": "17m", "call": "KH6RS", "heard": True}]
-keep, bad = B.drop_offair(rows)
-assert [r["call"] for r in keep] == ["4U1UN", "KH6RS"] and bad == [("20m", "VR2B", 3)], (keep, bad)
-assert B.drop_offair(rows[2:]) == (rows[2:], [])
+# 1.8.277: eine Bake außer Betrieb, am Morsemuster erkannt, bleibt stehen und wird gemeldet; Fremdsignale werden gezählt
+rows = [{"band": "20m", "call": "W6WX", "heard": True, "snr": 9.0, "score": 0.9, "dt": 0.1, "foreign": False},
+        {"band": "20m", "call": "VR2B", "heard": True, "snr": 11.0, "score": 0.8, "dt": 0.2, "foreign": False},
+        {"band": "20m", "call": "ZL6B", "heard": False, "snr": 14.0, "score": 0.3, "dt": None, "foreign": True}]
 logs = []
 W.APPLOG.log = lambda lv, comp, ev, **kw: logs.append((lv, ev, kw))
-assert [r["call"] for r in W._offair_checked(rows, "trx")] == ["4U1UN", "KH6RS"]
-assert logs == [("WARN", "beacon_band_rejected", {"band": "20m", "call": "VR2B", "rejected": 3, "device": "trx"})], logs
-src = (W.BASE / "bin" / "webapp.py").read_text()
-assert src.count('_offair_checked(_tuned(rows), "trx")') == 1 and src.count('_offair_checked(_tuned(e.rows), "trx")') == 1 and src.count('_offair_checked(_unclipped(it, ') == 2   # 1.8.272: nach der Prüfung des Umstimmens
+W._beacon.update(seen=[], foreign=0)
+assert W._beacon_note(rows, "trx") == rows and W._beacon["foreign"] == 1
+assert logs == [("INFO", "beacon_back", {"call": "VR2B", "band": "20m", "score": 0.8, "snr": 11.0, "device": "trx"})], logs
+assert W._beacon_best().startswith("W6WX 20m 0.90 (+0.10 s), VR2B 20m 0.80"), W._beacon_best()
 # Aufräumen: nur Stick unter 24 MHz
 db = tempfile.mktemp(suffix=".db")
 t0 = int(time.time()) - 3600
@@ -21599,11 +21614,10 @@ assert pool == [("DB0FGB", False), ("DB0GON", True), ("DB0HRF", False)], pool
 os.unlink(db)
 print("ok")
 PY
-grep -q "'beacon_band_rejected': 'Baken: Band verworfen – Bake außer Betrieb „gehört“ (Störung auf dem Band)'" "$SRC/web/app.js" \
-  && grep -q "'Baken: Band verworfen – Bake außer Betrieb „gehört“ (Störung auf dem Band)': 'Beacons: band discarded – off-air beacon “heard” (interference on the band)'" "$SRC/web/i18n.js" \
+grep -q "'Baken: Band verworfen – Bake außer Betrieb „gehört“ (Störung auf dem Band)': 'Beacons: band discarded – off-air beacon “heard” (interference on the band)'" "$SRC/web/i18n.js" \
   && grep -q "'Baken: Messungen der Direktabtastung gelöscht': 'Beacons: direct-sampling measurements deleted'" "$SRC/web/i18n.js" \
-  && grep -q "12 und 10 m mit dem Stick, 20, 17 und 15 m über das Funkgerät</span>" "$SRC/web/index.html" \
-  && ok "Protokolltexte deutsch und englisch, Text beim Haken wieder „20, 17 und 15 m über das Funkgerät“" || bad "Bakenrunde 1.8.270: Texte"
+  && grep -q "'beacon_back': " "$SRC/web/app.js" && grep -q "jede alle 3 Minuten je Band 10 Sekunden; erkannt am Morse-Rufzeichen" "$SRC/web/index.html" \
+  && ok "Protokolltexte deutsch und englisch, Text beim Haken: erkannt am Morse-Rufzeichen (1.8.277)" || bad "Bakenrunde 1.8.270: Texte"
 echo "== 323 Hinweis „Stick liefert keine Daten“ einer früheren Sitzung verschwindet, sobald der Empfänger wieder 30 s liefert (1.8.271)"
 (cd bin && timeout 60 python3 - <<'PY') && ok "Hinweis einer früheren Live-Sitzung: verschwindet nach 30 s Datenfluss desselben Empfängers (vorher blieb er tagelang), nicht vorher, nicht durch einen anderen Empfänger, nur einmal je Sitzung geprüft" || bad "Live: alter Stillstand-Hinweis"
 import time
@@ -21673,8 +21687,8 @@ const run = async (lang, why) => {
       const h = $('bcnTrxHint');
       if (h.hidden) throw new Error('Hinweis fehlt ' + lang);
       const t = h.textContent;
-      const want = de ? ['20, 17 und 15 m hört das Funkgerät oder die PMSDR.', 'CAT-Kabel und Soundkarte an den Pi', 'System → Geräte → Funkgerät', '„Senden erlauben“ braucht es dafür nicht', 'AGC aus oder langsam', 'USB 700 Hz unter der Bake', 'Funkgerät einrichten →']
-        : ['20, 17 and 15 m are heard by the radio or the PMSDR.', 'CAT cable and sound card to the Pi', 'System → Devices → Radio', '“Allow transmitting” is not needed', 'AGC off or slow', 'USB 700 Hz below the beacon', 'Set up the radio →'];
+      const want = de ? ['Kurzwelle hört das Funkgerät, die PMSDR oder ein Stick, der Kurzwelle kann.', 'CAT-Kabel und Soundkarte an den Pi', 'System → Geräte → Funkgerät', '„Senden erlauben“ braucht es dafür nicht', 'AGC aus oder langsam', 'USB 700 Hz unter der Bake', 'Funkgerät einrichten →']
+        : ['Shortwave is heard by the radio, the PMSDR or a stick that can do shortwave.', 'CAT cable and sound card to the Pi', 'System → Devices → Radio', '“Allow transmitting” is not needed', 'AGC off or slow', 'USB 700 Hz below the beacon', 'Set up the radio →'];
       for (const x of want) if (!t.includes(x)) throw new Error(lang + ' Text: ' + x + ' | ' + t);
       $('bcnTrxGo').click(); await sleep(300);
       const p = $('panel-trxdev');   // seit 1.8.275 System → Geräte → Funkgerät
@@ -21797,9 +21811,9 @@ assert sorted((i["band"], i["dev"], i["direct"]) for i in items) == sorted((b, "
 assert not skipped, skipped
 items, _ = W._beacon_round_items(c, time.time(), None, None)                      # Funkgerät bereit: Vorrang unter 24 MHz
 assert sorted((i["band"], i["dev"]) for i in items if i["f"] < 24e6) == [("15m", "trx"), ("17m", "trx"), ("20m", "trx")], items
-STK.effective_main = lambda *a, **k: smart                                       # Direktabtastung bleibt für die Baken aus
+STK.effective_main = lambda *a, **k: smart                                       # Direktabtastung: seit 1.8.277 auch für die Baken
 items, _ = W._beacon_round_items(c, time.time(), None, "Funkgerät nicht angeschlossen")
-assert [i["band"] for i in items] == ["12m", "10m"], items
+assert [(i["band"], i["direct"]) for i in items] == [("20m", True), ("17m", True), ("15m", True), ("12m", False), ("10m", False)], items   # 1.8.277
 print("ok")
 PY
 grep -q 'c\["hf"\] == "upconverter" and not SC.hf_ok(main)\[0\]' "$SRC/bin/health.py" \
@@ -21822,10 +21836,10 @@ import numpy as np
 import beacons as B
 c = {"ncdxf": True, "bands": ["20m", "17m", "15m", "12m", "10m"], "entries": []}
 it, sk = B.round_items(c, time.time(), None, "Funkgerät nicht angeschlossen", None, None)
-assert [(i["band"], i["dev"]) for i in it] == [("12m", "rtlsdr"), ("10m", "rtlsdr"), ("20m", "pmsdr"), ("17m", "pmsdr"), ("15m", "pmsdr")], it
+assert [(i["band"], i["dev"]) for i in it] == [(b, "pmsdr") for b in ("20m", "17m", "15m", "12m", "10m")], it   # 1.8.277: Kurzwelle bis 30 MHz
 assert not sk and not any(i["direct"] for i in it)
 it, _ = B.round_items(c, time.time(), None, None, None, None)                          # Funkgerät bereit: Vorrang
-assert [i["dev"] for i in it] == ["rtlsdr", "rtlsdr", "trx", "trx", "trx"], it
+assert [i["dev"] for i in it] == ["trx"] * 5, it
 it, _ = B.round_items(c, time.time(), "Stick nicht angesteckt", "kein Funkgerät", None, None)   # ohne Stick bis 55 MHz
 assert {i["dev"] for i in it} == {"pmsdr"} and len(it) == 5, it
 it, sk = B.round_items(c, time.time(), None, "kein Funkgerät")                         # ohne PMSDR wie bisher
@@ -21885,7 +21899,7 @@ def fake_round(bands, tune, blocks, ts, **kw):
 B.run_round = fake_round
 B.next_slot = lambda t: int(time.time())
 W._beacon_wait_until = lambda ts, stop: None
-its = [i for i in B.round_items(c, time.time(), None, "x", None, None)[0] if i["dev"] == "pmsdr"]
+its = [i for i in B.round_items(c, time.time(), None, "x", None, None)[0] if i["dev"] == "pmsdr" and i["f"] < 24e6]
 W._beacon.update(running=True, stop=False, done=0, total=54, end=time.time() + 900, dev="pmsdr")
 acc = []
 W._beacon_pmsdr(its, int(time.time()), acc)
@@ -22123,6 +22137,246 @@ const run = async lang => {
       const um = txt.match(/[^\s]*[äöüßÄÖÜ][^\s]*/g);
       if (um) throw new Error('Deutsch im Englischen: ' + um.slice(0, 8).join(' '));
     }
+  }
+  console.log('ok'); process.exit(0);
+})().catch(e => { console.log('FEHLER ' + e.message); process.exit(1); });
+JS
+fi
+echo "== 329 NCDXF-Baken am Morsemuster erkennen statt an „etwas geht an und aus“ (1.8.277)"
+(cd bin && timeout 170 python3 - <<'PY') && ok "Muster: Zeitablauf nach ncdxf.org (54 ms, Wortabstand, vier Striche); jede Bake bei 10 dB gefunden – mit Versatz, Ablage und Schwund, als I/Q und als Ton des Funkgeräts; FT8, RTTY, fremdes CW, Rundfunk, Störer und eine andere Bake zählen nicht mehr (alte Messung: fast alle); Runde: gehört nur mit Muster, Pegel an der erkannten Stelle, fremde Signale gezählt; Bake laut Liste außer Betrieb bleibt gehört und steht im Protokoll" || bad "NCDXF-Muster"
+import math, sys, time
+import numpy as np
+import ncdxf as N, beacons as B
+sys.path.insert(0, "../devtools")
+import beacon_pattern_test as P
+FS = B.FS
+# Zeitablauf: 4X6TU = 14+3+... Punkte, danach 7 Punkte Pause, 1-s-Striche mit 3 Punkten Abstand, alles vor Ablauf der 10 s
+on, end = N.keying("PARIS")
+assert abs(end - 43 * N.DOT_S) < 1e-9, end                                     # PARIS = 43 Punkte + 7 Wortabstand = 50
+sc = N.schedule("4X6TU")
+assert [d for *_, d in sc[-4:]] == [0, 10, 20, 30] and all(abs(b - a - 1) < 1e-9 for a, b, _ in sc[-4:])
+assert abs(sc[-3][0] - sc[-4][1] - 3 * N.DOT_S) < 1e-9 and abs(sc[-4][0] - sc[-5][1] - 7 * N.DOT_S) < 1e-9
+assert max(N.schedule(c)[-1][1] for c in B.CALLS) < 9.9
+# jede Bake, I/Q und Ton (Funkgerät: Bake bei 700 Hz)
+for k, c in enumerate(B.CALLS):
+    d = N.detect(N.synth(c, FS, 10, tone=-180 + 20 * k, dt=-0.1 + 0.04 * k, seed=k), FS, c, B.CALLS)
+    assert d["found"] and abs(d["tone"] - (-180 + 20 * k)) < 12 and abs(d["dt"] - (-0.1 + 0.04 * k)) < 0.06, (c, d)
+    x = N.synth(c, FS, 12, tone=B.TONE_HZ + 90, dt=0.2, seed=50 + k, iq=False)
+    d = N.detect(x, FS, c, B.CALLS, center=B.TONE_HZ)
+    assert d["found"] and abs(d["tone"] - 90) < 12, (c, d)
+rng = np.random.default_rng(5)
+hit = sum(N.detect(N.synth(P.ACTIVE[k % 13], FS, 12, rng.uniform(-200, 200), .3, seed=k, fade_hz=.5), FS, P.ACTIVE[k % 13], B.CALLS)["found"] for k in range(40))
+assert hit >= 34, hit                                                          # Schwund
+# Fremdsignale: neue Erkennung nie, alte Messung fast immer
+old = new = n = 0
+for name, g in P.FOREIGN:
+    if g is None or g is P.morse22:
+        continue
+    for k in range(12):
+        x = P.noise(rng) + g(rng) * P.amp(rng.uniform(10, 40)); n += 1
+        old += P.old(x); new += N.detect(x, FS, P.ACTIVE[k % 13], B.CALLS)["found"]
+assert new == 0 and old > 0.6 * n, (new, old, n)
+for k in range(12):                                                            # eine andere Bake des Netzes im Platz
+    c, o = B.CALLS[k], B.CALLS[(k + 5) % 18]
+    assert not N.detect(N.synth(o, FS, 20, 30, .2, seed=k), FS, c, B.CALLS)["found"], (c, o)
+assert N.detect(np.zeros(800, np.complex64), FS, "W6WX") is None
+# ganze Runde 15 m: Bake, Bake außer Betrieb, FT8, Störer, sonst Rauschen
+T0 = 180 * 9_900_000
+bi = B.BAND_NAMES.index("15m")
+slot = {s: B.beacon_at(bi, T0 + 10 * s) for s in range(18)}
+who = {c: s for s, c in slot.items()}
+def stream(iq):
+    r = np.random.default_rng(3); fs = FS if iq else 48000; n = int(fs * 183)
+    z = (r.normal(size=n) + 1j * r.normal(size=n)) / math.sqrt(2) * (1 if iq else math.sqrt(6))
+    def put(s, y, up=1):
+        if up > 1:
+            y = np.interp(np.arange(len(y) * up) / up, np.arange(len(y)), y.real) + 1j * np.interp(np.arange(len(y) * up) / up, np.arange(len(y)), y.imag)
+        i = int((2.0 + 10 * s - N.LEAD_S) * fs); z[i:i + len(y)] += y[:max(0, n - i)]
+    up = 1 if iq else 6; off = 0 if iq else B.TONE_HZ
+    put(who["4X6TU"], N.synth("4X6TU", FS, 18, off + 60, .3, seed=1, noise=False), up)
+    put(who["YV5B"], N.synth("YV5B", FS, 14, off - 40, .1, seed=2, noise=False), up)
+    t = np.arange(int(10.2 * FS)) / FS
+    put(who["W6WX"], P.ft8(r) * P.amp(25) * np.exp(2j * np.pi * off * t), up)
+    put(who["OH2B"], P.pulses(np.random.default_rng(8)) * P.amp(25) * np.exp(2j * np.pi * off * t), up)
+    z = z.astype(np.complex64) if iq else (z.real * 0.02).astype(np.float32)
+    for i in range(0, n, fs // 4):
+        yield T0 - 2.0 + i / fs, z[i:i + fs // 4]
+import webapp as W
+logs = []
+W.APPLOG.log = lambda lv, comp, ev, **kw: logs.append((ev, kw))
+for iq in (True, False):
+    t1 = time.time()
+    rows = B.run_round(["15m"], None if iq else (lambda hz: None), stream(iq), T0, rate=FS if iq else 48000, state={}, iq=iq)
+    got = {r["call"]: r for r in rows}
+    assert len(rows) == 18 and {c for c, r in got.items() if r["heard"]} == {"4X6TU", "YV5B"}, [(r["call"], r["score"]) for r in rows if r["heard"]]
+    a = got["4X6TU"]
+    assert abs(a["tone"] - ((0 if iq else B.TONE_HZ) + 60)) < 10 and 14 < a["snr"] < 21 and a["stages"] == 2 and a["keyed"] and a["score"] > .8 and abs(a["dt"] - .3) < .06, a
+    assert got["W6WX"]["foreign"] and not got["W6WX"]["heard"] and got["W6WX"]["stages"] == 0
+    assert sum(r["foreign"] for r in rows) in (1, 2) and not got["CS3B"]["foreign"]
+    # Protokoll: nichts wird mehr verworfen, die Bake „außer Betrieb“ steht eigens drin
+    W._beacon.update(seen=[], foreign=0); logs.clear()
+    assert W._beacon_note(rows, "rtlsdr") == rows
+    assert [(e, k["call"], k["band"]) for e, k in logs] == [("beacon_back", "YV5B", "15m")], logs
+    assert W._beacon["foreign"] >= 1 and W._beacon_best().startswith("4X6TU 15m 0."), W._beacon_best()
+B.save(rows, "/tmp/hsp_ncdxf329.db"); import os; os.unlink("/tmp/hsp_ncdxf329.db")
+print("ok")
+PY
+grep -q "'beacon_back': 'Baken: laut Liste außer Betrieb, sendet aber wieder'" "$SRC/web/app.js" \
+  && grep -q "'Baken: laut Liste außer Betrieb, sendet aber wieder': 'Beacons: listed as off the air, but transmitting again'" "$SRC/web/i18n.js" \
+  && ! grep -q "drop_offair\|BEACON_STICK_HF" "$SRC/bin/beacons.py" "$SRC/bin/webapp.py" \
+  && ok "Protokolltext beacon_back deutsch und englisch; Sperre des Sticks und Verwerfen ganzer Bänder sind raus" || bad "NCDXF-Muster: Texte"
+echo "== 330 Eine Regel für Scan, Live und Baken: das Gerät mit der passenden Antenne (1.8.277)"
+(cd bin && timeout 120 python3 - <<'PY') && ok "Regel: ein Gerät allein macht alles, was es kann; bei beiden entscheidet die Antenne, sonst unter 30 MHz die PMSDR; „keine Antenne“ lässt die PMSDR aus; Antenne am Empfänger eintragen, Auswahl in Scan und Live ändert denselben Wert; Scanplan „automatisch“ mit beiden Geräten in einem Lauf; Live, Bakenrunde und Überflüge folgen derselben Regel; einmalige Umstellung" || bad "Empfänger-Regel"
+import json, tempfile, time
+from pathlib import Path
+tmp = Path(tempfile.mkdtemp())
+import antennas as AN, devices as DEV, receivers as RX, scan_plan as SP, beacons as B, webapp as W, sticks as STK, sdrcaps as SC
+AN.FILE = tmp / "antennas.json"; AN.schedule_antenna = lambda now=None: None
+P = [{"id": "kw", "name": "KW-Draht", "fmin": 0.1, "fmax": 30.0}, {"id": "scan", "name": "Scannerantenne", "fmin": 25, "fmax": 1300}]
+def ant(use="kw", at=None):
+    AN.save({"profiles": [dict(p) for p in P], "use": {"scan": use, "live": use}, "at": at or {}})
+HW = {}
+def hw(pm, rtl):
+    HW.clear(); HW.update(pmsdr={"present": pm, "usb": pm, "audio": pm, "control": "active"}, rtlsdr={"present": rtl})
+DEV.detect_hardware = lambda max_age=10.0: HW
+DEV.hf_via_rtl = lambda: True
+STK.effective_main = lambda *a, **k: {"kind": "rtl", "manufacturer": "Nooelec", "product": "NESDR SMArt v5", "tuner": "Rafael Micro R820T"}
+SC.tool_flags = lambda refresh=False: {"rtl_sdr": ["-D", "2"], "rtl_fm": ["-E", "direct2"]}
+f = {"40m": 7_074_000, "20m": 14_100_000, "12m": 24_930_000, "10m": 28_200_000, "6m": 50_100_000, "2m": 144_800_000}
+who = lambda: {k: RX.pick(v) for k, v in f.items()}
+# nur der Stick (egal welche Antenne): er macht alles
+for use in ("kw", "scan"):
+    ant(use); hw(False, True); assert set(who().values()) == {"rtlsdr"}, who()
+# nur die PMSDR: bis 55 MHz
+ant(); hw(True, False); assert who() == {"40m": "pmsdr", "20m": "pmsdr", "12m": "pmsdr", "10m": "pmsdr", "6m": "pmsdr", "2m": None}
+# beide, nichts eingetragen: unter 30 MHz PMSDR – auch 12 und 10 m (vorher bei den Baken der Stick)
+want = {"40m": "pmsdr", "20m": "pmsdr", "12m": "pmsdr", "10m": "pmsdr", "6m": "rtlsdr", "2m": "rtlsdr"}
+for use in ("kw", "scan", "auto"):
+    ant(use); hw(True, True); assert who() == want, (use, who())
+# Kurzwellenantenne am Stick, Scannerantenne an der PMSDR: der Stick macht Kurzwelle
+ant("kw", {"rtlsdr": "kw", "pmsdr": "scan"}); assert who()["20m"] == "rtlsdr" and who()["2m"] == "rtlsdr", who()
+ant("scan", {"rtlsdr": "scan", "pmsdr": "kw"}); assert who() == want
+ant("scan", {"pmsdr": "none"}); assert set(who().values()) == {"rtlsdr"} and not RX.pmsdr_usable(HW)
+assert DEV.resolve_device("auto", HW) == "rtlsdr" and W._beacon_pmsdr_why() == "PMSDR ohne Antenne (System → Geräte → Antennen)"
+DEV.hf_via_rtl = lambda: False; hw(False, True); assert RX.pick(7_000_000) is None; DEV.hf_via_rtl = lambda: True
+# Name der Antenne je Empfänger
+hw(True, True); ant("scan")
+assert AN.label("scan", 7e6, "pmsdr") == "KW-Draht" and AN.label("scan", 145e6, "rtlsdr") == "Scannerantenne" and AN.label("scan", 7e6) == "Scannerantenne"
+ant("kw", {"rtlsdr": "scan"}); assert AN.label("live", 7e6, "rtlhf") == "Scannerantenne" and AN.label("live", 7e6) == "KW-Draht"
+s = RX.summary(HW); assert (s["hf"], s["vhf"], s["hf_ok"], s["vhf_ok"]) == ("pmsdr", "rtlsdr", True, True) and s["ant"]["rtlsdr"] == "Scannerantenne", s
+hw(False, True); s = RX.summary(HW); assert (s["hf"], s["hf_ok"]) == ("rtlsdr", False), s
+# eintragen, ändern, prüfen; Auswahl in Live ändert die eingetragene mit; Profil gelöscht → Eintrag weg
+ant("kw"); AN.attach("rtlsdr", "scan"); assert AN.at("rtlsdr") == "scan" and AN.at("rtlhf") == "scan"
+AN.select("live", "kw"); assert AN.at("rtlsdr") == "kw" and AN.current()["live"] == "kw"
+AN.select("scan", "auto"); assert AN.at("rtlsdr") is None
+AN.attach("rtlsdr", ""); AN.attach("pmsdr", "none"); assert AN.at("pmsdr") == "none"
+for bad in (("rtlsdr", "none"), ("rtlsdr", "gibtsnicht"), ("trx", "kw")):
+    try:
+        AN.attach(*bad); raise SystemExit(f"angenommen: {bad}")
+    except ValueError:
+        pass
+AN.attach("pmsdr", "scan"); AN.set_profiles([dict(P[0])]); assert AN.at("pmsdr") is None and AN.load()["at"] == {}
+# Scanplan
+cfg = json.loads((Path(SP.__file__).resolve().parent.parent / "config" / "scanner.default.json").read_text())
+st = {"active_device": "auto", "selected_bands": ["40m", "20m", "10m", "2m", "70cm"], "selected_segments": {}}
+plan = lambda s=st: {p["name"]: (p["device"], p["via"]) for p in SP.make_plan(cfg, dict(s))}
+ant("scan"); hw(True, True)
+assert plan() == {"40m": ("pmsdr", None), "20m": ("pmsdr", None), "10m": ("pmsdr", None), "2m": ("rtlsdr", None), "70cm": ("rtlsdr", None)}, plan()
+hw(False, True); assert plan() == {"40m": ("pmsdr", "rtlhf"), "20m": ("pmsdr", "rtlhf"), "10m": ("pmsdr", "rtlhf"), "2m": ("rtlsdr", None), "70cm": ("rtlsdr", None)}, plan()
+hw(True, False); assert set(plan()) == {"40m", "20m", "10m"}
+hw(True, True); ant("kw", {"rtlsdr": "kw", "pmsdr": "scan"}); assert plan()["20m"] == ("pmsdr", "rtlhf") and plan()["2m"] == ("rtlsdr", None)
+assert set(plan(dict(st, active_device="pmsdr"))) == {"40m", "20m", "10m"} and plan(dict(st, active_device="rtlsdr"))["40m"] == ("pmsdr", "rtlhf")   # fest gewählt wie bisher
+ant("scan")
+assert {"40m", "2m"} <= SP.device_bands(st, cfg); hw(True, False); assert "2m" not in SP.device_bands(st, cfg)
+sc = dict(st, schedules=[{"id": "a", "name": "x", "enabled": True, "bands": ["70cm"], "from": "00:00", "to": "23:59", "days": [0, 1, 2, 3, 4, 5, 6]}])
+hw(True, True); assert SP.schedule_status(sc, cfg)[0]["supported"]; hw(True, False); assert not SP.schedule_status(sc, cfg)[0]["supported"]
+# Live
+W.write_json(W.SETTINGS, {"active_device": "auto"})
+hw(True, True); assert [W.live_device_for(x) for x in (7_074_000, 28_200_000, 144_800_000)] == ["pmsdr", "pmsdr", "rtlsdr"]
+ant("scan", {"pmsdr": "none"}); assert W.live_device_for(7_074_000) == "rtlsdr"
+ant("scan"); hw(False, True); assert W.live_device_for(7_074_000) == "rtlsdr"
+hw(False, False)
+try:
+    W.live_device_for(7_074_000); raise SystemExit("Live ohne Empfänger")
+except ValueError as e:
+    assert "Unter 24 MHz" in str(e)
+# Bakenrunde: der Stick allein hört wieder alle fünf Bänder; mit PMSDR gehen 12 und 10 m an sie; Funkgerät zuerst, wenn bereit
+c = {"ncdxf": True, "bands": ["20m", "17m", "15m", "12m", "10m"], "entries": [{"f": 144_400_000, "call": "DL0ABC", "on": True, "dwell": 30, "from": "", "to": ""}]}
+B.in_window = lambda e, now: True
+r = lambda trx="kein Funkgerät": [(i["band"], i["dev"], i["direct"]) for i in W._beacon_round_items(c, time.time(), W._beacon_stick_why(), trx)[0]]
+hw(False, True); assert sorted(r()) == sorted([(b, "rtlsdr", b in ("20m", "17m", "15m")) for b in c["bands"]] + [("2m", "rtlsdr", False)]), r()
+hw(True, True); assert r() == [("2m", "rtlsdr", False)] + [(b, "pmsdr", False) for b in c["bands"]], r()
+assert r(None) == [("2m", "rtlsdr", False)] + [(b, "trx", False) for b in c["bands"]], r(None)
+hw(False, True); items = W._beacon_round_items(c, time.time(), None, "x")[0]
+assert W._beacon_antennas(items) == [{"dev": "rtlsdr", "ant": "Scannerantenne", "bands": ["20m", "17m", "15m", "12m"]}], W._beacon_antennas(items)
+ant("kw"); assert W._beacon_antennas(items) == [{"dev": "rtlsdr", "ant": "KW-Draht", "bands": ["2m"]}]
+# einmal auf „automatisch“, danach bleibt die eigene Wahl
+W.write_json(W.SETTINGS, {"active_device": "rtlsdr", "my_call": "DL0ABC"}); (W.BASE / "data" / "device_auto.done").unlink(missing_ok=True)
+W._device_auto_once(); s = W.read_json(W.SETTINGS, {}); assert s == {"active_device": "auto", "my_call": "DL0ABC"}, s
+W.write_json(W.SETTINGS, {"active_device": "pmsdr"}); W._device_auto_once(); assert W.read_json(W.SETTINGS, {})["active_device"] == "pmsdr"
+print("ok")
+PY
+(cd bin && python3 -c "import json, webapp as W; json.dump({'settings': W.load_settings(), 'bandplan': {'bands': W.bandplan(), 'modes': W.MODE_LABELS}}, open('/tmp/hsp_set330.json', 'w'))")
+if command -v node >/dev/null && node -e "require('jsdom')" 2>/dev/null; then
+  timeout 120 node - "$SRC" /tmp/hsp_set330.json <<'JS' | grep -q '^ok$' && ok "jsdom: Scan-Kasten „Automatisch“ mit Aufteilung im Klartext, alle Bänder wählbar; unter Geräte → Antennen eintragen, was wo hängt, mit Ergebniszeile; Auswahl im Scan-Kasten zeigt die eingetragene Antenne; Bakenplan warnt bei unpassender Antenne – deutsch und englisch" || bad "jsdom Empfänger-Regel"
+const fs = require('fs'), { JSDOM } = require('jsdom'); process.on('unhandledRejection', () => {});
+const src = process.argv[2], all = JSON.parse(fs.readFileSync(process.argv[3], 'utf8')), html = fs.readFileSync(src + '/web/index.html', 'utf8');
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const run = async (lang, both) => {
+  const dom = new JSDOM(html.replace(/<script[^>]*src=[^>]*><\/script>/g, ''), { runScripts: 'outside-only', url: 'http://localhost/', pretendToBeVisual: true });
+  const w = dom.window, d = w.document, posts = [];
+  w.localStorage.setItem('lang', lang);
+  const ants = { profiles: [{ id: 'kw', name: 'KW-Draht', fmin: 0.1, fmax: 30 }, { id: 'scan', name: 'Scannerantenne', fmin: 25, fmax: 1300 }], use: {}, at: {}, current: { scan: 'kw', live: 'kw' }, schedule: null };
+  const rx = () => both ? { hf: 'pmsdr', vhf: 'rtlsdr', ant: { pmsdr: 'KW-Draht', rtlsdr: 'Scannerantenne' }, hf_ok: true, vhf_ok: true }
+    : { hf: 'rtlsdr', vhf: 'rtlsdr', ant: { pmsdr: '', rtlsdr: ants.at.rtlsdr === 'scan' ? 'Scannerantenne' : 'KW-Draht' }, hf_ok: ants.at.rtlsdr !== 'scan', vhf_ok: ants.at.rtlsdr === 'scan' };
+  const st = () => Object.assign({}, all.settings, { active_device: both ? 'auto' : 'rtlsdr', active_device_choice: 'auto', receivers: rx(), selected_bands: ['20m', '2m'],
+    hardware: { pmsdr: { present: both, usb: both, audio: both, control: 'active' }, rtlsdr: { present: true } }, devices: { pmsdr: 'PMSDR (Kurzwelle)', rtlsdr: 'NESDR SMArt v5 (VHF/UHF)' }, rtl_caps: { hf_ok: true, min_hz: 100000, max_hz: 1766000000 } });
+  const resp = o => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(o), text: () => Promise.resolve(JSON.stringify(o)), headers: { get: () => 'application/json' } });
+  const B = { cfg: { enabled: true, interval_h: 1, bands: ['20m'], ncdxf: true, entries: [], radius_km: 150 }, trx_why: 'x', stick: true, has_loc: true, list_n: 1,
+    plan: { n: 1, est_s: 180, pool: 0, ncdxf: [{ band: '20m', dev: 'rtlsdr', direct: true }], devs: ['rtlsdr'], skipped: [], ant: [{ dev: 'rtlsdr', ant: 'Scannerantenne', bands: ['20m', '17m'] }] },
+    state: { running: false }, pool: [], radii: [150], dwells: [30], max_entries: 40, beacons: [], bands: [{ name: '20m', hz: 14100000 }], months: ['2026-12'], month: '2026-12', intervals: [1], matrix: {} };
+  w.fetch = (u, o) => { const url = String(u);
+    if (o && o.method === 'POST') { const b = JSON.parse(o.body || '{}'); posts.push([url, b]);
+      if (url === '/api/antennas/attach') { if (b.id) ants.at[b.device] = b.id; else delete ants.at[b.device]; return resp(Object.assign({ ok: true, receivers: rx() }, ants)); }
+      if (url === '/api/settings') return resp({ ok: true, settings: st() });
+      return resp({ ok: true }); }
+    if (url.startsWith('/api/antennas')) return resp(Object.assign({ receivers: rx() }, ants));
+    if (url.startsWith('/api/beacons')) return resp(B);
+    if (url.startsWith('/api/settings')) return resp(st());
+    if (url.startsWith('/api/bandplan')) return resp(all.bandplan);
+    if (url.startsWith('/api/sticks')) return resp({ sticks: [], pmsdr: {} });
+    if (url.startsWith('/api/status')) return resp({ state: 'idle', hardware: st().hardware });
+    return resp({}); };
+  w.confirm = () => true; w.scrollTo = () => {}; w.Element.prototype.scrollIntoView = () => {};
+  w.matchMedia = q => ({ matches: false, addEventListener() {}, addListener() {} });
+  w.eval(fs.readFileSync(src + '/web/i18n.js', 'utf8')); w.eval(fs.readFileSync(src + '/web/app.js', 'utf8'));
+  await sleep(700);
+  return { w, d, $: id => d.getElementById(id), posts };
+};
+const need = (t, ...xs) => { for (const x of xs) if (!t.includes(x)) throw new Error('fehlt: ' + x + ' | ' + t); };
+(async () => {
+  for (const lang of ['de', 'en']) {
+    const de = lang === 'de';
+    let { w, d, $, posts } = await run(lang, true);
+    const btn = [...$('deviceSwitch').querySelectorAll('button')];
+    if (btn.length !== 3 || btn[0].getAttribute('aria-checked') !== 'true' || btn[1].getAttribute('aria-checked') !== 'false' || btn[2].getAttribute('aria-checked') !== 'false') throw new Error('Knöpfe');
+    need(btn[0].textContent, de ? 'Automatisch' : 'Automatic', de ? 'Kurzwelle: PMSDR · darüber: NESDR SMArt v5' : 'shortwave: PMSDR · above: NESDR SMArt v5');
+    need($('deviceHint').textContent, 'PMSDR', 'KW-Draht', 'NESDR SMArt v5', 'Scannerantenne', de ? 'Unter 30 MHz' : 'Below 30 MHz');
+    const chips = [...$('bandChips').querySelectorAll('button')].map(x => x.textContent); if (!chips.includes('20m') || !chips.includes('2m')) throw new Error('Bänder ' + chips);
+    btn[1].click(); await sleep(100); if (!posts.some(([u, b]) => u === '/api/settings' && b.active_device === 'pmsdr')) throw new Error('PMSDR fest wählen');
+    // nur der Stick: Antenne eintragen
+    ({ w, d, $, posts } = await run(lang, false));
+    need($('deviceHint').textContent, de ? 'Alles mit NESDR SMArt v5' : 'Everything with the NESDR SMArt v5');
+    if ($('antAt').hidden || $('antAtStick').options.length !== 3 || $('antAtPmsdr').options.length !== 4) throw new Error('Auswahl');
+    $('antAtStick').value = 'scan'; $('antAtStick').dispatchEvent(new w.Event('change', { bubbles: true })); await sleep(300);
+    if (!posts.some(([u, b]) => u === '/api/antennas/attach' && b.device === 'rtlsdr' && b.id === 'scan')) throw new Error('nicht gespeichert');
+    if ($('antQuick').value !== 'scan' || $('liveAnt').value !== 'scan') throw new Error('Scan/Live zeigen die eingetragene nicht: ' + $('antQuick').value);
+    need($('antAtHint').textContent, de ? 'unter 30 MHz: der Stick (Scannerantenne ist dafür nicht gedacht)' : 'below 30 MHz: the stick (Scannerantenne is not made for that)', de ? 'Gilt gleich für Scan, Live und Baken' : 'The same for scan, Live and beacons');
+    if (!de && /[äöüß]/.test($('antAt').textContent.replace(/KW-Draht|Scannerantenne/g, ''))) throw new Error('Deutsch im Englischen');
+    // Bakenplan
+    d.querySelector('.tabs-main [data-main="empfang"]').click(); await sleep(200);
+    [...d.querySelectorAll('#subTabs [data-sview]')].find(b => b.dataset.ssub === 'baken').click(); await sleep(400);
+    need($('bcnPlan').textContent, de ? '⚠ Scannerantenne am Stick ist für 20 m, 17 m nicht gedacht' : '⚠ Scannerantenne on the stick is not made for 20 m, 17 m');
   }
   console.log('ok'); process.exit(0);
 })().catch(e => { console.log('FEHLER ' + e.message); process.exit(1); });

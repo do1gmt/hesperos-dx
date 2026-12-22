@@ -721,7 +721,7 @@ def antenna_beam(freq_hz=None):
     (sat_beam_prefer)."""
     try:
         import antennas as AN
-        b = AN.beam("scan", freq_hz)
+        b = AN.beam("scan", freq_hz, "rtlsdr")
     except Exception:
         return None
     if not b:

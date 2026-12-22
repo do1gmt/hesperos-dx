@@ -336,12 +336,12 @@ window.addEventListener('load', function () { setTimeout(function () { try { ses
       </section>
       <section class="panel" id="panel-beacons" data-sub="baken">
         <h2>Baken <small class="muted" id="bcnSum"></small></h2>
-        <p class="hint">Hesperos hört Baken reihum ab, misst ihre Stärke über dem Rauschen und bildet Tages- und Monatsmittel. Ab 24 MHz hört der Stick (10 m bis 23 cm), darunter das Funkgerät. Solange die Runde den Stick hat, warten Scans; Überflüge und Zeitplan-Scans gehen vor, die Runde macht danach weiter. Live auf dem Empfänger der Runde hält an und läuft danach weiter.</p>
+        <p class="hint">Hesperos hört Baken reihum ab, misst ihre Stärke über dem Rauschen und bildet Tages- und Monatsmittel. Unter 30 MHz hört das Gerät mit der Kurzwellenantenne (Funkgerät, PMSDR oder Stick), darüber der Stick. Eine Bake des Bakennetzes zählt nur, wenn ihr Morse-Rufzeichen im Empfang steckt. Solange die Runde den Stick hat, warten Scans; Überflüge und Zeitplan-Scans gehen vor, die Runde macht danach weiter. Live auf dem Empfänger der Runde hält an und läuft danach weiter.</p>
         <div class="actions bcn-set">
           <label class="check"><input type="checkbox" id="bcnOn"> Bakenrunde</label>
           <label class="field"><span>Abstand</span><select id="bcnIv"><option value="1">jede Stunde</option><option value="2">alle 2 Stunden</option><option value="3">alle 3 Stunden</option><option value="4">alle 4 Stunden</option></select></label>
         </div>
-        <label class="check check-long"><input type="checkbox" id="bcnNcdxf"> <span>Internationales Bakennetz NCDXF/IARU – 18 Baken, jede alle 3 Minuten je Band 10 Sekunden; 12 und 10 m mit dem Stick, 20, 17 und 15 m über das Funkgerät</span></label>
+        <label class="check check-long"><input type="checkbox" id="bcnNcdxf"> <span>Internationales Bakennetz NCDXF/IARU – 18 Baken, jede alle 3 Minuten je Band 10 Sekunden; erkannt am Morse-Rufzeichen</span></label>
         <div class="chips" id="bcnBands" role="group" aria-label="Bänder"></div>
         <h3 class="bcn-h">Bakenpool <small class="muted" id="bcnPoolSum"></small></h3>
         <div class="pool-list bcn-pool" id="bcnPool"></div>
@@ -358,7 +358,7 @@ window.addEventListener('load', function () { setTimeout(function () { try { ses
           <div class="actions"><button type="button" class="btn btn-small" id="bcnPasteGo">Übernehmen</button></div>
         </details>
         <p class="hint" id="bcnPlan"></p>
-        <p class="hint bcn-trx-hint" id="bcnTrxHint" hidden><span>20, 17 und 15 m hört das Funkgerät oder die PMSDR. Funkgerät anschließen: CAT-Kabel und Soundkarte an den Pi, dann unter System → Geräte → Funkgerät „Funkgerät eingerichtet“ anhaken und Modell, CAT-Anschluss und Soundkarte wählen – „Senden erlauben“ braucht es dafür nicht. Am Funkgerät: AGC aus oder langsam, Rauschsperre aus, Vorverstärker nach Bedarf. Hesperos stellt je Band USB 700 Hz unter der Bake ein.</span> <button type="button" class="btn btn-small" id="bcnTrxGo">Funkgerät einrichten →</button></p>
+        <p class="hint bcn-trx-hint" id="bcnTrxHint" hidden><span>Kurzwelle hört das Funkgerät, die PMSDR oder ein Stick, der Kurzwelle kann. Funkgerät anschließen: CAT-Kabel und Soundkarte an den Pi, dann unter System → Geräte → Funkgerät „Funkgerät eingerichtet“ anhaken und Modell, CAT-Anschluss und Soundkarte wählen – „Senden erlauben“ braucht es dafür nicht. Am Funkgerät: AGC aus oder langsam, Rauschsperre aus, Vorverstärker nach Bedarf. Hesperos stellt je Band USB 700 Hz unter der Bake ein.</span> <button type="button" class="btn btn-small" id="bcnTrxGo">Funkgerät einrichten →</button></p>
         <p class="hint" id="bcnState"></p>
         <p class="hint" id="bcnPpm" hidden></p>
         <div class="actions"><button type="button" class="btn btn-small" id="bcnRun">Jetzt eine Runde</button><button type="button" class="btn btn-small" id="bcnStop" hidden>Runde abbrechen</button></div>
@@ -1059,6 +1059,11 @@ window.addEventListener('load', function () { setTimeout(function () { try { ses
         <h2>Geräte</h2>
         <details class="bereich ant-profiles" id="antBox"><summary><span class="b-ico" aria-hidden="true">📡</span><span class="b-title">Antennen</span><span class="b-state" id="antCount"></span></summary><div class="b-body">
           <p class="hint">Jede Antenne einmal anlegen. Welche benutzt wird, wählst du im Scan-Kasten (gilt auch für Überflüge) und in Live – fest oder „automatisch nach Band“: dann gilt das Profil, dessen Frequenzbereich passt. „gilt für“: Frequenzbereich in MHz – nur ein Hinweis, gescannt wird auch außerhalb (Satelliten außerhalb gelten als „falsches Band“); Richtung/Öffnungswinkel/Erhebung nur bei Richtantennen.</p>
+          <div class="mesh-set-row ant-at" id="antAt" hidden>
+            <label class="field"><span id="antAtStickName">Antenne am Stick</span><select id="antAtStick"></select></label>
+            <label class="field"><span>Antenne an der PMSDR</span><select id="antAtPmsdr"></select></label>
+          </div>
+          <p class="hint" id="antAtHint" hidden></p>
           <div class="table-wrap"><table class="table ant-table"><thead><tr><th>Name</th><th>gilt für (MHz)</th><th>Richtung (°)</th><th>Öffnung (°)</th><th>Erhebung (°)</th><th></th></tr></thead><tbody id="antRows"></tbody></table></div>
           <div class="actions"><button type="button" class="btn" id="antAdd">＋ Antenne</button><button type="button" class="btn btn-primary" id="antSave" hidden>Speichern</button></div>
           <div class="save-note" id="antNote" aria-live="polite"></div>
@@ -1074,7 +1079,7 @@ window.addEventListener('load', function () { setTimeout(function () { try { ses
         <div id="sticksList"><div class="muted">–</div></div>
         <div class="save-note" id="sticksNote" aria-live="polite"></div>
         <p class="hint">Hesperos DX benutzt für VHF/UHF, Satelliten und Live nur den <b>Haupt-Stick</b> und spricht ihn über seine Seriennummer an – egal an welchem USB-Port. Steckt nur ein Stick, wird er benutzt, auch ohne Festlegen (Stickwechsel ohne Einstellen); bei mehreren entscheidet die Rolle, ein neuer zweiter Stick wird nie von selbst benutzt. ppm und Verstärkung (unter „Erweitert“) leer = Werte aus dem Bandplan. Die PMSDR (Kurzwelle) ist davon unabhängig.</p>
-        <p class="hint"><b>Antennen</b> sind nur eine Beschriftung (mit Frequenzbereich und Richtung für die Überflugplanung): Hesperos DX kann nicht sehen, welche Antenne tatsächlich angeschlossen ist. Profile oben unter „Antennen“ anlegen, gewählt wird im Scan-Kasten (gilt auch für Überflüge) und in Live – beim Umschalten dort das passende Profil wählen.</p>
+        <p class="hint"><b>Antennen</b> sind nur eine Beschriftung (mit Frequenzbereich und Richtung für die Überflugplanung): Hesperos DX kann nicht sehen, welche Antenne tatsächlich angeschlossen ist. Profile oben unter „Antennen“ anlegen. Dort lässt sich auch eintragen, welche Antenne an welchem Empfänger hängt: Danach richtet sich, wer Kurzwelle hört und wer den Rest – bei Scan, Live und Baken gleich.</p>
       </section>
       <section class="panel" id="panel-trxdev" data-sub="geraete">
         <h2>Funkgerät</h2>

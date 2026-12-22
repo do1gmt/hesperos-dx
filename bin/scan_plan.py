@@ -130,8 +130,17 @@ def _hm(s):
 
 
 def device_bands(settings, cfg):
-    """Bänder, die das gewählte Gerät (eine Antenne) gerade empfangen kann."""
-    dev = "rtlsdr" if settings.get("active_device") == "rtlsdr" else "pmsdr"
+    """Bänder, die das gewählte Gerät gerade empfangen kann – bei „automatisch“ (1.8.277) die aller angesteckten."""
+    dev = settings.get("active_device")
+    dev = dev if dev in ("auto", "rtlsdr") else "pmsdr"
+    if dev == "auto":
+        try:
+            from devices import detect_hardware, resolve_device
+            dev = resolve_device("auto", detect_hardware(max_age=60))
+        except Exception:
+            pass
+        if dev == "auto":                                 # beide da (oder keins): alles
+            return {b["name"] for b in cfg.get("ranges", [])}
     dev_bands = {b["name"] for b in cfg.get("ranges", []) if str(b.get("device", "pmsdr")) == dev}
     if dev == "rtlsdr":                                   # Kurzwelle auch mit dem Stick (Direktabtastung)
         try:
@@ -379,12 +388,25 @@ def make_plan(
         pass
     # Kurzwelle mit dem Stick (Direktabtastung), wenn der Haupt-Stick das kann und keine PMSDR gewählt ist
     rtl_hf = False
-    if active_device == "rtlsdr":
+    if active_device in ("rtlsdr", "auto"):
         try:
             from devices import hf_via_rtl
             rtl_hf = hf_via_rtl()
         except Exception:
             rtl_hf = False
+
+    # 1.8.277: „automatisch“ mit PMSDR und Stick – je Band das Gerät mit der passenden Antenne (bin/receivers.py)
+    pick = None
+    if active_device == "auto":
+        try:
+            import receivers as RX
+            from devices import detect_hardware
+            hw = detect_hardware()
+
+            def pick(freq):
+                return RX.pick(freq, hw, rtl_hf)
+        except Exception:
+            pick = None
 
     plan = []
 
@@ -407,7 +429,12 @@ def make_plan(
         # Nur Baender des gerade angeschlossenen Geraets (eine Antenne!) – Kurzwelle auch mit einem
         # Kurzwellen-fähigen Stick (Direktabtastung bis 28,8 MHz)
         via = None
-        if str(band.get("device", "pmsdr")) != active_device:
+        if pick is not None:                              # Bänder ab 50 MHz kann im Scan nur der Stick
+            hf = str(band.get("device", "pmsdr")) == "pmsdr"
+            dev = pick((band["start_hz"] + min(band["stop_hz"], HF_DS_MAX if band["start_hz"] < HF_DS_MAX else band["stop_hz"])) / 2)
+            if hf and dev == "rtlsdr":
+                via = "rtlhf"
+        elif str(band.get("device", "pmsdr")) != active_device and active_device != "auto":
             if rtl_hf and str(band.get("device", "pmsdr")) == "pmsdr" and band["start_hz"] < HF_DS_MAX:
                 via = "rtlhf"
             else:
@@ -535,15 +562,16 @@ def make_plan(
 
     # EiBi: die gerade laufenden Rundfunksendungen der gewählten Meterbänder, zu Fenstern zusammengefasst –
     # mit der PMSDR oder dem Stick per Direktabtastung (bis 28,8 MHz)
-    if want_eibi and (active_device == "pmsdr" or rtl_hf):
+    eibi_dev = active_device if pick is None else (pick(9_600_000) or "pmsdr")
+    if want_eibi and (eibi_dev in ("pmsdr", "auto") or rtl_hf):
         try:
             import eibi as EI
             req = selected_segments.get("EiBi", ["all"]) or ["all"]
             wins = EI.scan_targets(req, settings)
-            if rtl_hf and active_device != "pmsdr":
+            if rtl_hf and eibi_dev == "rtlsdr":
                 wins = [w for w in wins if w["center_hz"] <= HF_DS_MAX - 24000]
             if wins:
-                plan.append({"name": "EiBi", "device": "pmsdr", "via": "rtlhf" if active_device != "pmsdr" else None,
+                plan.append({"name": "EiBi", "device": "pmsdr", "via": "rtlhf" if eibi_dev == "rtlsdr" else None,
                              "step_hz": EI.WINDOW_HZ, "segments": req, "labels": ["EiBi"], "eibi": True,
                              "centers_hz": [w["center_hz"] for w in wins],
                              "targets": [[{k: d.get(k) for k in ("khz", "station", "itu", "lang", "target", "site_name",

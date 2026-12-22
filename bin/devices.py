@@ -1080,9 +1080,20 @@ def hf_via_rtl():
         return False
 
 
+def device_choice(settings):
+    """Gerätewahl aus den Einstellungen: "auto" (nach Frequenz und Antenne, 1.8.277), "pmsdr" oder "rtlsdr"."""
+    v = (settings or {}).get("active_device")
+    return v if v in ("auto", "rtlsdr") else "pmsdr"
+
+
 def resolve_device(choice, hw=None):
-    """Gewähltes Gerät, solange es steckt – sonst automatisch das andere, falls das steckt."""
+    """Gewähltes Gerät, solange es steckt – sonst automatisch das andere, falls das steckt. "auto" bleibt "auto", wenn
+    beide da sind (dann entscheidet receivers.pick je Frequenz), sonst wird daraus das eine Gerät."""
     hw = hw or detect_hardware()
+    if choice == "auto":
+        import receivers as RX
+        pm, rtl = RX.pmsdr_usable(hw), hw["rtlsdr"]["present"]
+        return "pmsdr" if pm and not rtl else "rtlsdr" if rtl and not pm else "auto"
     choice = "rtlsdr" if choice == "rtlsdr" else "pmsdr"
     other = "pmsdr" if choice == "rtlsdr" else "rtlsdr"
     if hw[choice]["present"] or not hw[other]["present"]:

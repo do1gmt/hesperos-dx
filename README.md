@@ -324,7 +324,7 @@ Airspy or HackRF are not supported. All RTL sticks behave the same on VHF/UHF. T
 |---|---|---|
 | **RTL-SDR Blog V4** (tuner R828D) – recommended | built-in **upconverter**: no mirror signals around 14.4 MHz, gain control works on HF too | separate filtered HF/VHF/UHF inputs, 1 ppm TCXO, aluminium case, bias tee. The V4 is being phased out because the R828D tuner is no longer made; stocks remain for a while. |
 | **RTL-SDR Blog V4L** (tuner R828S) – successor | same upconverter as the V4 | simpler input filter (diplexer, no notch filters): slightly more sensitive, but strong broadcast or pager transmitters nearby overload it sooner. |
-| Nooelec NESDR SMArt v5, RTL-SDR Blog V3 | **direct sampling** (Q branch, up to 28.8 MHz) | works for strong signals, but no gain control, strong stations mirror into other frequencies, and weak signals are lost. For this reason the beacon watch does **not** measure 20/17/15 m with such a stick (1.8.270). |
+| Nooelec NESDR SMArt v5, RTL-SDR Blog V3 | **direct sampling** (Q branch, up to 28.8 MHz) | works for strong signals, but no gain control, strong stations mirror into other frequencies, and weak signals are lost. The beacon watch uses it on 20/17/15 m again since 1.8.277. |
 
 **Recommendation:** an RTL-SDR Blog V4 or V4L as the main stick. A second stick you already have (e.g. a NESDR
 SMArt) can stay for 2 m/70 cm or as a spare. For the NCDXF beacons on 20/17/15 m the **radio** is still the most
@@ -345,8 +345,7 @@ updates of Hesperos DX do not undo it. Unplug and replug the stick afterwards. T
 make sure the build is recent (the script always fetches the current version).
 
 With the driver installed, Hesperos DX uses the upconverter automatically (1.8.273): no direct sampling, the normal
-gain setting applies on shortwave too, and the beacon watch measures 20/17/15 m with the stick as well
-(marked *(Stick)* in the beacon plan).
+gain setting applies on shortwave too – also in the beacon round.
 
 **Stations:** every heard callsign is kept (FT8/FT4, APRS, CW, RTTY – scan and Live), nothing is deleted. The full
 record (`heard`, one row per reception) stays for ADIF and details; a summary per callsign (`station`) is kept up
@@ -461,6 +460,23 @@ recognised by its USB port and no longer appears twice in the list (old duplicat
 shows name, serial number, state and shortwave; role (with only one stick), ppm and gain are under *Advanced*.
 Restoring a backup from another Pi: if the main stick of the backup is not plugged in but exactly one other stick is,
 that one becomes the main stick (the old one stays registered as spare).
+
+**Which receiver listens where** (since 1.8.277, `bin/receivers.py`): one rule for scan, Live, continuous watch, SSTV pool,
+answer bot and beacon round.
+
+1. If only one receiver that can do the frequency is plugged in, it is used – whatever antenna it has. A stick alone does
+   everything it can (shortwave by direct sampling or upconverter included).
+2. If PMSDR and stick can both do it, the one whose antenna is made for the frequency according to its profile listens.
+3. If that does not decide it: below 30 MHz the PMSDR, above the stick.
+
+A radio comes before that where it is ticked (*Live through the radio*, *Beacon round may use the radio*). Which antenna is
+on which receiver is entered under *System → Devices → Antennas* (*Antenna on the stick*, *Antenna on the PMSDR*); a line
+there says who listens below and above 30 MHz right now. Hesperos cannot see the antenna. Without an entry the choice in
+the scan box and in Live applies to the stick, and the PMSDR is assumed to have a shortwave antenna; *none* leaves the
+PMSDR out. An antenna entered for the stick shows in scan box and Live, and changing it there changes the entry. In the
+scan box **Automatic** follows the rule – with both receivers one run scans shortwave with the PMSDR and the rest with the
+stick, one after the other; *PMSDR* or the stick can still be chosen for everything. The update to 1.8.277 sets it to
+*Automatic* once.
 
 **Antenna profiles:** under *System → Devices → Antennas* (a collapsible section at the top of the card – edit the
 fields in place, "+ Antenna" adds one, ✕ deletes, then "Save") each antenna is created once (name, frequency range,
@@ -1413,10 +1429,16 @@ and keeps daily and monthly means.
 1. **NCDXF/IARU:** the 18 beacons of the International Beacon Project take turns on 14.100, 18.110, 21.150, 24.930 and
    28.200 MHz – each beacon transmits for 10 s every 3 minutes per band (call sign at 100 W, then dashes at 100 W, 10 W,
    1 W and 0.1 W) on a fixed schedule tied to the full hour (UTC). So Hesperos knows to the second which beacon is on
-   the air and does not need to decode the call sign; 3 minutes per band hear all 18. A beacon counts as heard from
-   6 dB on and only if the tone is keyed (a steady carrier in the window is not an NCDXF beacon); from the 100-W
-   strength follows down to which power step it would be audible (−10 dB per step). Switch the whole network off or
-   choose the bands.
+   the air; 3 minutes per band hear all 18. **A beacon counts as heard only if its Morse call sign is in the received
+   signal** (since 1.8.277, `bin/ncdxf.py`): the expected pattern – call sign with 54 ms per dot, word space, first
+   1-second dash, exactly as the NCDXF controllers send it – is compared with the level over time of every tone in the
+   search window, shifted by −0.4 … +1.0 s (propagation delay, latency of sound card and `rtl_sdr`). The similarity
+   (0–1, independent of the strength) must reach 0.55 and be better than for any other beacon. Until 1.8.276 *anything*
+   that went on and off in the window counted – FT8, RTTY, other CW, a noisy power supply –, so the round "heard" beacons
+   that are off the air, on the stick and on the radio alike. In simulation 4000 foreign signals reached 0.51 at most, and
+   weak beacons are found about as well as before, without fading better (`devtools/beacon_pattern_test.py`). From the 100-W strength
+   follows down to which power step it would be audible (−10 dB per step). Switch the whole network off or choose the
+   bands.
 2. **Beacon pool:** up to 40 beacons of your own, kept like the SSTV pool – one row each with tick, call sign,
    frequency, locator, listening time (20/30/60/90 s, default 30 s) and an optional time window (UTC). Since 1.8.247
    the pool reads like a table: a header line (call sign · MHz · locator · listening time) once at the top, fixed
@@ -1473,25 +1495,20 @@ and keeps daily and monthly means.
    messages rarely (OZ2M suggests e.g. the last minute of the hour), and the round hears a PI4 beacon for one minute,
    so a state message is only caught by chance.
 
-**Receivers:** from 24 MHz up the RTL-SDR stick (12 and 10 m of the NCDXF network, pool beacons on 10, 6, 4 and 2 m,
-70 cm and 23 cm), below that the radio (20, 17 and 15 m of the NCDXF network, pool beacons below 24 MHz; without a stick
-the radio takes everything up to 56 MHz). If the radio is set up but not connected – its CAT port or its sound card
-is missing – its bands are left out with that reason instead of failing every round (since 1.8.265). Below 24 MHz
-the stick is not used by direct sampling: 1.8.267 tried it, but it "heard" beacons that are off the air
-(mirror images around 14.4 MHz and overload, with no filter in front of the converter), so 1.8.270 switched it off again
-and deleted those measurements once. A stick with a built-in upconverter (RTL-SDR Blog V4/V4L, 1.8.273) may take
-20/17/15 m. **PMSDR** (since 1.8.274): if no radio is ready, the PMSDR hears below 24 MHz (and, without a stick, up to
-55 MHz) – a real shortwave receiver with band filters, so the stick stays free for VHF/UHF and the radio is not needed
-at all. Priority below 24 MHz: radio, then PMSDR, then a stick with upconverter. The radio counts only when *Radio set up* is ticked
-and it is a real model – not the Hamlib dummy (since 1.8.276). The round runs the stick part first,
-then the PMSDR, then the radio; Live, the continuous watch and the background search on the PMSDR pause for its part
-(satellite passes do not interrupt it – they use the stick). The plan shows *(PMSDR)*, the CSV column *empfaenger*
-"PMSDR", and the website plugin (1.5.1) lists it as receiver. Overload of its sound card (values at the limit) discards
-the affected measurements, as on the stick. **Plausibility check** (since 1.8.270): if a measurement "hears" a beacon that
-NCDXF lists as off the air, there is a foreign signal in the search window on that band – the whole band of that pass is
-discarded and logged (`beacon_band_rejected`), on the stick and on the radio. If the radio's bands are left out because it is not
+**Receivers:** the round follows the same rule as scan and Live (since 1.8.277, see *Which receiver listens where*):
+below 30 MHz the receiver with the shortwave antenna, above that the stick (without one the PMSDR up to 55 MHz). A radio
+that is set up, connected and allowed (*Beacon round may use the radio*) comes first below 30 MHz (without stick and
+PMSDR up to 56 MHz); if it is missing, the reason stands in the plan (since 1.8.265), the Hamlib dummy does not count.
+A stick alone measures all five NCDXF bands, below 24 MHz by direct sampling – shut out from 1.8.270 to 1.8.276 because
+beacons that are off the air seemed to be heard, which was the fault of the measurement, not of the stick. If the antenna
+on the receiver is not made for a band according to its profile, the plan says so (*⚠ … on the stick is not made for
+20 m – little will be heard there*). The round runs the stick part first, then the PMSDR, then the radio; Live, the
+continuous watch and the background search on the PMSDR pause for its part (satellite passes do not interrupt it – they
+use the stick). Overload (values at the limit of stick or sound card) discards the affected measurements. The log of a
+round (`beacon_round_done`) names how many slots held another signal and the four most similar slots with their time
+offset; a beacon that NCDXF lists as off the air but is recognised is logged as `beacon_back` – it counts. If the radio's bands are left out because it is not
 connected or not set up, a note under the round plan says how to connect it and what to set on it (AGC off or slow,
-squelch off; Hesperos sets USB 700 Hz below the beacon), with a button to *Send SSTV (radio)* (since 1.8.272). Retuning the radio keeps its DATA mode
+squelch off; Hesperos sets USB 700 Hz below the beacon), with a button to its card (since 1.8.272). Retuning the radio keeps its DATA mode
 (PKTUSB) when the sideband already fits, and every band is read back – a radio that does not follow ends its part with
 the reason, a band without the right frequency is discarded (log `beacon_tune_failed`). The round first
 does everything on the stick, then the PMSDR, then the radio. Each NCDXF band takes 3 minutes; since every 3-minute window that

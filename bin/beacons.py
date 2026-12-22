@@ -18,15 +18,17 @@ Zwei Arten Baken:
    wenn sie hineinpasst), misst den Pegel nur im CW- und Trägerteil, die Lage des Trägers auf Bruchteile eines Hertz
    (Ablage → ppm des Empfängers, die Baken hängen meist an GPS) und sucht die Tonfolge des Rufzeichens (bin/pi4.py).
 
-Empfänger: ab 24 MHz der Stick (I/Q, 240 kS/s, 60 kHz neben der Bake abgestimmt – kein Gleichanteil im Fenster –,
-heruntergerechnet auf 8 kHz mit der Bake bei 0 Hz), darunter das Funkgerät (USB, TONE_HZ unter der Bakenfrequenz,
+Empfänger (seit 1.8.277 nach einer Regel mit Scan und Live, bin/receivers.py): unter 30 MHz das Gerät mit der
+Kurzwellenantenne – Funkgerät, PMSDR oder Stick –, darüber der Stick. Stick: I/Q (240 kS/s, 60 kHz neben der Bake abgestimmt – kein Gleichanteil im Fenster –,
+heruntergerechnet auf 8 kHz mit der Bake bei 0 Hz), Funkgerät: Ton (USB, TONE_HZ unter der Bakenfrequenz,
 Ton bei TONE_HZ). Weil weder Funkgerät noch Stick genau auf der Frequenz liegen (Toms Hinweis: leichter Versatz),
 sucht die Messung den stärksten Ton in einem Fenster um die Sollage: ±300 Hz, beim Stick mindestens 2 ppm der
 Frequenz (70 cm ±864 Hz, 23 cm ±2,6 kHz); die PPM-Korrektur des Sticks rechnet rtl_sdr mit.
 
-Gemessen wird die Stärke über dem Rauschen daneben (dB in 24 Hz Bandbreite). NCDXF: „gehört“ nur, wenn der Ton
-getastet ist (ein Dauerträger im Fenster ist keine NCDXF-Bake) und mindestens HEARD_DB über dem Rauschen liegt; aus
-der Stärke beim 100-W-Teil folgt, bis zu welcher Stufe die Bake hörbar wäre (−10 dB je Stufe). Pool: gehört ab
+Gemessen wird die Stärke über dem Rauschen daneben (dB in 24 Hz Bandbreite). NCDXF: „gehört“ nur, wenn das Morsemuster
+der erwarteten Bake im Empfang steckt (bin/ncdxf.py, 1.8.277 – vorher genügte irgendein Signal, das an- und ausging, und
+FT8, RTTY oder ein Störer zählten als Bake); aus der Stärke beim 100-W-Teil folgt, bis zu welcher Stufe sie hörbar
+wäre (−10 dB je Stufe). Pool: gehört ab
 HEARD_DB, ob getastet oder Träger (viele Baken senden lange Träger) – vermerkt wird beides.
 
 Gespeichert wird jede Messung (data/beacons.db, 90 Tage) und je Tag das Mittel der gehörten Messungen je Bake und Band
@@ -41,6 +43,8 @@ import sqlite3
 import threading
 import time
 from pathlib import Path
+
+import ncdxf as NX
 
 BASE = Path(__file__).resolve().parent.parent
 DB = BASE / "data" / "beacons.db"
@@ -66,7 +70,7 @@ BEACONS = (("4U1UN", "New York", "Vereinte Nationen", "United Nations", "FN30as"
            ("OA4B", "Lima", "Peru", "Peru", "FH17mw"),
            ("YV5B", "Caracas", "Venezuela", "Venezuela", "FK60nd"))
 CALLS = tuple(b[0] for b in BEACONS)
-OFF_AIR = ("4U1UN", "VE8AT", "VR2B", "5Z4B", "YV5B")          # laut NCDXF außer Betrieb (Stand Dezember 2026)
+OFF_AIR = ("4U1UN", "VE8AT", "VR2B", "5Z4B", "YV5B")          # laut NCDXF außer Betrieb (Stand 22.12.2026) – nur Anzeige
 BANDS = (("20m", 14_100_000), ("17m", 18_110_000), ("15m", 21_150_000), ("12m", 24_930_000), ("10m", 28_200_000))
 BAND_NAMES = tuple(b for b, _ in BANDS)
 INTERVALS = (1, 2, 3, 4)
@@ -305,30 +309,32 @@ def next_slot(t):
 
 
 # ---------------------------------------------------------------- Rundenplan
-def round_items(c, now, stick_why=None, trx_why=None, stick_hf=None, pmsdr_why="keine PMSDR"):
+HF_SPLIT = 30_000_000                                         # darunter Kurzwelle (wie bin/receivers.py)
+
+
+def round_items(c, now, stick_why=None, trx_why=None, stick_hf=None, pmsdr_why="keine PMSDR", prefer=None):
     """Was eine Runde jetzt hört und womit: [{kind, band, f, call, dwell, dev}], dazu was ausgelassen wird und warum.
-    Ab 24 MHz der Stick (stick_why = None heißt: steckt); darunter – oder ohne Stick bis 56 MHz – das Funkgerät
-    (trx_why = None heißt: eingerichtet). Reihenfolge: erst alles mit dem Stick, dann das Funkgerät; je Empfänger
-    zuerst die NCDXF-Bänder (an den 3-min-Takt gebunden), dann der Pool nach Frequenz.
-    1.8.267: stick_hf = (von, bis) in Hz, wenn der Stick Kurzwelle per Direktabtastung kann – dann hört er unter 24 MHz,
-    solange kein Funkgerät bereit ist (das Funkgerät hat dort Vorrang). Solche Einträge tragen "direct": True.
-    1.8.274: pmsdr_why = None heißt: PMSDR bereit – sie hört unter 24 MHz (und ohne Stick bis 55 MHz), wenn kein
-    Funkgerät bereit ist; vor dem Stick mit Aufwärtsmischer. Reihenfolge der Teile: Stick, PMSDR, Funkgerät."""
+    stick_why, trx_why, pmsdr_why = None heißt: dieser Empfänger ist bereit, sonst der Grund. stick_hf = (von, bis) in Hz,
+    wenn der Stick auch unter 24 MHz hört (Direktabtastung oder Aufwärtsmischer).
+    1.8.277, eine Regel mit Scan und Live: unter 30 MHz das Funkgerät, wenn es bereit ist, sonst PMSDR oder Stick – können
+    beide, entscheidet prefer(f) → "pmsdr"/"rtlsdr" (das Gerät mit der passenden Antenne; ohne Angabe die PMSDR). Darüber
+    der Stick, ohne ihn PMSDR (bis 55 MHz) oder Funkgerät (bis 56 MHz).
+    Reihenfolge: erst alles mit dem Stick, dann PMSDR, dann Funkgerät; je Empfänger zuerst die NCDXF-Bänder (an den Takt
+    gebunden), dann der Pool nach Frequenz. "direct": Stick unter 24 MHz (Direktabtastung)."""
     items, skipped = [], []
 
     def dev_for(f):
-        if STICK_MIN <= f <= STICK_MAX and not stick_why:
-            return "rtlsdr", None
-        if f < 56_000_000 and not trx_why:
+        stick = not stick_why and (STICK_MIN <= f <= STICK_MAX or bool(stick_hf and stick_hf[0] <= f <= stick_hf[1]))
+        pm = not pmsdr_why and PM_MIN <= f <= PM_MAX
+        rig = not trx_why and f < 56_000_000
+        if f < HF_SPLIT and rig:
             return "trx", None
-        if PM_MIN <= f <= PM_MAX and not pmsdr_why:
-            return "pmsdr", None                                 # Kurzwelle mit der PMSDR (1.8.274)
-        if f < STICK_MIN and not stick_why and stick_hf and stick_hf[0] <= f <= stick_hf[1]:
-            return "rtlsdr", None                                # Kurzwelle mit dem Stick (Direktabtastung)
-        if f < STICK_MIN:
-            return None, trx_why or "unter 24 MHz nur über das Funkgerät"
-        if f >= 56_000_000:
-            return None, stick_why or "Stick nicht angesteckt"
+        if stick and pm:
+            return (prefer(f) if prefer else None) or ("pmsdr" if f < HF_SPLIT else "rtlsdr"), None
+        if stick or pm or rig:
+            return ("rtlsdr" if stick else "pmsdr" if pm else "trx"), None
+        if f < STICK_MIN and not stick_why:
+            return None, "dieser Stick empfängt erst ab 24 MHz – darunter braucht es PMSDR, Funkgerät oder einen Stick mit Kurzwelle"
         return None, stick_why or trx_why
     if c.get("ncdxf", True):
         for b in c["bands"]:
@@ -436,6 +442,29 @@ def measure(x, rate, center=TONE_HZ, win=WIN_HZ, need_keyed=True, at=None):
     heard = bool(snr >= HEARD_DB and (keyed or not need_keyed))
     return {"snr": round(snr, 1), "tone": round(float(fw[k]), 1), "heard": heard, "keyed": bool(keyed),
             "stages": sum(1 for i in range(4) if snr - 10 * i >= 3) if heard and need_keyed else 0}
+
+
+def measure_ncdxf(x, rate, call, t0, center=0.0, win=WIN_HZ):
+    """Ein 10-s-Platz des Bakennetzes: Steckt das Morsemuster der erwarteten Bake darin (ncdxf.detect), und wie stark ist
+    sie? x beginnt t0 s nach dem Beginn des Platzes. → wie measure, heard = Muster erkannt; dazu score (Ähnlichkeit 0–1),
+    dt (Zeitversatz) und foreign = da war etwas, aber nicht diese Bake (das zählte bis 1.8.276 als gehört)."""
+    import numpy as np
+    x = np.asarray(x)
+    d = max(1, int(rate // FS))
+    if d > 1:
+        n = len(x) // d * d
+        x, rate = x[:n].astype(np.float64).reshape(-1, d).mean(axis=1), rate / d
+    k = max(0, int((GUARD_S[0] - t0) * rate))
+    if len(x) - k < 1024 * 6:
+        return None
+    r = NX.detect(x, rate, call, CALLS, center=center, win=win, t0=t0)
+    if r and r["found"]:
+        m = measure(x[k:], rate, center, win, at=center + r["tone"])
+        if m:
+            return dict(m, heard=True, keyed=True, stages=max(1, sum(1 for i in range(4) if m["snr"] - 10 * i >= 3)),
+                        score=r["score"], dt=r["dt"], foreign=False)
+    m = measure(x[k:], rate, center, win)
+    return m and dict(m, heard=False, stages=0, score=(r or {}).get("score"), dt=None, foreign=bool(m["heard"]))
 
 
 def measure_entry(blocks, rate, dwell_s, center=0.0, win=WIN_HZ, stop=lambda: False, settle_s=0.6, start_at=None):
@@ -716,20 +745,6 @@ def pmsdr_blocks(f_hz, pm, stop=lambda: False, block_s=0.25, clip=None, reader=N
             _stop_proc(p)
 
 
-def drop_offair(rows):
-    """Plausibilität (1.8.270): „hört“ die Messung auf einem Band eine Bake, die laut NCDXF außer Betrieb ist, liegt dort
-    ein fremdes Signal im Suchfenster – dann ist keiner Messung dieses Bands in diesem Durchgang zu trauen.
-    → (behaltene Messungen, [(Band, Rufzeichen der Bake außer Betrieb, Zahl verworfen)])."""
-    bad = {}
-    for r in rows:
-        if r.get("call") in OFF_AIR and r.get("heard"):
-            bad.setdefault(r.get("band"), r["call"])
-    if not bad:
-        return list(rows), []
-    keep = [r for r in rows if r.get("band") not in bad]
-    return keep, [(band, call, sum(1 for r in rows if r.get("band") == band)) for band, call in bad.items()]
-
-
 def purge_direct(path=None):
     """Einmal aufräumen (1.8.270): Messungen des Sticks unter 24 MHz (Direktabtastung, 1.8.267–1.8.269) waren nicht
     verlässlich – löschen und die Tagesmittel der betroffenen Tage neu rechnen. → Zahl gelöschter Messungen."""
@@ -765,8 +780,7 @@ def run_round(bands, tune, blocks, t0, rate=48000, state=None, stop=lambda: Fals
         bi = BAND_NAMES.index(name)
         for s in range(CYCLE_S // SLOT_S):
             ts = t0 + j * CYCLE_S + s * SLOT_S
-            g0 = GUARD_S[0] + (0.4 if s == 0 else 0)
-            plan.append((ts + g0, ts + SLOT_S - GUARD_S[1], name, beacon_at(bi, ts), ts))
+            plan.append((ts - NX.LEAD_S, ts + SLOT_S - GUARD_S[1], name, beacon_at(bi, ts), ts))
     n_plan = len(plan)
     done0, rest = int(state.get("done0") or 0), int(state.get("rest") or 0)
     tunes = [] if tune is None else [(t0 + j * CYCLE_S - 0.5, dict(BANDS)[name] - TONE_HZ, name) for j, name in enumerate(bands)]
@@ -794,8 +808,8 @@ def run_round(bands, tune, blocks, t0, rate=48000, state=None, stop=lambda: Fals
             a, b, name, call, ts = plan.pop(0)
             i0, i1 = int((a - tb) * rate), int((b - tb) * rate)
             f = dict(BANDS)[name]
-            m = (measure(chunks[0][max(0, i0):max(0, i1)], rate, center=0.0 if iq else TONE_HZ,
-                         win=iq_win(f) if iq else WIN_HZ) if i1 > 0 else None)
+            m = (measure_ncdxf(chunks[0][max(0, i0):max(0, i1)], rate, call, tb + max(0, i0) / rate - ts,
+                               center=0.0 if iq else TONE_HZ, win=iq_win(f) if iq else WIN_HZ) if i1 > 0 else None)
             if m:
                 out.append(dict(m, t=int(ts), band=name, call=call, f=f))
             state.update(call=call, done=done0 + n_plan - len(plan), total=done0 + n_plan + rest)

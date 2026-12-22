@@ -1428,7 +1428,7 @@ def antenna_label(device=None, freq_hz=None):
     1.8.33 – vorher Eintrag am Haupt-Stick / an der PMSDR). device bleibt für ältere Aufrufe."""
     try:
         import antennas as AN
-        return AN.label("scan", freq_hz)
+        return AN.label("scan", freq_hz, device)
     except Exception:
         return None
 

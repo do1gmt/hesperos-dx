@@ -492,12 +492,11 @@ def schedule_now():
     """Gerade gültiger Zeitplan (mit dem Gerät, das wirklich steckt) oder None."""
     try:
         st = json.loads(SETTINGS.read_text(encoding="utf-8"))
-        from devices import detect_hardware, resolve_device
+        from devices import detect_hardware, device_choice, resolve_device
         import scan_plan as SP
         d = dict(st)
         # Hardware höchstens jede Minute neu erkennen (startet sonst alle 10 s Prozesse)
-        d["active_device"] = resolve_device("rtlsdr" if st.get("active_device") == "rtlsdr" else "pmsdr",
-                                            detect_hardware(max_age=60))
+        d["active_device"] = resolve_device(device_choice(st), detect_hardware(max_age=60))
         return SP.active_schedule(d)
     except Exception:
         return None
@@ -589,9 +588,8 @@ def selected_satellites():
     # Das gewählte Gerät steht für die angeschlossene Antenne: Satelliten nur, wenn es der
     # RTL-SDR ist (auch wenn der Stick steckt, hängt bei gewählter PMSDR die KW-Antenne dran)
     try:
-        from devices import detect_hardware, resolve_device
-        choice = "rtlsdr" if st.get("active_device") == "rtlsdr" else "pmsdr"
-        if resolve_device(choice, detect_hardware()) != "rtlsdr":
+        from devices import detect_hardware, device_choice, resolve_device
+        if resolve_device(device_choice(st), detect_hardware()) == "pmsdr":   # „automatisch“: der Stick ist mit dabei
             if _sat.get("device_note") != "pmsdr":
                 applog("INFO", "scheduler", "satellite_paused", reason="PMSDR gewählt – Antenne am Stick nicht angeschlossen")
             _sat["device_note"] = "pmsdr"

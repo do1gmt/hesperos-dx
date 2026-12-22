@@ -1,5 +1,31 @@
 # Changelog
 
+## 1.8.277 – 2026-12-22
+
+- **NCDXF beacons are recognised by their Morse callsign.** Until now *any* signal that went on and off in the window
+  counted as the beacon whose turn it was – FT8, RTTY, someone else's CW, a power supply. That is why the round "heard"
+  beacons that are off the air, with the stick just as with the radio. Now the round looks for the exact pattern of the
+  expected beacon (callsign with 54 ms per dot, pause, first long dash, starting with the 10-s slot) and compares it
+  with the other callsigns. In simulations 0 of 4000 foreign signals passed (the old measurement counted 71–100 % of
+  the keyed ones); weak beacons are found about as often as before with fading and more often without (6 dB: 99 % instead
+  of 41 %). Tested with simulated signals only.
+- **The stick measures 20, 17 and 15 m again.** It was shut out in 1.8.270 because of those ghost beacons; the fault was
+  the measurement, not the stick. A band is no longer discarded because a beacon listed as off the air was "heard":
+  recognised by its callsign means it is back, and the log says so.
+- **One rule for scan, Live and beacons – which receiver listens where.** One receiver connected: it does everything it
+  can, whatever antenna is on it. PMSDR and stick: the one whose antenna is made for the frequency; without that
+  information the PMSDR below 30 MHz and the stick above. The radio comes first below 30 MHz where it is ticked. So
+  12 and 10 m go with the shortwave antenna too (before: always the stick).
+- **Antenna per receiver** under *System → Devices → Antennas*: set once which antenna is on the stick and which on the
+  PMSDR – or *none*, then the PMSDR is left out. The line below says who listens to what and whether the antenna fits.
+  Names on hits, decodes, passes and beacons follow it. The beacon plan warns when the antenna is not made for a band.
+- **Scan: device *Automatic*** (new default, set once by the update): with PMSDR and stick, one run scans both, each band
+  with the matching receiver; with only one of them nothing changes. A fixed choice is still possible.
+- Logged: `beacon_round_done` now with the four best matches (similarity, time offset) and the number of foreign signals;
+  `beacon_back`, `antenna_attached`, `device_auto_set`.
+- Pool beacons (your own list) are measured as before: any signal from 6 dB, except PI4 beacons, which are decoded.
+- Tool `devtools/beacon_pattern_test.py`. Self-tests 329 and 330; 294, 295, 319, 322, 324, 326 and 327 adjusted.
+
 ## 1.8.276 – 2026-12-22
 
 - **Fix: PMSDR not found when its sound card was still set as the radio's.** The UCA202 stood as sound card in the radio

@@ -7,6 +7,9 @@ Ab 1.8.33 gehört die Antenne nicht mehr zum Stick, sondern zum Vorgang: „use�
 Frequenzbereich passt, das engste zuerst). Der Frequenzbereich ist nur ein Hinweis, keine Sperre: auch außerhalb
 wird gescannt, die Antenne steht dann mit „außerhalb“ dabei. resolve(use, freq) liefert, welche Antenne für eine
 Frequenz gilt; Scanner, Überflüge, Live, PSK Reporter und die Richtantennen-Planung lesen nur noch hier.
+Ab 1.8.277 lässt sich dazu fest eintragen, welche Antenne an welchem Empfänger hängt („at“: rtlsdr, pmsdr) – danach
+richtet sich, welches Gerät eine Frequenz hört (bin/receivers.py), und der Name bei Treffern, Live und Baken. Ohne
+Eintrag gilt am Stick weiter „use“, an der PMSDR eine Kurzwellenantenne; „none“ an der PMSDR heißt: nichts angeschlossen.
 Später kann ein Profil einen Ausgang eines Antennenumschalters bekommen („switch_port“, noch ohne Wirkung).
 
 Beim ersten Aufruf werden die Profile aus den bisherigen Einträgen angelegt (Antennen der Sticks, PMSDR), die
@@ -119,7 +122,8 @@ def set_profiles(items):
     old = load()
     use = {u: (v if v == "auto" or v in ids else ("auto" if not out else
                (out[0]["id"] if len(out) == 1 else "auto"))) for u, v in (old.get("use") or {}).items()}
-    d = {"profiles": out, "use": {u: use.get(u, "auto") for u in USES}}
+    d = {"profiles": out, "use": {u: use.get(u, "auto") for u in USES},
+         "at": {k: v for k, v in (old.get("at") or {}).items() if v in ids or (k == "pmsdr" and v == "none")}}
     save(d)
     return d
 
@@ -166,6 +170,34 @@ def current():
     return dict(load().get("use") or {})
 
 
+def at(device, d=None):
+    """Fest eingetragene Antenne an diesem Empfänger (1.8.277): Profil-Kennung, "none" (PMSDR ohne Antenne) oder None."""
+    d = d or load()
+    v = (d.get("at") or {}).get("rtlsdr" if device == "rtlhf" else device)
+    return v if v == "none" or any(p["id"] == v for p in d.get("profiles") or []) else None
+
+
+def attach(device, pid, log=None):
+    """Eintragen, welche Antenne an einem Empfänger hängt: Profil-Kennung, "" (nicht fest) oder an der PMSDR "none"."""
+    if device not in ("rtlsdr", "pmsdr"):
+        raise ValueError("Empfänger: Stick oder PMSDR")
+    d = load()
+    pid = str(pid or "")
+    if pid and not (device == "pmsdr" and pid == "none") and not any(p["id"] == pid for p in d["profiles"]):
+        raise ValueError("Antennen-Profil nicht gefunden")
+    a = d.setdefault("at", {})
+    old = a.get(device) or ""
+    if pid:
+        a[device] = pid
+    else:
+        a.pop(device, None)
+    save(d)
+    if log and old != pid:
+        nm = {p["id"]: p["name"] for p in d["profiles"]} | {"": "nicht fest", "none": "keine"}
+        log("INFO", "antennas", "antenna_attached", device=device, old=nm.get(old, old), new=nm.get(pid, pid))
+    return d
+
+
 def covers(p, freq_hz):
     """Liegt freq_hz im Frequenzbereich des Profils? None = Profil ohne Bereich (gilt überall)."""
     if p.get("fmin") is None or p.get("fmax") is None or freq_hz is None:
@@ -197,16 +229,30 @@ def schedule_antenna(now=None):
     return v
 
 
-def resolve(use, freq_hz=None, d=None):
+def resolve(use, freq_hz=None, d=None, device=None):
     """Welche Antenne gilt für use ("scan"/"live") auf freq_hz? Rückgabe dict(profile, auto, outside, schedule) –
     profile None, wenn keine angelegt ist oder bei „auto“ kein Bereich passt (und es mehrere gibt). Für den Scan
-    (mit Überflügen) gilt die Antenne eines gerade gültigen Zeitplans vor der Wahl im Scan-Kasten."""
+    (mit Überflügen) gilt die Antenne eines gerade gültigen Zeitplans vor der Wahl im Scan-Kasten.
+    device (1.8.277): Empfänger, um den es geht – dann gilt die dort fest eingetragene Antenne; an der PMSDR ohne Eintrag
+    die gewählte, wenn sie für die Frequenz gedacht ist, sonst die passende (die gewählte hängt dann am Stick)."""
     d = d or load()
     profs = d.get("profiles") or []
     sel = (d.get("use") or {}).get(use, "auto")
     sched = schedule_antenna() if use == "scan" else None
     if sched and (sched["antenna"] == "auto" or any(x["id"] == sched["antenna"] for x in profs)):
         sel = sched["antenna"]
+    if device:
+        fixed = at(device, d)
+        if device == "pmsdr":
+            if fixed == "none":
+                return {"profile": None, "auto": False, "outside": False, "schedule": None}
+            if fixed:
+                sel, sched = fixed, None
+            elif sel != "auto" and any(covers(x, freq_hz) for x in profs) and covers(
+                    next((x for x in profs if x["id"] == sel), {}), freq_hz) is False:
+                sel = "auto"
+        elif fixed and not (sched and sel == sched["antenna"]):
+            sel = fixed
     r = _resolve(profs, sel, freq_hz)
     r["schedule"] = sched["name"] if sched and sel == sched["antenna"] else None
     return r
@@ -229,19 +275,19 @@ def _resolve(profs, sel, freq_hz):
     return {"profile": None, "auto": True, "outside": False}
 
 
-def label(use, freq_hz=None):
+def label(use, freq_hz=None, device=None):
     """Name der Antenne für use auf freq_hz (für Treffer, Überflüge, PSK Reporter) oder None."""
     try:
-        p = resolve(use, freq_hz)["profile"]
+        p = resolve(use, freq_hz, device=device)["profile"]
         return p["name"] if p else None
     except Exception:
         return None
 
 
-def beam(use, freq_hz=None):
+def beam(use, freq_hz=None, device=None):
     """Richtantenne für use auf freq_hz: dict(az, bw, el, fmin, fmax, name) oder None (Rundstrahler/unbekannt)."""
     try:
-        p = resolve(use, freq_hz)["profile"]
+        p = resolve(use, freq_hz, device=device)["profile"]
     except Exception:
         return None
     if not p or p.get("az") is None:
@@ -266,6 +312,11 @@ def select(use, pid, log=None):
     old = (d.get("use") or {}).get(use)
     old_name = next((p["name"] for p in d["profiles"] if p["id"] == old), old)
     d.setdefault("use", {})[use] = pid
+    if (d.get("at") or {}).get("rtlsdr"):                 # am Stick fest eingetragen: ein Wert, überall gleich (1.8.277)
+        if pid == "auto":
+            d["at"].pop("rtlsdr")
+        else:
+            d["at"]["rtlsdr"] = pid
     save(d)
     if log and old != pid:
         log("INFO", "antennas", "antenna_changed", target=use, old=old_name, new=prof["name"])

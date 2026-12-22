@@ -61,8 +61,9 @@ PCM2902 chip built in ("USB Audio CODEC") – the sound card set up for the radi
 the PMSDR's card. If USB and LSB come out mirrored, tick *USB and LSB swapped* under System → Devices → PMSDR (`iq_conjugate`) instead of
 swapping cables; the frequency correction is set there too (since 1.8.275).
 
-**Beacon watch:** since 1.8.274 the beacon round uses the PMSDR below 24 MHz when no radio is ready (see the README,
-*Beacons*).
+**Who listens when a stick is plugged in too:** below 30 MHz the PMSDR, above the stick – for scan (*Automatic*), Live and
+beacon round alike. It follows the antennas entered under *System → Devices → Antennas*; *none* for the PMSDR leaves it out
+(since 1.8.277, see *Which receiver listens where* in the README).
 
 The control program must run as a service named **`pmsdr-control`**: the dashboard shows “plugged in – control
 program missing” when `/usr/local/bin/pmsdr` does not exist (install the update) and “plugged in – control not

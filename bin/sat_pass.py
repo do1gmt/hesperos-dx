@@ -267,7 +267,7 @@ class Source:
         # Antenne laut Antennen-Wahl des Scans (1.8.33) für diese Frequenz – steht bei jeder Aufnahme dabei
         try:
             import antennas as AN
-            self.antenna = AN.label("scan", tune_hz)
+            self.antenna = AN.label("scan", tune_hz, "rtlsdr")
         except Exception:
             self.antenna = None
         self.gain = sat_gain(sp["gain"])

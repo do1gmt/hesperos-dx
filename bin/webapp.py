@@ -202,7 +202,36 @@ def antennas_effective():
     """Antenne des Scans je Empfänger für die Anzeige (Kurzwelle bei 7 MHz, Stick bei 145 MHz) – aus der
     Antennen-Wahl (1.8.33; vorher Eintrag am Haupt-Stick bzw. an der PMSDR)."""
     import antennas as AN
-    return {"pmsdr": AN.label("scan", 7e6) or "", "rtlsdr": AN.label("scan", 145e6) or ""}
+    return {"pmsdr": AN.label("scan", 7e6, "pmsdr") or "", "rtlsdr": AN.label("scan", 145e6, "rtlsdr") or ""}
+
+
+def receivers_summary(hw=None):
+    """Aufteilung nach der gemeinsamen Regel (bin/receivers.py) für Scan-Kasten und System → Geräte (1.8.277)."""
+    import receivers as RX
+    try:
+        return RX.summary(hw)
+    except Exception:
+        return {"hf": None, "vhf": None, "ant": {}, "hf_ok": None, "vhf_ok": None}
+
+
+def _device_auto_once():
+    """1.8.277: Gerätewahl des Scans einmal auf „automatisch“ stellen – eine Regel für Scan, Live und Baken. Mit nur einem
+    Gerät ändert sich nichts; danach lässt sich wieder fest PMSDR oder Stick wählen."""
+    mark = BASE / "data" / "device_auto.done"
+    if mark.exists():
+        return
+    try:
+        def fn(st):
+            old_ = st.get("active_device")
+            st["active_device"] = "auto"
+            return old_
+        old = SIO.update(SETTINGS, fn)                    # unter der Sperre: Zeitplaner und Bot schreiben auch
+        if old != "auto":
+            APPLOG.log("INFO", "webapp", "device_auto_set", old=old)
+        mark.parent.mkdir(parents=True, exist_ok=True)
+        mark.write_text(str(old or ""), encoding="utf-8")
+    except Exception as e:
+        APPLOG.log("WARN", "webapp", "device_auto_failed", error=f"{type(e).__name__}: {e}"[:160])
 
 
 def _main_stick():
@@ -357,7 +386,7 @@ def load_settings():
             chosen = ["all"]
         chosen = [str(x) for x in chosen if str(x) == "all" or str(x) in ids]
         segments[b["name"]] = ["all"] if (not chosen or "all" in chosen) else chosen
-    choice = "rtlsdr" if data.get("active_device") == "rtlsdr" else "pmsdr"
+    choice = DEV.device_choice(data)
     hw = DEV.detect_hardware()
     return {
         "scan_interval_minutes": interval,
@@ -404,6 +433,7 @@ def load_settings():
         "active_device": DEV.resolve_device(choice, hw),
         "active_device_choice": choice,
         "hardware": hw,
+        "receivers": receivers_summary(hw),                # wer hört Kurzwelle, wer den Rest (1.8.277)
         "notify": {k: ("••••" if k in ("smtp_pass", "ntfy_token", "tg_token") and v else v)
                    for k, v in (data.get("notify") or {}).items()},
         "devices": device_labels(),
@@ -607,7 +637,7 @@ def save_settings(data):
                 r[d] = v
         out["scan_raster"] = r
     if "active_device" in data:
-        if data["active_device"] not in ("pmsdr", "rtlsdr"):
+        if data["active_device"] not in ("auto", "pmsdr", "rtlsdr"):
             raise ValueError("Unbekanntes Gerät")
         out["active_device"] = data["active_device"]
     if "notify" in data and isinstance(data["notify"], dict):
@@ -1383,7 +1413,7 @@ def _active_schedule_info(data):
     try:
         import scan_plan as SP
         d = dict(data)
-        d["active_device"] = DEV.resolve_device("rtlsdr" if data.get("active_device") == "rtlsdr" else "pmsdr")
+        d["active_device"] = DEV.resolve_device(DEV.device_choice(data))
         sc = SP.active_schedule(d, scanner_config())
         return {"id": sc.get("id"), "name": sc["name"], "bands": sc["bands"], "to": sc["to"], "profile": sc.get("profile") or "",
                 "tz": sc.get("tz", "local")} if sc else None
@@ -1397,7 +1427,7 @@ def schedules_info(data):
     try:
         import scan_plan as SP
         d = dict(data)
-        d["active_device"] = DEV.resolve_device("rtlsdr" if data.get("active_device") == "rtlsdr" else "pmsdr")
+        d["active_device"] = DEV.resolve_device(DEV.device_choice(data))
         out = SP.schedule_status(d, scanner_config())
     except Exception:
         return []
@@ -2171,17 +2201,14 @@ def _bot_live(q):
         freq, mode, name = int(hit["freq_hz"]), hit.get("mode"), hit.get("name")
     else:
         freq, mode = int(q["freq_hz"]), q.get("mode")
-    dev, seg = "rtlsdr", None
+    seg = None
     try:
-        import devices as DV
-        pm = bool(DV.detect_hardware()["pmsdr"]["present"])
+        dev = live_device_for(freq)                           # dieselbe Regel wie im Dashboard (1.8.277)
     except Exception:
-        pm = False
+        dev = "rtlsdr"
     for b in bandplan():
         if not b["start_hz"] <= freq <= b["stop_hz"]:
             continue
-        if b.get("device") == "pmsdr" and pm and freq < 30_000_000:
-            dev = "pmsdr"                                     # Kurzwelle: PMSDR, wenn sie dran ist (wie im Dashboard)
         for sg in b.get("segments") or []:
             if any(lo <= freq <= hi for lo, hi in (sg.get("ranges") or [])):
                 seg = sg
@@ -4294,6 +4321,8 @@ def _bg_wanted(c, now, main):
     for dev in BG_DEVICES:
         if dev == main.device or not (hw.get(dev) or {}).get("present"):
             continue
+        if dev == "pmsdr" and not __import__("receivers").pmsdr_usable(hw):       # „keine Antenne“ (1.8.277)
+            continue
         if dev == "rtlsdr" and _beacon_wants("rtlsdr"):           # Bakenrunde hat den Stick (1.8.243)
             continue
         if dev == "pmsdr" and _beacon["running"] and _beacon.get("dev") == "pmsdr":   # … oder die PMSDR (1.8.274)
@@ -5112,8 +5141,8 @@ def watchdog_loop(port):
 
 
 # ---------------------------------------------------------------- Baken-Monitor (1.8.242, Pool und Stick seit 1.8.243)
-# Alle 1/2/3/4 h zur vollen Stunde eine Runde: erst alles, was der Stick hört (ab 24 MHz: NCDXF 12/10 m und die
-# Pool-Baken auf 6 m bis 23 cm), dann das Funkgerät (NCDXF 20/17/15 m, Pool-Baken darunter). Den Stick hält die Runde
+# Alle 1/2/3/4 h zur vollen Stunde eine Runde: erst alles mit dem Stick, dann die PMSDR, dann das Funkgerät – wer welches
+# Band hört, sagt beacons.round_items (seit 1.8.277 dieselbe Regel wie für Scan und Live). Den Stick hält die Runde
 # über data/beacon_stick.lock: normale Scans warten (Zeitplaner), Überflüge und der Scan zu Beginn eines Zeitplans
 # bitten wie bei Live über data/live_yield.json – die Runde gibt den Stick sofort her und macht danach weiter. Live auf
 # dem benutzten Empfänger (auch SSTV-Pool und Dauerwache) hält an wie bei einem Überflug (why „beacon“, device) und
@@ -5195,6 +5224,12 @@ def _beacon_pmsdr_why():
         return "Soundkarte der PMSDR fehlt (Aureon oder Behringer UCA202)"
     if hw.get("control") not in ("active", "activating"):
         return "PMSDR-Steuerung läuft nicht"
+    try:
+        import antennas as AN
+        if AN.at("pmsdr") == "none":
+            return "PMSDR ohne Antenne (System → Geräte → Antennen)"
+    except Exception:
+        pass
     return None
 
 
@@ -5206,17 +5241,16 @@ def _beacon_stick_why():
 
 
 def _beacon_stick_hf():
-    """Kann der Haupt-Stick Kurzwelle per Direktabtastung? → (von, bis) in Hz oder None (1.8.267, wie Live).
-    Seit 1.8.270 für die Direktabtastung aus (BEACON_STICK_HF): None. 1.8.273: RTL-SDR Blog V4/V4L mit eingebautem
-    Aufwärtsmischer (keine Spiegelungen um 14,4 MHz, mit Verstärkung) darf – mit passendem Treiber."""
+    """Kann der Haupt-Stick Kurzwelle (Direktabtastung oder Aufwärtsmischer)? → (von, bis) in Hz oder None (1.8.267, wie
+    Live). Von 1.8.270 bis 1.8.276 war die Direktabtastung hier gesperrt, weil die Runde damit Baken „hörte“, die nicht
+    senden. Schuld war aber die Messung, die jedes an- und ausgehende Signal zählte – mit dem Funkgerät geschah dasselbe.
+    Seit die Runde die Bake am Morsemuster erkennt (1.8.277, bin/ncdxf.py), gibt es keinen Grund mehr dafür."""
     try:
         import sdrcaps as SC
         import sticks as STK
         main = STK.effective_main()
         ok, _ = SC.hf_ok(main)
         if not ok:
-            return None
-        if SC.caps(main).get("hf") != "upconverter" and not BEACON_STICK_HF:
             return None
         rng = SC.caps(main).get("hf_range") or (100e3, 28.8e6)
         return (float(rng[0]), float(rng[1]))
@@ -5235,9 +5269,10 @@ def _beacon_upconv():
 
 
 def _beacon_round_items(c, now, stick_why, trx_why):
-    """round_items mit dem Stick unter 24 MHz, wo erlaubt; beim Aufwärtsmischer ist das keine Direktabtastung."""
+    """round_items mit den Empfängern, die gerade bereit sind; beim Aufwärtsmischer ist der Stick keine Direktabtastung."""
     import beacons as BC
-    items, skipped = BC.round_items(c, now, stick_why, trx_why, _beacon_stick_hf(), _beacon_pmsdr_why())
+    import receivers as RX
+    items, skipped = BC.round_items(c, now, stick_why, trx_why, _beacon_stick_hf(), _beacon_pmsdr_why(), prefer=RX.prefer)
     if _beacon_upconv():
         for i in items:
             i["direct"] = False
@@ -5247,11 +5282,6 @@ def _beacon_round_items(c, now, stick_why, trx_why):
 def beacon_plan(c, st, now):
     """Was eine Runde jetzt hört (beacons.round_items mit dem Zustand von Stick und Funkgerät)."""
     return _beacon_round_items(c, now, _beacon_stick_why(), _beacon_trx_why(st))
-
-
-# 1.8.270: Kurzwelle mit dem Stick (Direktabtastung, 1.8.267) für die Bakenrunde wieder aus – sie „hörte“ Baken, die
-# außer Betrieb sind (Spiegelungen um 14,4 MHz, Übersteuerung ohne Filter). Unter 24 MHz nur das Funkgerät.
-BEACON_STICK_HF = False
 
 
 def _skip_text(skipped):
@@ -5289,7 +5319,7 @@ def beacon_start(t0, c, why):
         return reason
     _beacon.update(running=True, stop=False, t0=t0, end=t0 + BC.round_seconds(items), band=None, call=None, done=0,
                    total=BC.slot_count(items), error=None, why=why, dev=items[0]["dev"], paused=None, done0=0, rest=0,
-                   wait_until=None)
+                   wait_until=None, seen=[], foreign=0)
     threading.Thread(target=beacon_run, args=(t0, c, items), daemon=True, name="beacon-round").start()
     nc = [i["band"] for i in items if i["kind"] == "ncdxf"]
     APPLOG.log("INFO", "beacons", "beacon_round_started", bands=",".join(nc) or None,
@@ -5353,7 +5383,8 @@ def beacon_run(t0, c, items=None):
         _beacon.update(running=False, band=None, call=None, stop=False, dev=None, paused=None, wait_until=None)
         BEACON_STICK.unlink(missing_ok=True)
         if not failed:
-            APPLOG.log("INFO", "beacons", "beacon_round_done", heard=len(heard), slots=len(acc),
+            APPLOG.log("INFO", "beacons", "beacon_round_done", heard=len(heard), slots=len(acc), foreign=_beacon.get("foreign") or None,
+                       best=_beacon_best(),
                        bands=",".join(sorted({r["band"] for r in acc}, key=BC.band_rank)) or None, stopped=stopped or None)
         if acc:                                                  # auf die Webseite (1.8.246), im Hintergrund
             threading.Thread(target=_beacon_web_after, daemon=True, name="beacon-web").start()
@@ -5475,13 +5506,26 @@ def _beacon_wait_until(ts, stop):
     _beacon["wait_until"] = None
 
 
-def _offair_checked(rows, dev):
-    """1.8.270: Band verwerfen, auf dem eine Bake „gehört“ wurde, die außer Betrieb ist (beacons.drop_offair)."""
+def _beacon_note(rows, dev):
+    """Zählt für das Protokoll der Runde, was die Erkennung gesehen hat (1.8.277): die ähnlichsten Plätze und Signale, die
+    da waren, aber nicht die erwartete Bake sind. Hört sie eine Bake, die laut NCDXF außer Betrieb ist, steht das eigens
+    im Protokoll – die Messung bleibt: am Morsemuster erkannt heißt, sie sendet wieder."""
     import beacons as BC
-    keep, bad = BC.drop_offair(rows)
-    for band, call, n in bad:
-        APPLOG.log("WARN", "beacons", "beacon_band_rejected", band=band, call=call, rejected=n, device=dev)
-    return keep
+    for r in rows:
+        if r.get("score") is None:
+            continue
+        _beacon.setdefault("seen", []).append((r["score"], r["call"], r["band"], r.get("dt"), dev))
+        _beacon["foreign"] = (_beacon.get("foreign") or 0) + (1 if r.get("foreign") else 0)
+        if r.get("heard") and r.get("call") in BC.OFF_AIR:
+            APPLOG.log("INFO", "beacons", "beacon_back", call=r["call"], band=r["band"], score=r["score"], snr=r["snr"], device=dev)
+    return list(rows)
+
+
+def _beacon_best():
+    """Die vier ähnlichsten Plätze der Runde als Text, z. B. „4X6TU 15m 0.83 (+0.41 s)“ – daran sieht man im
+    Diagnosepaket, ob die Schwelle passt."""
+    top = sorted(_beacon.get("seen") or [], key=lambda x: -x[0])[:4]
+    return ", ".join(f"{c} {b} {sc:.2f}" + (f" ({dt:+.2f} s)" if dt is not None else "") for sc, c, b, dt, _ in top) or None
 
 
 def _beacon_purge_direct():
@@ -5593,10 +5637,10 @@ def _beacon_stick(its, t0, acc, dev="rtlsdr"):
                         blocks.close()
                     rows = [dict(m, call=it["call"], band=it["band"], f=it["f"], stages=0)] if m else []
                     _beacon["done"] = done_before + 1
-                acc.extend(dict(r, dev=dev) for r in _offair_checked(_unclipped(it, rows, clips), dev))
+                acc.extend(dict(r, dev=dev) for r in _beacon_note(_unclipped(it, rows, clips), dev))
                 i, tries, first = i + 1, 0, False
             except BC.Interrupted as e:
-                acc.extend(dict(r, dev=dev) for r in _offair_checked(_unclipped(it, e.rows, clips), dev))
+                acc.extend(dict(r, dev=dev) for r in _beacon_note(_unclipped(it, e.rows, clips), dev))
                 if _beacon["stop"]:
                     raise
                 why = _beacon_foreign_yield(0.0, dev) or "Vorrang"           # Überflug oder Zeitplan: Stick sofort hergeben
@@ -5688,9 +5732,9 @@ def _beacon_trx(its, t0, acc):
             try:
                 rows = BC.run_round([i["band"] for i in nc], _tune, blocks, ts, state=_beacon, stop=stop)
             except BC.Interrupted as e:
-                acc.extend(dict(r, dev="trx") for r in _offair_checked(_tuned(e.rows), "trx"))
+                acc.extend(dict(r, dev="trx") for r in _beacon_note(_tuned(e.rows), "trx"))
                 raise
-            acc.extend(dict(r, dev="trx") for r in _offair_checked(_tuned(rows), "trx"))
+            acc.extend(dict(r, dev="trx") for r in _beacon_note(_tuned(rows), "trx"))
         pe = list(pe)
         while pe:
             if stop():
@@ -5735,6 +5779,25 @@ def _beacon_known(call, month=None):
     return call in BC.matrix(_beacon_month(month or ""))
 
 
+def _beacon_antennas(items):
+    """Bänder der Runde, für die die Antenne am benutzten Empfänger laut Profil nicht gedacht ist (1.8.277) – mit einer
+    Scannerantenne am Stick hört man auf Kurzwelle wenig. → [{dev, ant, bands}]"""
+    import antennas as AN
+    import receivers as RX
+    out = {}
+    for i in items:
+        if i["dev"] not in ("rtlsdr", "pmsdr"):
+            continue
+        try:
+            if RX.fits(i["dev"], i["f"]) is False:
+                k = (i["dev"], AN.label("scan", i["f"], i["dev"]) or "")
+                if i["band"] not in out.setdefault(k, []):
+                    out[k].append(i["band"])
+        except Exception:
+            pass
+    return [{"dev": d, "ant": a, "bands": b} for (d, a), b in out.items()]
+
+
 def beacons_info(month):
     """Für die Seite „Baken“: Einstellung, Zustand, Plan der nächsten Runde, NCDXF-Liste und Pool (mit Entfernung und
     Richtung), Monate, Matrix."""
@@ -5752,7 +5815,7 @@ def beacons_info(month):
             "ncdxf": [{"band": i["band"], "dev": i["dev"], "direct": bool(i.get("direct"))} for i in items if i["kind"] == "ncdxf"],
             "pool": sum(1 for i in items if i["kind"] == "pool"),
             "pi4": sum(1 for i in items if i["kind"] == "pool" and i.get("mgm") == "PI4"),
-            "devs": sorted({i["dev"] for i in items})}
+            "devs": sorted({i["dev"] for i in items}), "ant": _beacon_antennas(items)}
     return {"cfg": c, "state": beacon_state(), "trx_why": trx_why, "stick": stick_why is None, "plan": plan,
             "beacons": BC.beacon_list(loc), "pool": BC.pool_list(c["entries"], loc), "has_loc": bool(loc),
             "bands": [{"name": b, "hz": hz} for b, hz in BC.BANDS], "months": ms, "month": m, "matrix": BC.matrix(m),
@@ -5990,8 +6053,8 @@ def sat_passes(others=False):
     ids = [x["id"] for x in SAT.SATELLITES] if "all" in seg else [x for x in seg if x in SAT.BY_ID]
     eff = (st.get("schedule_active") or {}).get("bands") if st.get("schedule_active") else st.get("selected_bands")
     chip = "Satelliten" in (eff or [])
-    # Satelliten nur mit dem RTL-SDR (gewähltes Gerät = angeschlossene Antenne)
-    on = chip and st.get("active_device") == "rtlsdr"
+    # Satelliten nur mit dem RTL-SDR (gewähltes Gerät = angeschlossene Antenne; „automatisch“ nimmt ihn dazu)
+    on = chip and st.get("active_device") in ("rtlsdr", "auto")
     # Überflüge immer berechnen (Vorschau) – der Chip „Satelliten“ entscheidet nur über die Aufnahme
     prio = st.get("sat_prio") or {}
     key = (tuple(ids), st.get("my_locator", ""), on, json.dumps(prio, sort_keys=True))
@@ -6584,9 +6647,9 @@ def _gain_value(v):
 
 
 def live_device_for(freq, settings=None):
-    """Gerät nach der Frequenz: Kurzwelle an die PMSDR, alles ab 24 MHz an den Stick – sonst das unter Scan gewählte
-    (der Suchlauf landete sonst bei 7 MHz auf dem Stick und sprang auf 24 MHz). Unter 24 MHz kann auch ein Stick mit
-    Direktabtastung (z. B. NESDR SMArt v5) übernehmen."""
+    """Gerät nach der Frequenz: erst das Funkgerät (wenn angehakt), sonst nach der gemeinsamen Regel (bin/receivers.py,
+    1.8.277) – PMSDR oder Stick, können beide, das mit der passenden Antenne. ValueError, wenn keiner sie empfängt."""
+    import receivers as RX
     import trx as TRX
     # 1.8.228: aus der Einstellungsdatei – load_settings() liefert eine Auswahl ohne „trx“, darum griff der Haken
     # „Live über das Funkgerät“ in 1.8.227 beim Start aus dem Dashboard nie
@@ -6597,15 +6660,14 @@ def live_device_for(freq, settings=None):
     import sdrcaps as SC
     main = STK.effective_main()
     rtl_hf, rtl_hf_why = SC.hf_ok(main) if hw["rtlsdr"]["present"] else (False, "kein Stick angesteckt")
-    if freq < 30_000_000 and hw["pmsdr"]["present"]:
-        return "pmsdr"
-    if hw["rtlsdr"]["present"] and (freq >= 24_000_000 or rtl_hf):
-        return "rtlsdr"
+    dev = RX.pick(freq, hw, rtl_hf, use="live")
+    if dev:
+        return dev
     if freq < 24_000_000:
         raise ValueError(f"Unter 24 MHz braucht es die PMSDR oder einen Stick mit Kurzwelle – {rtl_hf_why}")
     if freq > 60_000_000 and not hw["rtlsdr"]["present"]:
         raise ValueError("Über 60 MHz braucht es einen RTL-SDR-Stick – keiner angesteckt")
-    return (settings or load_settings())["active_device"]
+    return "rtlsdr"
 
 
 LIVE_F_MIN, LIVE_F_MAX = 100_000, 2_000_000_000          # Empfangsbereich Live: Kurzwelle bis 1,8 GHz (Stick)
@@ -6694,6 +6756,7 @@ def live_start(data, log_fail=True, if_idle=False):
                 mode = "nfm"
             scan = None
         _live = LIVE.LiveSession(scanner_config(), device, freq, mode, sq, scan)
+        _live.dec.device = device if device in ("pmsdr", "rtlsdr") else None      # Antenne am benutzten Empfänger (1.8.277)
         if device == "trx":
             _live.trx_cfg = t
         _live.dec.set_kind(_live_dec_kind[0])                 # gewählter Live-Dekoder bleibt über Neustarts
@@ -7393,7 +7456,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json({"ok": True, "t": time.time()})
             if path == "/api/antennas":
                 import antennas as AN
-                return self.send_json(dict(AN.load(), current=AN.current(), schedule=AN.schedule_antenna()))   # current = use (scan, live)
+                return self.send_json(dict(AN.load(), current=AN.current(), schedule=AN.schedule_antenna(),   # current = use (scan, live)
+                                           receivers=receivers_summary()))
             if path == "/api/services":
                 import services as SV
                 import mdns_alias as MD
@@ -8699,12 +8763,18 @@ class Handler(BaseHTTPRequestHandler):
                 import antennas as AN
                 d = AN.set_profiles(data.get("profiles"))
                 APPLOG.log("INFO", "webapp", "antenna_profiles_saved", n=len(d["profiles"]))
-                return self.send_json(dict(d, current=AN.current()))
+                return self.send_json(dict(d, current=AN.current(), receivers=receivers_summary()))
+            if path == "/api/antennas/attach":               # welche Antenne hängt an welchem Empfänger (1.8.277)
+                import antennas as AN
+                AN.attach(str(data.get("device")), data.get("id"),
+                          log=lambda lv, comp, ev, **k: APPLOG.log(lv, comp, ev, ip=self.client_ip(), **k))
+                return self.send_json(dict(AN.load(), ok=True, current=AN.current(), schedule=AN.schedule_antenna(),
+                                           receivers=receivers_summary()))
             if path == "/api/antennas/select":
                 import antennas as AN
                 prof = AN.select(str(data.get("target")), str(data.get("id")),
                                  log=lambda lv, comp, ev, **k: APPLOG.log(lv, comp, ev, ip=self.client_ip(), **k))
-                return self.send_json({"ok": True, "profile": prof, "current": AN.current()})
+                return self.send_json({"ok": True, "profile": prof, "current": AN.current(), "at": AN.load().get("at") or {}})
             if path == "/api/services/restart":
                 import services as SV
                 unit = str(data.get("unit", ""))
@@ -9626,6 +9696,7 @@ def main():
         shutil.copy(BASE / "config" / "scanner.default.json", _cfg)
     ensure_schema()
     RD.drop_old()                                                # Laufzeit-Dateien liegen ab 1.8.135 im RAM
+    _device_auto_once()                                          # 1.8.277, einmal
 
     def cap_logs():                                              # Textprotokolle auch ohne Scan begrenzen (1.8.216)
         try:

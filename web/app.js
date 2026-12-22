@@ -563,10 +563,25 @@
     const sub = { pmsdr: 'Kurzwelle 160 m – 10 m', rtlsdr: rc ? `${rc.hf_ok ? 'KW/' : ''}VHF/UHF ${fmtF(rc.hf_ok ? rc.min_hz : Math.max(rc.min_hz, 24e6))} – ${fmtF(rc.max_hz)}` : 'VHF/UHF 24 MHz – 1,7 GHz' };
     const hw = settings.hardware || { pmsdr: { present: true }, rtlsdr: { present: true } };
     const short = id => names[id].split(' (')[0];
+    const auto = settings.active_device_choice === 'auto', rx = settings.receivers || {};
+    // 1.8.277: „Automatisch“ – jedes Band mit dem Gerät, an dem die passende Antenne hängt
+    const rxAnt = id => (rx.ant && rx.ant[id]) ? (EN ? ` with ${rx.ant[id]}` : ` mit ${rx.ant[id]}`) : '';
+    {
+      const b = document.createElement('button'); b.type = 'button'; b.setAttribute('role', 'radio');
+      b.className = auto ? 'on' : ''; b.setAttribute('aria-checked', auto); b.dataset.dev = 'auto';
+      b.innerHTML = `<b>${EN ? 'Automatic' : 'Automatisch'}</b>${rx.hf && rx.vhf && rx.hf !== rx.vhf ? (EN ? `shortwave: ${esc(short(rx.hf))} · above: ${esc(short(rx.vhf))}` : `Kurzwelle: ${esc(short(rx.hf))} · darüber: ${esc(short(rx.vhf))}`) : (EN ? 'by frequency and antenna' : 'nach Frequenz und Antenne')}`;
+      b.addEventListener('click', async () => {
+        if (auto) return;
+        try { const d = await post('/api/settings', { active_device: 'auto' }); settings = Object.assign(settings, d.settings); note($('scanSaveNote'), EN ? '✓ automatic – each band with the matching receiver' : '✓ automatisch – jedes Band mit dem passenden Empfänger'); }
+        catch (e) { note($('scanSaveNote'), 'Fehler: ' + e.message, true); }
+        renderDeviceSwitch(); renderBands(); renderSchedules();
+      });
+      root.appendChild(b);
+    }
     for (const id of ['pmsdr', 'rtlsdr']) {
       const present = hw[id] && hw[id].present;
       const b = document.createElement('button'); b.type = 'button'; b.setAttribute('role', 'radio');
-      const on = settings.active_device === id;
+      const on = !auto && settings.active_device === id; b.dataset.dev = id;
       b.className = (on ? 'on' : '') + (present ? '' : ' absent'); b.setAttribute('aria-checked', on);
       b.disabled = !present;
       let state = present ? sub[id] : 'nicht angeschlossen';
@@ -576,7 +591,7 @@
         state = `<span class="warn-text">${hw.pmsdr.control === 'fehlt' ? 'steckt – Steuerprogramm fehlt (Update einspielen)' : `steckt – Steuerung läuft nicht (${esc(hw.pmsdr.control)})`}</span>`;
       b.innerHTML = `<b>${esc(short(id))}${id === 'rtlsdr' && settings.rtl_serial ? ` <small class="stick-sn no-i18n">SN ${esc(settings.rtl_serial)}</small>` : ''}</b>${state}`;
       b.addEventListener('click', async () => {
-        if (settings.active_device === id || !present) return;
+        if (on || !present) return;
         try { const d = await post('/api/settings', { active_device: id }); settings = Object.assign(settings, d.settings); note($('scanSaveNote'), (EN ? '✓ Device switched – connect the antenna to the ' + short(id) : '✓ Gerät umgestellt – Antenne am ' + short(id) + ' anschließen')); }
         catch (e) { note($('scanSaveNote'), 'Fehler: ' + e.message, true); }
         renderDeviceSwitch(); renderBands(); renderSchedules();
@@ -587,7 +602,11 @@
     const ant = (settings.antennas || {})[act];
     const rtlHf = act === 'rtlsdr' && settings.rtl_caps && settings.rtl_caps.hf_ok;
     let hint = EN ? `${ant ? ant + ' on the ' + short(act) + '. ' : ''}${rtlHf ? 'Scanning the VHF/UHF bands and shortwave up to 28.8 MHz (direct sampling – shortwave antenna needed).' : `Scanning only the ${act === 'rtlsdr' ? 'VHF/UHF bands' : 'shortwave bands'}.`}` : `${ant ? ant + ' am ' + short(act) + '. ' : ''}${rtlHf ? 'Gescannt werden die VHF/UHF-Bänder und Kurzwelle bis 28,8 MHz (Direktabtastung – Kurzwellenantenne nötig).' : `Gescannt werden nur die ${act === 'rtlsdr' ? 'VHF/UHF-Bänder' : 'Kurzwellenbänder'}.`}`;
-    if (choice !== act) hint = `${short(choice)} nicht angeschlossen – automatisch ${short(act)}. ` + hint;
+    if (choice === 'auto') hint = rx.hf && rx.vhf && rx.hf !== rx.vhf
+      ? (EN ? `Below 30 MHz: ${short(rx.hf)}${rxAnt(rx.hf)}. Above: ${short(rx.vhf)}${rxAnt(rx.vhf)}. Which antenna is on which receiver: System → Devices → Antennas.`
+        : `Unter 30 MHz: ${short(rx.hf)}${rxAnt(rx.hf)}. Darüber: ${short(rx.vhf)}${rxAnt(rx.vhf)}. Welche Antenne wo hängt: System → Geräte → Antennen.`)
+      : hw[act] ? (EN ? `Everything with the ${short(act)}${rxAnt(act)} – the only receiver plugged in.` : `Alles mit ${short(act)}${rxAnt(act)} – der einzige angesteckte Empfänger.`) : '';
+    else if (choice !== act) hint = `${short(choice)} nicht angeschlossen – automatisch ${short(act)}. ` + hint;
     if (!hw.pmsdr?.present && !hw.rtlsdr?.present) hint = `Kein Empfänger angeschlossen – ${devName('rtlsdr')} oder ${devName('pmsdr')} anstecken.`;
     $('deviceHint').textContent = hint;
   }
@@ -631,7 +650,7 @@
 
   const isMore = b => b.legal === 'jedermann' || b.legal === 'restricted';
   // Band beim gewählten Gerät wählbar? Kurzwelle auch beim Stick, wenn er sie per Direktabtastung kann
-  const bandOk = (b, active) => (b.device || 'pmsdr') === active
+  const bandOk = (b, active) => active === 'auto' || (b.device || 'pmsdr') === active
     || (active === 'rtlsdr' && settings.rtl_caps && settings.rtl_caps.hf_ok && (b.device || 'pmsdr') === 'pmsdr' && b.start_hz < 28.8e6);
   function renderBands() {
     try { antHints(); } catch (e) { /* Antennen noch nicht geladen */ }
@@ -2082,7 +2101,7 @@
     'hat_room_posted': 'Room-Server auf dem HAT: Beitrag als Server geschrieben', 'hat_room_deleted': 'Room-Server auf dem HAT: Beiträge gelöscht',
     'hat_room_set': 'Room-Server auf dem HAT: Einstellungen geändert',
     // 1.8.242
-    'beacon_round_started': 'Baken: Runde gestartet', 'beacon_round_done': 'Baken: Runde fertig', 'beacon_round_failed': 'Baken: Runde fehlgeschlagen', 'beacon_overload': 'Baken: Messung verworfen – Stick übersteuert (Direktabtastung)', 'beacon_band_rejected': 'Baken: Band verworfen – Bake außer Betrieb „gehört“ (Störung auf dem Band)', 'beacon_tune_failed': 'Baken: Funkgerät hat nicht umgestimmt – Band verworfen', 'beacon_purged': 'Baken: Messungen der Direktabtastung gelöscht', 'beacon_purge_failed': 'Baken: Aufräumen der Direktabtastung fehlgeschlagen',
+    'beacon_back': 'Baken: laut Liste außer Betrieb, sendet aber wieder', 'antenna_attached': 'Antenne am Empfänger eingetragen', 'device_auto_set': 'Scan: Gerätewahl auf „automatisch“ gestellt', 'device_auto_failed': 'Scan: Gerätewahl nicht umgestellt', 'beacon_round_started': 'Baken: Runde gestartet', 'beacon_round_done': 'Baken: Runde fertig', 'beacon_round_failed': 'Baken: Runde fehlgeschlagen', 'beacon_overload': 'Baken: Messung verworfen – Stick übersteuert (Direktabtastung)', 'beacon_band_rejected': 'Baken: Band verworfen – Bake außer Betrieb „gehört“ (Störung auf dem Band)', 'beacon_tune_failed': 'Baken: Funkgerät hat nicht umgestimmt – Band verworfen', 'beacon_purged': 'Baken: Messungen der Direktabtastung gelöscht', 'beacon_purge_failed': 'Baken: Aufräumen der Direktabtastung fehlgeschlagen',
     'beacon_round_skipped': 'Baken: Runde ausgelassen', 'beacon_round_stopped': 'Baken: Runde von Hand abgebrochen', 'beacon_settings': 'Baken: Einstellung geändert',
     'beacon_sent': 'Baken: CSV verschickt', 'beacon_loop_failed': 'Baken: Fehler im Zeitplan',
     'beacon_round_paused': 'Baken: Runde pausiert (Vorrang)', 'beacon_round_resumed': 'Baken: Runde geht weiter', 'beacon_item_failed': 'Baken: eine Bake ausgelassen (Empfänger)',
@@ -2135,7 +2154,7 @@
     channel_watch_failed: 'Kanalbeobachtung fehlgeschlagen', voice_watch_failed: 'Sprachbeobachtung fehlgeschlagen',
     live_start: 'Live-Empfang gestartet', login: 'Anmeldung', login_failed: 'Anmeldung fehlgeschlagen', login_blocked: 'Anmeldung gesperrt', password_set: 'Passwort gesetzt', auth_disabled: 'Zugangsschutz ausgeschaltet', run_summary: 'Scan-Zusammenfassung', phase_start: 'Auswertung', decode_done: 'Dekodierung fertig', live_stop: 'Live-Empfang beendet', notify_sent: 'Mail verschickt', notify_failed: 'Mail fehlgeschlagen',
   };
-  const KEY_TEXT = { dist: 'Entfernung', tx: 'Senden erlaubt', rx: 'Live über das Funkgerät', beacon_use: 'Bakenrunde darf es nutzen', peak_db: 'Spitze (dBFS)', level_error: 'Soundkarte', conj: 'I/Q getauscht', ppm: 'Frequenzkorrektur (ppm)', baud: 'Geschwindigkeit (Bd)', code: 'Meldung', chars: 'Zeichen', all: 'alle', changed: 'geändert', loc_prec: 'Locator auf der Webseite (Stellen)', kb: 'KB', found: 'gefunden', added: 'eingetragen', full: 'kein Platz mehr', dup: 'schon da', errors: 'nicht verstanden', beacons: 'Baken aus dem Pool', skipped: 'ausgelassen', stopped: 'abgebrochen', ncdxf: 'NCDXF-Baken', radius_km: 'Umkreis (km)', heard: 'gehört', slots: 'Messungen', interval_h: 'Abstand in Stunden', month: 'Monat', enabled: 'eingeschaltet', identity: 'Identität', usb: 'USB-Node', key_state: 'Schlüssel', private: 'davon privat', contacts: 'Kontakte', failed: 'nicht angenommen', usb_error: 'USB-Node meldet', resume: 'fortgesetzt', hat: 'über den HAT', step: 'Schritt', guest: 'Gast-Passwort gesetzt', read_only: 'nur lesen ohne Passwort', login: 'Bot angemeldet als', repeater: 'Repeater', role: 'Rolle', cs: 'Chip-Auswahl', gpio_chip: 'GPIO-Baustein', sync_ce0: 'Antwort über CE0', sync_gpio21: 'Antwort über GPIO21', lora: 'openHop', ok: 'geklappt', node: 'Gerät', resets: 'USB-Resets', attempt: 'Versuch', changes: 'Änderungen', chip: 'Chip', spi_error: 'SPI-Fehler', fix: 'GPS-Fix', sats: 'Satelliten', line_ms: 'Zeilentakt (ms)', cqs: 'CQ-Rufe', qsos: 'QSOs', fsk: 'FSK-ID', base_db: 'ruhiger Pegel (dB)', level_db: 'Pegel (dB)', sstv: 'SSTV erkannt', repeat: 'Wiederholung', repeats: 'Wiederholungen', cq_gap: 'CQ-Pause (s)', watchdog: 'Watchdog (min)', confirm_s: 'Bestätigen binnen (s)', auto: 'Automatik', tx_db: 'Sendepegel (dB)', rx_pct: 'Empfangspegel (%)', by: 'gefunden von', n_on: 'davon an', score: 'Sicherheit', event_title: 'Termin', images: 'Bilder', minutes: 'Minuten', park_min: 'Lauerzeit (min)', dwell_s: 'Hörzeit (s)', complete: 'vollständig', why: 'Grund', events: 'Termine', push: 'Push', call: 'Rufzeichen', rsv: 'RSV', image: 'Bild', secs: 'Dauer (s)', max_w: 'Leistung (W)', ptt_off: 'Sendetaste los', tx_mode: 'Betriebsart beim Senden', model: 'Funkgerät', running: 'lief', kb: 'Größe (KB)', ask: 'Rückfrage', mb: 'Größe (MB)', clip_pct: 'am Anschlag (%)', direct: 'Direktabtastung', cmd: 'Befehl', sender: 'Absender', via: 'Antwort über', skew_min: 'Abweichung (min)', names: 'Nodes', way: 'Weg', n: 'Anzahl', host: 'Name im Browser', path: 'Pfad', from_mhz: 'von (MHz)', to_mhz: 'auf (MHz)', sysload: 'Systemlast (1 min, Prozesse)', attempts: 'Versuche', retry_s: 'nächster Versuch in s', files: 'Dateien', took_s: 'Dauer s', calls: 'Stationen', farthest_km: 'weiteste (km)', width_hz: 'Breite (Hz)', raster_hz: 'Trägerabstand (Hz)', snr_db: 'Abstand zum Rauschen (dB)', mode: 'Betriebsart', kind: 'Art', port: 'Anschluss', rss_mb: 'im RAM (MB)', swap_mb: 'ausgelagert (MB)', from_mb: 'vorher zusammen (MB)', schedule: 'Zeitplan', name: 'Name', bands: 'Bänder', until: 'bis', run_id: 'Lauf', peaks: 'Treffer', rejected: 'verworfen', duration_s: 'Dauer s', band: 'Band', sat: 'Satellit', error: 'Fehler',
+  const KEY_TEXT = { dist: 'Entfernung', foreign: 'fremde Signale', best: 'am ähnlichsten', tx: 'Senden erlaubt', rx: 'Live über das Funkgerät', beacon_use: 'Bakenrunde darf es nutzen', peak_db: 'Spitze (dBFS)', level_error: 'Soundkarte', conj: 'I/Q getauscht', ppm: 'Frequenzkorrektur (ppm)', baud: 'Geschwindigkeit (Bd)', code: 'Meldung', chars: 'Zeichen', all: 'alle', changed: 'geändert', loc_prec: 'Locator auf der Webseite (Stellen)', kb: 'KB', found: 'gefunden', added: 'eingetragen', full: 'kein Platz mehr', dup: 'schon da', errors: 'nicht verstanden', beacons: 'Baken aus dem Pool', skipped: 'ausgelassen', stopped: 'abgebrochen', ncdxf: 'NCDXF-Baken', radius_km: 'Umkreis (km)', heard: 'gehört', slots: 'Messungen', interval_h: 'Abstand in Stunden', month: 'Monat', enabled: 'eingeschaltet', identity: 'Identität', usb: 'USB-Node', key_state: 'Schlüssel', private: 'davon privat', contacts: 'Kontakte', failed: 'nicht angenommen', usb_error: 'USB-Node meldet', resume: 'fortgesetzt', hat: 'über den HAT', step: 'Schritt', guest: 'Gast-Passwort gesetzt', read_only: 'nur lesen ohne Passwort', login: 'Bot angemeldet als', repeater: 'Repeater', role: 'Rolle', cs: 'Chip-Auswahl', gpio_chip: 'GPIO-Baustein', sync_ce0: 'Antwort über CE0', sync_gpio21: 'Antwort über GPIO21', lora: 'openHop', ok: 'geklappt', node: 'Gerät', resets: 'USB-Resets', attempt: 'Versuch', changes: 'Änderungen', chip: 'Chip', spi_error: 'SPI-Fehler', fix: 'GPS-Fix', sats: 'Satelliten', line_ms: 'Zeilentakt (ms)', cqs: 'CQ-Rufe', qsos: 'QSOs', fsk: 'FSK-ID', base_db: 'ruhiger Pegel (dB)', level_db: 'Pegel (dB)', sstv: 'SSTV erkannt', repeat: 'Wiederholung', repeats: 'Wiederholungen', cq_gap: 'CQ-Pause (s)', watchdog: 'Watchdog (min)', confirm_s: 'Bestätigen binnen (s)', auto: 'Automatik', tx_db: 'Sendepegel (dB)', rx_pct: 'Empfangspegel (%)', by: 'gefunden von', n_on: 'davon an', score: 'Sicherheit', event_title: 'Termin', images: 'Bilder', minutes: 'Minuten', park_min: 'Lauerzeit (min)', dwell_s: 'Hörzeit (s)', complete: 'vollständig', why: 'Grund', events: 'Termine', push: 'Push', call: 'Rufzeichen', rsv: 'RSV', image: 'Bild', secs: 'Dauer (s)', max_w: 'Leistung (W)', ptt_off: 'Sendetaste los', tx_mode: 'Betriebsart beim Senden', model: 'Funkgerät', running: 'lief', kb: 'Größe (KB)', ask: 'Rückfrage', mb: 'Größe (MB)', clip_pct: 'am Anschlag (%)', direct: 'Direktabtastung', cmd: 'Befehl', sender: 'Absender', via: 'Antwort über', skew_min: 'Abweichung (min)', names: 'Nodes', way: 'Weg', n: 'Anzahl', host: 'Name im Browser', path: 'Pfad', from_mhz: 'von (MHz)', to_mhz: 'auf (MHz)', sysload: 'Systemlast (1 min, Prozesse)', attempts: 'Versuche', retry_s: 'nächster Versuch in s', files: 'Dateien', took_s: 'Dauer s', calls: 'Stationen', farthest_km: 'weiteste (km)', width_hz: 'Breite (Hz)', raster_hz: 'Trägerabstand (Hz)', snr_db: 'Abstand zum Rauschen (dB)', mode: 'Betriebsart', kind: 'Art', port: 'Anschluss', rss_mb: 'im RAM (MB)', swap_mb: 'ausgelagert (MB)', from_mb: 'vorher zusammen (MB)', schedule: 'Zeitplan', name: 'Name', bands: 'Bänder', until: 'bis', run_id: 'Lauf', peaks: 'Treffer', rejected: 'verworfen', duration_s: 'Dauer s', band: 'Band', sat: 'Satellit', error: 'Fehler',
     reason: 'Grund', hits: 'Treffer', channels: 'Kanäle', max_el: 'max. Höhe°', freq_hz: 'Frequenz', rf_hz: 'Frequenz', device: 'Gerät',
     problem: 'Problem', interval_min: 'Intervall min', rule: 'Regel', detail: 'Was', coverage: 'abgehört (MHz)', windows: 'Fenstermitten (MHz)', segments: 'Segmente', channels_n: 'Kanäle', digital: 'Digital (MHz)', freq_mhz: 'Frequenzen (MHz)', seconds_band: 'Dauer s', seconds: 'Sekunden', stack: 'Stelle', target: 'für', old: 'vorher', new: 'jetzt', where: 'Stand', silent_min: 'still seit min', tune_hz: 'Mitte', until: 'bis', per_channel: 'je Kanal', plan: 'Plan' };
   function fmtVal(k, v) {
@@ -3104,6 +3123,8 @@
     (p.skipped || []).forEach(x => (by[x.why] = by[x.why] || []).push(x.what.replace(/^NCDXF (\d+c?m)$/, (m, b) => 'NCDXF ' + bcnBand(b))));
     const sk = Object.entries(by).map(([why, w]) => `${w.join(', ')} – ${I18N.t(why)}`);
     if (sk.length) out.push((EN ? 'Not included: ' : 'Nicht dabei: ') + sk.join('; '));
+    // 1.8.277: Antenne am Empfänger passt nicht zu den Bändern (z. B. Scannerantenne auf Kurzwelle)
+    (p.ant || []).forEach(x => out.push(EN ? `⚠ ${x.ant || 'the antenna'} on the ${bcnDev(x.dev)} is not made for ${x.bands.map(bcnBand).join(', ')} – little will be heard there` : `⚠ ${x.ant || 'die Antenne'} ${x.dev === 'pmsdr' ? 'an der' : 'am'} ${bcnDev(x.dev)} ist für ${x.bands.map(bcnBand).join(', ')} nicht gedacht – dort kommt wenig an`));
     return out.join(' · ');
   }
   // Stick laut PI4-Baken (1.8.254): Die Baken hängen meist an GPS – ihre Trägerablage ist der Restfehler des Sticks.
@@ -3184,7 +3205,7 @@
       : (EN ? `From the IARU Region 1 beacon list (${d.list_n || 0} operational), computed on the Pi` : `Aus der Bakenliste der IARU Region 1 (${d.list_n || 0} in Betrieb), gerechnet auf dem Pi`);
     $('bcnPlan').textContent = bcnPlanText(d);
     // 1.8.272: Funkgerät fehlt und seine Bänder bleiben draußen → wie man es anschließt und einstellt
-    $('bcnTrxHint').hidden = !(d.trx_why && /^Funkgerät nicht /.test(d.trx_why) && ((d.plan && d.plan.skipped) || []).some(x => x.why === d.trx_why));
+    $('bcnTrxHint').hidden = !(d.trx_why && /^Funkgerät nicht /.test(d.trx_why) && ((d.plan && d.plan.skipped) || []).some(x => /^NCDXF/.test(x.what)));
     $('bcnState').textContent = bcnStateText(d);
     $('bcnPpm').hidden = !d.pi4_ppm;
     if (d.pi4_ppm) $('bcnPpm').textContent = bcnPpmText(d.pi4_ppm, d.ppm_set);
@@ -7452,8 +7473,21 @@
     const opts = (sel, cur) => { sel.innerHTML = `<option value="auto">${EN ? 'automatic by band' : 'automatisch nach Band'}</option>`
       + antData.profiles.map(p => `<option value="${esc(p.id)}">${esc(p.name)}${p.fmin != null ? ' · ' + antRange(p) + ' MHz' : ''}${p.az != null ? ' · ' + p.az + '°' : ''}</option>`).join('');
       sel.value = antData.profiles.some(p => p.id === cur) ? cur : 'auto'; };
-    opts($('antQuick'), antData.current.scan);
-    opts($('liveAnt'), antData.current.live);
+    // 1.8.277: am Empfänger fest eingetragene Antenne gilt überall – die Auswahl im Scan-Kasten und in Live zeigt sie
+    const at = antData.at || {}, act = (settings && settings.active_device) || 'rtlsdr';
+    opts($('antQuick'), (act === 'pmsdr' ? (at.pmsdr !== 'none' && at.pmsdr) : at.rtlsdr) || antData.current.scan);
+    opts($('liveAnt'), at.rtlsdr || antData.current.live);
+    $('antQuick').closest('.ant-quick').querySelector('span').textContent = act === 'auto' ? (EN ? 'Antenna on the stick' : 'Antenne am Stick') : (EN ? 'Antenna' : 'Antenne');
+    const list = antData.profiles.map(p => `<option value="${esc(p.id)}">${esc(p.name)}${p.fmin != null ? ' · ' + antRange(p) + ' MHz' : ''}</option>`).join('');
+    $('antAt').hidden = !antData.profiles.length;
+    if (document.activeElement !== $('antAtStick')) { $('antAtStick').innerHTML = `<option value="">${EN ? 'as chosen in the scan box and Live' : 'wie im Scan-Kasten und in Live gewählt'}</option>` + list; $('antAtStick').value = at.rtlsdr || ''; }
+    if (document.activeElement !== $('antAtPmsdr')) { $('antAtPmsdr').innerHTML = `<option value="">${EN ? 'a shortwave antenna (default)' : 'eine Kurzwellenantenne (Vorgabe)'}</option><option value="none">${EN ? 'none – do not use the PMSDR' : 'keine – PMSDR nicht benutzen'}</option>` + list; $('antAtPmsdr').value = at.pmsdr || ''; }
+    const rx = antData.receivers || {}, nm = id => id === 'pmsdr' ? 'PMSDR' : (EN ? 'the stick' : 'der Stick');
+    const bad = (id, ok) => ok === false && rx.ant && rx.ant[id] ? (EN ? ` (${rx.ant[id]} is not made for that)` : ` (${rx.ant[id]} ist dafür nicht gedacht)`) : '';
+    $('antAtHint').hidden = !(rx.hf || rx.vhf);
+    $('antAtHint').textContent = (rx.hf || rx.vhf) ? (EN ? 'Now listening – ' : 'Es hört gerade – ') + [
+      (EN ? 'below 30 MHz: ' : 'unter 30 MHz: ') + (rx.hf ? nm(rx.hf) + bad(rx.hf, rx.hf_ok) : (EN ? 'nobody' : 'niemand')),
+      (EN ? 'above: ' : 'darüber: ') + (rx.vhf ? nm(rx.vhf) + bad(rx.vhf, rx.vhf_ok) : (EN ? 'nobody' : 'niemand'))].join(' · ') + (EN ? '. The same for scan, Live and beacons.' : '. Gilt gleich für Scan, Live und Baken.') : '';
     $('antQuick').closest('.ant-quick').hidden = !antData.profiles.length;
     $('liveAnt').closest('.field').hidden = !antData.profiles.length;
     antHints();
@@ -7463,16 +7497,18 @@
   const antCovers = (p, lo, hi) => p.fmin == null || p.fmax == null || (lo >= p.fmin * 1e6 && hi <= p.fmax * 1e6);
   function antHints() {
     const sch = antData.schedule;                    // gilt gerade ein Zeitplan mit eigener Antenne?
-    const scanSel = sch ? sch.antenna : antData.current.scan;
+    const at = antData.at || {}, act = (settings && settings.active_device) || 'rtlsdr';
+    const scanSel = sch ? sch.antenna : (act === 'pmsdr' ? (at.pmsdr !== 'none' && at.pmsdr) : at.rtlsdr) || antData.current.scan;
     $('antSched').hidden = !sch;
     $('antSched').textContent = sch ? (EN ? `Schedule "${sch.name}" applies now – antenna: ${sch.antenna === 'auto' ? 'automatic by band' : (antById(sch.antenna) || {}).name || sch.antenna}. The choice here applies again afterwards.`
       : `Zeitplan „${sch.name}“ gilt gerade – Antenne: ${sch.antenna === 'auto' ? 'automatisch nach Band' : (antById(sch.antenna) || {}).name || sch.antenna}. Die Wahl hier gilt danach wieder.`) : '';
     const sp = antById(scanSel), sel = (settings && settings.schedule_active && settings.schedule_active.bands) || (settings && settings.selected_bands) || [];
-    const out = sp ? bandplan.filter(b => sel.includes(b.name) && b.name !== 'EiBi' && b.start_hz != null && !antCovers(sp, b.start_hz, b.stop_hz)).map(b => b.name) : [];
+    const out = sp ? bandplan.filter(b => sel.includes(b.name) && b.name !== 'EiBi' && !(act === 'auto' && (b.device || 'pmsdr') === 'pmsdr' && (settings.receivers || {}).hf === 'pmsdr') && b.start_hz != null && !antCovers(sp, b.start_hz, b.stop_hz)).map(b => b.name) : [];
     $('antHint').textContent = out.length ? (EN ? `${sp.name} is not made for ${out.join(', ')} – scanned anyway.` : `${sp.name} ist nicht für ${out.join(', ')} gedacht – wird trotzdem gescannt.`) : '';
     $('antHint').hidden = !out.length;
-    const lp = antById(antData.current.live), f = freqHz($('liveFreq').value);
-    const lout = lp && f > 0 && !antCovers(lp, f, f);
+    const lp = antById(at.rtlsdr || antData.current.live), f = freqHz($('liveFreq').value);
+    const lpm = f > 0 && f < 30e6 && (settings && settings.receivers || {}).hf === 'pmsdr';   // Kurzwelle hört die PMSDR mit ihrer eigenen Antenne
+    const lout = lp && f > 0 && !lpm && !antCovers(lp, f, f);
     $('liveAntHint').textContent = lout ? (EN ? `${lp.name} is not made for this frequency (${antRange(lp)} MHz) – listening anyway.` : `${lp.name} ist nicht für diese Frequenz gedacht (${antRange(lp)} MHz) – es wird trotzdem gehört.`) : '';
     $('liveAntHint').hidden = !lout;
   }
@@ -7498,14 +7534,21 @@
   async function antSelect(target, id) {
     if (!id) return;
     try {
+      if (target === 'scan' && settings && settings.active_device === 'pmsdr' && (antData.at || {}).pmsdr && id !== 'auto') { await antAttach('pmsdr', id); return; }
       const d = await post('/api/antennas/select', { target, id });
-      antData.current = d.current; renderAntProfiles();
+      antData.current = d.current; antData.at = d.at || antData.at; renderAntProfiles();
       const what = target === 'live' ? 'Live' : 'Scan';
       toast(id === 'auto' ? `✓ ${what}: ${EN ? 'antenna automatic by band' : 'Antenne automatisch nach Band'}` : `✓ ${what}: ${EN ? 'antenna' : 'Antenne'} ${d.profile.name}`);
       loadSettings(); if (target === 'scan') loadSatPasses();
     } catch (err) { toast('Fehler: ' + err.message); }
   }
   // Antenne gehört zum Vorgang (Scan / Live), nicht mehr zum Stick (1.8.33)
+  async function antAttach(device, id) {
+    try { antData = await post('/api/antennas/attach', { device, id }); if (document.activeElement) document.activeElement.blur(); renderAntProfiles(); note($('antNote'), EN ? '✓ saved' : '✓ gespeichert'); loadSettings(); loadSatPasses(); }
+    catch (err) { note($('antNote'), 'Fehler: ' + I18N.t(err.message), true); loadAntennas(); }
+  }
+  $('antAtStick').addEventListener('change', e => antAttach('rtlsdr', e.target.value));
+  $('antAtPmsdr').addEventListener('change', e => antAttach('pmsdr', e.target.value));
   $('antQuick').addEventListener('change', e => antSelect('scan', e.target.value));
   $('liveAnt').addEventListener('change', e => antSelect('live', e.target.value));
   $('liveFreq').addEventListener('input', () => antHints());
