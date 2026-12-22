@@ -21242,5 +21242,75 @@ grep -q "'live_tcp_failed': 'Live: Stick über rtl_tcp nicht möglich – weiter
   && grep -q "'Live: Stick über rtl_tcp nicht möglich – weiter mit rtl_sdr': 'Live: stick via rtl_tcp not possible – carrying on with rtl_sdr'" "$SRC/web/i18n.js" \
   && ok "Protokolltext live_tcp_failed deutsch und englisch" || bad "Protokolltext rtl_tcp"
 rm -f /tmp/hsp_tcp.log /tmp/hsp_tcp.lock
+echo "== 318 afu.tools: Begründung bei Fehlern, kein Nachfragen alle 15 min, 422 erst nach einem Tag oder anderem Locator/Umkreis (1.8.266)"
+(cd bin && timeout 120 python3 - <<'PY') && ok "afu.tools: Begründung aus error/message/detail im Protokoll, Fehlercode gemerkt; Parks & Gipfel und Relais fragen nach einem Fehler ohne frühere Daten nicht bei jedem Durchlauf neu; 422 erst nach einem Tag oder anderem Locator/Umkreis, andere Fehler nach einer Stunde; Erfolg löscht den Fehler; Funkwetter wartet bei 422 ebenso" || bad "afu.tools: Fehler und Wiederholung"
+import json, threading, time
+from http.server import BaseHTTPRequestHandler, HTTPServer
+import afutools as A
+assert A._why_text('{"detail": [{"loc": ["query", "limit"], "msg": "ensure this value is less than or equal to 500"}]}') == "limit: ensure this value is less than or equal to 500"
+assert A._why_text('{"error": "km zu groß"}') == "km zu groß" and A._why_text('{"message": "kaputt"}') == "kaputt"
+assert A._why_text('{"detail": "nope"}') == "nope" and A._why_text("<html>") is None and A._why_text("[1]") is None
+hits = []
+mode = {"code": 422}
+class H(BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+    def do_GET(self):
+        hits.append(self.path.split("?")[0])
+        if mode["code"] == 200:
+            body = {"spots": [], "repeaters": [], "quellenangabe": {}}
+            b = json.dumps(body).encode(); self.send_response(200)
+        else:
+            b = json.dumps({"detail": [{"loc": ["query", "limit"], "msg": "zu groß"}]}).encode(); self.send_response(mode["code"])
+        self.send_header("Content-Type", "application/json"); self.end_headers(); self.wfile.write(b)
+srv = HTTPServer(("127.0.0.1", 0), H); threading.Thread(target=srv.serve_forever, daemon=True).start()
+A.API = f"http://127.0.0.1:{srv.server_port}/api/v1"
+import urllib.request
+urllib.request.install_opener(urllib.request.build_opener(urllib.request.ProxyHandler({})))
+for p in (A.XOTA, A.CACHE):
+    p.unlink(missing_ok=True)
+logs = []
+log = lambda lv, comp, ev, **kw: logs.append((ev, kw))
+cfg = {"my_locator": "AB12CD", "afutools": {"api_key": "afu_test", "km": 50, "features": {"xota": True, "repeaters": True}}}
+# Parks & Gipfel: 422 ohne frühere Daten
+r = A.xota_refresh(cfg, log)
+assert r["error"] == "afu.tools antwortet mit 422: limit: zu groß" and r["error_code"] == 422, r
+assert logs[-1] == ("afutools_failed", {"what": "Parks & Gipfel", "error": "afu.tools antwortet mit 422: limit: zu groß"}), logs
+n = len(hits)
+for _ in range(3):
+    A.xota_refresh(cfg, log)                                      # vorher: jedes Mal neu gefragt
+assert len(hits) == n
+d = json.loads(A.XOTA.read_text()); d["tried_ts"] -= A.RETRY_S + 5; A.XOTA.write_text(json.dumps(d))
+A.xota_refresh(cfg, log); assert len(hits) == n                    # 422: eine Stunde reicht nicht
+cfg2 = json.loads(json.dumps(cfg)); cfg2["my_locator"] = "AB13CD"
+A.xota_refresh(cfg2, log); assert len(hits) == n + 1               # anderer Locator: sofort
+cfg3 = json.loads(json.dumps(cfg2)); cfg3["afutools"]["km"] = 100
+A.xota_refresh(cfg3, log); assert len(hits) == n + 2               # anderer Umkreis: sofort
+d = json.loads(A.XOTA.read_text()); d["tried_ts"] -= A.REFRESH_S + 5; A.XOTA.write_text(json.dumps(d))
+A.xota_refresh(cfg3, log); assert len(hits) == n + 3               # nach einem Tag wieder
+# anderer Fehler (500): nach einer Stunde
+mode["code"] = 500
+A.xota_refresh(cfg3, log, force=True); assert len(hits) == n + 4
+d = json.loads(A.XOTA.read_text()); assert d["error_code"] == 500
+A.xota_refresh(cfg3, log); assert len(hits) == n + 4
+d["tried_ts"] -= A.RETRY_S + 5; A.XOTA.write_text(json.dumps(d))
+mode["code"] = 200
+r = A.xota_refresh(cfg3, log); assert len(hits) == n + 5 and r["error"] is None and "error_code" not in r and r["near"] == "AB13CD"
+# Relais: gleiches Muster
+mode["code"] = 422; logs.clear(); n = len(hits)
+r = A.refresh(cfg, log)
+assert r["error_code"] == 422 and r["tried_near"] == "AB12CD" and len(hits) == n + 1
+A.refresh(cfg, log); A.refresh(cfg, log); assert len(hits) == n + 1
+A.refresh(cfg2, log); assert len(hits) == n + 2
+assert [e for e, _ in logs] == ["afutools_failed", "afutools_failed"]
+mode["code"] = 200
+r = A.refresh(cfg2, log, force=True); assert r["error"] is None and r["near"] == "AB13CD"
+A.refresh(cfg2, log); assert len(hits) == n + 3                     # frisch: kein neuer Abruf
+# Funkwetter: 422 wartet einen Tag
+assert A._retry_s({"error_code": 422}) == A.REFRESH_S and A._retry_s({"error_code": 503}) == A.RETRY_S
+src = (A.BASE / "bin" / "afutools.py").read_text()
+assert "(_retry_s(d) if d.get(\"error\") else WX_REFRESH_S)" in src and "RETRY_S if d.get(\"error\")" not in src
+srv.shutdown()
+print("ok")
+PY
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

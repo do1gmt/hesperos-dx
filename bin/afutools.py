@@ -97,6 +97,43 @@ def public_config(settings=None):
             "near": d.get("near"), "km_cached": d.get("km"), "attribution": d.get("attribution")}
 
 
+class ApiError(RuntimeError):
+    """Fehler von afu.tools mit HTTP-Code (1.8.266) – 422 heißt: Anfrage so nicht annehmbar, Wiederholen hilft nicht."""
+    def __init__(self, text, code=None):
+        super().__init__(text)
+        self.code = code
+
+
+def _why_text(body):
+    """Begründung aus der Fehlerantwort: error, message oder detail (Text oder Liste mit msg/loc)."""
+    try:
+        j = json.loads(body)
+    except Exception:
+        return None
+    if not isinstance(j, dict):
+        return None
+    for k in ("error", "message"):
+        if isinstance(j.get(k), str) and j[k].strip():
+            return j[k].strip()[:160]
+    d = j.get("detail")
+    if isinstance(d, str) and d.strip():
+        return d.strip()[:160]
+    if isinstance(d, list):
+        parts = []
+        for x in d[:3]:
+            if isinstance(x, dict):
+                loc = x.get("loc")
+                where = ".".join(str(v) for v in loc if v not in ("query", "body")) if isinstance(loc, list) else ""
+                parts.append((where + ": " if where else "") + str(x.get("msg") or "")[:80])
+        return "; ".join(p for p in parts if p)[:160] or None
+    return None
+
+
+def _retry_s(d, normal=None):
+    """Nach einem Fehler frühestens wieder: bei 422 erst nach einem Tag (oder anderem Locator/Umkreis)."""
+    return REFRESH_S if d.get("error_code") == 422 else (normal or RETRY_S)
+
+
 def _get(path, params, key, timeout=20):
     url = f"{API}{path}?{urllib.parse.urlencode(params)}"
     req = urllib.request.Request(url, headers={"X-API-Key": key, "User-Agent": UA, "Accept": "application/json"})
@@ -107,10 +144,10 @@ def _get(path, params, key, timeout=20):
         why = {401: "Schlüssel ungültig oder abgelaufen (afu.tools: 401)", 403: "kein Zugriff (afu.tools: 403)",
                429: "zu viele Abfragen – später wieder (afu.tools: 429)"}.get(e.code)
         try:
-            msg = json.loads(e.read().decode("utf-8")).get("error")
+            msg = _why_text(e.read().decode("utf-8", "replace"))
         except Exception:
             msg = None
-        raise RuntimeError(why or f"afu.tools antwortet mit {e.code}" + (f": {msg}" if msg else "")) from None
+        raise ApiError(why or f"afu.tools antwortet mit {e.code}" + (f": {msg}" if msg else ""), e.code) from None
     except urllib.error.URLError as e:
         raise RuntimeError(f"afu.tools nicht erreichbar ({e.reason})") from None
 
@@ -154,11 +191,16 @@ def refresh(settings=None, log=None, force=False):
         if not c["api_key"] or len(c["locator"]) < 4 or not c["features"]["repeaters"]:
             return d
         same = d.get("near") == c["locator"][:6] and d.get("km") == c["km"]
+        # 1.8.266: der letzte Versuch zählt mit seinem Locator/Umkreis – sonst fragte ein Fehler ohne frühere Daten
+        # bei jedem Durchlauf (alle 15 min) neu
+        same_try = d.get("tried_near", d.get("near")) == c["locator"][:6] and d.get("tried_km", d.get("km")) == c["km"]
         age = time.time() - float(d.get("fetched_ts") or 0)
         tried = time.time() - float(d.get("tried_ts") or 0)
-        if not force and same and (age < REFRESH_S or (d.get("error") and tried < RETRY_S)):
+        if not force and same and age < REFRESH_S and not d.get("error"):
             return d
-        new = dict(d, tried_ts=time.time())
+        if not force and d.get("error") and same_try and tried < _retry_s(d):
+            return d
+        new = dict(d, tried_ts=time.time(), tried_near=c["locator"][:6], tried_km=c["km"])
         try:
             r = _get("/repeaters", {"near": c["locator"][:6], "km": c["km"], "limit": 2000}, c["api_key"])
             reps = [x for x in (_clean(e) for e in r.get("repeaters") or []) if x]
@@ -170,6 +212,7 @@ def refresh(settings=None, log=None, force=False):
                 log("INFO", "afutools", "afutools_repeaters", count=len(reps), km=c["km"])
         except Exception as e:
             new["error"] = str(e)[:200]
+            new["error_code"] = getattr(e, "code", None)
             if log:
                 log("WARN", "afutools", "afutools_failed", what="Relais", error=new["error"])
         _write(new)
@@ -386,7 +429,7 @@ def wx_refresh(settings=None, log=None, force=False):
     if not c["api_key"] or not c["features"]["wx"]:
         return None
     d = wx_cached()
-    if not force and (time.time() - float(d.get("tried_ts") or 0) < (RETRY_S if d.get("error") else WX_REFRESH_S)):
+    if not force and (time.time() - float(d.get("tried_ts") or 0) < (_retry_s(d) if d.get("error") else WX_REFRESH_S)):
         return d
     new = dict(d, tried_ts=time.time())
     try:
@@ -421,6 +464,7 @@ def wx_refresh(settings=None, log=None, force=False):
             log("INFO", "afutools", "afutools_wx", sfi=head["sfi"], kp=head["kp"])
     except Exception as e:
         new["error"] = str(e)[:200]
+        new["error_code"] = getattr(e, "code", None)
         if log:
             log("WARN", "afutools", "afutools_failed", what="Funkwetter", error=new["error"])
     WX.parent.mkdir(parents=True, exist_ok=True)
@@ -477,7 +521,7 @@ def cal_refresh(settings=None, log=None, force=False):
     if not c["api_key"] or not c["features"]["cal"]:
         return None
     d = cal_cached()
-    if not force and (time.time() - float(d.get("tried_ts") or 0) < (RETRY_S if d.get("error") else CAL_REFRESH_S)):
+    if not force and (time.time() - float(d.get("tried_ts") or 0) < (_retry_s(d) if d.get("error") else CAL_REFRESH_S)):
         return d
     new = dict(d, tried_ts=time.time())
     try:
@@ -517,6 +561,7 @@ def cal_refresh(settings=None, log=None, force=False):
             log("INFO", "afutools", "afutools_cal", contests=len(contests), dx=len(dx))
     except Exception as e:
         new["error"] = str(e)[:200]
+        new["error_code"] = getattr(e, "code", None)
         if log:
             log("WARN", "afutools", "afutools_failed", what="Kalender", error=new["error"])
     CAL.parent.mkdir(parents=True, exist_ok=True)
@@ -608,7 +653,7 @@ def spots_refresh(settings=None, log=None, force=False):
     if not c["api_key"] or not c["features"]["spots"]:
         return None
     d = spots_cached()
-    if not force and (time.time() - float(d.get("tried_ts") or 0) < (RETRY_S if d.get("error") else SPOTS_REFRESH_S)):
+    if not force and (time.time() - float(d.get("tried_ts") or 0) < (_retry_s(d) if d.get("error") else SPOTS_REFRESH_S)):
         return d
     new = dict(d, tried_ts=time.time())
     try:
@@ -635,6 +680,7 @@ def spots_refresh(settings=None, log=None, force=False):
             log("DEBUG", "afutools", "afutools_spots", n=len(new["spots"]))
     except Exception as e:
         new["error"] = str(e)[:200]
+        new["error_code"] = getattr(e, "code", None)
         if log:
             log("WARN", "afutools", "afutools_failed", what="DX-Spots", error=new["error"])
     SPOTS.parent.mkdir(parents=True, exist_ok=True)
@@ -893,10 +939,11 @@ def xota_refresh(settings=None, log=None, force=False):
     if not c["api_key"] or len(c["locator"]) < 4 or not c["features"]["xota"]:
         return None
     d = xota_cached()
-    same = d.get("near") == c["locator"][:6] and d.get("km") == c["km"]
-    if not force and same and time.time() - float(d.get("tried_ts") or 0) < (RETRY_S if d.get("error") else REFRESH_S):
+    # 1.8.266: der letzte Versuch zählt mit seinem Locator/Umkreis (vorher ohne frühere Daten alle 15 min neu)
+    same = (d.get("tried_near", d.get("near")) == c["locator"][:6] and d.get("tried_km", d.get("km")) == c["km"])
+    if not force and same and time.time() - float(d.get("tried_ts") or 0) < (_retry_s(d) if d.get("error") else REFRESH_S):
         return d
-    new = dict(d, tried_ts=time.time())
+    new = dict(d, tried_ts=time.time(), tried_near=c["locator"][:6], tried_km=c["km"])
     try:
         r = _get("/spots", {"near": c["locator"][:6], "km": c["km"], "limit": 1000}, c["api_key"])
         refs = []
@@ -913,6 +960,7 @@ def xota_refresh(settings=None, log=None, force=False):
             log("INFO", "afutools", "afutools_xota", count=len(refs), km=c["km"])
     except Exception as e:
         new["error"] = str(e)[:200]
+        new["error_code"] = getattr(e, "code", None)
         if log:
             log("WARN", "afutools", "afutools_failed", what="Parks & Gipfel", error=new["error"])
     XOTA.parent.mkdir(parents=True, exist_ok=True)

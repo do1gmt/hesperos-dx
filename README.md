@@ -1778,6 +1778,11 @@ With an afu.tools key, the part *POTA parks and SOTA summits nearby* fetches the
 once a day (`/api/v1/spots`); the map under *Heard → Stations* gets the view **Parks & summits**: parks (green) and
 summits (brown) nearby, and running POTA activations as large markers.
 
+**When afu.tools refuses** (since 1.8.266): the log shows afu.tools' own reason next to the code (for example
+`afu.tools antwortet mit 422: limit: …`). After an error every afu.tools part waits an hour before asking again; a 422
+("request not acceptable" – asking again would not help) waits a day, or until your locator or radius changes. Before,
+parks & summits and repeaters asked again every 15 minutes when there had never been a successful fetch.
+
 ## Legal
 
 Hesperos DX only receives. Which transmissions you may listen to, record and decode depends on the

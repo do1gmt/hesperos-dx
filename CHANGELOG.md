@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.8.266 – 2026-12-22
+
+- **Fix: afu.tools asked again every 15 minutes after an error.** Parks & summits and repeaters only waited before the
+  next try when there was an earlier successful fetch with the same locator and radius; without one, every pass asked
+  again (seen with a 422 for parks & summits). The last try now counts with its own locator and radius.
+- **afu.tools errors with a reason:** the log shows the reason from afu.tools' answer (`error`, `message` or `detail`),
+  not only the code. A 422 (request not acceptable) waits a day or until locator/radius change; other errors an hour.
+- Self-test 318 (reasons, pacing for parks & summits and repeaters, 422 against other errors, success clears the error).
+
 ## 1.8.265 – 2026-12-22
 
 - **Fix: beacon round with a radio that is not connected.** The round only checked that CAT port and sound card were
