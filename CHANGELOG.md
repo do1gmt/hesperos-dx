@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.8.279 – 2026-12-22
+
+- **Fix: SSTV frequency pool skipped shortwave when the PMSDR was plugged in but set to *none* (no antenna).** The pool
+  waited for the PMSDR, which stays out in that case, and silently left out all frequencies below 24 MHz. Now a PMSDR
+  without antenna counts as not plugged in here too, and the stick takes over shortwave when the common receiver rule
+  says so (not next to a radio that Live is using). A new antenna assignment applies to the pool at once.
+- **Fix: error messages stayed German in the English dashboard.** With "Error:" in front, 157 messages that had a
+  translation were not looked up; another 142 had none. Both done; reasons and errors in the log are translated too,
+  callsigns and names are not.
+- **Beacon database:** a newly created one is marked as clean, so the one-time clean-up of 1.8.278 can never touch good
+  measurements in it, for example after restoring a backup to a new card.
+- Self-test 332 (also checks that every fixed error message has an English text); 331 adjusted.
+
 ## 1.8.278 – 2026-12-22
 
 - **Old NCDXF measurements are deleted once.** Everything measured before 1.8.277 counted any signal that went on and off

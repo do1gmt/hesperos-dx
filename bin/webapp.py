@@ -3927,7 +3927,7 @@ def _slot_new(f, mode, now, event=None):
 
 def _dev_can(dev, f):
     """Kann dieses Gerät die Frequenz hören? Funkgerät (Haken „Live über das Funkgerät“, bis 56 MHz), PMSDR (Kurzwelle),
-    Stick (ab 24 MHz – Kurzwelle darunter macht in der Hintergrund-Suche die PMSDR)."""
+    Stick (ab 24 MHz – darunter nur, wenn er nach der gemeinsamen Regel das Gerät für Kurzwelle ist, _stick_hf)."""
     if dev == "trx":
         import trx as TRX
         if _beacon_wants("trx"):                                 # Bakenrunde (1.8.242)
@@ -3937,8 +3937,21 @@ def _dev_can(dev, f):
     if dev == "pmsdr":
         return f < 30_000_000 and not (_beacon["running"] and _beacon.get("dev") == "pmsdr")   # Bakenrunde (1.8.274)
     if dev == "rtlsdr":
-        return f >= 24_000_000 and not _beacon_wants("rtlsdr")  # Bakenrunde mit dem Stick (1.8.243)
+        return (f >= 24_000_000 or _stick_hf(f)) and not _beacon_wants("rtlsdr")  # Bakenrunde mit dem Stick (1.8.243)
     return False
+
+
+def _stick_hf(f):
+    """Hört im Frequenzpool der Stick Kurzwelle unter 24 MHz? Nur nach der gemeinsamen Regel (bin/receivers.py: er hat die
+    Kurzwellenantenne, die PMSDR nicht) und nicht neben einem Funkgerät, das Live gerade benutzt (1.8.279)."""
+    if _live and _live.running and _live.device == "trx":
+        return False
+    try:
+        import receivers as RX
+        hw = _bg_hw(time.time())
+        return bool(_bg_state.get("stick_hf")) and RX.pick(f, hw, True, use="live") == "rtlsdr"
+    except Exception:
+        return False
 
 
 def _pool_busy(skip=None):
@@ -4305,9 +4318,12 @@ def _bg_free(device, why):
 def _bg_hw(now):
     if _bg_state["hw"] is None or now - _bg_state["hw_t"] > 60:
         try:
-            _bg_state["hw"] = DEV.detect_hardware()
+            hw = DEV.detect_hardware()
+            if not __import__("receivers").pmsdr_usable(hw):      # „keine Antenne“ zählt wie nicht angesteckt (1.8.279) –
+                hw = dict(hw, pmsdr=dict(hw.get("pmsdr") or {}, present=False))   # sonst wartet der Pool vergebens auf sie
+            _bg_state.update(hw=hw, stick_hf=bool((hw.get("rtlsdr") or {}).get("present")) and DEV.hf_via_rtl())
         except Exception:
-            _bg_state["hw"] = {}
+            _bg_state.update(hw={}, stick_hf=False)
         _bg_state["hw_t"] = now
     return _bg_state["hw"]
 
@@ -4320,8 +4336,6 @@ def _bg_wanted(c, now, main):
     out = []
     for dev in BG_DEVICES:
         if dev == main.device or not (hw.get(dev) or {}).get("present"):
-            continue
-        if dev == "pmsdr" and not __import__("receivers").pmsdr_usable(hw):       # „keine Antenne“ (1.8.277)
             continue
         if dev == "rtlsdr" and _beacon_wants("rtlsdr"):           # Bakenrunde hat den Stick (1.8.243)
             continue
@@ -8789,6 +8803,7 @@ class Handler(BaseHTTPRequestHandler):
                 import antennas as AN
                 AN.attach(str(data.get("device")), data.get("id"),
                           log=lambda lv, comp, ev, **k: APPLOG.log(lv, comp, ev, ip=self.client_ip(), **k))
+                _bg_state["hw_t"] = 0.0                       # Frequenzpool: neue Aufteilung gleich, nicht erst nach 1 min
                 return self.send_json(dict(AN.load(), ok=True, current=AN.current(), schedule=AN.schedule_antenna(),
                                            receivers=receivers_summary()))
             if path == "/api/antennas/select":

@@ -22399,6 +22399,7 @@ B.save([mk(old - 40 * 86400, "VR2B", "12m", 20.0, 24_930_000), mk(old, "YV5B", "
         mk(old, "DB0ABC", "2m", 14.0, 144_444_000), mk(new, "DB0ABC", "2m", 10.0, 144_444_000), mk(old, "OH2B", "6m", 11.0, 50_400_000), mk(old - 40 * 86400, "DK0WCY", "30m", 8.0, 10_144_000)], db)
 con = sqlite3.connect(db)                                               # Tagesmittel, dessen Einzelwerte schon abgelaufen sind
 con.execute("INSERT INTO daily VALUES ('2026-01-05', 'YV5B', '20m', 22.0, 30.0, 4, 9)"); con.execute("INSERT INTO daily VALUES ('2026-01-05', 'DB0ABC', '2m', 12.0, 15.0, 3, 9)")
+con.execute("PRAGMA user_version=0")                                    # so sieht eine Datenbank von vor 1.8.278 aus
 con.commit(); con.close()
 bak = tmp / "sicherung.db"; shutil.copy(db, bak)
 rd = lambda p, q: [tuple(r) for r in sqlite3.connect(p).execute(q)]
@@ -22424,6 +22425,8 @@ assert rd(bak, "SELECT snr FROM obs WHERE call='OH2B' AND band='20m'") == [(9.0,
 # frische Datenbank: Messungen nach dem ersten Start bleiben, ohne Protokoll
 B.DB = tmp / "neu.db"; logs.clear(); web.clear()
 B.save([mk(new, "OH2B", "20m", 9.0, 14_100_000)])
+assert rd(B.DB, "PRAGMA user_version") == [(1,)]                          # neu angelegt: gleich als sauber gekennzeichnet (1.8.279) …
+os.utime(mark, (now, now))                                               # … auch wenn die Marke jünger ist (Sicherung auf neuer Karte)
 W._beacon_purge_unproven()
 assert not logs and not web and len(rd(B.DB, "SELECT 1 FROM obs")) == 1 and len(rd(B.DB, "SELECT 1 FROM daily")) == 1
 src = open("webapp.py", encoding="utf-8").read()
@@ -22435,5 +22438,94 @@ grep -q "'beacon_purged_old': 'Baken: alte NCDXF-Messungen gelöscht (vor der Er
   && grep -q "'Baken: alte NCDXF-Messungen gelöscht (vor der Erkennung am Morse-Rufzeichen)': 'Beacons: old NCDXF measurements deleted" "$SRC/web/i18n.js" \
   && grep -q "'Baken: Aufräumen alter Messungen fehlgeschlagen': 'Beacons: clean-up of old measurements failed'" "$SRC/web/i18n.js" \
   && ok "Protokolltexte deutsch und englisch" || bad "Baken: Texte zum Aufräumen"
+echo "== 332 Durchsicht: Frequenzpool ohne PMSDR-Antenne hört Kurzwelle mit dem Stick, Fehlermeldungen im englischen Dashboard übersetzt (1.8.279)"
+(cd bin && timeout 120 python3 - <<'PY') && ok "Frequenzpool: PMSDR mit „keine Antenne“ zählt wie nicht angesteckt (vorher fielen alle Kurzwellen-Frequenzen still weg), der Stick übernimmt Kurzwelle nur nach der gemeinsamen Regel und nicht neben dem Funkgerät; neue Zuordnung gilt sofort" || bad "Frequenzpool: Empfänger"
+import tempfile, time
+from pathlib import Path
+import antennas as AN, devices as DEV, sticks as STK, sdrcaps as SC, sstvpool as SP, webapp as W
+AN.FILE = Path(tempfile.mkdtemp()) / "antennas.json"; AN.schedule_antenna = lambda now=None: None
+P = [{"id": "kw", "name": "KW-Draht", "fmin": 0.1, "fmax": 30.0}, {"id": "scan", "name": "Scannerantenne", "fmin": 25, "fmax": 1300}]
+def ant(at):
+    AN.save({"profiles": [dict(p) for p in P], "use": {"scan": "scan", "live": "scan"}, "at": at}); W._bg_state["hw_t"] = 0.0
+HW = {"pmsdr": {"present": True, "usb": True, "audio": True, "control": "active"}, "rtlsdr": {"present": True}}
+DEV.detect_hardware = lambda max_age=10.0: HW
+DEV.hf_via_rtl = lambda: True
+STK.effective_main = lambda *a, **k: {"kind": "rtl", "manufacturer": "Nooelec", "product": "NESDR SMArt v5", "tuner": "Rafael Micro R820T"}
+SC.tool_flags = lambda refresh=False: {"rtl_sdr": ["-D", "2"], "rtl_fm": ["-E", "direct2"]}
+class L:
+    device, running, tuned = "rtlsdr", True, []
+    def tune(self, f, m, fast=False): self.tuned.append(f)
+class T(L):
+    device = "trx"
+st = W.read_json(W.SETTINGS, {})
+st["sstv_pool"] = SP.validate({"entries": [{"f": 14230}, {"f": 21340}, {"f": "145.500"}], "park_min": 2, "dwell_s": 6, "events": False, "push": False, "bg": True}, {})
+W.write_json(W.SETTINGS, st)
+W._watch_cfg = lambda: {}
+W._pool_cache["c"] = None; c = W._pool_cfg(time.time())
+def heard(n=9):
+    """Welche Frequenzen stellt Live auf dem Stick im Lauf der Suche ein?"""
+    W._live = L(); L.tuned = []; W._bg.clear(); W._pool.clear()
+    now = time.time(); W._pool.update(state="search", f=0, mode="usb", visited={})
+    for k in range(n):
+        W._pool_next(c, now + 20 * k, W._live)
+    return set(L.tuned)
+ant({"pmsdr": "none"})                                                   # steckt, hat aber keine Antenne
+assert heard() == {14_230_000, 21_340_000, 145_500_000}, L.tuned
+assert W._bg_wanted(c, time.time(), W._live) == []
+ant({"rtlsdr": "scan", "pmsdr": "kw"})                                   # PMSDR hört Kurzwelle, Live auf dem Stick den Rest
+assert heard() == {145_500_000} and W._bg_wanted(c, time.time(), W._live) == ["pmsdr"], L.tuned
+ant({"rtlsdr": "kw", "pmsdr": "scan"})                                   # Kurzwellenantenne am Stick
+assert W._dev_can("rtlsdr", 14_230_000) and heard() == {14_230_000, 21_340_000, 145_500_000}, L.tuned
+W._live = T()                                                            # Live über das Funkgerät: Stick nur ab 24 MHz
+assert not W._dev_can("rtlsdr", 14_230_000) and W._dev_can("rtlsdr", 145_500_000)
+W._live = None; W._pool.clear()
+DEV.hf_via_rtl = lambda: False; W._bg_state["hw_t"] = 0.0                 # Stick ohne Kurzwelle
+assert not W._dev_can("rtlsdr", 14_230_000)
+src = open("webapp.py", encoding="utf-8").read()
+i = src.index('if path == "/api/antennas/attach":'); assert '_bg_state["hw_t"] = 0.0' in src[i:i + 700]
+print("ok")
+PY
+(cd bin && python3 - <<'PY') > /tmp/hsp_err332.json
+# alle festen Meldungen aus raise ValueError/RuntimeError("…") und {"error": "…"} einsammeln
+import ast, glob, json
+out = set()
+def lit(n):
+    if isinstance(n, ast.Constant) and isinstance(n.value, str):
+        return n.value
+    if isinstance(n, ast.BinOp) and isinstance(n.op, ast.Add):
+        a, b = lit(n.left), lit(n.right)
+        return a + b if a and b else None
+for p in ("webapp", "beacons", "antennas", "devices", "live", "trx", "wpbeacons", "publish", "hat", "backup", "mesh", "afutools", "eibi", "sticks", "auth", "satellites"):
+    for n in ast.walk(ast.parse(open(p + ".py", encoding="utf-8").read())):
+        if isinstance(n, ast.Raise) and isinstance(n.exc, ast.Call) and getattr(n.exc.func, "id", "") in ("ValueError", "RuntimeError") and n.exc.args:
+            out.add(lit(n.exc.args[0]))
+        if isinstance(n, ast.Dict):
+            out |= {lit(v) for k, v in zip(n.keys, n.values) if isinstance(k, ast.Constant) and k.value == "error"}
+print(json.dumps(sorted(x for x in out if x), ensure_ascii=False))
+PY
+if command -v node >/dev/null && node -e "require('jsdom')" 2>/dev/null; then
+    timeout 60 node - "$SRC" /tmp/hsp_err332.json <<'JS' | grep -q '^ok$' && ok "jsdom: jede feste Fehlermeldung des Pi steht im englischen Dashboard auf Englisch, auch mit „Fehler: “ davor; Meldungen mit Zahlen und Namen ebenso; im Protokoll übersetzt, Rufzeichen und Namen nicht" || bad "Fehlermeldungen auf Englisch"
+const { JSDOM } = require('jsdom'); const fs = require('fs');
+const src = process.argv[2], all = JSON.parse(fs.readFileSync(process.argv[3], 'utf8'));
+const w = new JSDOM('<html><body></body></html>', { runScripts: 'outside-only', url: 'http://localhost/' }).window;
+w.localStorage.setItem('lang', 'en'); w.fetch = () => Promise.resolve({ ok: true, json: () => ({}) });
+w.eval(fs.readFileSync(src + '/web/i18n.js', 'utf8'));
+const t = w.I18N.t, bad = [];
+const ONLY = ['Noch kein Server eingerichtet'];                              // nur mit „Fehler: “ davor im Wörterbuch
+for (const k of all) {
+  if (!/[äöüß]|\b(nicht|kein|keine|und|der|die|das|ist|fehlt|bitte|mit|erst|schon)\b/i.test(k)) continue;
+  if (t(k) === k && !ONLY.includes(k)) bad.push(k);
+  if (t('Fehler: ' + k).includes(k)) bad.push('Fehler: ' + k);
+}
+if (bad.length || all.length < 200) { console.log('FEHLER', all.length, bad); process.exit(1); }
+const ex = { 'Fehler: Höchstens 7 Favoriten': 'Error: At most 7 favourites', 'Error: Rufzeichen ungültig: XX': 'Error: Invalid callsign: XX', '7.1 MHz liegt außerhalb der PMSDR (bis 55 MHz)': '7.1 MHz is outside the range of the PMSDR (up to 55 MHz)',
+  'Fehler: DB0ABC': 'Error: DB0ABC' };
+for (const [a, b] of Object.entries(ex)) if (t(a) !== b) { console.log('FEHLER', a, '→', t(a)); process.exit(1); }
+const app = fs.readFileSync(src + '/web/app.js', 'utf8');
+if (!app.includes("const LOG_TR = ['error', 'reason', 'problem', 'why', 'hint', 'old', 'new'];") || app.split('esc(logVal(k, ').length !== 3) { console.log('FEHLER Protokoll'); process.exit(1); }
+console.log('ok');
+JS
+fi
+rm -f /tmp/hsp_err332.json
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

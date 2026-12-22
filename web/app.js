@@ -2164,6 +2164,9 @@
     if (typeof v === 'object') return Object.entries(v).map(([a, b]) => `${a}: ${typeof b === 'object' ? JSON.stringify(b) : b}`).join(', ');
     return String(v);
   }
+  // gespeichert wird der deutsche Text – Meldungen auf Englisch übersetzen, Namen und Rufzeichen nicht (1.8.279)
+  const LOG_TR = ['error', 'reason', 'problem', 'why', 'hint', 'old', 'new'];
+  const logVal = (k, v) => EN && LOG_TR.includes(k) ? I18N.t(fmtVal(k, v)) : fmtVal(k, v);
   const logPage = { offset: 0 };
   // „pro Seite“ im Ansicht-Profil merken (log.per), wie bei Treffern und Stationen (1.8.49)
   { const v = localStorage.getItem('log.per'); if (['5', '10', '25', '50', '100', '250', '500'].includes(v)) $('logPerPage').value = v; }
@@ -2187,8 +2190,8 @@
         const data = r.data || {};
         const mainKeys = r.event === 'band_scanned' ? ['band', 'coverage', 'hits'] : r.event === 'pass_start' ? ['sat', 'freq_mhz'] : r.event === 'watch_hit' ? ['rule', 'detail'] : ['error', 'reason', 'problem', 'sat', 'band', 'hits', 'peaks'];
         const evName = EVENT_TEXT[`${r.component}.${r.event}`] || EVENT_TEXT[r.event] || r.event;
-        const main = mainKeys.filter(k => data[k] != null).map(k => `${KEY_TEXT[k] || k}: ${esc(fmtVal(k, data[k]))}`).join(' · ');
-        const all = Object.entries(data).map(([k, v]) => `<tr><td>${esc(KEY_TEXT[k] || k)}</td><td class="mono">${esc(fmtVal(k, v))}</td></tr>`).join('');
+        const main = mainKeys.filter(k => data[k] != null).map(k => `${KEY_TEXT[k] || k}: ${esc(logVal(k, data[k]))}`).join(' · ');
+        const all = Object.entries(data).map(([k, v]) => `<tr><td>${esc(KEY_TEXT[k] || k)}</td><td class="mono">${esc(logVal(k, v))}</td></tr>`).join('');
         // Uhrzeit; ältere Tage mit Datum darunter (passt in die schmale Spalte)
         const full = tfmt(r.ts, { sec: true, label: false }).replace(/^(heute|today) /, '');
         const mt = full.match(/^(.*\S)\s+(\d\d:\d\d:\d\d)$/);

@@ -1037,8 +1037,11 @@ _db_lock = threading.Lock()
 def _db(path=None):
     p = Path(path or DB)
     p.parent.mkdir(parents=True, exist_ok=True)
+    fresh = not p.exists() or p.stat().st_size == 0
     db = sqlite3.connect(p, timeout=15)
     db.execute("PRAGMA journal_mode=WAL")
+    if fresh:                                                    # neu angelegt: nichts Altes drin, nie aufräumen (1.8.279)
+        db.execute(f"PRAGMA user_version={DB_PROVEN}")
     db.execute("CREATE TABLE IF NOT EXISTS obs (t INTEGER, band TEXT, call TEXT, snr REAL, tone REAL, heard INTEGER, stages INTEGER)")
     cols = {r[1] for r in db.execute("PRAGMA table_info(obs)")}
     for c, typ in (("f", "INTEGER"), ("keyed", "INTEGER"), ("dev", "TEXT"),      # 1.8.243: Frequenz, getastet, Empfänger
