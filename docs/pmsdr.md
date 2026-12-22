@@ -58,7 +58,8 @@ It needs a USB sound card with a **stereo line input** – a headset adapter wit
 7.1 USB (input "Line", set by Hesperos DX) and, since 1.8.274, the **Behringer UCA202/UCA222** (TI PCM2902, cinch
 input; cable 3.5 mm stereo jack → 2× cinch, white = L = I, red = R = Q, into *INPUT*). Many radios have the same
 PCM2902 chip built in ("USB Audio CODEC") – the sound card set up for the radio (Settings → radio) is never taken as
-the PMSDR's card. If USB and LSB come out mirrored, set `iq_conjugate` instead of swapping cables.
+the PMSDR's card. If USB and LSB come out mirrored, tick *USB and LSB swapped* under System → Devices → PMSDR (`iq_conjugate`) instead of
+swapping cables; the frequency correction is set there too (since 1.8.275).
 
 **Beacon watch:** since 1.8.274 the beacon round uses the PMSDR below 24 MHz when no radio is ready (see the README,
 *Beacons*).

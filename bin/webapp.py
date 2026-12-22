@@ -2374,6 +2374,19 @@ def _trx_local(ip):
     return a.is_private or a.is_loopback or a.is_link_local
 
 
+def pmsdr_info():
+    """Für System → Geräte (1.8.275): Zustand der PMSDR (Platine, Soundkarte, Steuerung) und ihre Einstellungen."""
+    try:
+        hw = dict(DEV.detect_hardware().get("pmsdr") or {})
+    except Exception:
+        hw = {}
+    port = str(hw.pop("port", "") or "")                        # keine USB-Pfade ins Dashboard
+    cfg = read_json(SCANNER_CONFIG, {})
+    card = ("Behringer UCA202/UCA222" if "uca202" in port else "TerraTec Aureon") if hw.get("audio") else None
+    return dict(hw, card=card, conj=bool(cfg.get("iq_conjugate", False)),
+                ppm=float(cfg.get("frequency_correction_ppm", 0.0) or 0.0), why=_beacon_pmsdr_why())
+
+
 def trx_info(st=None):
     """Für das Dashboard: Einstellung, Auswahl (Geräte, Anschlüsse, Soundkarten, Bänder, Betriebsarten), Sendezustand."""
     import trx as TRX
@@ -2383,9 +2396,17 @@ def trx_info(st=None):
         busy = {p for p in list(getattr(MESH, "_ACTIVE", {}) or {})}      # MeshCore-Node und Server am USB
     except Exception:
         pass
-    return {"config": TRX.cfg(st), "models": [{"id": k, "name": v} for k, v in TRX.MODELS.items()],
-            "bauds": list(TRX.BAUDS), "bands": [b for b, _, _ in TRX.BANDS], "ports": TRX.ports(busy),
-            "audio": TRX.audio_devices(), "sstv_modes": [{"id": k, "name": v[0], "secs": v[2]} for k, v in TRX.SSTV_MODES.items()],
+    c = TRX.cfg(st)
+    ports, audio = TRX.ports(busy), TRX.audio_devices()
+    sug = None                                       # 1.8.275: Soundkarte im selben USB-Kabel wie der CAT-Anschluss
+    if c["port"]:
+        pu = next((x.get("usb") for x in ports if x["id"] == c["port"]), None) or TRX.usb_of_tty(c["port"])
+        a = TRX.audio_partner(pu, audio)
+        if a and a["id"] != c["audio"]:
+            sug = {"id": a["id"], "name": a["name"]}
+    return {"config": c, "models": TRX.model_list(), "tested": list(TRX.TESTED), "conn": _trx_conn_why(c), "audio_suggest": sug,
+            "bauds": list(TRX.BAUDS), "bands": [b for b, _, _ in TRX.BANDS], "ports": ports,
+            "audio": audio, "sstv_modes": [{"id": k, "name": v[0], "secs": v[2]} for k, v in TRX.SSTV_MODES.items()],
             "tx": TRX.tx_state(), "image": TRX.CQ_IMG.exists(), "card": TRX.CARD_IMG.exists(),
             "card_bg": {k: v.exists() for k, v in TRX.CARD_BG.items()},
             "call": st.get("my_call") or "", "password": AUTH.enabled(), "rx_max_hz": TRX.RX_MAX_HZ,
@@ -2415,7 +2436,9 @@ def trx_test(ip):
     st = read_json(SETTINGS, {})
     c = TRX.cfg(st)
     if not c["enabled"]:
-        raise ValueError("Senden noch nicht erlaubt – unter Einrichten „Funkgerät eingerichtet – Senden erlauben“ anhaken")
+        raise ValueError("Funkgerät nicht eingerichtet (System → Geräte → Funkgerät)")
+    if not c["tx"]:
+        raise ValueError("Senden noch nicht erlaubt – unter Empfang → SSTV → SSTV senden „Senden erlauben“ anhaken")
     if not c.get("audio") and c["model"] != 1:
         raise ValueError("Erst die Soundkarte des Funkgeräts wählen (Einrichten)")
     rs = TRX.status(c)
@@ -2453,7 +2476,9 @@ def trx_send(data, ip, auto=False):
     if mode not in TRX.SSTV_MODES:
         raise ValueError("SSTV-Betriebsart: unbekannt")
     if not c["enabled"]:
-        raise ValueError("Senden noch nicht erlaubt – unter Einrichten „Funkgerät eingerichtet – Senden erlauben“ anhaken")
+        raise ValueError("Funkgerät nicht eingerichtet (System → Geräte → Funkgerät)")
+    if not c["tx"]:
+        raise ValueError("Senden noch nicht erlaubt – unter Empfang → SSTV → SSTV senden „Senden erlauben“ anhaken")
     rs = TRX.status(c)                                       # Frequenz vom Funkgerät – gesendet wird, wo es steht
     why = ("Gerade läuft die Bakenrunde – danach senden" if beacon_busy() else None) or TRX.send_ok(
         c, st, AUTH.enabled(), _trx_local(ip), scan_running(), rs["freq_hz"])
@@ -4611,7 +4636,9 @@ def auto_start(ip):
     st = read_json(SETTINGS, {})
     c = TRX.cfg(st)
     if not c["enabled"]:
-        raise ValueError("Senden noch nicht erlaubt – unter Einrichten „Funkgerät eingerichtet – Senden erlauben“ anhaken")
+        raise ValueError("Funkgerät nicht eingerichtet (System → Geräte → Funkgerät)")
+    if not c["tx"]:
+        raise ValueError("Senden noch nicht erlaubt – unter Empfang → SSTV → SSTV senden „Senden erlauben“ anhaken")
     if not c.get("audio"):
         raise ValueError("Für den Automatikbetrieb braucht es die Soundkarte des Funkgeräts (Einrichten)")
     if not TRX.CQ_IMG.exists():
@@ -5129,11 +5156,20 @@ ASOUND_DIR = Path("/proc/asound")       # je Soundkarte ein Eintrag mit ihrem Na
 
 
 def _beacon_trx_why(st):
-    """Kann die Runde das Funkgerät nehmen? Nur hören: CAT-Anschluss und Soundkarte genügen."""
+    """Kann die Runde das Funkgerät nehmen? Nur hören: CAT-Anschluss und Soundkarte genügen.
+    1.8.275: nicht, wenn unter System → Geräte → Funkgerät „Bakenrunde darf das Funkgerät nutzen“ aus ist."""
     import trx as TRX
     c = TRX.cfg(st)
+    if not c["beacons"]:
+        return "Bakenrunde nutzt das Funkgerät nicht (System → Geräte → Funkgerät)"
+    return _trx_conn_why(c)
+
+
+def _trx_conn_why(c):
+    """Ist das Funkgerät eingerichtet und angeschlossen? None oder der Grund (Bakenrunde, Karte Funkgerät, 1.8.275)."""
+    import trx as TRX
     if not c["audio"] or (c["model"] != 1 and not c["port"]):
-        return "Funkgerät nicht eingerichtet (Live → Senden mit dem Funkgerät: CAT-Anschluss und Soundkarte)"
+        return "Funkgerät nicht eingerichtet (System → Geräte → Funkgerät: CAT-Anschluss und Soundkarte)"
     # 1.8.265: eingerichtet, aber nicht angeschlossen – vorher scheiterte dann jede Runde an der Soundkarte
     card = TRX.card_of(c["audio"])
     if (c["model"] != 1 and not Path(c["port"]).exists()) or (card and not (ASOUND_DIR / card).exists()):
@@ -6647,7 +6683,7 @@ def live_start(data, log_fail=True, if_idle=False):
             import trx as TRX
             t = TRX.cfg(read_json(SETTINGS, {}))                  # nicht load_settings(): dort fehlt „trx“ (1.8.228)
             if not (t["enabled"] and t.get("audio")):
-                raise ValueError("Funkgerät nicht eingerichtet – Live → Senden mit dem Funkgerät")
+                raise ValueError("Funkgerät nicht eingerichtet – System → Geräte → Funkgerät")
             if not 30_000 <= freq < TRX.RX_MAX_HZ:
                 raise ValueError("Über das Funkgerät nur 30 kHz bis 56 MHz")
             if mode == "wfm":
@@ -7348,7 +7384,7 @@ class Handler(BaseHTTPRequestHandler):
                     lv = dict(lv, backup=backup_now_state())
                 return self.send_json(lv)
             if path == "/api/sticks":
-                return self.send_json(STK.overview())
+                return self.send_json(dict(STK.overview(), pmsdr=pmsdr_info()))
             if path == "/api/ping":                       # für den systemd-Wächter (siehe watchdog_loop)
                 return self.send_json({"ok": True, "t": time.time()})
             if path == "/api/antennas":
@@ -8056,15 +8092,49 @@ class Handler(BaseHTTPRequestHandler):
                 write_json(SETTINGS, st)
                 if "rx_pct" in data or "audio" in data:        # Empfangspegel gleich an der Soundkarte setzen (1.8.230)
                     TRX.apply_rx_level(c)
-                APPLOG.log("INFO", "webapp", "trx_set", enabled=c["enabled"], model=c["model"], bands=" ".join(c["bands"]) or None,
+                APPLOG.log("INFO", "webapp", "trx_set", enabled=c["enabled"], tx=c["tx"], beacon_use=c["beacons"], rx=c["rx"],
+                           model=c["model"], baud=c["baud"], bands=" ".join(c["bands"]) or None,
                            max_w=c["max_w"], tx_mode=c["tx_mode"], tx_db=c["tx_db"], rx_pct=c["rx_pct"])
                 return self.send_json(dict(trx_info(st), ok=True))
             if path == "/api/trx/check":                      # CAT prüfen: Frequenz, Betriebsart, Leistung
                 import trx as TRX
+                c = TRX.cfg(read_json(SETTINGS, {}))
                 try:
-                    return self.send_json({"ok": True, "rig": TRX.status(TRX.cfg(read_json(SETTINGS, {})))})
+                    rig = TRX.status(c)
                 except RuntimeError as e:
-                    return self.send_json({"ok": False, "error": str(e)}, 400)
+                    if not data.get("level"):
+                        return self.send_json({"ok": False, "error": str(e)}, 400)
+                    rig = {"error": str(e)}
+                if not data.get("level"):
+                    return self.send_json({"ok": True, "rig": rig})
+                # 1.8.275: „Verbindung prüfen“ (System → Geräte → Funkgerät) – dazu 1 s Pegel an der Soundkarte
+                lv = None
+                if _live_on("trx"):
+                    lv = {"error": "Soundkarte gerade belegt (Live über das Funkgerät)"}
+                elif TRX.tx_state().get("active"):
+                    lv = {"error": "Das Funkgerät sendet gerade"}
+                elif c["audio"]:
+                    try:
+                        lv = TRX.level(c)
+                    except RuntimeError as e:
+                        lv = {"error": str(e)}
+                APPLOG.log("INFO", "webapp", "trx_checked", ok=not rig.get("error"), error=rig.get("error"),
+                           peak_db=(lv or {}).get("peak_db"), level_error=(lv or {}).get("error"))
+                return self.send_json({"ok": True, "rig": rig, "level": lv})
+            if path == "/api/trx/baud":                       # Geschwindigkeit suchen (1.8.275)
+                import trx as TRX
+                st = read_json(SETTINGS, {})
+                c = TRX.cfg(st)
+                if c["model"] == 1:
+                    raise ValueError("Beim Test ohne Funkgerät gibt es keine Geschwindigkeit")
+                b, info = TRX.find_baud(c)
+                APPLOG.log("INFO", "webapp", "trx_baud_search", baud=b, error=None if b else info)
+                if not b:
+                    return self.send_json({"ok": False, "error": f"Bei keiner Geschwindigkeit eine Antwort ({info})"}, 400)
+                if b != c["baud"]:
+                    st["trx"] = TRX.validate({"baud": b}, st.get("trx"))
+                    write_json(SETTINGS, st)
+                return self.send_json(dict(trx_info(st), ok=True, found=b, freq_hz=info))
             if path == "/api/trx/image":                      # Bild zum Senden (PNG/JPEG, höchstens 5 MB)
                 import base64
                 import io
@@ -9193,6 +9263,22 @@ class Handler(BaseHTTPRequestHandler):
                 write_json(SCANNER_CONFIG, cfg)
                 APPLOG.log("INFO", "webapp", "follow_updated", **{k: cfg.get(k) for k in FOLLOW_KEYS})
                 return self.send_json({"ok": True, "follow": {k: cfg.get(k) for k in FOLLOW_KEYS}})
+            if path == "/api/pmsdr":                          # PMSDR: I/Q tauschen, Frequenzkorrektur (1.8.275)
+                cfg = read_json(SCANNER_CONFIG, {"ranges": []})
+                if "conj" in data:
+                    cfg["iq_conjugate"] = bool(data["conj"])
+                if "ppm" in data:
+                    try:
+                        v = float(str(data["ppm"]).replace(",", "."))
+                    except (TypeError, ValueError):
+                        v = 999.0
+                    if not -200 <= v <= 200:
+                        raise ValueError("Frequenzkorrektur: −200 bis 200 ppm")
+                    cfg["frequency_correction_ppm"] = round(v, 2)
+                write_json(SCANNER_CONFIG, cfg)
+                APPLOG.log("INFO", "webapp", "pmsdr_set", conj=bool(cfg.get("iq_conjugate", False)),
+                           ppm=cfg.get("frequency_correction_ppm", 0.0))
+                return self.send_json({"ok": True, "pmsdr": pmsdr_info()})
             if path == "/api/hf-device":
                 # Kurzwellen-Empfänger: Bezeichnung und Antenne (stehen in config/scanner.json)
                 cfg = read_json(SCANNER_CONFIG, {"ranges": []})

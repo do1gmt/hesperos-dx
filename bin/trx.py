@@ -27,7 +27,60 @@ TXDIR = BASE / "data" / "sstv_tx"
 STATE = TXDIR / "tx_state.json"
 CQ_IMG = TXDIR / "cq.png"
 MODELS = {1027: "Yaesu FT-450", 1046: "Yaesu FT-450D", 1: "Test ohne Funkgerät (Hamlib-Dummy)"}
-BAUDS = (4800, 9600, 38400)
+BAUDS = (4800, 9600, 19200, 38400, 57600, 115200)   # 1.8.275: dazu 19200/57600/115200 (Icom, neuere Yaesu)
+TESTED = (1027, 1046, 1)                     # mit Hesperos erprobt; alle anderen kommen aus der Hamlib-Liste (1.8.275)
+MODELS_CACHE = BASE / "data" / "hamlib_models.json"
+_MODELS_ALL = {"key": None, "v": None}
+
+
+def all_models():
+    """Alle Funkgeräte, die das installierte Hamlib kennt (rigctl -l), als {Nummer: „Hersteller Modell“} – je Stand
+    von rigctl einmal gelesen und zwischengespeichert (1.8.275). Ohne rigctl nur die erprobten."""
+    path = None
+    try:
+        import shutil
+        path = shutil.which("rigctl")
+        key = f"{path}:{os.stat(path).st_mtime:.0f}" if path else None
+    except OSError:
+        key = None
+    if key and _MODELS_ALL["key"] == key:
+        return _MODELS_ALL["v"]
+    out = {}
+    if key:
+        try:
+            c = json.loads(MODELS_CACHE.read_text(encoding="utf-8"))
+            if c.get("key") == key:
+                out = {int(k): v for k, v in c["models"].items()}
+        except Exception:
+            out = {}
+        if not out:
+            try:
+                r = subprocess.run([path, "-l"], capture_output=True, text=True, timeout=15)
+                for line in r.stdout.splitlines()[1:]:
+                    m = re.match(r"^\s*(\d+)\s+(.+?)\s{2,}(.+?)\s{2,}\S+\s+(\S+)", line)
+                    if m:
+                        out[int(m.group(1))] = f"{m.group(2).strip()} {m.group(3).strip()}"[:48]
+            except (OSError, subprocess.SubprocessError):
+                out = {}
+            if out:
+                try:
+                    MODELS_CACHE.parent.mkdir(parents=True, exist_ok=True)
+                    MODELS_CACHE.write_text(json.dumps({"key": key, "models": out}), encoding="utf-8")
+                except OSError:
+                    pass
+    v = dict(out)
+    v.update(MODELS)                                    # erprobte immer mit ihrem Namen
+    _MODELS_ALL.update(key=key, v=v)
+    return v
+
+
+def model_list():
+    """Für die Auswahl: erprobte zuerst, dann alle anderen nach Name (Dummy ans Ende)."""
+    allm = all_models()
+    first = [{"id": k, "name": MODELS[k], "tested": True} for k in (1027, 1046)]
+    rest = sorted(({"id": k, "name": v, "tested": False} for k, v in allm.items() if k not in TESTED and k > 10),
+                  key=lambda x: x["name"].lower())
+    return first + rest + [{"id": 1, "name": MODELS[1], "tested": True}]
 BANDS = (("160m", 1_810_000, 2_000_000), ("80m", 3_500_000, 3_800_000), ("60m", 5_351_500, 5_366_500),
          ("40m", 7_000_000, 7_200_000), ("30m", 10_100_000, 10_150_000), ("20m", 14_000_000, 14_350_000),
          ("17m", 18_068_000, 18_168_000), ("15m", 21_000_000, 21_450_000), ("12m", 24_890_000, 24_990_000),
@@ -54,7 +107,10 @@ def cfg(settings):
         mw = int(t.get("max_w") or 50)
     except (TypeError, ValueError):
         mw = 50
-    return {"enabled": bool(t.get("enabled")), "model": model if model in MODELS else 1027,
+    return {"enabled": bool(t.get("enabled")), "model": model if model in MODELS or model in all_models() else 1027,
+            # 1.8.275: „Senden erlauben“ getrennt von „eingerichtet“ (vorher ein Haken für beides) – alte Einstellung gilt
+            "tx": bool(t.get("tx", t.get("enabled"))),
+            "beacons": bool(t.get("beacons", True)),          # Bakenrunde darf das Funkgerät nutzen (1.8.275)
             "port": str(t.get("port") or ""), "baud": baud if baud in BAUDS else 4800, "audio": str(t.get("audio") or ""),
             "max_w": max(5, min(100, mw)), "bands": [b for b, _, _ in BANDS if b in (t.get("bands") or [])],
             "tx_mode": t.get("tx_mode") if t.get("tx_mode") in TX_MODES else "keep",
@@ -85,7 +141,7 @@ AUDIO_RE = re.compile(r"^plughw:CARD=[\w-]{1,32},DEV=\d{1,2}$")
 
 def validate(data, old):
     c = cfg({"trx": old or {}})
-    for k in ("enabled", "rx"):
+    for k in ("enabled", "rx", "tx", "beacons"):
         if k in data:
             c[k] = bool(data[k])
     for k, n in (("name", 24), ("qth", 32)):
@@ -120,17 +176,17 @@ def validate(data, old):
                 raise ValueError("Empfangspegel: 0–100 %")
             c["rx_pct"] = v
     if "model" in data:
-        if int(data["model"]) not in MODELS:
+        if int(data["model"]) not in MODELS and int(data["model"]) not in all_models():
             raise ValueError("Unbekanntes Funkgerät")
         c["model"] = int(data["model"])
     if "port" in data:
         p = str(data["port"] or "")
         if p and not PORT_RE.match(p):
             raise ValueError("Anschluss: nur serielle Geräte (/dev/serial/by-id/…, /dev/ttyUSB…)")
-        c["port"] = p
+        c["port"] = stable_port(p)                            # 1.8.275: fester Pfad, bleibt nach dem Umstecken richtig
     if "baud" in data:
         if int(data["baud"]) not in BAUDS:
-            raise ValueError("Geschwindigkeit: 4800, 9600 oder 38400")
+            raise ValueError("Geschwindigkeit: " + ", ".join(str(b) for b in BAUDS) + " Bd")
         c["baud"] = int(data["baud"])
     if "audio" in data:
         a = str(data["audio"] or "")
@@ -157,6 +213,51 @@ def validate(data, old):
     return c
 
 
+SYS = Path("/sys")
+
+
+def _usb_of(sys_dev):
+    """USB-Gerät (z. B. „1-1.2“) zu einem Gerät unter /sys – None, wenn es nicht am USB hängt (1.8.275)."""
+    try:
+        d = Path(os.path.realpath(sys_dev))
+    except OSError:
+        return None
+    for _ in range(8):
+        if (d / "idVendor").exists():
+            return d.name
+        if d.parent == d:
+            break
+        d = d.parent
+    return None
+
+
+def usb_of_tty(dev):
+    return _usb_of(SYS / "class" / "tty" / Path(os.path.realpath(dev)).name / "device") if dev else None
+
+
+def usb_of_card(n):
+    return _usb_of(SYS / "class" / "sound" / f"card{n}" / "device")
+
+
+def audio_partner(port_usb, audio):
+    """Soundkarte, die zum CAT-Anschluss gehört (1.8.275): viele Funkgeräte haben CAT-Chip und Soundkarte in einem
+    USB-Kabel (IC-7300, IC-705, FTDX10 …) – im selben USB-Gerät oder als die zwei Geräte an einem eingebauten Hub.
+    Nur eindeutig: ein anderer Hub mit weiteren Geräten (externer USB-Hub) zählt nicht. → Eintrag aus audio oder None."""
+    if not port_usb:
+        return None
+    same = [a for a in audio if a.get("usb") == port_usb]
+    if len(same) == 1:
+        return same[0]
+    hub = port_usb.rsplit(".", 1)[0] if "." in port_usb else None
+    if not hub:
+        return None
+    kids = [d.name for d in (SYS / "bus" / "usb" / "devices").glob(hub + ".*") if "." not in d.name[len(hub) + 1:] and ":" not in d.name]
+    if len(kids) != 2:
+        return None
+    sib = [a for a in audio if a.get("usb") and a["usb"] != port_usb and a["usb"].rsplit(".", 1)[0] == hub]
+    return sib[0] if len(sib) == 1 else None
+
+
 def ports(exclude=()):
     """Serielle Geräte zur Wahl – ohne die, die schon belegt sind (MeshCore-Node, Room-Server)."""
     out = []
@@ -171,12 +272,25 @@ def ports(exclude=()):
         name = p.name
         name = re.sub(r"^usb-", "", name)
         name = re.sub(r"-if\d+.*$", "", name)
-        out.append({"id": str(p), "name": name[:48]})
+        out.append({"id": str(p), "name": f"{name[:48]} ({Path(r).name})", "usb": usb_of_tty(r)})
     for p in sorted(Path("/dev").glob("ttyUSB*")) + sorted(Path("/dev").glob("ttyACM*")):
         if str(p) in seen or str(p) in real_ex:
             continue
-        out.append({"id": str(p), "name": p.name})
+        out.append({"id": str(p), "name": p.name, "usb": usb_of_tty(str(p))})
     return out
+
+
+def stable_port(port):
+    """/dev/ttyUSB0 → fester Pfad unter /dev/serial/by-id, wenn es einen gibt (1.8.275): die Nummer wechselt nach dem
+    Umstecken, der Name unter by-id nicht."""
+    if not port or str(port).startswith("/dev/serial/by-id/"):
+        return port
+    byid = Path("/dev/serial/by-id")
+    real = os.path.realpath(port)
+    for p in sorted(byid.glob("*")) if byid.exists() else []:
+        if os.path.realpath(p) == real:
+            return str(p)
+    return port
 
 
 def audio_devices():
@@ -186,8 +300,9 @@ def audio_devices():
     except (OSError, subprocess.SubprocessError):
         return []
     out = []
-    for m in re.finditer(r"^card \d+: (\w+) \[(.*?)\], device (\d+): .*?\[(.*?)\]", r.stdout, re.M):
-        out.append({"id": f"plughw:CARD={m.group(1)},DEV={m.group(3)}", "name": f"{m.group(2)} – {m.group(4)}"[:60]})
+    for m in re.finditer(r"^card (\d+): (\w+) \[(.*?)\], device (\d+): .*?\[(.*?)\]", r.stdout, re.M):
+        out.append({"id": f"plughw:CARD={m.group(2)},DEV={m.group(4)}", "name": f"{m.group(3)} – {m.group(5)}"[:60],
+                    "usb": usb_of_card(m.group(1))})
     return out
 
 
@@ -324,6 +439,41 @@ def status(c):
         raise RuntimeError("Antwort des Funkgeräts nicht verstanden: " + " ".join(out)[:80])
     return {"freq_hz": f, "mode": mode, "power_w": round(pw * 100) if pw is not None else None, "ptt": ptt,
             "band": band_of(f)}
+
+
+def find_baud(c, timeout=3):
+    """Geschwindigkeit suchen (1.8.275): die eingestellte zuerst, dann die übrigen – die erste, bei der das Funkgerät
+    die Frequenz meldet. → (Baud, Frequenz) oder (None, letzter Fehler)."""
+    err = None
+    for b in [c["baud"]] + [x for x in BAUDS if x != c["baud"]]:
+        try:
+            out = _rig(dict(c, baud=b), "f", timeout=timeout)
+            return b, int(float(out[0]))
+        except (RuntimeError, ValueError, IndexError) as e:
+            err = str(e)
+    return None, err
+
+
+def level(c, secs=1.0):
+    """Pegel am Eingang der Soundkarte des Funkgeräts (1.8.275, für „Verbindung prüfen“): Spitze und Mittel in dBFS
+    über secs Sekunden. RuntimeError, wenn die Karte nicht aufnimmt (belegt, abgezogen)."""
+    import math
+    if not c.get("audio"):
+        raise RuntimeError("Keine Soundkarte gewählt")
+    n = int(RATE * secs)
+    try:
+        r = subprocess.run(["arecord", "-q", "-D", c["audio"], "-f", "S16_LE", "-r", str(RATE), "-c", "1", "-t", "raw",
+                            "-s", str(n)], capture_output=True, timeout=secs + 8)
+    except (OSError, subprocess.SubprocessError):
+        raise RuntimeError("Soundkarte nimmt nicht auf (belegt oder abgezogen?)")
+    raw = r.stdout
+    if len(raw) < n:                                   # weniger als die Hälfte der Werte: belegt oder abgezogen
+        raise RuntimeError("Soundkarte nimmt nicht auf (belegt oder abgezogen?)")
+    import struct
+    vals = struct.unpack(f"<{len(raw) // 2}h", raw[:len(raw) // 2 * 2])
+    pk = max(1, max(abs(v) for v in vals))
+    rms = max(1.0, math.sqrt(sum(v * v for v in vals) / len(vals)))
+    return {"peak_db": round(20 * math.log10(pk / 32768.0), 1), "rms_db": round(20 * math.log10(rms / 32768.0), 1)}
 
 
 def ptt(c, on):
@@ -632,7 +782,9 @@ def _tx_main(wav, c, meta):
 def send_ok(c, settings, auth_enabled, client_local, scanning, freq_hz):
     """Darf jetzt gesendet werden? Rückgabe None oder der Grund."""
     if not c["enabled"]:
-        return "Senden noch nicht erlaubt – unter Einrichten „Funkgerät eingerichtet – Senden erlauben“ anhaken"
+        return "Funkgerät nicht eingerichtet (System → Geräte → Funkgerät)"
+    if not c.get("tx"):                                       # 1.8.275: eigener Haken
+        return "Senden noch nicht erlaubt – unter Empfang → SSTV → SSTV senden „Senden erlauben“ anhaken"
     if not auth_enabled:
         return "Erst ein Passwort fürs Dashboard setzen (Einstellungen → Zugang & Ansicht) – ohne Passwort wird nie gesendet"
     if not client_local:

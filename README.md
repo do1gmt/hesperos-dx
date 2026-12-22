@@ -1327,11 +1327,31 @@ SSTV images), with a narrow **Live line** on top of that page: what Live is doin
 only ask the Pi while they are open (and while transmitting or while the pool runs); *Live listening* is shorter and
 points there. *↩ Reply* on a Live image opens the reply card under SSTV.
 
+**Radio under System → Devices** (since 1.8.275): the connection of the radio – *Radio set up*, model, CAT port, speed,
+sound card and receive level – is set in its own card *Radio* under *System → Devices & network*, because Live through
+the radio and the beacon round use it too. The card shows the state (*connected*, or the reason: not set up, CAT port
+or sound card missing, transmitting). **Models:** the whole Hamlib list (`rigctl -l`, read once per Hamlib version and
+cached); tried with Hesperos are the Yaesu FT-450/FT-450D (listed first) – others are marked *not tried* (tuning and
+receiving should work, try transmitting into a dummy load first). Speeds 4800–115200 Bd. **CAT port** by name (e.g.
+"Silicon Labs CP2102 (ttyUSB0)"); a `/dev/ttyUSB…` port is stored as its fixed path under `/dev/serial/by-id`, so it
+stays right after replugging. **Check connection** asks the radio via CAT (frequency, mode, power) and listens 1 s to
+the sound card (peak and mean in dBFS, with a note if it is too loud or almost nothing arrives); **Find speed** tries the
+speeds one after the other and saves the first the radio answers to. Radios with CAT chip and sound card in one USB
+cable (IC-7300, IC-705, FTDX10 …): the sound card in the same cable is **suggested** (*Take over*); a USB hub with
+further devices does not count. Ticks for what the radio is used for: *Live below 56 MHz through the radio* and – new –
+*Beacon round may use the radio* (off: 20/17/15 m go to the PMSDR or a stick with upconverter). **Allow transmitting**
+is a tick of its own in *Send SSTV* (before, one tick "set up – allow transmitting" did both; an existing setting keeps
+transmitting allowed); the card *Send SSTV* keeps power, mode, transmit bands, transmit level and the level test and shows
+a line with the radio's state and a button to its card. The same card *Devices* has an area **PMSDR (shortwave)**:
+board, sound card (Aureon or UCA202) and control program, *USB and LSB swapped* (`iq_conjugate`) and the frequency
+correction in ppm (`frequency_correction_ppm`, both in `config/scanner.json`). Logged: `trx_checked`, `trx_baud_search`,
+`pmsdr_set`.
+
 **Send SSTV with your radio** (since 1.8.226, first block): *Send SSTV (radio)* (in the Live card until 1.8.252) connects a
 transceiver via CAT (Hamlib `rigctl`, package `libhamlib-utils`, installed by the update) and a USB sound card (the Pi
-has no audio input – Pi 4 only an output, Pi 5 no jack). Set up: radio (Yaesu FT-450 = Hamlib model 1027, FT-450D
+has no audio input – Pi 4 only an output, Pi 5 no jack). Set up (since 1.8.275 the connection under System → Devices → Radio, see above): radio (Yaesu FT-450 = Hamlib model 1027, FT-450D
 1046, or *test without radio* = Hamlib dummy), CAT port (serial devices only, the MeshCore node is left out), speed
-(FT-450 default 4800), sound card, power when transmitting (5–100 W, set via CAT before each transmission; SSTV is
+(FT-450 default 4800), sound card; in *Send SSTV*: *Allow transmitting*, power when transmitting (5–100 W, set via CAT before each transmission; SSTV is
 full duty for the whole picture, half power is wiser), mode when transmitting (as set on the radio, LSB below 10 MHz /
 else USB, or DATA) and the **transmit bands** – tick only the bands of your licence class (AFuV annex 1); outside them
 nothing is ever sent. Then upload an image (PNG/JPEG, up to 5 MB, scaled to the mode), choose the SSTV mode (Martin 1

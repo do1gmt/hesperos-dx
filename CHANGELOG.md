@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.8.275 – 2026-12-22
+
+- **Radio set up under System → Devices.** New card *Radio* under *System → Devices & network*: *Radio set up*, model,
+  CAT port, speed, sound card and receive level moved here from *Send SSTV* – Live and the beacon round use them too.
+  The card shows the state (*connected* or the reason). *Send SSTV* keeps everything about transmitting and shows a
+  line with the radio's state and a button to the card; the note under the beacon plan leads there as well.
+- **Allow transmitting is a tick of its own** in *Send SSTV* (before one tick "set up – allow transmitting" did both).
+  An existing setting keeps transmitting allowed.
+- **Check connection:** asks the radio via CAT (frequency, mode, power) and listens 1 s to its sound card (peak and mean
+  in dBFS, note when too loud or almost silent). **Find speed:** tries the speeds and saves the first one that works.
+- **All Hamlib radios** to choose from (list from `rigctl -l`, cached per Hamlib version); FT-450/FT-450D first, the
+  others marked *not tried*. Speeds now 4800–115200 Bd.
+- **CAT port by name** (e.g. "Silicon Labs CP2102 (ttyUSB0)"), stored as its fixed path under `/dev/serial/by-id` – it
+  stays right after replugging.
+- **Sound card suggested** when it sits in the same USB cable as the CAT port (radios with built-in USB audio such as
+  IC-7300, IC-705, FTDX10); a USB hub with further devices does not count.
+- **Beacon round may use the radio** – new tick; off, 20/17/15 m go to the PMSDR (or a stick with upconverter).
+- **PMSDR area under System → Devices:** board, sound card (Aureon/UCA202) and control program at a glance, *USB and LSB
+  swapped* (swap I/Q) and frequency correction (ppm) without editing `config/scanner.json`.
+- Logged: `trx_checked`, `trx_baud_search`, `pmsdr_set`; `trx_set` now with transmit, beacon and Live ticks and speed.
+- Self-test 328; 245, 278, 282, 283, 284, 285, 295, 307 and 324 adjusted.
+
 ## 1.8.274 – 2026-12-22
 
 - **Beacon round with the PMSDR.** When no radio is ready, the PMSDR now measures below 24 MHz – 20, 17 and 15 m of

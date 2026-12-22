@@ -1115,7 +1115,7 @@ class LiveSession:
     def _trx_listen(self):
         c = self._trx_c = getattr(self, "trx_cfg", None) or {}              # setzt der Webserver beim Start
         if not c.get("enabled") or not c.get("audio"):
-            self.status_text = "Funkgerät nicht eingerichtet (Live → Senden mit dem Funkgerät)"
+            self.status_text = "Funkgerät nicht eingerichtet (System → Geräte → Funkgerät)"
             return
         if self.scan:
             self.scan = None

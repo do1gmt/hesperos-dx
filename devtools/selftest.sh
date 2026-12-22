@@ -13203,7 +13203,7 @@ from pathlib import Path
 import trx as T, webapp as W
 from PIL import Image
 # Einstellung: feste Auswahl, Anschluss/Soundkarte nur aus den erlaubten Mustern
-c = T.validate({"enabled": True, "model": 1, "bands": ["80m", "20m"], "max_w": 40, "sstv_mode": "robot36"}, {})
+c = T.validate({"enabled": True, "tx": True, "model": 1, "bands": ["80m", "20m"], "max_w": 40, "sstv_mode": "robot36"}, {})
 assert c["model"] == 1 and c["bands"] == ["80m", "20m"] and c["max_w"] == 40 and c["tx_mode"] == "keep"
 for bad in ({"port": "/etc/passwd"}, {"port": "/dev/ttyUSB0; rm -rf /"}, {"audio": "hw:0 -D x"}, {"max_w": 150}, {"bands": ["2m"]},
             {"model": 999}, {"baud": 1200}, {"sstv_mode": "fax"}, {"tx_mode": "cw"}):
@@ -13220,7 +13220,8 @@ if shutil.which("rigctl"):
 # Prüfungen vor dem Senden – jede Sperre mit Grund
 ok = {"my_call": "DO1GMT"}
 assert T.send_ok(c, ok, True, True, False, 3_730_000) is None
-assert "Senden erlauben" in T.send_ok(dict(c, enabled=False), ok, True, True, False, 3_730_000)       # nennt den Haken (1.8.230)
+assert "Senden erlauben" in T.send_ok(dict(c, tx=False), ok, True, True, False, 3_730_000)       # nennt den Haken (1.8.230; seit 1.8.275 eigener)
+assert "System → Geräte → Funkgerät" in T.send_ok(dict(c, enabled=False), ok, True, True, False, 3_730_000)
 assert "Passwort" in T.send_ok(c, ok, False, True, False, 3_730_000)
 assert "Heimnetz" in T.send_ok(c, ok, True, False, False, 3_730_000)
 assert "Rufzeichen" in T.send_ok(c, {"my_call": "xx"}, True, True, False, 3_730_000)
@@ -13272,7 +13273,8 @@ def post(path, body):
     except urllib.error.HTTPError as e:
         return json.load(e)
 info = json.load(op.open(base + "/api/trx", timeout=30))
-assert info["config"]["model"] == 1 and [m["id"] for m in info["models"]] == [1027, 1046, 1] and "80m" in info["bands"] and info["image"] is True
+ids = [m["id"] for m in info["models"]]                       # 1.8.275: erprobte zuerst, dann die Hamlib-Liste, Dummy zuletzt
+assert info["config"]["model"] == 1 and ids[:2] == [1027, 1046] and ids[-1] == 1 and "80m" in info["bands"] and info["image"] is True
 assert [m["id"] for m in info["sstv_modes"]] == ["martin1", "robot36", "scottie1", "pd120"] and info["call"] == "DO1GMT"
 assert post("/api/trx", {"bands": ["2m"]})["error"] == "Unbekanntes Band"
 assert post("/api/trx", {"max_w": 30})["config"]["max_w"] == 30
@@ -13399,7 +13401,7 @@ d._fsk_check(a, time.time()); assert d.events[0]["text"].count("FSK-ID") == 1   
 d._sstv_img = (999, name, 1, time.time() - 400); d._sstv_fsk = (None, None); d._fsk_tail = None
 d._fsk_check(a, time.time()); assert d._sstv_fsk == (None, None)                                  # Bild zu alt
 # Einstellung: Empfang über das Funkgerät, Name/QTH/Locator für die Karten
-c = T.validate({"enabled": True, "model": 1, "bands": ["20m"], "audio": "plughw:CARD=Device,DEV=0", "rx": True,
+c = T.validate({"enabled": True, "tx": True, "model": 1, "bands": ["20m"], "audio": "plughw:CARD=Device,DEV=0", "rx": True,
                 "name": "Tom", "qth": "Testort", "loc": "ab12CD"}, {})
 assert c["rx"] is True and c["name"] == "Tom" and c["loc"] == "AB12cd"
 for bad in ({"loc": "XY99zz"}, {"loc": "AB1"}, {"name": "x" * 25}, {"qth": "a\nb"}):
@@ -13792,7 +13794,7 @@ while True:
 os.environ["PATH"] = f"{fake}:{os.environ['PATH']}"
 Path("/tmp/hsp_rigf").write_text("0")
 T.tune = lambda c, f, m: Path("/tmp/hsp_rigf").write_text(str(int(f)))
-c = T.validate({"enabled": True, "model": 1, "bands": ["20m"], "audio": "plughw:CARD=Device,DEV=0", "rx": True}, {})
+c = T.validate({"enabled": True, "tx": True, "model": 1, "bands": ["20m"], "audio": "plughw:CARD=Device,DEV=0", "rx": True}, {})
 st = W.read_json(W.SETTINGS, {}); st.update(trx=c, my_call="DO1GMT")
 st["sstv_pool"] = SP.validate({"entries": [{"f": 14230}, {"f": 14233}, {"f": 21340}], "park_min": 2, "dwell_s": 6, "events": False}, {})
 W.write_json(W.SETTINGS, st)
@@ -14013,7 +14015,7 @@ fake = Path("/tmp/hsp_fakebin"); fake.mkdir(exist_ok=True)
 (fake / "arecord").chmod(0o755)
 os.environ["PATH"] = f"{fake}:{os.environ['PATH']}"
 T.tune = lambda c, f, m: None
-c = T.validate({"enabled": True, "model": 1, "bands": ["20m"], "audio": "plughw:CARD=Device,DEV=0", "rx": True}, {})
+c = T.validate({"enabled": True, "tx": True, "model": 1, "bands": ["20m"], "audio": "plughw:CARD=Device,DEV=0", "rx": True}, {})
 st = W.read_json(W.SETTINGS, {}); st.update(trx=c, my_call="DO1GMT")
 st["sstv_pool"] = SP.validate({"entries": [{"f": 14230}, {"f": 14233}, {"f": 21340}, {"f": "145.500"}, {"f": "433.400"}],
                                 "park_min": 2, "dwell_s": 6, "events": False, "push": False}, {})
@@ -14223,7 +14225,7 @@ import trx as T, webapp as W, live as L, sstvpool as SP
 from PIL import Image
 # Pegel in der Einstellung: Sendepegel −50…0 dB (Vorgabe −30), Empfangspegel 0–100 % oder nicht angefasst
 c0 = T.cfg({}); assert c0["tx_db"] == -30 and c0["rx_pct"] is None
-c = T.validate({"enabled": True, "model": 1, "bands": ["20m", "40m"], "audio": "plughw:CARD=Device,DEV=0", "rx": True, "tx_db": -24, "rx_pct": 40}, {})
+c = T.validate({"enabled": True, "tx": True, "model": 1, "bands": ["20m", "40m"], "audio": "plughw:CARD=Device,DEV=0", "rx": True, "tx_db": -24, "rx_pct": 40}, {})
 assert c["tx_db"] == -24 and c["rx_pct"] == 40
 for bad in ({"tx_db": 3}, {"tx_db": -51}, {"tx_db": "x"}, {"rx_pct": 101}, {"rx_pct": -1}):
     try:
@@ -14350,7 +14352,8 @@ W.MESH.status = lambda: {"state": "disconnected"}
 assert W.mesh_scope_info()["supported"] is False
 srv.shutdown()
 # Sendesperre: Meldung nennt den Haken, Passwort-Hinweis mit dem richtigen Weg
-assert T.send_ok(dict(c, enabled=False), {}, True, True, False, 14_230_000) == "Senden noch nicht erlaubt – unter Einrichten „Funkgerät eingerichtet – Senden erlauben“ anhaken"
+assert T.send_ok(dict(c, enabled=False), {}, True, True, False, 14_230_000) == "Funkgerät nicht eingerichtet (System → Geräte → Funkgerät)"
+assert T.send_ok(dict(c, tx=False), {}, True, True, False, 14_230_000) == "Senden noch nicht erlaubt – unter Empfang → SSTV → SSTV senden „Senden erlauben“ anhaken"   # 1.8.275
 assert "(Einstellungen → Zugang & Ansicht)" in T.send_ok(c, {"my_call": "DO1GMT"}, False, True, False, 14_230_000)
 # eigener Hintergrund je Karte, sonst das CQ-Bild
 Image.new("RGB", (640, 480), (0, 0, 255)).save(T.CQ_IMG)
@@ -14410,7 +14413,7 @@ w.fetch = (u, o) => { const url = String(u);
   if (o && o.method === 'POST') { posts.push([url, JSON.parse(o.body || '{}')]);
     if (url === '/api/mesh/regions/scan') return new Promise(r => { scanResolve = () => r({ ok: true, status: 200, json: () => Promise.resolve({ ok: true, scan: { running: true, done: 0, total: 3, current: 'AN-IuK-Rep01' } }), headers: { get: () => 'application/json' } }); });
     if (url === '/api/trx/card') return fail('Rufzeichen der Gegenstation: so nicht gültig');
-    if (url === '/api/trx/send') return fail('Senden noch nicht erlaubt – unter Einrichten „Funkgerät eingerichtet – Senden erlauben“ anhaken');
+    if (url === '/api/trx/send') return fail('Senden noch nicht erlaubt – unter Empfang → SSTV → SSTV senden „Senden erlauben“ anhaken');
     if (url === '/api/trx' && JSON.parse(o.body).loc) return fail('Locator: 4 oder 6 Stellen wie AB12 oder AB12cd');
     if (url === '/api/trx/image') return resp({ ok: true, which: JSON.parse(o.body).which });
     if (url === '/api/trx') return resp(Object.assign({ ok: true }, trx()));
@@ -14475,7 +14478,7 @@ const $ = id => d.getElementById(id);
   $('trxSetup').open = false;
   $('trxCMode').dispatchEvent(new w.Event('change', { bubbles: true })); await sleep(50);
   $('trxSend').click(); await sleep(250);
-  if (!fieldOf('trxOn').classList.contains('save-err') || !$('trxSetup').open || fieldOf('trxCMode').classList.contains('save-err')) throw new Error('Haken markiert und Einrichten offen?');
+  if (!fieldOf('trxTx').classList.contains('save-err') || !$('trxSetup').open || fieldOf('trxCMode').classList.contains('save-err')) throw new Error('Haken markiert und Einrichten offen?');   // 1.8.275: eigener Haken „Senden erlauben“
   // Speichern eines Felds ohne Knopf: das geänderte Feld wird markiert (wie bisher)
   d.querySelectorAll('.save-err').forEach(x => x.classList.remove('save-err'));
   $('trxLoc').value = 'xx'; $('trxLoc').dispatchEvent(new w.Event('change', { bubbles: true })); await sleep(250);
@@ -14506,7 +14509,7 @@ const t = d.window.I18N.t, bad = [];
 const html = fs.readFileSync(process.argv[2] + '/web/index.html', 'utf8');
 const hint = html.match(/<p class="hint">(Sendepegel: beim Probesenden[\s\S]*?)<\/p>/)[1];
 const card = html.match(/<p class="hint">(Hintergrund ist das eigene Bild der gewählten Karte[\s\S]*?)<\/p>/)[1];
-const want = { [card]: null, 'Senden noch nicht erlaubt – unter Einrichten „Funkgerät eingerichtet – Senden erlauben“ anhaken': null, 'Eigenen Hintergrund wählen': 'Choose own background', '✕ wieder das CQ-Bild': null, [hint]: null, 'Sendepegel': 'Transmit level', 'Empfangspegel (Soundkarte)': 'Receive level (sound card)', 'Sendepegel: -50 bis 0 dB': null, 'Empfangspegel: 0–100 %': null, 'Sendepegel (dB)': null };
+const want = { [card]: null, 'Senden noch nicht erlaubt – unter Empfang → SSTV → SSTV senden „Senden erlauben“ anhaken': null, 'Eigenen Hintergrund wählen': 'Choose own background', '✕ wieder das CQ-Bild': null, [hint]: null, 'Sendepegel': 'Transmit level', 'Empfangspegel (Soundkarte)': 'Receive level (sound card)', 'Sendepegel: -50 bis 0 dB': null, 'Empfangspegel: 0–100 %': null, 'Sendepegel (dB)': null };
 for (const [k, v] of Object.entries(want)) { const r = t(k); if (r === k || (v && r !== v) || /[äöüß]/.test(r)) bad.push(k.slice(0, 60) + ' → ' + r.slice(0, 80)); }
 if (bad.length) { console.log(bad.join('\n')); process.exit(1); }
 console.log('ok');
@@ -14533,7 +14536,7 @@ for bad in ({"cq_gap": 20}, {"watchdog": 60}, {"confirm_s": "x"}, {"repeats": 5}
 assert SA.mode_id("Robot 36") == "robot36" and SA.mode_id("PD120") == "pd120" and SA.mode_id("PD 120") == "pd120" and SA.mode_id("Scottie DX") is None
 assert SA.level_db(np.full(1000, 0.1)) == -20.0
 # Funkgerät (Hamlib-Dummy), Rufzeichen, Passwort; gespielte Live-Sitzung über das Funkgerät
-c = T.validate({"enabled": True, "model": 1, "bands": ["20m"], "audio": "plughw:CARD=Device,DEV=0", "sstv_mode": "robot36", "loc": "AB12cd"}, {})
+c = T.validate({"enabled": True, "tx": True, "model": 1, "bands": ["20m"], "audio": "plughw:CARD=Device,DEV=0", "sstv_mode": "robot36", "loc": "AB12cd"}, {})
 st = W.read_json(W.SETTINGS, {}); st.update(trx=c, my_call="DO1GMT"); st["sstv_auto"] = SA.validate({"repeats": 2}, {}); W.write_json(W.SETTINGS, st)
 W._auto_cache["st"] = None
 W.AUTH.enabled = lambda: True
@@ -14873,7 +14876,7 @@ Image.new("RGB", (320, 240), (40, 120, 200)).save(T.CQ_IMG)
 img_wav, _ = T.render(T.CQ_IMG, "robot36", "DO1GMT", level_db=-30)
 assert abs(db(rd(img_wav)) - db(rd(T.render_test("DO1GMT", level_db=-30))[:10 * 48000])) < 0.3
 # Pegeltest über die Sendefunktion: dieselben Prüfungen wie beim Senden von Hand
-c = T.validate({"enabled": True, "model": 1, "bands": ["20m"], "audio": "plughw:CARD=Device,DEV=0", "tx_db": -33}, {})
+c = T.validate({"enabled": True, "tx": True, "model": 1, "bands": ["20m"], "audio": "plughw:CARD=Device,DEV=0", "tx_db": -33}, {})
 st = W.read_json(W.SETTINGS, {}); st.update(trx=c, my_call="DO1GMT"); W.write_json(W.SETTINGS, st)
 W.AUTH.enabled = lambda: True
 freq = [14_230_000]
@@ -14893,7 +14896,7 @@ assert logs[-1][0] == "trx_tx_refused" and logs[-1][1]["image"] == "test"
 freq[0] = 7_100_000; refused("127.0.0.1", "Band 40m ist nicht freigegeben"); freq[0] = 14_230_000
 scan[0] = True; refused("127.0.0.1", "Scan"); scan[0] = False
 W.AUTO["state"] = "listen"; refused("127.0.0.1", "Automatikbetrieb"); W.AUTO["state"] = None
-st2 = dict(st, trx=dict(c, enabled=False)); W.write_json(W.SETTINGS, st2); refused("127.0.0.1", "Senden erlauben")
+st2 = dict(st, trx=dict(c, tx=False)); W.write_json(W.SETTINGS, st2); refused("127.0.0.1", "Senden erlauben")
 st3 = W.read_json(W.SETTINGS, {}); st3["trx"] = dict(c, model=1027, audio=""); W.write_json(W.SETTINGS, st3); refused("127.0.0.1", "Soundkarte des Funkgeräts wählen")
 st4 = W.read_json(W.SETTINGS, {}); st4["trx"] = c; W.write_json(W.SETTINGS, st4)
 # Live über das Funkgerät: nur der eigene Dekoder schweigt, danach sofort wieder an
@@ -15039,14 +15042,14 @@ fi
 rm -f /tmp/hsp_set284.json
 
 echo "== 285 Navigation pro Browser gemerkt, Aufklapp-Bereiche in zwei Arten (1.8.233)"
-(cd bin && timeout 60 python3 - "$SRC" <<'PY') && ok "16 Aufklapp-Bereiche als Bereich oder Zusatzoption mit Kopf und Rahmen, Zustände ohne Punkt, kleine Listen-Schalter bleiben; Stil; Navigation und offene Bereiche nicht im Ansichtsprofil" || bad "Aufklapp-Bereiche/Navigation"
+(cd bin && timeout 60 python3 - "$SRC" <<'PY') && ok "17 Aufklapp-Bereiche als Bereich oder Zusatzoption mit Kopf und Rahmen, Zustände ohne Punkt, kleine Listen-Schalter bleiben; Stil; Navigation und offene Bereiche nicht im Ansichtsprofil" || bad "Aufklapp-Bereiche/Navigation"
 import re, sys
 from pathlib import Path
 src = Path(sys.argv[1]); html = (src / "web" / "index.html").read_text(); js = (src / "web" / "app.js").read_text()
 css = (src / "web" / "style.css").read_text(); pj = (src / "web" / "prefs.js").read_text()
 # Aufklapp-Bereiche: Art, Kopf mit Titel, Inhalt im Rahmen-div
 heads = re.findall(r'<details([^>]*class="(?:bereich|zusatz)[^"]*"[^>]*)>(<summary>.*?</summary>)(<div class="(?:b|z)-body">)', html, re.S)
-assert len(heads) == 16, len(heads)
+assert len(heads) == 17, len(heads)                          # 1.8.275: dazu „PMSDR (Kurzwelle)“ unter Geräte
 for attrs, summ, body in heads:
     kind = 'z' if 'zusatz' in attrs else 'b'
     assert f'<span class="{kind}-ico" aria-hidden="true">' in summ and f'class="{kind}-title"' in summ, summ
@@ -17892,7 +17895,7 @@ const run = async lang => {
     { f: 432420000, call: 'DL0BBB', loc: 'AB13aa', qth: 'Mittelort', dwell: 60, from: '06:00', to: '09:00', on: false, band: '70cm', km: 1234, az: 90 }];
   const B = { cfg: { enabled: true, interval_h: 1, bands: ['20m', '15m', '12m', '10m'], ncdxf: true, entries: pool, radius_km: 200 }, trx_why: 'x', stick: true, has_loc: true, list_n: 269,
     plan: { n: 4, est_s: 520, pool: 1, ncdxf: [{ band: '12m', dev: 'rtlsdr' }, { band: '10m', dev: 'rtlsdr' }], devs: ['rtlsdr'],
-      skipped: [{ what: 'NCDXF 20m', band: '20m', why: 'Funkgerät nicht eingerichtet (Live → Senden mit dem Funkgerät: CAT-Anschluss und Soundkarte)' }, { what: 'NCDXF 15m', band: '15m', why: 'Funkgerät nicht eingerichtet (Live → Senden mit dem Funkgerät: CAT-Anschluss und Soundkarte)' }] },
+      skipped: [{ what: 'NCDXF 20m', band: '20m', why: 'Funkgerät nicht eingerichtet (System → Geräte → Funkgerät: CAT-Anschluss und Soundkarte)' }, { what: 'NCDXF 15m', band: '15m', why: 'Funkgerät nicht eingerichtet (System → Geräte → Funkgerät: CAT-Anschluss und Soundkarte)' }] },
     state: { running: false, next: now + 1800 }, pool, radii: [50, 100, 150, 200, 300, 400, 500], dwells: [20, 30, 60, 90], max_entries: 40,
     beacons: calls.map(c => ({ call: c, place: 'Ort', country: 'Land', country_en: 'Country', loc: 'AA00aa', off: false })),
     bands: [['20m', 14100000], ['17m', 18110000], ['15m', 21150000], ['12m', 24930000], ['10m', 28200000]].map(([name, hz]) => ({ name, hz })),
@@ -17981,7 +17984,7 @@ for (const [k, v] of [['Bakenpool', 'Beacon pool'], ['Baken im Umkreis eintragen
   ['Fehler: Gerade läuft die Bakenrunde mit dem Stick (bis 12:15) – danach ist er wieder frei', 'Error: The beacon round is running with the stick (until 12:15) – it is free again afterwards'],
   ['Nichts zu hören: NCDXF 20m – Stick nicht angesteckt', 'Nothing to listen to: NCDXF 20m – Stick not plugged in'], ['DL0AAA steht zweimal auf 2m in der Liste', 'DL0AAA is on 2m twice in the list'],
   ['Wartet: Bakenrunde läuft – der Scan startet danach von selbst.', 'Waiting: beacon round running – the scan starts by itself afterwards.'],
-  ['Funkgerät nicht eingerichtet (Live → Senden mit dem Funkgerät: CAT-Anschluss und Soundkarte)', 'Radio not set up (Live → Transmit with the radio: CAT port and sound card)'],
+  ['Funkgerät nicht eingerichtet (System → Geräte → Funkgerät: CAT-Anschluss und Soundkarte)', 'Radio not set up (System → Devices → Radio: CAT port and sound card)'],
   ['Erst den eigenen Locator eintragen (Einstellungen → Station)', 'Enter your own locator first (Settings → Station)'], ['Stick belegt: die Bakenrunde läuft – der Scan startet danach', 'Stick busy: the beacon round is running – the scan starts afterwards']])
   if (t(k) !== v) bad.push(k + ' → ' + t(k));
 if (bad.length) { console.log(bad.join('\n')); process.exit(1); }
@@ -19888,8 +19891,8 @@ assert 'data-sub="sstv"' in trx and '<div class="trx-box sv-inpanel" id="trxBox"
 assert 'id="poolBox"' not in live and 'id="trxBox"' not in live and "stehen unter Empfang → SSTV" in live
 assert re.search(r'<section class="panel panel-mini sv-live" id="panel-sstvlive" data-sub="sstv">', html) and 'id="svLiveStop"' in html and 'id="svLiveGo"' in html
 assert html.index('id="panel-sstvimg"') < html.index('id="panel-sstvpool"') < html.index('id="panel-sstvtrx"')
-assert "if (on || panelOpen('panel-sstvpool')) poolTimer" in js and "if (on || panelOpen('panel-sstvtrx')) trxTimer" in js
-assert "[['panel-sstvpool'], () => poolLoad(), 1], [['panel-sstvtrx'], () => { trxLoad(); autoLoad(); }, 1]" in js and "showView('scan', 'sstv');" in js
+assert "if (on || panelOpen('panel-sstvpool')) poolTimer" in js and "if (on || panelOpen('panel-sstvtrx') || panelOpen('panel-trxdev'))" in js
+assert "[['panel-sstvpool'], () => poolLoad(), 1], [['panel-sstvtrx'], () => { trxLoad(); autoLoad(); }, 1], [['panel-trxdev'], () => trxLoad(), 1]" in js and "showView('scan', 'sstv');" in js
 assert ".panel:has(> .trx-box.sending) h2 { color: var(--red); }" in css and ".panel:has(> .pool-box.pool-on) h2" in css
 print("ok")
 PY
@@ -21663,17 +21666,17 @@ const run = async (lang, why) => {
 (async () => {
   for (const lang of ['de', 'en']) {
     const de = lang === 'de';
-    for (const why of [NOT, 'Funkgerät nicht eingerichtet (Live → Senden mit dem Funkgerät: CAT-Anschluss und Soundkarte)']) {
+    for (const why of [NOT, 'Funkgerät nicht eingerichtet (System → Geräte → Funkgerät: CAT-Anschluss und Soundkarte)']) {
       const { $, sleep, d } = await run(lang, why);
       const h = $('bcnTrxHint');
       if (h.hidden) throw new Error('Hinweis fehlt ' + lang);
       const t = h.textContent;
-      const want = de ? ['20, 17 und 15 m hört das Funkgerät.', 'CAT-Kabel und Soundkarte an den Pi', 'Empfang → SSTV → „SSTV senden (Funkgerät)“', '„Senden erlauben“ braucht es dafür nicht', 'AGC aus oder langsam', 'USB 700 Hz unter der Bake', 'Funkgerät einrichten →']
-        : ['20, 17 and 15 m are heard by the radio.', 'CAT cable and sound card to the Pi', 'Reception → SSTV → “Send SSTV (radio)”', '“Allow transmitting” is not needed', 'AGC off or slow', 'USB 700 Hz below the beacon', 'Set up the radio →'];
+      const want = de ? ['20, 17 und 15 m hört das Funkgerät oder die PMSDR.', 'CAT-Kabel und Soundkarte an den Pi', 'System → Geräte → Funkgerät', '„Senden erlauben“ braucht es dafür nicht', 'AGC aus oder langsam', 'USB 700 Hz unter der Bake', 'Funkgerät einrichten →']
+        : ['20, 17 and 15 m are heard by the radio or the PMSDR.', 'CAT cable and sound card to the Pi', 'System → Devices → Radio', '“Allow transmitting” is not needed', 'AGC off or slow', 'USB 700 Hz below the beacon', 'Set up the radio →'];
       for (const x of want) if (!t.includes(x)) throw new Error(lang + ' Text: ' + x + ' | ' + t);
-      $('bcnTrxGo').click(); await sleep(200);
-      const p = $('panel-sstvtrx');
-      if (p.hidden || p.closest('[hidden]') || !d.querySelector('#subTabs [data-ssub="sstv"][aria-pressed="true"]')) throw new Error('Knopf führt nicht zum Funkgerät');
+      $('bcnTrxGo').click(); await sleep(300);
+      const p = $('panel-trxdev');   // seit 1.8.275 System → Geräte → Funkgerät
+      if (p.hidden || p.closest('[hidden]') || !d.querySelector('#subTabs [data-ssub="geraete"][aria-pressed="true"]')) throw new Error('Knopf führt nicht zum Funkgerät');
     }
     for (const why of [null, 'Das Funkgerät sendet gerade']) {
       const { $ } = await run(lang, why);
@@ -21933,5 +21936,192 @@ grep -q "('rtlsdr', 'pmsdr', 'trx')" "$SRC/share/wordpress/hesperosdx-baken/incl
   && grep -q "'Soundkarte der PMSDR fehlt (Aureon oder Behringer UCA202)': 'PMSDR sound card missing (Aureon or Behringer UCA202)'" "$SRC/web/i18n.js" \
   && grep -q "PMSDR blieb belegt" "$SRC/web/i18n.js" \
   && ok "Plugin 1.5.1 mit PMSDR, Anzeige und Texte deutsch/englisch" || bad "PMSDR: Plugin und Texte"
+echo "== 328 Funkgerät unter System → Geräte: Anschluss, Hamlib-Liste, Verbindung prüfen, Geschwindigkeit suchen, Soundkarte im selben Kabel; PMSDR-Bereich (1.8.275)"
+rm -rf "$T/fakebin328"; mkdir -p "$T/fakebin328"
+cat > "$T/fakebin328/rigctl" <<'SH'
+#!/bin/sh
+if [ "$1" = "-l" ]; then
+cat <<'L'
+ Rig #  Mfg                    Model                   Version         Status      Macro
+     1  Hamlib                 Dummy                   20221128.0      Stable      RIG_MODEL_DUMMY
+  1027  Yaesu                  FT-450                  20230328.2      Stable      RIG_MODEL_FT450
+  1046  Yaesu                  FT-450D                 20230328.2      Stable      RIG_MODEL_FT450
+  3073  Icom                   IC-7300                 20230109.10     Stable      RIG_MODEL_IC7300
+  2028  Kenwood                TS-590SG                20230115.0      Beta        RIG_MODEL_TS590SG
+L
+fi
+SH
+cat > "$T/fakebin328/arecord" <<'SH'
+#!/bin/sh
+exec python3 -c "
+import math, struct, sys
+n = 48000
+sys.stdout.buffer.write(b''.join(struct.pack('<h', int(3277 * math.sin(2 * math.pi * 700 * k / 48000))) for k in range(n)))"
+SH
+chmod +x "$T/fakebin328/rigctl" "$T/fakebin328/arecord"
+(cd bin && PATH="$T/fakebin328:$PATH" timeout 120 python3 - <<'PY') && ok "Einstellungen: „eingerichtet“ und „Senden erlauben“ getrennt (alte Einstellung erlaubt weiter), Baken-Haken; Funkgeräte aus der Hamlib-Liste (erprobte zuerst, zwischengespeichert), auch IC-7300 wählbar; Geschwindigkeiten bis 115200, Geschwindigkeit suchen; Pegel an der Soundkarte; Soundkarte im selben USB-Kabel vorgeschlagen, nicht bei einem Hub mit weiteren Geräten; fester Anschluss nach by-id; Bakenrunde ohne Funkgerät, wenn abgewählt" || bad "Funkgerät unter Geräte"
+import json, os, tempfile
+from pathlib import Path
+import trx as T
+tmp = Path(tempfile.mkdtemp())
+T.MODELS_CACHE = tmp / "hamlib_models.json"
+# getrennte Haken, alte Einstellung
+assert T.cfg({"trx": {"enabled": True}})["tx"] is True and T.cfg({"trx": {"enabled": True, "tx": False}})["tx"] is False
+assert T.cfg({"trx": {}})["beacons"] is True and T.cfg({"trx": {"beacons": False}})["beacons"] is False
+c = T.validate({"tx": False, "beacons": False, "enabled": True}, {"enabled": True})
+assert (c["enabled"], c["tx"], c["beacons"]) == (True, False, False)
+assert T.send_ok(dict(c, model=1, bands=["20m"]), {"my_call": "DL0ABC"}, True, True, False, 14_230_000).startswith("Senden noch nicht erlaubt")
+assert T.send_ok(dict(c, enabled=False), {}, True, True, False, 14_230_000) == "Funkgerät nicht eingerichtet (System → Geräte → Funkgerät)"
+# Hamlib-Liste
+m = T.model_list()
+assert [x["id"] for x in m[:2]] == [1027, 1046] and m[-1]["id"] == 1 and {x["id"] for x in m} == {1, 1027, 1046, 3073, 2028}, m
+assert next(x for x in m if x["id"] == 3073) == {"id": 3073, "name": "Icom IC-7300", "tested": False}
+assert json.loads(T.MODELS_CACHE.read_text())["models"]["3073"] == "Icom IC-7300"
+assert T.cfg({"trx": {"model": 3073}})["model"] == 3073 and T.validate({"model": 3073}, {})["model"] == 3073
+try:
+    T.validate({"model": 99999}, {}); raise SystemExit("unbekanntes Modell angenommen")
+except ValueError:
+    pass
+assert T.validate({"baud": 115200}, {})["baud"] == 115200
+# Geschwindigkeit suchen
+calls = []
+def rig(c, *a, timeout=6):
+    calls.append(c["baud"])
+    if c["baud"] != 38400:
+        raise RuntimeError("Funkgerät antwortet nicht (CAT-Kabel, Anschluss, Geschwindigkeit?)")
+    return ["14074000"]
+T._rig = rig
+assert T.find_baud(T.cfg({"trx": {"baud": 9600, "port": "/dev/ttyUSB0"}})) == (38400, 14074000) and calls[:3] == [9600, 4800, 19200], calls
+T._rig = lambda c, *a, timeout=6: (_ for _ in ()).throw(RuntimeError("keine Antwort"))
+assert T.find_baud(T.cfg({"trx": {}})) == (None, "keine Antwort")
+# Pegel (falsches arecord: Sinus mit −20 dBFS Spitze)
+lv = T.level({"audio": "plughw:CARD=CODEC,DEV=0"})
+assert -20.5 < lv["peak_db"] < -19.5 and -23.5 < lv["rms_db"] < -22.5, lv
+# USB-Zuordnung: CAT-Chip und Soundkarte an einem eingebauten Hub (wie IC-7300) → Vorschlag
+T.SYS = tmp / "sys"
+dev = T.SYS / "devices" / "usb1" / "1-1" / "1-1.2"
+for k in ("1-1.2.1", "1-1.2.2"):
+    (dev / k).mkdir(parents=True); (dev / k / "idVendor").write_text("10c4\n")
+(dev / "idVendor").write_text("0424\n")
+bus = T.SYS / "bus" / "usb" / "devices"; bus.mkdir(parents=True)
+for k, p in (("1-1.2", dev), ("1-1.2.1", dev / "1-1.2.1"), ("1-1.2.2", dev / "1-1.2.2"), ("1-1.2.1:1.0", dev / "1-1.2.1")):
+    os.symlink(p, bus / k)
+(dev / "1-1.2.1" / "1-1.2.1:1.0" / "ttyUSB0").mkdir(parents=True)
+(T.SYS / "class" / "tty" / "ttyUSB0").mkdir(parents=True)
+os.symlink(dev / "1-1.2.1" / "1-1.2.1:1.0" / "ttyUSB0", T.SYS / "class" / "tty" / "ttyUSB0" / "device")
+assert T.usb_of_tty("/dev/ttyUSB0") == "1-1.2.1"
+audio = [{"id": "plughw:CARD=CODEC,DEV=0", "name": "USB Audio CODEC", "usb": "1-1.2.2"}, {"id": "plughw:CARD=Device,DEV=0", "name": "USB Audio", "usb": "1-1.3"}]
+assert T.audio_partner("1-1.2.1", audio)["id"] == "plughw:CARD=CODEC,DEV=0"
+assert T.audio_partner("1-1.2.1", [dict(audio[0], usb="1-1.2.1")])["usb"] == "1-1.2.1"          # ein USB-Gerät
+(dev / "1-1.2.3").mkdir(); os.symlink(dev / "1-1.2.3", bus / "1-1.2.3")                     # Hub mit weiteren Geräten
+assert T.audio_partner("1-1.2.1", audio) is None
+assert T.audio_partner(None, audio) is None
+assert T.stable_port("/dev/serial/by-id/usb-x") == "/dev/serial/by-id/usb-x" and T.stable_port("/dev/ttyUSB9") == "/dev/ttyUSB9"
+# Bakenrunde: abgewählt → Grund, sonst Anschluss-Prüfung wie bisher
+import webapp as W
+assert W._beacon_trx_why({"trx": {"beacons": False, "audio": "x", "port": "/dev/null"}}) == "Bakenrunde nutzt das Funkgerät nicht (System → Geräte → Funkgerät)"
+assert W._beacon_trx_why({"trx": {}}) == "Funkgerät nicht eingerichtet (System → Geräte → Funkgerät: CAT-Anschluss und Soundkarte)"
+T.ports = lambda exclude=(): [{"id": "/dev/ttyUSB0", "name": "Silicon Labs CP2102 (ttyUSB0)", "usb": "1-1.2.1"}]
+T.audio_devices = lambda: [dict(audio[0], usb="1-1.2.1")]
+i = W.trx_info({"trx": {"port": "/dev/ttyUSB0", "model": 3073, "enabled": True}})
+assert i["audio_suggest"] == {"id": "plughw:CARD=CODEC,DEV=0", "name": "USB Audio CODEC"} and i["conn"] and i["models"][0]["id"] == 1027, i["audio_suggest"]
+i = W.trx_info({"trx": {"port": "/dev/ttyUSB0", "audio": "plughw:CARD=CODEC,DEV=0"}})
+assert i["audio_suggest"] is None
+print("ok")
+PY
+(cd bin && timeout 60 python3 - <<'PY') && ok "PMSDR unter Geräte: Zustand (Platine, Soundkarte Aureon/UCA202, Steuerung) ohne USB-Pfade, I/Q tauschen und Frequenzkorrektur aus config/scanner.json" || bad "PMSDR-Bereich"
+import webapp as W, devices as DEV
+DEV.detect_hardware = lambda max_age=10.0: {"pmsdr": {"present": True, "usb": True, "audio": True, "control": "active", "port": "1-1.4, uca202"}}
+W.read_json = (lambda orig: (lambda p, d=None: {"iq_conjugate": True, "frequency_correction_ppm": -1.5} if p == W.SCANNER_CONFIG else orig(p, d)))(W.read_json)
+p = W.pmsdr_info()
+assert p["card"] == "Behringer UCA202/UCA222" and p["conj"] is True and p["ppm"] == -1.5 and "port" not in p and p["why"] is None, p
+DEV.detect_hardware = lambda max_age=10.0: {"pmsdr": {"present": False, "usb": True, "audio": False, "control": "inactive", "port": "1-1.4"}}
+p = W.pmsdr_info()
+assert p["card"] is None and p["why"] == "Soundkarte der PMSDR fehlt (Aureon oder Behringer UCA202)", p
+print("ok")
+PY
+(cd bin && python3 -c "import json, webapp as W; json.dump({'settings': W.load_settings(), 'bandplan': {'bands': W.bandplan(), 'modes': W.MODE_LABELS}}, open('/tmp/hsp_set328.json', 'w'))")
+if command -v node >/dev/null && node -e "require('jsdom')" 2>/dev/null; then
+  timeout 120 node - "$SRC" /tmp/hsp_set328.json <<'JS' | grep -q '^ok$' && ok "jsdom: Karte Funkgerät unter System → Geräte (Zustand, Hinweis bei nicht erprobtem Modell, Vorschlag übernehmen, Verbindung prüfen mit CAT und Pegel, Geschwindigkeit suchen, Haken Live/Baken) – SSTV senden nur noch mit „Senden erlauben“ und Hinweiszeile; PMSDR-Bereich speichert I/Q und ppm; deutsch und englisch" || bad "jsdom Funkgerät-Karte"
+const fs = require('fs'), { JSDOM } = require('jsdom'); process.on('unhandledRejection', () => {});
+const src = process.argv[2], all = JSON.parse(fs.readFileSync(process.argv[3], 'utf8')), html = fs.readFileSync(src + '/web/index.html', 'utf8');
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const run = async lang => {
+  const dom = new JSDOM(html.replace(/<script[^>]*src=[^>]*><\/script>/g, ''), { runScripts: 'outside-only', url: 'http://localhost/', pretendToBeVisual: true });
+  const w = dom.window, d = w.document, posts = [];
+  w.localStorage.setItem('lang', lang);
+  const cfg = { enabled: true, tx: false, beacons: true, model: 3073, port: '/dev/ttyUSB0', baud: 9600, audio: '', max_w: 50, bands: ['20m'], tx_mode: 'keep', sstv_mode: 'martin1', rx: false, name: '', qth: '', loc: '', tx_db: -30, rx_pct: null };
+  const trx = () => ({ config: cfg, models: [{ id: 1027, name: 'Yaesu FT-450', tested: true }, { id: 3073, name: 'Icom IC-7300', tested: false }, { id: 1, name: 'Test ohne Funkgerät (Hamlib-Dummy)', tested: true }],
+    tested: [1027, 1046, 1], conn: null, audio_suggest: cfg.audio ? null : { id: 'plughw:CARD=CODEC,DEV=0', name: 'USB Audio CODEC' }, bauds: [4800, 9600, 38400], bands: ['20m'],
+    ports: [{ id: '/dev/ttyUSB0', name: 'Silicon Labs CP2102 (ttyUSB0)' }], audio: [{ id: 'plughw:CARD=CODEC,DEV=0', name: 'USB Audio CODEC' }],
+    sstv_modes: [{ id: 'martin1', name: 'Martin 1', secs: 115 }], tx: { active: false }, image: false, card: false, call: 'DL0ABC', password: true, mixer: {}, rx_peak_db: null, tx_db_min: -50 });
+  const sticks = { sticks: [], main_present: false, rtl_present: 0, pmsdr: { present: true, usb: true, audio: true, control: 'active', card: 'Behringer UCA202/UCA222', conj: false, ppm: 0, why: null } };
+  const resp = o => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(o), text: () => Promise.resolve(JSON.stringify(o)), headers: { get: () => 'application/json' } });
+  w.fetch = (u, o) => { const url = String(u);
+    if (o && o.method === 'POST') { const b = JSON.parse(o.body || '{}'); posts.push([url, b]);
+      if (url === '/api/trx') { Object.assign(cfg, b); return resp(Object.assign({ ok: true }, trx())); }
+      if (url === '/api/trx/check') return resp({ ok: true, rig: { freq_hz: 14074000, mode: 'PKTUSB', power_w: 50 }, level: { peak_db: -18.2, rms_db: -40.1 } });
+      if (url === '/api/trx/baud') { cfg.baud = 38400; return resp(Object.assign({ ok: true, found: 38400, freq_hz: 14074000 }, trx())); }
+      if (url === '/api/pmsdr') { Object.assign(sticks.pmsdr, b, { ppm: Number(b.ppm != null ? b.ppm : sticks.pmsdr.ppm) }); return resp({ ok: true, pmsdr: sticks.pmsdr }); }
+      return resp({ ok: true }); }
+    if (url.startsWith('/api/trx/auto')) return resp({ running: false, qsos: [], cfg: {} });
+    if (url.startsWith('/api/trx')) return resp(trx());
+    if (url.startsWith('/api/sticks')) return resp(sticks);
+    if (url.startsWith('/api/settings')) return resp(all.settings);
+    if (url.startsWith('/api/bandplan')) return resp(all.bandplan);
+    if (url.startsWith('/api/status')) return resp({ state: 'idle', hardware: {} });
+    return resp({}); };
+  w.confirm = () => true; w.scrollTo = () => {}; w.Element.prototype.scrollIntoView = () => {};
+  w.matchMedia = q => ({ matches: false, addEventListener() {}, addListener() {} });
+  w.eval(fs.readFileSync(src + '/web/i18n.js', 'utf8'));
+  w.eval(fs.readFileSync(src + '/web/app.js', 'utf8'));
+  await sleep(600);
+  const $ = id => d.getElementById(id);
+  d.querySelector('.tabs-main [data-main="system"]').click(); await sleep(200);   // System
+  [...d.querySelectorAll('#subTabs [data-sview]')].find(b => b.dataset.ssub === 'geraete').click(); await sleep(700);
+  return { w, d, $, posts, cfg, sticks };
+};
+(async () => {
+  for (const lang of ['de', 'en']) {
+    const de = lang === 'de', { $, posts, cfg, d, w } = await run(lang);
+    if ($('panel-trxdev').hidden) throw new Error('Karte fehlt');
+    for (const id of ['trxModel', 'trxPort', 'trxBaud', 'trxAudio', 'trxRx', 'trxRxPct', 'trxOn'])
+      if (!$(id).closest('#panel-trxdev')) throw new Error(id + ' nicht unter Geräte');
+    if (!$('trxTx').closest('#panel-sstvtrx')) throw new Error('Senden erlauben nicht unter SSTV');
+    const conn = $('trxConn').textContent;
+    if (!conn.includes('Icom IC-7300') || !conn.includes(de ? 'angeschlossen' : 'connected')) throw new Error('Zustand: ' + conn);
+    if ($('trxModelNote').hidden || !$('trxModelNote').textContent.includes(de ? 'Mit Hesperos erprobt' : 'Tried with Hesperos')) throw new Error('Hinweis Modell');
+    if (!/IC-7300.*\((nicht erprobt|not tried)\)/.test($('trxModel').selectedOptions[0].textContent)) throw new Error('Modellname ' + $('trxModel').selectedOptions[0].textContent);
+    if ($('trxAudioSug').hidden || !$('trxAudioSugTxt').textContent.includes('USB Audio CODEC')) throw new Error('Vorschlag fehlt');
+    $('trxAudioSugUse').click(); await sleep(200);
+    if (!posts.some(([u, b]) => u === '/api/trx' && b.audio === 'plughw:CARD=CODEC,DEV=0') || !$('trxAudioSug').hidden) throw new Error('Vorschlag nicht übernommen');
+    $('trxDevCheck').click(); await sleep(200);
+    const r = $('trxDevRig').textContent;
+    if (!r.includes('14' + (de ? ',' : '.') + '0740 MHz') || !r.includes('PKTUSB') || !r.includes(de ? 'Spitze −18' : 'peak −18')) throw new Error('Prüfen: ' + r);
+    if (!posts.some(([u, b]) => u === '/api/trx/check' && b.level === true)) throw new Error('Prüfen ohne Pegel');
+    $('trxBaudFind').click(); await sleep(200);
+    if (!$('trxDevRig').textContent.includes('38400 Bd') || $('trxBaud').value !== '38400') throw new Error('Baud: ' + $('trxDevRig').textContent);
+    $('trxBcn').checked = false; $('trxBcn').dispatchEvent(new w.Event('change', { bubbles: true })); await sleep(200);
+    if (!posts.some(([u, b]) => u === '/api/trx' && b.beacons === false)) throw new Error('Baken-Haken nicht gespeichert');
+    $('trxRx').checked = true; $('trxRx').dispatchEvent(new w.Event('change', { bubbles: true })); await sleep(200);
+    if (!posts.some(([u, b]) => u === '/api/trx' && b.rx === true)) throw new Error('Live-Haken nicht gespeichert');
+    $('trxTx').checked = true; $('trxTx').dispatchEvent(new w.Event('change', { bubbles: true })); await sleep(200);
+    if (!posts.some(([u, b]) => u === '/api/trx' && b.tx === true)) throw new Error('Senden erlauben nicht gespeichert');
+    if (!$('trxDevState').textContent.includes('Icom IC-7300')) throw new Error('Hinweiszeile SSTV: ' + $('trxDevState').textContent);
+    // PMSDR-Bereich
+    if (!$('pmsdrParts').textContent.includes('Behringer UCA202/UCA222') || $('pmsdrState').textContent !== (de ? 'bereit' : 'ready')) throw new Error('PMSDR: ' + $('pmsdrParts').textContent + ' / ' + $('pmsdrState').textContent);
+    $('pmsdrConj').checked = true; $('pmsdrConj').dispatchEvent(new w.Event('change', { bubbles: true })); await sleep(200);
+    $('pmsdrPpm').value = '-1.5'; $('pmsdrPpm').dispatchEvent(new w.Event('change', { bubbles: true })); await sleep(200);
+    if (!posts.some(([u, b]) => u === '/api/pmsdr' && b.conj === true) || !posts.some(([u, b]) => u === '/api/pmsdr' && b.ppm === '-1.5')) throw new Error('PMSDR nicht gespeichert');
+    if (!de) {
+      const txt = $('panel-trxdev').textContent + $('pmsdrBox').textContent + $('trxSetup').textContent;
+      const um = txt.match(/[^\s]*[äöüßÄÖÜ][^\s]*/g);
+      if (um) throw new Error('Deutsch im Englischen: ' + um.slice(0, 8).join(' '));
+    }
+  }
+  console.log('ok'); process.exit(0);
+})().catch(e => { console.log('FEHLER ' + e.message); process.exit(1); });
+JS
+fi
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

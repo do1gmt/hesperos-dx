@@ -307,19 +307,15 @@ window.addEventListener('load', function () { setTimeout(function () { try { ses
             <div class="save-note" id="trxAutoNote" aria-live="polite"></div>
           </details>
           <details class="trx-setup" id="trxSetup"><summary>Einrichten</summary>
-            <label class="check check-long"><input type="checkbox" id="trxOn"> <span>Funkgerät eingerichtet – Senden erlauben (nur mit Dashboard-Passwort, nur aus dem Heimnetz)</span></label>
+            <label class="check check-long"><input type="checkbox" id="trxTx"> <span>Senden erlauben (nur mit Dashboard-Passwort, nur aus dem Heimnetz)</span></label>
+            <p class="hint" id="trxDevLine"><span id="trxDevState">–</span> <button type="button" class="btn btn-small" id="trxDevGo">Funkgerät einrichten (System → Geräte)</button></p>
             <div class="mesh-set-row">
-              <label class="field"><span>Funkgerät</span><select id="trxModel"></select></label>
-              <label class="field"><span>CAT-Anschluss</span><select id="trxPort"></select></label>
-              <label class="field"><span>Geschwindigkeit</span><select id="trxBaud"></select></label>
-              <label class="field"><span>Soundkarte (Ton zum Funkgerät)</span><select id="trxAudio"></select></label>
               <label class="field"><span>Leistung beim Senden (W)</span><input type="number" id="trxMaxW" min="5" max="100" step="5"></label>
               <label class="field"><span>Betriebsart beim Senden</span><select id="trxTxMode"><option value="keep">wie am Funkgerät eingestellt</option><option value="ssb">LSB unter 10 MHz, sonst USB</option><option value="data">DATA (PKT-LSB/USB)</option></select></label>
             </div>
             <div class="check-list" id="trxBands"></div>
             <div class="trx-level">
               <label class="field"><span>Sendepegel <b id="trxTxDbV" class="no-i18n"></b></span><input type="range" id="trxTxDb" min="-50" max="0" step="1" aria-label="Sendepegel (dB)"></label>
-              <label class="field" id="trxRxBox" hidden><span>Empfangspegel (Soundkarte) <b id="trxRxPctV" class="no-i18n"></b></span><input type="range" id="trxRxPct" min="0" max="100" step="1" aria-label="Empfangspegel (%)"></label>
             </div>
             <div class="row trx-test">
               <button type="button" class="btn" id="trxTest">🔊 Pegel testen (10 s Ton)</button>
@@ -327,9 +323,7 @@ window.addEventListener('load', function () { setTimeout(function () { try { ses
               <span class="muted" id="trxTestState" aria-live="polite"></span>
             </div>
             <div class="save-note" id="trxTestNote" aria-live="polite"></div>
-            <div class="muted" id="trxPeak" aria-live="polite"></div>
-            <p class="hint">Sendepegel: beim Probesenden in die Dummy Load so einstellen, dass sich die ALC-Anzeige am Funkgerät kaum bewegt – zu laut macht das Signal breit. Empfangspegel: so, dass der Eingang bei lauten Signalen unter −6 dBFS bleibt (die Anzeige läuft, solange Live über das Funkgerät hört); die automatische Verstärkung der Soundkarte schaltet Hesperos dabei aus.</p>
-            <label class="check check-long"><input type="checkbox" id="trxRx"> <span>Live unter 56 MHz über das Funkgerät hören (Soundkarte des Funkgeräts als Eingang, Abstimmen per CAT)</span></label>
+            <p class="hint">Sendepegel: beim Probesenden in die Dummy Load so einstellen, dass sich die ALC-Anzeige am Funkgerät kaum bewegt – zu laut macht das Signal breit. Empfangspegel und Anschluss des Funkgeräts: System → Geräte → Funkgerät.</p>
             <div class="mesh-set-row">
               <label class="field"><span>Name (für die Karten)</span><input type="text" id="trxName" maxlength="24" autocomplete="off"></label>
               <label class="field"><span>QTH (für die Karten)</span><input type="text" id="trxQth" maxlength="32" autocomplete="off"></label>
@@ -364,7 +358,7 @@ window.addEventListener('load', function () { setTimeout(function () { try { ses
           <div class="actions"><button type="button" class="btn btn-small" id="bcnPasteGo">Übernehmen</button></div>
         </details>
         <p class="hint" id="bcnPlan"></p>
-        <p class="hint bcn-trx-hint" id="bcnTrxHint" hidden><span>20, 17 und 15 m hört das Funkgerät. Anschließen: CAT-Kabel und Soundkarte an den Pi, dann unter Empfang → SSTV → „SSTV senden (Funkgerät)“ Modell, CAT-Anschluss und Soundkarte wählen – „Senden erlauben“ braucht es dafür nicht. Am Funkgerät: AGC aus oder langsam, Rauschsperre aus, Vorverstärker nach Bedarf. Hesperos stellt je Band USB 700 Hz unter der Bake ein.</span> <button type="button" class="btn btn-small" id="bcnTrxGo">Funkgerät einrichten →</button></p>
+        <p class="hint bcn-trx-hint" id="bcnTrxHint" hidden><span>20, 17 und 15 m hört das Funkgerät oder die PMSDR. Funkgerät anschließen: CAT-Kabel und Soundkarte an den Pi, dann unter System → Geräte → Funkgerät Modell, CAT-Anschluss und Soundkarte wählen – „Senden erlauben“ braucht es dafür nicht. Am Funkgerät: AGC aus oder langsam, Rauschsperre aus, Vorverstärker nach Bedarf. Hesperos stellt je Band USB 700 Hz unter der Bake ein.</span> <button type="button" class="btn btn-small" id="bcnTrxGo">Funkgerät einrichten →</button></p>
         <p class="hint" id="bcnState"></p>
         <p class="hint" id="bcnPpm" hidden></p>
         <div class="actions"><button type="button" class="btn btn-small" id="bcnRun">Jetzt eine Runde</button><button type="button" class="btn btn-small" id="bcnStop" hidden>Runde abbrechen</button></div>
@@ -1069,11 +1063,49 @@ window.addEventListener('load', function () { setTimeout(function () { try { ses
           <div class="actions"><button type="button" class="btn" id="antAdd">＋ Antenne</button><button type="button" class="btn btn-primary" id="antSave" hidden>Speichern</button></div>
           <div class="save-note" id="antNote" aria-live="polite"></div>
         </div></details>
+        <details class="bereich" id="pmsdrBox"><summary><span class="b-ico" aria-hidden="true">📻</span><span class="b-title">PMSDR (Kurzwelle)</span><span class="b-state" id="pmsdrState"></span></summary><div class="b-body">
+          <div id="pmsdrParts" class="muted"></div>
+          <label class="check check-long"><input type="checkbox" id="pmsdrConj"> <span>USB und LSB vertauscht (I und Q tauschen) – anhaken, wenn USB-Signale wie LSB klingen</span></label>
+          <div class="mesh-set-row"><label class="field"><span>Frequenzkorrektur (ppm)</span><input type="number" id="pmsdrPpm" min="-200" max="200" step="0.1"></label></div>
+          <p class="hint">Die PMSDR liefert I und Q als Stereo-Ton (links I, rechts Q): Klinke in den Line-Eingang der Soundkarte – TerraTec Aureon oder Behringer UCA202/UCA222 (INPUT, weiß = L, rot = R). Ein Mikrofoneingang geht nicht (mono). Frequenzkorrektur: an einem bekannten Träger messen (z. B. einer Bake oder einem Zeitzeichensender).</p>
+          <div class="save-note" id="pmsdrNote" aria-live="polite"></div>
+        </div></details>
         <p class="hint warn-text" id="sticksNew" hidden></p>
         <div id="sticksList"><div class="muted">–</div></div>
         <div class="save-note" id="sticksNote" aria-live="polite"></div>
         <p class="hint">Hesperos DX benutzt für VHF/UHF, Satelliten und Live nur den <b>Haupt-Stick</b> und spricht ihn über seine Seriennummer an – egal an welchem USB-Port. Steckt nur ein Stick, wird er benutzt, auch ohne Festlegen (Stickwechsel ohne Einstellen); bei mehreren entscheidet die Rolle, ein neuer zweiter Stick wird nie von selbst benutzt. ppm und Verstärkung (unter „Erweitert“) leer = Werte aus dem Bandplan. Die PMSDR (Kurzwelle) ist davon unabhängig.</p>
         <p class="hint"><b>Antennen</b> sind nur eine Beschriftung (mit Frequenzbereich und Richtung für die Überflugplanung): Hesperos DX kann nicht sehen, welche Antenne tatsächlich angeschlossen ist. Profile oben unter „Antennen“ anlegen, gewählt wird im Scan-Kasten (gilt auch für Überflüge) und in Live – beim Umschalten dort das passende Profil wählen.</p>
+      </section>
+      <section class="panel" id="panel-trxdev" data-sub="geraete">
+        <h2>Funkgerät</h2>
+        <p class="hint">Anschluss des Funkgeräts am Pi: CAT (Abstimmen, Sendetaste) und Soundkarte (Ton hin und zurück). Gilt für Live über das Funkgerät, die Bakenrunde und SSTV senden.</p>
+        <div id="trxDevBox">
+          <div class="trx-conn" id="trxConn" aria-live="polite"></div>
+          <label class="check check-long"><input type="checkbox" id="trxOn"> <span>Funkgerät eingerichtet (CAT und Soundkarte)</span></label>
+          <div class="mesh-set-row">
+            <label class="field"><span>Funkgerät</span><select id="trxModel"></select></label>
+            <label class="field"><span>CAT-Anschluss</span><select id="trxPort"></select></label>
+            <label class="field"><span>Geschwindigkeit</span><select id="trxBaud"></select></label>
+            <label class="field"><span>Soundkarte (Ton zum Funkgerät)</span><select id="trxAudio"></select></label>
+          </div>
+          <p class="hint" id="trxModelNote" hidden></p>
+          <p class="hint" id="trxAudioSug" hidden><span id="trxAudioSugTxt"></span> <button type="button" class="btn btn-small" id="trxAudioSugUse">Übernehmen</button></p>
+          <div class="row">
+            <button type="button" class="btn" id="trxDevCheck">Verbindung prüfen</button>
+            <button type="button" class="btn" id="trxBaudFind">Geschwindigkeit suchen</button>
+          </div>
+          <div class="muted" id="trxDevRig" aria-live="polite"></div>
+          <div class="trx-level">
+            <label class="field" id="trxRxBox" hidden><span>Empfangspegel (Soundkarte) <b id="trxRxPctV" class="no-i18n"></b></span><input type="range" id="trxRxPct" min="0" max="100" step="1" aria-label="Empfangspegel (%)"></label>
+          </div>
+          <div class="muted" id="trxPeak" aria-live="polite"></div>
+          <p class="hint">Empfangspegel: so, dass der Eingang bei lauten Signalen unter −6 dBFS bleibt (die Anzeige läuft, solange Live über das Funkgerät hört, und beim Prüfen der Verbindung); die automatische Verstärkung der Soundkarte schaltet Hesperos dabei aus.</p>
+          <h3>Wofür das Funkgerät genutzt wird</h3>
+          <label class="check check-long"><input type="checkbox" id="trxRx"> <span>Live unter 56 MHz über das Funkgerät hören (Soundkarte des Funkgeräts als Eingang, Abstimmen per CAT)</span></label>
+          <label class="check check-long"><input type="checkbox" id="trxBcn"> <span>Bakenrunde darf das Funkgerät nutzen (20, 17 und 15 m; sonst hören PMSDR oder Stick)</span></label>
+          <p class="hint">SSTV senden (Senden erlauben, Leistung, Sendebänder, Sendepegel): Empfang → SSTV → SSTV senden.</p>
+        </div>
+        <div class="save-note" id="trxDevNote" aria-live="polite"></div>
       </section>
       <section class="panel" id="panel-hat" data-sub="geraete">
         <h2>HAT an der Stiftleiste</h2>
