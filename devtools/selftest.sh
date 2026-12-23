@@ -16282,6 +16282,7 @@ assert not HAT.advert_due(st, lo, time.time() + 1800) and HAT.advert_due(st, lo,
 calls, logs = [], []
 HAT.lora_status = lambda force=False, runner=None: (calls.append("status"), dict(lo))[1]
 HAT.helper_ok = lambda: True
+HAT.lora_uptime = lambda *a: None                                        # 1.8.283: Laufzeit unbekannt → Helfer fragen
 def adv(runner=None):
     calls.append("advert"); return {"ok": True, "error": None}
 HAT.lora_advert = adv
@@ -22753,5 +22754,83 @@ if (o !== '1,2,3,0' || t[0] !== 'Reihum: jedes Band etwa alle 2,5 h. Danach dran
 console.log('ok');
 JS
 fi
+echo "== 335 Weniger Schreiben auf die Karte: Baken-Datenbank bleibt offen, openHop wird nur nach einem Start abgefragt (1.8.283)"
+(cd bin && timeout 120 python3 - <<'PY') && ok "Seite „Baken“: 40 Abrufe legen keine Begleitdateien der Datenbank mehr an und schreiben nichts; Runden werden weiter gespeichert, Sicherung und ersetzte Datei stimmen" || bad "Baken-Datenbank offen halten"
+import os, sqlite3, tempfile, threading, time
+from pathlib import Path
+import backup as BK, beacons as B, webapp as W
+d = Path(tempfile.mkdtemp(dir=os.getcwd())); (d / "data").mkdir()
+W.DB = d / "data" / "scanner.db"; B.DB = d / "data" / "beacons.db"
+now = int(time.time()); m = time.strftime("%Y-%m", time.gmtime(now))
+row = lambda t, i=0: {"t": t, "call": B.CALLS[i % 18], "band": "20m", "snr": 9.0, "tone": 1.0, "heard": True, "keyed": True, "stages": 0, "f": 14_100_000, "dev": "rtlsdr"}
+B.save([row(now - i * 10, i) for i in range(300)])
+wal, shm = Path(str(B.DB) + "-wal"), Path(str(B.DB) + "-shm")
+io = lambda: next(int(l.split()[1]) for l in open("/proc/self/io") if l.startswith("syscw:"))
+def reads(n=40):
+    seen = set(); a = io()
+    for _ in range(n):
+        B.months(); B.matrix(m); B.pi4_ppm()
+        seen.add(os.stat(wal).st_ino if wal.exists() else None)
+    return seen, io() - a
+gone, w0 = reads(); assert gone == {None} and w0 > 100, (gone, w0)             # so war es: jedes Mal neu angelegt und gelöscht
+held = (None, None); held = W._db_keep(B.DB, *held); assert held[0] is not None
+B.months()
+ino, w1 = reads(); assert len(ino) == 1 and None not in ino and w1 == 0, (ino, w1)
+B.save([row(now + 10)]); assert sqlite3.connect(f"file:{B.DB}?mode=ro", uri=True).execute("SELECT COUNT(*) FROM obs").fetchone()[0] == 301
+BK.BASE = d; t = Path(tempfile.mkdtemp()); c = BK._db_snapshot("beacons.db", t)     # Neues steht evtl. noch in -wal: Sicherung hat es
+assert sqlite3.connect(c).execute("SELECT COUNT(*) FROM obs").fetchone()[0] == 301
+new = d / "neu.db"; B.save([row(now)], new)                                    # Sicherung eingespielt: Datei ersetzt
+for x in (wal, shm): x.unlink(missing_ok=True)
+os.replace(new, B.DB); old = held[1]; held = W._db_keep(B.DB, *held)
+assert held[1] == os.stat(B.DB).st_ino != old and held[0].execute("SELECT COUNT(*) FROM obs").fetchone()[0] == 1
+held[0].close(); assert W._db_keep(d / "gibtsnicht.db", None, None) == (None, None)
+th = threading.Thread(target=lambda: W.db_keeper_loop(every=0.6, rounds=2), daemon=True); th.start(); time.sleep(0.3)   # die Schleife hält beide
+sqlite3.connect(W.DB).close(); B.months(); assert wal.exists(); th.join(5)
+import shutil; shutil.rmtree(d)
+print("ok")
+PY
+(cd bin && timeout 60 python3 - <<'PY') && ok "openHop: Laufzeit ohne Root-Helfer aus der Prozessgruppe; der Minutentakt ruft den Helfer nur in der halben Stunde nach einem Start und nur, bis das Advert draußen ist – ein Tag mit zwei Starts 2 statt 1440 Aufrufe; ohne Prozessgruppe wie bisher" || bad "openHop: seltener abfragen"
+import json, os, tempfile, time
+from pathlib import Path
+import hat as HAT, webapp as W
+d = Path(tempfile.mkdtemp()); cg, pr = d / "cg", d / "proc"; hz = os.sysconf("SC_CLK_TCK")
+assert HAT.lora_uptime(cg, pr) is None                                         # keine Prozessgruppen: nicht festzustellen
+cg.mkdir(); pr.mkdir(); assert HAT.lora_uptime(cg, pr) == -1                    # Dienst läuft nicht
+u = cg / "hesperosdx-lora.service"; u.mkdir(); (u / "cgroup.procs").write_text(""); (pr / "uptime").write_text("5000.00 1.0\n"); assert HAT.lora_uptime(cg, pr) == -1
+def proc(pid, start, name="python (x) y"):
+    (pr / str(pid)).mkdir(exist_ok=True); (pr / str(pid) / "stat").write_text(f"{pid} ({name}) S " + " ".join(["1"] * 18) + f" {int(start * hz)} 7 8\n")
+proc(900, 4000); proc(901, 4900); (u / "cgroup.procs").write_text("901\n900\n902\n")
+assert HAT.lora_uptime(cg, pr) == 1000.0, HAT.lora_uptime(cg, pr)
+HAT.ADVERT_STATE = d / "adv.json"; T = 1_800_000_000
+f = lambda up: HAT.advert_maybe(T, lambda: up)
+assert [f(x) for x in (None, -1, 0, 1800, 1801, 90000)] == [True, False, True, True, False, False]
+HAT.ADVERT_STATE.write_text(json.dumps({"t": T - 3000})); assert not f(60)
+HAT.ADVERT_STATE.write_text(json.dumps({"t": T - 4000, "t_try": T - 30})); assert not f(60)
+HAT.ADVERT_STATE.write_text(json.dumps({"t": T - 4000, "t_try": T - 90})); assert f(60)
+# ein ganzer Tag im Minutentakt, openHop startet um 2:00 und 14:00
+HAT.ADVERT_STATE.unlink(); s0 = W.read_json(W.SETTINGS, {}); keep = json.dumps(s0)
+s0["hat"] = {"model": "waveshare_sx1262_gnss", "lora": {"tx": True}}; W.write_json(W.SETTINGS, s0)
+NOW = [T // 86400 * 86400.0]; day0 = NOW[0]; calls = []
+start = lambda: day0 + (14 if NOW[0] >= day0 + 14 * 3600 else 2) * 3600
+up = lambda: NOW[0] - start() if NOW[0] >= day0 + 7200 else -1
+HAT.lora_uptime = lambda *a: up()
+HAT.lora_status = lambda force=False, runner=None: (calls.append("status"), {"installed": True, "active": up() >= 0, "uptime_s": up(), "config": {"mode": "forward"}})[1]
+def adv(runner=None):
+    calls.append("advert"); HAT.ADVERT_STATE.write_text(json.dumps({"t": NOW[0], "t_try": NOW[0], "ok": True})); return {"ok": True, "error": None}
+HAT.lora_advert = adv; W.APPLOG.log = lambda *a, **k: None
+W._LORA_TICK.update(t=0, busy=False)
+for k in range(1440):
+    NOW[0] = day0 + 60 * k; W.lora_tick(NOW[0])
+    for _ in range(200):
+        if not W._LORA_TICK["busy"]: break
+        time.sleep(0.01)
+assert calls == ["status", "advert"] * 2, (len(calls), calls[:6])
+HAT.ADVERT_STATE.unlink(); calls.clear(); HAT.lora_uptime = lambda *a: None; up = lambda: 90000   # Laufzeit unbekannt: fragt wie bisher
+for k in range(5):
+    NOW[0] += 60; W.lora_tick(NOW[0])
+assert calls == ["status"] * 5, calls
+Path(W.SETTINGS).write_text(keep, encoding="utf-8")
+print("ok")
+PY
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

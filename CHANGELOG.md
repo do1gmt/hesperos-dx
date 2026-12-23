@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.8.283 – 2026-12-23
+
+- **Fewer writes to the SD card: beacons page.** Every request opened and closed the beacon database, and SQLite created
+  and deleted its companion files each time – about 0.1 MB written per request although it only reads, every 5 s while a
+  round runs and the page is open. The web server now keeps one resting connection open, as for the main database since
+  1.8.28; measured: nothing written any more. Backups and restores are not affected.
+- **openHop on the HAT is asked only after a start.** To send an advert shortly after openHop starts, the web server asked
+  the root helper every minute, all day: 1440 calls with three lines each in the system journal. Now it looks at the
+  running time of the service itself (without root) and calls the helper only in the first half hour after a start and
+  only until the advert is out. The advert behaves as before.
+- Self-test 335; 291 adjusted.
+
 ## 1.8.282 – 2026-12-23
 
 - **Reception → *Events* is now called *Radio weather & contests*** (German *Funkwetter & Contests*). The SSTV events moved

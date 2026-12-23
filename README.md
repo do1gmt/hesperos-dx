@@ -724,7 +724,8 @@ every 10 minutes, the health check's "alive" stamp is saved every 10 minutes (in
 unchanged notices are not rewritten. Since 1.8.28 files are written only when their content changes (driver
 cache `data/sdr_tools.json`, mDNS and health state, scan progress), the WSJT-X output state lives in RAM, the
 stall watch writes only on a real stall, and the web server keeps one idle connection to `data/scanner.db` open,
-so SQLite no longer creates and deletes `scanner.db-wal`/`-shm` with every short query.
+so SQLite no longer creates and deletes `scanner.db-wal`/`-shm` with every short query (since 1.8.283 also for
+`beacons.db`).
 Since 1.8.134/1.8.135 the web server logs only failed requests (status 400 and up) to the journal, the view
 profile and the scan-duration estimate are written only when they change, the Wi-Fi self-repair no longer lists
 the saved connections every minute through `sudo`, and the progress of scans and passes (`runtime_status.json`)

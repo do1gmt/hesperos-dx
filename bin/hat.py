@@ -575,6 +575,37 @@ def lora_advert(runner=None):
     return {"ok": bool(d.get("ok")), "error": info["error"]}
 
 
+def lora_uptime(cg="/sys/fs/cgroup/system.slice", proc="/proc"):
+    """Laufzeit von openHop in Sekunden, ohne den Root-Helfer: ältester Prozess in der Gruppe des Dienstes.
+    → Sekunden, -1 = läuft nicht, None = nicht festzustellen."""
+    try:
+        if not Path(cg).is_dir():
+            return None
+        d = Path(cg) / "hesperosdx-lora.service"
+        if not d.is_dir():
+            return -1
+        up = float((Path(proc) / "uptime").read_text().split()[0])
+        ages = []
+        for pid in (d / "cgroup.procs").read_text().split():
+            try:                                                 # Feld 22 (starttime) – der Name davor kann Leerzeichen haben
+                ages.append(up - int((Path(proc) / pid / "stat").read_text().rsplit(")", 1)[1].split()[19]) / os.sysconf("SC_CLK_TCK"))
+            except (OSError, ValueError, IndexError):
+                pass
+        return max(0.0, max(ages)) if ages else -1
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+def advert_maybe(now, uptime=None):
+    """Kann gerade ein Advert von selbst fällig sein (1.8.283)? Billige Vorprüfung vor lora_status(): nur kurz nach dem
+    Start von openHop und nicht, wenn das letzte Advert oder der letzte Versuch noch frisch ist."""
+    a = advert_info()
+    if not (now - float(a.get("t") or 0) >= ADVERT_AUTO_GAP_S and now - float(a.get("t_try") or 0) >= ADVERT_RETRY_S):
+        return False
+    up = (uptime or lora_uptime)()
+    return up is None or 0 <= up <= ADVERT_AFTER_START_S
+
+
 def advert_due(settings, lo, now):
     """Soll Hesperos jetzt von selbst ein Advert schicken? Nur mit erlaubtem Senden, kurz nach dem Start von openHop,
     höchstens einmal pro Stunde, nach einem Fehlversuch frühestens nach einer Minute wieder."""

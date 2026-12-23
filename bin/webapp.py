@@ -118,34 +118,44 @@ def db_connect():
     return db
 
 
+def _db_keep(path, held, ino):
+    """Ruhende Verbindung zu einer Datenbank: öffnen, sobald es sie gibt; neu, wenn die Datei ersetzt wurde.
+    → (Verbindung oder None, Inode)."""
+    try:
+        cur = os.stat(path).st_ino if Path(path).exists() else None
+        if held is not None and cur != ino:
+            held.close()
+            held = None
+        if held is None and cur is not None:
+            held = sqlite3.connect(path, timeout=10, check_same_thread=False)
+            held.execute("SELECT 1 FROM sqlite_master LIMIT 1").close()
+            ino = cur
+    except Exception as e:
+        APPLOG.log("WARN", "webapp", "db_keeper_failed", error=f"{type(e).__name__}: {e}")
+        try:
+            if held is not None:
+                held.close()
+        except Exception:
+            pass
+        held = None
+    return held, ino
+
+
 def db_keeper_loop(every=60, rounds=None):
     """Eine ruhende Verbindung zu scanner.db offen halten (1.8.28). Schließt die letzte Verbindung, löscht SQLite
     scanner.db-wal und -shm; die nächste legt sie neu an – bei den vielen kurzen Abfragen des Dashboards gut
     2000-mal pro Stunde, jedes Mal Verzeichnis- und Journal-Schreiben auf der Karte. Mit dieser einen offenen
     Verbindung bleiben beide Dateien stehen. Sie hält keine Lesesperre (Abfrage sofort beendet), Checkpoints
-    laufen also normal. Wird die Datei ersetzt (Sicherung eingespielt), öffnet sie die neue."""
-    held, ino, n = None, None, 0
+    laufen also normal. Wird die Datei ersetzt (Sicherung eingespielt), öffnet sie die neue.
+    1.8.283: ebenso beacons.db – die Seite „Baken“ schrieb sonst bei jedem Abruf rund 0,1 MB, während einer Runde alle 5 s."""
+    import beacons as BC
+    held, bc, n = (None, None), (None, None), 0
     while rounds is None or n < rounds:
         n += 1
-        try:
-            cur = os.stat(DB).st_ino if DB.exists() else None
-            if held is not None and cur != ino:
-                held.close()
-                held = None
-            if held is None and cur is not None:
-                held = sqlite3.connect(DB, timeout=10, check_same_thread=False)
-                held.execute("SELECT 1 FROM sqlite_master LIMIT 1").close()
-                ino = cur
-        except Exception as e:
-            APPLOG.log("WARN", "webapp", "db_keeper_failed", error=f"{type(e).__name__}: {e}")
-            try:
-                if held is not None:
-                    held.close()
-            except Exception:
-                pass
-            held = None
+        held = _db_keep(DB, *held)
+        bc = _db_keep(BC.DB, *bc)
         time.sleep(every)
-    return held
+    return held[0]
 
 
 def ensure_schema():
@@ -4523,13 +4533,15 @@ _LORA_TICK = {"t": 0.0, "busy": False}
 
 def lora_tick(now):
     """Jede Minute (1.8.239): kurz nach dem Start von openHop mit erlaubtem Senden ein Advert schicken – sonst wäre der
-    Repeater 10 h unsichtbar. Ohne HAT oder ohne erlaubtes Senden kostet das nichts (kein Aufruf des Helfers)."""
+    Repeater 10 h unsichtbar. Ohne HAT oder ohne erlaubtes Senden kostet das nichts (kein Aufruf des Helfers).
+    1.8.283: auch sonst nur, solange ein Advert fällig sein kann (HAT.advert_maybe) – vorher 1440 Helfer-Aufrufe am Tag,
+    jeder mit drei Zeilen im Systemprotokoll."""
     if now - _LORA_TICK["t"] < 60 or _LORA_TICK["busy"]:
         return
     _LORA_TICK["t"] = now
     st = read_json(SETTINGS, {})
     import hat as HAT
-    if not (HAT.cfg(st)["model"] and HAT.lora_cfg(st)["tx"]):
+    if not (HAT.cfg(st)["model"] and HAT.lora_cfg(st)["tx"]) or not HAT.advert_maybe(now):
         return
     lo = HAT.lora_status()
     if not HAT.advert_due(st, lo, now):
