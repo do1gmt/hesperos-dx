@@ -13194,7 +13194,7 @@ W.time.sleep = real_sleep
 assert sent and sent[0][0] == "send" and sent[0][1]["to"] == "ab12cd34ef56" and sent[0][1]["text"].startswith("Hesperos wieder da"), sent
 assert not W.BOT_REBOOT.exists()
 src = open(W.__file__, encoding="utf-8").read()
-assert "bot_reboot_notice()" in src and 'r = scan_now()\n                return self.send_json(r, 409 if r.get("live") else 200)' in src
+assert "bot_reboot_notice()" in src and '"note": r["error"]})\n                return self.send_json(r, 409 if r.get("live") else 200)' in src
 print("ok")
 PY
 
@@ -22875,5 +22875,94 @@ const mk = EN => new Function('document', 'EN', 'R', `
 })().catch(e => { console.error(e); process.exit(1); });
 JS
 else echo "   (jsdom fehlt – übersprungen)"; fi
+echo "== 337 Nur „Satelliten“ gewählt: kein leerer Scan im Takt; keine falsche Warnung „Überflug unterbrochen“ während der Auswertung (1.8.285)"
+(cd bin && timeout 120 python3 - "$SRC" <<'PY') && ok "Zeitplaner (echter Prozess): nur Satelliten = kein Lauf, einmal im Protokoll; Zeitplan nur mit Satelliten hält Live nicht an; weiteres Band angehakt = Scan startet gleich; „Jetzt scannen“ und !scan sagen, warum nicht; Anzeige und Takt-Hinweis" || bad "Leerer Scan"
+import json, os, re, shutil, signal, sqlite3, subprocess, sys, tempfile, time
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+import scan_plan as SP
+assert SP.only_sats(["Satelliten"]) and not any(SP.only_sats(x) for x in ([], None, ["2m"], ["2m", "Satelliten"], ["EiBi", "Satelliten"]))
+src = Path(sys.argv[1]); d = Path(tempfile.mkdtemp()) / "hsp"; d.mkdir()
+for x in ("bin", "config", "devtools"): shutil.copytree(src / x, d / x)
+for x in ("data", "log", "recordings", "reports"): (d / x).mkdir()
+(d / "bin" / "run_cycle.sh").write_text("#!/bin/bash\necho lauf >> \"$(dirname \"$0\")/../log/laeufe.txt\"\n"); (d / "bin" / "run_cycle.sh").chmod(0o755)
+S = d / "config" / "web_settings.json"
+def st(**k):
+    v = {"scan_interval_minutes": 15, "selected_bands": ["Satelliten"], "selected_segments": {"Satelliten": ["iss"]}, "active_device": "auto", "my_locator": "", "schedules": []}
+    v.update(k); t = S.with_suffix(".t"); t.write_text(json.dumps(v)); os.replace(t, S)
+st(); old = (datetime.now(timezone.utc) - timedelta(hours=2)).isoformat(timespec="seconds")
+db = sqlite3.connect(d / "data" / "scanner.db"); db.execute("CREATE TABLE run (id INTEGER PRIMARY KEY AUTOINCREMENT, started_at TEXT, finished_at TEXT, duration_s INTEGER, status TEXT, peaks INTEGER DEFAULT 0, rejected INTEGER DEFAULT 0, schedule TEXT)")
+db.execute("INSERT INTO run(started_at, finished_at, status) VALUES(?, ?, 'success')", (old, old)); db.commit(); db.close()
+ev = lambda: [json.loads(l)["event"] for l in (d / "log" / "app.jsonl").read_text().splitlines()] if (d / "log" / "app.jsonl").exists() else []
+lauf = lambda: (d / "log" / "laeufe.txt").exists()
+def wait(f, s):
+    t = time.time()
+    while time.time() - t < s:
+        if f(): return True
+        time.sleep(0.5)
+    return False
+env = dict(os.environ, PATH=f"{d}/devtools/fakebin:{os.environ['PATH']}")
+p = subprocess.Popen([sys.executable, "scheduler.py"], cwd=d / "bin", env=env, stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT, start_new_session=True)
+try:
+    assert wait(lambda: "scan_not_needed" in ev(), 30), ev()
+    time.sleep(12); assert ev().count("scan_not_needed") == 1 and "scan_start" not in ev() and not lauf(), ev()
+    now = datetime.now(); (d / "data" / "live.lock").write_text("x")            # Live läuft, Zeitplan nur mit Satelliten beginnt
+    st(selected_bands=["2m", "Satelliten"], schedules=[{"id": "a1", "name": "Nur Sat", "days": list(range(7)), "from": "00:00", "to": "24:00", "bands": ["Satelliten"], "enabled": True, "tz": "local"}])
+    if wait(lambda: "schedule_start" in ev(), 25):
+        time.sleep(3); assert not (d / "data" / "live_yield.json").exists() and "schedule_live_yield" not in ev() and not lauf(), ev()
+    else:
+        raise AssertionError(("Zeitplan begann nicht", ev()))
+    (d / "data" / "live.lock").unlink(); st(selected_bands=["2m", "Satelliten"])
+    assert wait(lambda: "scan_start" in ev() and lauf(), 30), ev()
+    assert "loop_exception" not in ev(), ev()
+finally:
+    os.killpg(p.pid, signal.SIGKILL); p.wait(); shutil.rmtree(d.parent, ignore_errors=True)
+import webapp as W
+bak = W.SETTINGS.read_text()
+try:
+    v = json.loads(bak); v.update(selected_bands=["Satelliten"], schedules=[], scan_interval_minutes=15); W.SETTINGS.write_text(json.dumps(v))
+    r = W.scan_now(); assert not r["ok"] and r["nothing"] and "braucht es keinen Scan" in r["error"] and not W.TRIGGER.exists()
+    assert W._bot_scan(False)["error"] == r["error"]; q = W.load_status(); assert q["scan_not_needed"] and q["next_scan_at"] is None
+    v["selected_bands"] = ["2m", "Satelliten"]; W.SETTINGS.write_text(json.dumps(v)); assert not W.load_status()["scan_not_needed"] and not W.scan_not_needed()
+    v.update(selected_bands=["2m"], schedules=[{"id": "a1", "name": "Nur Sat", "days": list(range(7)), "from": "00:00", "to": "24:00", "bands": ["Satelliten"], "enabled": True, "tz": "local"}])
+    for dev, want in (("rtlsdr", True), ("pmsdr", False)):                      # der Zeitplan gilt nur, wenn der Empfänger das Band kann
+        v["active_device"] = dev; W.SETTINGS.write_text(json.dumps(v)); assert W.scan_not_needed() is want, dev
+    W.SETTINGS.write_text("kaputt"); assert not W.scan_not_needed()             # hält nie einen Scan auf
+finally:
+    W.SETTINGS.write_text(bak)
+js = (src / "web" / "app.js").read_text(); i1 = (src / "web" / "i18n.js").read_text()
+assert "s.scan_not_needed ? (EN ? 'not needed – satellites only' : 'nicht nötig – nur Satelliten')" in js and "sel[0] === 'Satelliten' && !settings.schedule_active" in js
+assert "if (r.nothing) { note($('scanSaveNote'), I18N.t(r.note)); return; }" in js
+assert "scan_not_needed: 'Kein Scan nötig'" in js and "'Kein Scan nötig': 'No scan needed'" in i1 and "'nur Satelliten gewählt': " in i1
+print("ok")
+PY
+(cd bin && timeout 60 python3 - <<'PY') && ok "Übergabe an die Auswertung: Kindprozess trägt seine Nummer ein, das Aufräumen meldet nichts; wirklich beendete Aufnahme wird weiter gemeldet" || bad "Überflug unterbrochen"
+import os, re, subprocess, sys, threading, time
+from pathlib import Path
+import satellites as SAT, housekeeping as HK
+src = Path("sat_pass.py").read_text(); a, b = src.index("        detach()   "), src.index('SAT.write_result(k, state="evaluating"')
+assert a < b and 'state="evaluating", seconds=round(secs), pid=os.getpid())' in src
+boot = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+# wie sat_pass: Elternprozess endet, das Kind trägt sich nach 1 s ein und rechnet noch
+code = r"""
+import os, sys, time
+import satellites as SAT, sat_pass as SP
+SAT.write_result("t_337", state="running", channels=["iss"], started=time.time(), pid=os.getpid(), boot=sys.argv[1])
+SP.detach(); time.sleep(1.0)
+SAT.write_result("t_337", state="evaluating", pid=os.getpid()); time.sleep(8); SAT.write_result("t_337", state="done", hits=0)
+"""
+def hk():
+    logs = []; HK.run({}, lambda d: (0, 0), lambda *a, **k: logs.append((a[1], k.get("key")))); return [x for x in logs if x[1] == "t_337"]
+subprocess.run([sys.executable, "-c", code, boot], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+par = SAT.read_results()["t_337"]; assert par["state"] == "running" and not Path(f"/proc/{par['pid']}").exists()   # genau die Lücke
+assert hk() == [] and SAT.read_results()["t_337"]["state"] == "evaluating"
+assert hk() == []                                                                 # mitten in der Auswertung
+for _ in range(40):
+    if SAT.read_results()["t_337"]["state"] == "done": break
+    time.sleep(0.5)
+assert SAT.read_results()["t_337"]["state"] == "done"
+SAT.write_result("t_337", state="running", pid=999999, boot=boot); assert hk() == [("pass_interrupted", "t_337")] and "Aufnahmeprozess beendet" in SAT.read_results()["t_337"]["error"]
+print("ok")
+PY
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

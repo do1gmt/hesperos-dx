@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.8.285 – 2026-12-23
+
+- **No empty scans with only *Satellites* selected.** Passes are recorded by the scheduler on its own; the band scan still
+  started at every interval, searched 0 frequencies and finished after about 15 s. Now it does not start; *Next scan* says
+  *not needed – satellites only*, the interval hint and *Scan now* (also `!scan`) explain why. A schedule with only
+  *Satellites* no longer interrupts Live for an empty scan. Selecting another band starts the scans again right away.
+- **Fixed: false warning "pass interrupted".** After a recording a separate process does the evaluation; the
+  clean-up (every 15 min) still looked for the recording process and, if it ran in these seconds, logged the pass as interrupted although it
+  finished normally. The evaluation now registers its own process; really interrupted recordings are reported as before.
+- Self-test 337.
+
 ## 1.8.284 – 2026-12-23
 
 - **Radio weather is always there.** Without an afu.tools key, or with the radio weather switched off, the whole tab *Reception

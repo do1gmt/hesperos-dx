@@ -502,6 +502,25 @@ def schedule_now():
         return None
 
 
+_idle = {"on": False}
+
+
+def scan_not_needed(sched):
+    """Ist – laut Zeitplan oder Auswahl – nur „Satelliten“ gewählt? Dann startet kein Scan: Überflüge nimmt der
+    Zeitplaner ohnehin von selbst auf, der Lauf suchte auf 0 Frequenzen (1.8.285). Steht beim Wechsel einmal im Protokoll."""
+    try:
+        from scan_plan import only_sats
+        bands = sched.get("bands") if sched else json.loads(SETTINGS.read_text(encoding="utf-8")).get("selected_bands")
+        on = only_sats(bands)
+    except Exception:
+        return False
+    if on and not _idle["on"]:
+        applog("INFO", "scheduler", "scan_not_needed", reason="nur Satelliten gewählt")
+        (BASE / "data" / "scan_postponed.json").unlink(missing_ok=True)
+    _idle["on"] = on
+    return on
+
+
 def schedule_tick(sc):
     """Fensterwechsel erkennen und protokollieren; zu Beginn eines Fensters einen Scan vormerken."""
     if not _sched["loaded"]:
@@ -1163,6 +1182,8 @@ while True:
             due = ((now - started).total_seconds() >= interval * 60
                    and (now - finished).total_seconds() >= MIN_PAUSE_S)
 
+        if due and scan_not_needed(sched):
+            due = False                                  # nur „Satelliten“ gewählt: der Scan liefe leer (1.8.285)
         hold = held()
         if hold:
             due = False                                  # nach Stromausfall angehalten: kein Scan im Takt
@@ -1259,6 +1280,10 @@ while True:
         # Beginn eines Zeitfensters: gleich scannen (nicht erst im normalen Takt), notfalls Live kurz anhalten.
         # Ein Überflug, der bald kommt oder läuft, geht vor (soon/sat_pass_active oben); automatischer Scan aus: nie
         kick = bool(_sched["kick"] and sched and interval and not su_running and not hold)
+        if kick and scan_not_needed(sched):               # Zeitplan nur mit Satelliten: nichts zu scannen, Live läuft weiter
+            kick = False
+            _sched.update(kick=False, yield_t=0.0)
+            _sched_save()
         if kick and not soon and not sat_pass_active() and not scan_running() and not cycle_running():
             try:
                 import housekeeping as HK

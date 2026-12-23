@@ -529,6 +529,12 @@
     // „aus“ betrifft nur die Bandscans – Überflüge laufen über das Band „Satelliten“ weiter (sah aus wie ein Scan)
     const satOn = cur === 0 && (settings.selected_bands || []).includes('Satelliten');
     const satTxt = satOn ? EN ? 'Automatic scan off. Satellite passes are still recorded – to stop them, switch off the band “Satellites” under “Bands & modes”. ' : 'Automatischer Scan aus. Satelliten-Überflüge werden trotzdem aufgenommen – zum Abschalten unter „Bänder & Betriebsarten“ das Band „Satelliten“ ausschalten. ' : '';
+    const sel = settings.selected_bands || [];                       // nur „Satelliten“: der Scan hat nichts zu tun (1.8.285)
+    if (cur > 0 && sel.length === 1 && sel[0] === 'Satelliten' && !settings.schedule_active) {
+      hint.textContent = EN ? 'Only “Satellites” selected – no scan needed, passes are recorded on their own. As soon as you select another band, the scans run again.'
+        : 'Nur „Satelliten“ gewählt – kein Scan nötig, Überflüge nimmt Hesperos von selbst auf. Sobald du ein weiteres Band anhakst, laufen die Scans wieder.';
+      hint.classList.remove('warn-text'); return;
+    }
     if (!estimate.parts || !estimate.parts.length) { hint.textContent = satTxt; hint.classList.remove('warn-text'); return; }
     const min = Math.ceil(sec / 60);
     const minOk = settings.allowed_intervals.find(m => m > 0 && m * 60 >= sec);
@@ -1060,6 +1066,7 @@
     const nextPast = s.next_scan_at && new Date(s.next_scan_at) < Date.now();
     const pp = s.scan_postponed;
     $('nextRun').textContent = s.scan_interval_minutes === 0 ? 'aus' : busy ? 'läuft gerade'
+      : s.scan_not_needed ? (EN ? 'not needed – satellites only' : 'nicht nötig – nur Satelliten')      // 1.8.285
       : pp && nextPast ? `${EN ? 'after pass' : 'nach Überflug'} ${pp.name} (${tfmt(pp.until, { date: false })})`
       : (s.next_scan_at ? (nextPast ? 'fällig – startet gleich' : `${fmtTime(s.next_scan_at, false)} · ${fmtRel(s.next_scan_at)}`) : '–');
     liveBanner(s, busy);
@@ -1095,7 +1102,7 @@
     live.srvActive = !!(s.live_active || lw) && !lp;           // auf dem Pi läuft etwas zum Mithören (1.8.221)
     liveListenUI();
     $('scanNow').title = 'Live-Empfang läuft – erst Live beenden';
-    if (s.scan_interval_minutes !== 0) $('nextRun').textContent = 'nach Live-Empfang';
+    if (s.scan_interval_minutes !== 0 && !s.scan_not_needed) $('nextRun').textContent = 'nach Live-Empfang';
   }
   $('liveBannerGo').addEventListener('click', () => showView('live'));
   // nach Stromausfall angehalten (bin/powerhold.py, 1.8.78): Leiste oben auf jedem Reiter
@@ -1131,6 +1138,7 @@
     try {
       await post('/api/settings', { selected_bands: settings.selected_bands, selected_segments: settings.selected_segments, scan_interval_minutes: Number($('interval').value) });
       const r = await post('/api/scan-now');
+      if (r.nothing) { note($('scanSaveNote'), I18N.t(r.note)); return; }          // nur „Satelliten“ gewählt: Hinweis, kein Fehler (1.8.285)
       note($('scanSaveNote'), r.already_running ? 'Scan läuft bereits' : (r.fallback ? '✓ Scan direkt gestartet (Scheduler-Dienst läuft nicht!)' : '✓ Scan angefordert'));
       pollStatus();
     } catch (e) { note($('scanSaveNote'), 'Fehler: ' + e.message, true); }
@@ -2142,7 +2150,7 @@
     run_start: 'Scan gestartet', run_done: 'Scan fertig', run_failed: 'Scan fehlgeschlagen', run_cancelled: 'Scan abgebrochen',
     run_interrupted: 'Scan unterbrochen', schedule_start: 'Zeitplan beginnt', schedule_end: 'Zeitplan endet', schedule_live_yield: 'Zeitplan: Live hält kurz an', schedule_kick_skipped: 'Zeitplan: Scan zu Beginn ausgelassen',
     satellite_live_yield: 'Überflug: Live hält kurz an', live_yield: 'Live angehalten', live_resumed: 'Live läuft weiter', watch_yield: 'Dauerwache angehalten', watch_resumed: 'Dauerwache läuft weiter',
-    scan_start: 'Scan wird gestartet', scan_postponed: 'Scan verschoben', scan_stopped: 'Scan beendet',
+    scan_start: 'Scan wird gestartet', scan_postponed: 'Scan verschoben', scan_not_needed: 'Kein Scan nötig', scan_stopped: 'Scan beendet',
     trigger_ignored: 'Scan-Anforderung ignoriert', band_start: 'Band wird abgesucht', band_skipped: 'Band übersprungen',
     device_opened: 'Empfänger geöffnet', device_open_failed: 'Empfänger lässt sich nicht öffnen', hit: 'Treffer',
     rtl_no_data: 'RTL-SDR liefert keine Daten', rtl_recovered: 'RTL-SDR läuft wieder', band_profile_saved: 'Profil (Bänder & Betriebsarten) gespeichert', band_profile_applied: 'Profil (Bänder & Betriebsarten) eingestellt', band_profile_deleted: 'Profil (Bänder & Betriebsarten) gelöscht', recording_finalize_failed: 'Treffer-Aufnahme nicht verkleinert (unverändert gespeichert)', rtl_usb_reset: 'RTL-SDR per USB neu angemeldet',

@@ -99,6 +99,8 @@ shortwave.
   locator themselves (from PSK Reporter / RBN) – see [afu.tools](#afutools-optional).
 
 **Satellites (RTL-SDR)**
+- With only *Satellites* selected (or a schedule with nothing else) no band scans run (since 1.8.285): passes are recorded on
+  their own, *Next scan* says *not needed*. Selecting another band starts the scans again right away.
 - Switched on and off with the band chip *Satellites*; passes are only recorded while the RTL-SDR is the
   selected receiver – the selected receiver stands for the antenna that is connected (one antenna
   at a time, e.g. via an antenna switch). With the chip off, satellites never interrupt a scan.

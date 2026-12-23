@@ -811,13 +811,14 @@ def load_status():
     hb = __import__("rundir").path("scheduler.heartbeat")
     st["scheduler_alive"] = hb.exists() and (time.time() - hb.stat().st_mtime) < 60
     st["server_time"] = now_iso()
-    # nächster automatischer Scan
+    # nächster automatischer Scan – keiner, wenn nur „Satelliten“ gewählt ist (1.8.285)
     st["next_scan_at"] = None
+    st["scan_not_needed"] = scan_not_needed(settings)
     try:
         db = db_connect()
         row = db.execute("SELECT started_at, COALESCE(finished_at, started_at) FROM run WHERE status IN ('success','failed') ORDER BY id DESC LIMIT 1").fetchone()
         db.close()
-        if settings["scan_interval_minutes"] > 0 and row and row[0]:
+        if settings["scan_interval_minutes"] > 0 and row and row[0] and not st["scan_not_needed"]:
             # wie im Scheduler: von Start zu Start, aber mindestens 30 s nach dem Ende
             t0 = datetime.fromisoformat(row[0]).astimezone(timezone.utc)
             t1 = datetime.fromisoformat(row[1]).astimezone(timezone.utc)
@@ -2114,9 +2115,25 @@ def mesh_node_info(key, st=None):
     return d
 
 
+def scan_not_needed(settings=None):
+    """Gerade (Zeitplan oder Auswahl) nur „Satelliten“ gewählt: Der Scan hätte nichts zu tun (1.8.285). Liest nur, was
+    nötig ist; klappt das nicht, gilt „Scan nötig“ – diese Prüfung hält nie einen Scan auf."""
+    try:
+        st = settings or read_json(SETTINGS, {})
+        act = st.get("schedule_active") if settings else _active_schedule_info(st)
+        return __import__("scan_plan").only_sats(act.get("bands") if act else st.get("selected_bands"))
+    except Exception:
+        return False
+
+
+SCAN_NOTHING = {"ok": False, "nothing": True, "error": "Nur „Satelliten“ gewählt – dafür braucht es keinen Scan, Überflüge nimmt Hesperos von selbst auf"}
+
+
 def scan_now():
     """„Scan jetzt“ (Dashboard und Antwortbot, als Funktion seit 1.8.226): {"ok", "already_running"?, "fallback"?} oder
-    {"ok": False, "live": True, "error"} wenn Live läuft."""
+    {"ok": False, "live": True, "error"} wenn Live läuft, {"ok": False, "nothing": True, "error"} wenn es nichts zu scannen gibt."""
+    if scan_not_needed():
+        return dict(SCAN_NOTHING)
     if live_status().get("active") and not (_live and _live.device == "trx"):   # Funkgerät: kein Stick belegt (1.8.229)
         return {"ok": False, "live": True, "error": "Live-Empfang läuft – erst stoppen"}
     bg_yield("Scan")                                         # Hintergrund-Suche des Pools gibt PMSDR und Stick her
@@ -2171,6 +2188,8 @@ def scan_pause(sec):
 def _bot_scan(confirmed):
     """!scan: läuft Live/Dauerwache, erst fragen; bestätigt hält Live an (wie beim Zeitplan) und läuft nach dem Scan
     auf derselben Frequenz weiter."""
+    if scan_not_needed():                                    # Live dafür nicht anhalten (1.8.285)
+        return {"ok": False, "error": SCAN_NOTHING["error"]}
     ls = live_status()
     if not ls.get("active") or (_live and _live.device == "trx"):     # Funkgerät: Live läuft einfach weiter (1.8.229)
         r = scan_now()
@@ -8731,6 +8750,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json({"ok": True})
             if path == "/api/scan-now":
                 r = scan_now()
+                if r.get("nothing"):                           # kein Fehler, nur ein Hinweis (1.8.285)
+                    return self.send_json({"ok": True, "nothing": True, "note": r["error"]})
                 return self.send_json(r, 409 if r.get("live") else 200)
             if path == "/api/scan-stop":
                 # angeforderter Scan, der noch wartet (z. B. auf einen Überflug): nur die Anforderung verwerfen –

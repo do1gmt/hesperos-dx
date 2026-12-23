@@ -1159,7 +1159,8 @@ def main():
     hits_total, per_ch, per_obj = 0, {}, {o: 0 for o in objs}
     sig = {}
     for k in keys:                                            # bricht die Auswertung ab, sieht man es im Dashboard
-        SAT.write_result(k, state="evaluating", seconds=round(secs))
+        # ab detach() rechnet der Kindprozess: seine Nummer eintragen, sonst hielt das Aufräumen die Aufnahme für abgebrochen (1.8.285)
+        SAT.write_result(k, state="evaluating", seconds=round(secs), pid=os.getpid())
     try:
         for ch in channels:
             hits = ch.evaluate(t0)

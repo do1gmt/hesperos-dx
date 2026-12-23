@@ -26,6 +26,7 @@ DISK_FLAG = BASE / "data" / "disk_full"
 UPDATE_CACHE = BASE / "data" / "update_check.json"
 WARN_PCT, FULL_PCT = 85.0, 95.0
 RAW_MAX_AGE_S = 48 * 3600
+GONE_RECHECK_S = 3            # Aufnahmeprozess weg: so lange warten, bis die Auswertung ihre Prozessnummer eingetragen hat (1.8.285)
 _state = {"disk_level": None, "dir_cache": (0.0, None)}
 
 
@@ -322,6 +323,12 @@ def run(settings, bulk_delete, log):
             gone = (r.get("boot") and boot and r["boot"] != boot) or (pid and not Path(f"/proc/{pid}").exists())
             if gone:
                 restarted = bool(r.get("boot") and boot and r["boot"] != boot)
+                if not restarted:
+                    # gerade in der Übergabe an die Auswertung (eigener Prozess)? Kurz warten und neu lesen (1.8.285)
+                    time.sleep(GONE_RECHECK_S)
+                    r2 = SAT.read_results().get(key) or {}
+                    if r2.get("state") not in ("running", "evaluating") or r2.get("pid") != pid:
+                        continue
                 why = "Pi neu gestartet" if restarted else "Aufnahmeprozess beendet"
                 SAT.write_result(key, state="cancelled", error=f"unterbrochen – {why}")
                 raw = sat_raw_orphans()

@@ -315,6 +315,11 @@ def effective_settings(settings, cfg=None, now=None):
     return out
 
 
+def only_sats(bands):
+    """Nur „Satelliten“ gewählt? Dann hat der Bandscan nichts zu tun – Überflüge nimmt der Zeitplaner von selbst auf (1.8.285)."""
+    return {str(x) for x in bands or []} == {"Satelliten"}
+
+
 def make_plan(
     cfg=None,
     settings=None
