@@ -1330,7 +1330,7 @@ heute 3 Bilder, 12 Treffer, 41 Rufz. · Überflug ISS 15:12z 54° · Pi 51°C`),
 `!pass` (next 3 passes), `!wetter` / `!wx` (radio weather from afu.tools, if switched on: SFI, Kp, A, MUF, foF2, the band span heard in the last hour, good bands), `!dx` (DX stations heard
 in the last 24 h, `*` = new for the logbook) and `help` / `hilfe` / `info` / `?` (with or without `!`): one short
 message with the locator, the radio data (frequency in MHz, SF, bandwidth, CR, TX power), the commands and what
-`!ping` returns – without the node name, which the app already shows as the sender (e.g. `JN59hh · 869,618 SF8
+`!ping` returns – without the node name, which the app already shows as the sender (e.g. `JN58td · 869,618 SF8
 BW62,5 CR8 10dBm · !ping !status !sat !wetter !dx · !ping = SNR/RSSI/Weg/km`). Each command can be switched off.
 *Understand commands without !* (since 1.8.150, off by default) also answers a message that is only the command word
 (`ping`, `status?`), never a sentence that merely starts with it. `!ping` (since 1.8.153 with the distance right after

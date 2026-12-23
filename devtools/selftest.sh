@@ -350,7 +350,7 @@ json.dump({"profiles": [{"id": "yagi", "name": "Yagi", "az": 245, "bw": 70, "el"
            "use": {"scan": "yagi", "live": "yagi"}}, open("data/antennas.json", "w"))
 try:
     import satellites as S
-    r = S.upcoming(["ao73", "so50"], "JN59HH", fetch=False, past_s=0, hours=48)
+    r = S.upcoming(["ao73", "so50"], "JN58TD", fetch=False, past_s=0, hours=48)
     ps = r["passes"]
     assert ps and all("beam" in p for p in ps)
     so = [p for p in ps if p["id"] == "so50"]
@@ -361,7 +361,7 @@ try:
     assert all(p["score_parts"].get("Antenne") == -20 for p in miss)
     # Flugbahn für die Himmelsansicht/Karte: Punkte, höchster Punkt passt zur Planung, Bodenspur plausibel
     p = max(ps, key=lambda x: x["max_el"])
-    d = S.track(p["norad"], p["aos"], p["los"], "JN59HH")
+    d = S.track(p["norad"], p["aos"], p["los"], "JN58TD")
     top = max(d["points"], key=lambda x: x["el"])
     assert len(d["points"]) > 60 and abs(top["el"] - p["max_el"]) < 1.5 and 200 < top["alt"] < 2000, (top, p["max_el"])
     assert d["beam"] and d["beam"]["az"] == 245
@@ -750,17 +750,17 @@ logs = []
 lg = lambda level, event, **kw: logs.append(event)
 now = time.time()
 db.execute("INSERT INTO heard (time, call, freq_hz, mode) VALUES ('2026-01-01T00:00:00+00:00', 'OLD1AB', 7074000, 'FT8')")
-PSK.report(db, "DO1GMT", "JN59HH", log=lg, now=now)                                  # erster Lauf: Startpunkt
+PSK.report(db, "DO1GMT", "JN58TD", log=lg, now=now)                                  # erster Lauf: Startpunkt
 from datetime import datetime, timezone
 db.execute("INSERT INTO heard (time, call, freq_hz, mode, grid, snr) VALUES (?,?,?,?,?,?)",
            (datetime.fromtimestamp(now + 400, timezone.utc).isoformat(), "DL1ABC", 14075000, "FT8", "JO31", -10))
 real = socket.getaddrinfo
 socket.getaddrinfo = lambda *a, **k: (_ for _ in ()).throw(socket.gaierror(-3, "offline"))
-assert PSK.report(db, "DO1GMT", "JN59HH", log=lg, now=now + 400) == 0
-assert PSK.report(db, "DO1GMT", "JN59HH", log=lg, now=now + 800) == 0
+assert PSK.report(db, "DO1GMT", "JN58TD", log=lg, now=now + 400) == 0
+assert PSK.report(db, "DO1GMT", "JN58TD", log=lg, now=now + 800) == 0
 assert logs.count("pskreporter_offline") == 1, logs
 socket.getaddrinfo = lambda *a, **k: [(socket.AF_INET, socket.SOCK_DGRAM, 0, "", ("127.0.0.1", 9))]
-assert PSK.report(db, "DO1GMT", "JN59HH", log=lg, now=now + 1200) == 1 and "pskreporter_resumed" in logs, logs
+assert PSK.report(db, "DO1GMT", "JN58TD", log=lg, now=now + 1200) == 1 and "pskreporter_resumed" in logs, logs
 socket.getaddrinfo = real
 sp = [{"call": "DL1ABC", "band": "20m", "mode": "FT8", "snr": -15, "grid": "JO31", "t": 1, "freq_hz": 14075000},
       {"call": "DL1ABC", "band": "20m", "mode": "FT8", "snr": -8, "grid": None, "t": 31, "freq_hz": 14075010},
@@ -1047,7 +1047,7 @@ sys.path.insert(0, "../devtools")
 import wsjtx_read as RD, wsjtx_udp as WX
 d = RD.read(WX.decode("Hesperos DX", 1793710815.0, -12, 0.3, 1997, "FT8", "CQ DL1ABC JO31"))
 assert d["typ"] == 2 and d["ms"] == 46815000 and d["snr"] == -12 and d["df"] == 1997 and d["mode"] == "~" and d["msg"] == "CQ DL1ABC JO31" and d["rest"] == 0, d
-s = RD.read(WX.status("Hesperos DX", 7074000, "FT8", "DO1GMT", "JN59HH"))
+s = RD.read(WX.status("Hesperos DX", 7074000, "FT8", "DO1GMT", "JN58TD"))
 assert s["dial"] == 7074000 and s["decall"] == "DO1GMT" and s["rest"] == 0, s
 assert WX.parse_targets("192.168.178.50, 224.0.0.1:2237; ohc.local:2238") == [("192.168.178.50", 2237), ("224.0.0.1", 2237), ("ohc.local", 2238)]
 try:
@@ -1056,7 +1056,7 @@ except ValueError:
     pass
 rx = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); rx.bind(("127.0.0.1", 0)); rx.settimeout(5)
 port = rx.getsockname()[1]
-WX.cfg = lambda: {"enabled": True, "targets": f"127.0.0.1:{port}", "ident": "Hesperos DX", "my_call": "DO1GMT", "my_locator": "JN59HH"}
+WX.cfg = lambda: {"enabled": True, "targets": f"127.0.0.1:{port}", "ident": "Hesperos DX", "my_call": "DO1GMT", "my_locator": "JN58TD"}
 WX.STATE = __import__("pathlib").Path(__import__("tempfile").mkdtemp()) / "st.json"
 # Netzausfall nachstellen: die ersten Sendeversuche scheitern
 real = WX.Sender._send
@@ -1093,7 +1093,7 @@ import eibi as E
 assert E.season(date(2026, 11, 3)) == "b26" and E.season(date(2026, 7, 1)) == "a26" and E.season(date(2027, 1, 10)) == "b26"
 assert E.season(date(2027, 3, 28)) == "a27" and E.season(date(2027, 3, 27)) == "b26" and E.previous_season("a27") == "b26"
 E.DIR = Path(tempfile.mkdtemp()); E.CSV = E.DIR / "sked.csv"; E.README = E.DIR / "README.TXT"; E.STATE = E.DIR / "state.json"
-E._home = lambda: (49.31, 10.625)                                   # JN59HH
+E._home = lambda: (48.146, 11.625)                                   # JN58TD
 csv = open("../devtools/fixtures/eibi_sked_sample.csv", "rb").read()
 rd = open("../devtools/fixtures/eibi_readme_sample.txt", "rb").read()
 try:
@@ -1110,7 +1110,7 @@ assert "Aqui Andorra" not in names(datetime(2026, 12, 8, 17, 10, tzinfo=timezone
 oa = E.on_air(6070, 5, now=datetime(2026, 11, 7, 13, 30, tzinfo=timezone.utc))
 assert [d["station"] for d in oa][:2] == ["Radio Gloria", "Radio Channel 292"] or [d["station"] for d in oa][:2] == ["Radio Channel 292", "Radio Gloria"]
 top = oa[0]
-assert top["site_name"] == "Rohrbach" and 90 < top["distance_km"] < 130 and top["lang_name"] == "German", top
+assert top["site_name"] == "Rohrbach" and 35 < top["distance_km"] < 80 and top["lang_name"] == "German", top
 k = [d for d in E.on_air(6005, 1, now=datetime(2026, 11, 3, 12, 0, tzinfo=timezone.utc)) if "Kall" in d["station"]][0]
 assert k["site_name"] == "Kall-Krekel" and k["target_name"] == "Central Europe"
 t = datetime(2026, 11, 7, 13, 30, tzinfo=timezone.utc)
@@ -1376,8 +1376,8 @@ ids = [s["id"] for s in S.SATELLITES]          # alle (1.8.68: mit nur zwölf ga
 # a mit 30 min Rückblick und Vergleich über die Zeit statt über den Schlüssel: steht ein Satellit gerade über 0°, aber
 # noch unter 20°, beginnt seine Suche in b erst jetzt (anderer Schlüssel) – der Test schlug dann je nach Uhrzeit
 # fehl (1.8.220)
-a = S.upcoming(ids, "JN59HH", fetch=False, past_s=1800, settings={})
-b = S.upcoming(ids, "JN59HH", fetch=False, past_s=0, settings={"sat_horizon": 20, "sat_min_el": 30})
+a = S.upcoming(ids, "JN58TD", fetch=False, past_s=1800, settings={})
+b = S.upcoming(ids, "JN58TD", fetch=False, past_s=0, settings={"sat_horizon": 20, "sat_min_el": 30})
 assert a["horizon"] == 0 and a["min_max_el"] == 10 and b["horizon"] == 20 and b["min_max_el"] == 30
 def outer(p):                                                                  # derselbe Überflug über 0°
     sat = p["key"].rsplit("_", 1)[0]
@@ -1415,7 +1415,7 @@ assert gone and not gone[0]["active"], gone                                   # 
 assert any(r["title"].startswith("Stick wieder angesteckt") and r["active"] for r in items)
 # Standortfrage: anderes Netz -> data/location_check.json; Webserver beantwortet sie
 H.BASE = Path(tempfile.mkdtemp()); (H.BASE / "data").mkdir(); (H.BASE / "config").mkdir()
-(H.BASE / "config" / "web_settings.json").write_text(json.dumps({"my_locator": "JN59HH"}))
+(H.BASE / "config" / "web_settings.json").write_text(json.dumps({"my_locator": "JN58TD"}))
 seq = iter([{"iface": "eth0", "ip": "192.168.178.92", "gw": "192.168.178.1", "gwmac": "aa"}] * 2
            + [{"iface": "eth0", "ip": "10.0.5.23", "gw": "10.0.5.1", "gwmac": "bb"}] * 2)
 H.net_state = lambda: next(seq)
@@ -2457,7 +2457,7 @@ sys.path.insert(0, "../devtools")
 import wsjtx_read as RD, wsjtx_udp as WX
 W = Path(sys.argv[1]) / "web"
 rx = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); rx.bind(("127.0.0.1", 0)); rx.settimeout(3)
-WX.cfg = lambda: {"enabled": True, "targets": "", "ident": "X", "my_call": "DO1GMT", "my_locator": "JN59HH"}
+WX.cfg = lambda: {"enabled": True, "targets": "", "ident": "X", "my_call": "DO1GMT", "my_locator": "JN58TD"}
 r = WX.test(f"127.0.0.1:{rx.getsockname()[1]}", "X")
 assert r and r[0]["ok"], r
 got = [RD.read(rx.recv(4096)) for _ in range(3)]
@@ -4903,7 +4903,7 @@ tmp = Path(tempfile.mkdtemp()); WX.LAST = tmp / "last.json"; WX.STATE = tmp / "s
 assert WX.last_dial() is None
 rx = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); rx.bind(("127.0.0.1", 0)); rx.settimeout(3)
 port = rx.getsockname()[1]
-conf = {"enabled": True, "targets": f"127.0.0.1:{port}", "ident": "Pi", "my_call": "DO1GMT", "my_locator": "JN59HH", "per_band": True}
+conf = {"enabled": True, "targets": f"127.0.0.1:{port}", "ident": "Pi", "my_call": "DO1GMT", "my_locator": "JN58TD", "per_band": True}
 WX.cfg = lambda: dict(conf)
 t = time.time() // 15 * 15
 WX.publish(14074000, "FT8", t, [{"text": "CQ DL1ABC JO31", "snr": -10, "audio_hz": 1200}])
@@ -5094,7 +5094,7 @@ SAT.passes = fake_passes
 SAT.visible_window = lambda tr, p, horizon: (p["aos"], p["los"])
 SAT.antenna_beam = lambda *a, **k: None
 SAT.TLE_WARN_DAYS = 99999
-res = SAT.upcoming(["iss", OTHER["id"]], "JN59HH", hours=8, past_s=0, settings={})
+res = SAT.upcoming(["iss", OTHER["id"]], "JN58TD", hours=8, past_s=0, settings={})
 assert [p["norad"] for p in res["passes"]] == [25544] and res["invalid"][0]["code"] == 6, res.get("invalid")
 assert res["invalid"][0]["text"] == "Satellit verglüht" and any("übersprungen" in w for w in res["warnings"]), res["warnings"]
 assert str(SAT.SGP4Error(6)) == "SGP4-Fehler 6 (Satellit verglüht)" and isinstance(SAT.SGP4Error(6), RuntimeError)
@@ -8261,7 +8261,7 @@ import webapp as W, meshbot as MB
 src = Path("webapp.py").read_text()
 assert 'if not c["enabled"] or not MB.parse(data.get("text"), c["bare"]):' in src
 assert '"local": lambda t: __import__("timefmt").fmt(t, "%H:%M", st, m="local"),' in src
-st = {"my_locator": "JN59hh"}
+st = {"my_locator": "JN58td"}
 assert W._bot_home(st, {"self": {"lat": 49.5, "lon": 10.6}, "servers": [{"lat": 48.0, "lon": 11.0}]}) == (49.5, 10.6, "node")
 assert W._bot_home(st, {"self": {"lat": 0, "lon": 0}, "servers": [{"lat": 48.0, "lon": 11.0}]}) == (48.0, 11.0, "server")
 assert W._bot_home(st, {"self": {}, "servers": []})[2] == "grid" and W._bot_home({}, {"self": {}}) is None
@@ -8271,10 +8271,10 @@ W.MESH.node_pos = lambda k: (49.5, 11.6)
 d = W._bot_dist("ab", st, {"self": {"lat": 49.5, "lon": 10.6}})
 assert d["from"] == "node" and 70 <= d["km"] <= 75, d
 msg = {"sender": "DL1ABC", "kind": "dm", "sender_key": "ab", "rx": {"snr": 5, "rssi": -80, "hops": 0, "path": []}}
-t = MB.ping_text(msg, {"local": lambda x: "21:40 MEZ"}, grid="JN59hh", km={"missing": True})
-assert "RSSI -80 dBm · km ? (deine Position fehlt) · direkt" in t and "Pi in JN59hh" in t and t.endswith("empfangen 21:40 MEZ"), t
-t = MB.ping_text(msg, {}, en=True, grid="JN59hh", km={"km": 72, "from": "node"})
-assert "RSSI -80 dBm · 72 km away · direct" in t and "Pi at JN59hh" in t and t.endswith("z"), t
+t = MB.ping_text(msg, {"local": lambda x: "21:40 MEZ"}, grid="JN58td", km={"missing": True})
+assert "RSSI -80 dBm · km ? (deine Position fehlt) · direkt" in t and "Pi in JN58td" in t and t.endswith("empfangen 21:40 MEZ"), t
+t = MB.ping_text(msg, {}, en=True, grid="JN58td", km={"km": 72, "from": "node"})
+assert "RSSI -80 dBm · 72 km away · direct" in t and "Pi at JN58td" in t and t.endswith("z"), t
 c = MB.cfg({"mesh_bot": {"enabled": True, "bare": True, "commands": ["ping"]}})
 assert MB.applies({"kind": "dm", "sender_key": "ab", "text": "Ping"}, c, {}) == ("ping", {"to": "ab"})
 PY
@@ -8427,7 +8427,7 @@ for i, pth in enumerate(("7d e8 f5", "f5", "")):
     db.execute("INSERT INTO mesh_advert (time,key,adv_ts,name,type,lat,lon,snr,rssi,hops,path) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
                (M._iso(now - 100 + i), "a1b2c3d4e5f0" + "0" * 52, i, "Sender", 1, 49.6, 10.9, 1.0, -90, len(pth.split()), pth))
 db.commit(); db.close()
-r = M.node_routes("a1b2c3d4e5f0", (49.3, 10.58), 5)
+r = M.node_routes("a1b2c3d4e5f0", (49.3, 10.6), 5)
 assert len(r) == 2, r                                                  # Advert ohne Weg zählt nicht
 assert [h["h"] for h in r[0]["path"]] == ["F5"] and r[0]["path"][0]["sure"]
 p = r[1]["path"]
@@ -8488,12 +8488,12 @@ db = M._db(); M.ensure_tables(db); now = time.time()
 k = "a1b2c3d4e5f0" + "11" * 26
 db.execute("INSERT INTO mesh_node VALUES (?,?,?,?,?,?,?,?)", (k, "Tom-Mobil", 1, 0.0, 0.0, 0, M._iso(now), M._iso(now)))
 db.execute("INSERT INTO mesh_advert (time,key,adv_ts,name,type,lat,lon,snr,rssi,hops,path) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-           (M._iso(now), k, 1, "Tom-Mobil", 1, 49.3007, 10.5896, 5.0, -70, 0, ""))
+           (M._iso(now), k, 1, "Tom-Mobil", 1, 48.1407, 11.5896, 5.0, -70, 0, ""))
 db.commit(); db.close()
 d = M.node_detail("a1b2c3d4e5f0")
-assert (d["lat"], d["lon"]) == (49.3007, 10.5896) and M.node_pos("a1b2c3d4") == (49.3007, 10.5896)
-assert M.node_row("a1b2c3d4e5f0")["lat"] == 49.3007
-lpp = bytes([1, 116, 0x01, 0xA3, 1, 103, 0x00, 0xD7, 1, 101, 0, 0, 1, 136]) + (493007).to_bytes(3, "big", signed=True) + (105896).to_bytes(3, "big", signed=True) + (0).to_bytes(3, "big")
+assert (d["lat"], d["lon"]) == (48.1407, 11.5896) and M.node_pos("a1b2c3d4") == (48.1407, 11.5896)
+assert M.node_row("a1b2c3d4e5f0")["lat"] == 48.1407
+lpp = bytes([1, 116, 0x01, 0xA3, 1, 103, 0x00, 0xD7, 1, 101, 0, 0, 1, 136]) + (481407).to_bytes(3, "big", signed=True) + (115896).to_bytes(3, "big", signed=True) + (0).to_bytes(3, "big")
 v = M.parse_lpp(lpp)
 assert [x["type"] for x in v] == ["voltage", "temperature", "illuminance", "gps"] and v[0]["value"] == 4.19 and v[1]["value"] == 21.5 and v[3]["value"] is True
 assert M.parse_lpp(bytes([1, 200, 1, 2])) == []
@@ -8507,7 +8507,7 @@ r = M.Session.run_command(s, "telemetry", {"key": "a1b2c3d4e5f0"})
 assert r["ok"] and sent[0][:4] == b"\x27\x00\x00\x00" and sent[0][4:] == bytes.fromhex(k) and len(r["values"]) == 4
 t = M.last_telemetry("a1b2c3d4e5f0"); assert t and t["values"][0]["type"] == "voltage"
 info = W.mesh_node_info("a1b2c3d4e5f0", {"my_locator": "JN59nh"})
-assert info["has_pos"] and [x for x in info["telemetry"]["values"] if x["type"] == "gps"][0]["lat"] == 49.3007     # GPS seit 1.8.163 mit Koordinaten
+assert info["has_pos"] and [x for x in info["telemetry"]["values"] if x["type"] == "gps"][0]["lat"] == 48.1407     # GPS seit 1.8.163 mit Koordinaten
 s.l = L(); s.l.q = []; r = M.Session.run_command(s, "telemetry", {"key": "a1b2c3d4e5f0"})
 assert not r["ok"] and "angemeldeten" in r["error"]
 # Abstimmung
@@ -8672,18 +8672,18 @@ r = M.Session.run_command(s, "telemetry", {"key": "a1b2c3d4e5f0", "password": "h
 assert r["ok"] and [p[0] for p in s.sent] == [0x1a, 0x27]
 src = open("webapp.py").read()
 assert 'r = MESH.command(what, timeout={"neighbours": 250, "all": 400}.get(what, 50) + (150 if lg else 0), key=key, password=pw)' in src and '"qth": qth, "qth_src": home[2] if home else None' in src
-ms = {"self": {"lat": 49.30071, "lon": 10.58963}, "servers": []}
+ms = {"self": {"lat": 48.14071, "lon": 11.58963}, "servers": []}
 assert W._bot_home({"my_locator": "JN59nh"}, ms)[2] == "node" and W._bot_home({"my_locator": "JN59nh"}, {"self": {"lat": 0, "lon": 0}})[2] == "grid"
 # „Kommt meist über“ mit Namen (Kürzel F6 passt zu zwei Repeatern: der nähere zum Pi), Route des letzten Adverts
 db = M._db(); now = time.time()
-for kk, nm, la, lo in (("f6aa" + "00" * 30, "Rpt Nah", 49.31, 10.58), ("f6bb" + "00" * 30, "Rpt Fern", 50.5, 12.0), ("1c" + "00" * 31, "Rpt Mitte", 49.4, 10.7)):
+for kk, nm, la, lo in (("f6aa" + "00" * 30, "Rpt Nah", 48.15, 11.58), ("f6bb" + "00" * 30, "Rpt Fern", 50.5, 12.0), ("1c" + "00" * 31, "Rpt Mitte", 49.4, 10.7)):
     db.execute("INSERT INTO mesh_node VALUES (?,?,?,?,?,?,?,?)", (kk, nm, 2, la, lo, 0, M._iso(now), M._iso(now)))
 kn = "beef00112233" + "33" * 26
 db.execute("INSERT INTO mesh_node VALUES (?,?,?,?,?,?,?,?)", (kn, "Fern-Node", 1, 49.6, 10.9, 0, M._iso(now), M._iso(now)))
 db.execute("INSERT INTO mesh_advert (time,key,adv_ts,name,type,lat,lon,snr,rssi,hops,path) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
            (M._iso(now), kn, 1, "Fern-Node", 1, 49.6, 10.9, 3.0, -90, 2, "1c f6"))
 db.commit(); db.close()
-assert M.hop_name("f6", (49.30, 10.59)) == ("Rpt Nah", False) and M.hop_name("1c", None) == ("Rpt Mitte", True) and M.hop_name("zz", None) == (None, False)
+assert M.hop_name("f6", (48.14, 11.59)) == ("Rpt Nah", False) and M.hop_name("1c", None) == ("Rpt Mitte", True) and M.hop_name("zz", None) == (None, False)
 W.MESH.status = lambda: ms
 info = W.mesh_node_info("beef00112233", {"my_locator": "JN59nh"})
 assert info["adverts"]["via"][0]["name"] == "Rpt Nah" and info["adverts"]["via"][0]["sure"] is False, info["adverts"]["via"]
@@ -8985,14 +8985,14 @@ import mesh as M
 M.DB = Path(tempfile.mkdtemp()) / "t.db"
 db = M._db(); M.ensure_tables(db); now = time.time()
 k = "a1b2c3d4e5f0" + "99" * 26
-db.execute("INSERT INTO mesh_node VALUES (?,?,?,?,?,?,?,?)", (k, "Umzug", 1, 49.30, 10.58, int(now) - 7200, M._iso(now), M._iso(now)))
+db.execute("INSERT INTO mesh_node VALUES (?,?,?,?,?,?,?,?)", (k, "Umzug", 1, 48.14, 11.58, int(now) - 7200, M._iso(now), M._iso(now)))
 db.commit(); db.close()
 adv = lambda ts, la, lo: {"key": k, "adv_ts": ts, "name": "Umzug", "type": 1, "lat": la, "lon": lo, "snr": 5.0, "rssi": -80, "hops": 0, "path": []}
 assert M.store_advert(adv(int(now) - 60, 49.45, 10.71))
 assert M.node_pos("a1b2c3d4") == (49.45, 10.71) and M.node_detail("a1b2c3d4e5f0")["lat"] == 49.45
 M.store_advert(adv(int(now) - 3600, 48.0, 9.0))                       # älteres Advert (anderer Weg, spät): nichts ändern
 assert M.node_pos("a1b2c3d4") == (49.45, 10.71)
-M.store_nodes([{"key": k, "name": "Umzug", "type": 1, "lat": 49.30, "lon": 10.58, "last_advert": int(now) - 7200}])   # alte Kontaktliste
+M.store_nodes([{"key": k, "name": "Umzug", "type": 1, "lat": 48.14, "lon": 11.58, "last_advert": int(now) - 7200}])   # alte Kontaktliste
 assert M.node_pos("a1b2c3d4") == (49.45, 10.71)
 M.store_nodes([{"key": k, "name": "Umzug", "type": 1, "lat": 49.50, "lon": 10.80, "last_advert": int(now)}])           # neuere Kontaktliste
 assert M.node_pos("a1b2c3d4") == (49.50, 10.80)
@@ -9278,7 +9278,7 @@ PY
 src = open("webapp.py").read()
 assert 'h = _bot_home(read_json(SETTINGS, {}), out["status"])' in src and 'out["home"] = [round(h[0], 5), round(h[1], 5)] if h else None' in src
 import webapp as W
-assert W._bot_home({"my_locator": "JN59nh"}, {"self": {"lat": 49.3005, "lon": 10.5861}, "servers": []})[:2] == (49.3005, 10.5861)
+assert W._bot_home({"my_locator": "JN59nh"}, {"self": {"lat": 48.1405, "lon": 11.5861}, "servers": []})[:2] == (48.1405, 11.5861)
 PY
 
 echo "== 229 MeshCore-Entfernungen auf den Meter (1.8.178)"
@@ -9678,7 +9678,7 @@ db.execute("INSERT INTO mesh_node VALUES (?,?,?,?,?,?,?,?)", (kb, "Weit", 2, 49.
 def adv(k, nm, hops, snr, age_h, lat=None, lon=None):
     db.execute("INSERT INTO mesh_advert (time,key,adv_ts,name,type,lat,lon,snr,rssi,hops,path) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
                (M._iso(now - age_h * 3600), k, int(now - age_h * 3600), nm, 2, lat, lon, snr, -90, hops, ""))
-adv(ka, "Nah", 0, 4.5, 1, 49.30, 10.59); adv(ka, "Nah", 0, -2.5, 2)
+adv(ka, "Nah", 0, 4.5, 1, 48.14, 11.59); adv(ka, "Nah", 0, -2.5, 2)
 adv(kb, "Weit", 0, -7.5, 3)
 adv(kc, "Über Repeater", 2, 9.0, 1, 49.5, 10.6)
 adv(kd, "Alt", 0, 3.0, 48)
@@ -9687,7 +9687,7 @@ M.SERVERS.clear(); M.SERVERS["/dev/x"] = {"_key": ka}
 r = M.reach(1)
 ns = {x["name"]: x for x in r["nodes"]}
 assert set(ns) == {"Nah", "Weit"} and r["heard"] == 3, (ns, r["heard"])
-assert ns["Nah"]["count"] == 2 and ns["Nah"]["snr_best"] == 4.5 and ns["Nah"]["snr_avg"] == 1.0 and ns["Nah"]["own"] and ns["Nah"]["lat"] == 49.30
+assert ns["Nah"]["count"] == 2 and ns["Nah"]["snr_best"] == 4.5 and ns["Nah"]["snr_avg"] == 1.0 and ns["Nah"]["own"] and ns["Nah"]["lat"] == 48.14
 assert ns["Weit"]["lat"] == 49.07 and not ns["Weit"]["own"]
 assert {x["name"] for x in M.reach(7)["nodes"]} == {"Nah", "Weit", "Alt"}
 assert 'if path == "/api/mesh/reach":' in open("webapp.py").read()
@@ -9739,7 +9739,7 @@ db.execute("INSERT INTO mesh_advert (time,key,adv_ts,name,type,lat,lon,snr,rssi,
 db.commit(); db.close()
 assert M.node_pos_by_name("Tom T1000") == (49.5, 10.6)
 st, ms = {}, {"self": {"lat": 49.3, "lon": 10.6}, "servers": []}
-p = {"dist": lambda k, name=None: W._bot_dist(k, st, ms, name), "grid": "JN59hh"}
+p = {"dist": lambda k, name=None: W._bot_dist(k, st, ms, name), "grid": "JN58td"}
 m = {"kind": "chan", "sender": "Tom T1000", "snr": 5.0, "hops": 1, "time": now}
 t = B.answer("ping", m, {}, p); assert "22,2 km entfernt" in t and m["_dist"] == "ok", t
 m = {"kind": "chan", "sender": "Niemand", "snr": 5.0, "hops": 1, "time": now}

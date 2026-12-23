@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.8.289 – 2026-12-23
+
+- Examples in the documentation and the data of the self-test use a neutral location (Munich) throughout. Nothing changes in the
+  program itself.
+
 ## 1.8.288 – 2026-12-23
 
 - **Phone header with a large system font:** the status was still cut off ("Rea…") when Android enlarges the text. If it does
@@ -3821,7 +3826,7 @@ Fewer SD card writes, step 1:
 
 - System → PSK Reporter: the line under the spots now starts with the receiver from the settings ("Receiver DO1GMT ·
   JN59JG · HamScanPi 1.7.87 (Settings → Station)") – that is what is reported; the last report follows with its
-  time and, if different, "then still with JN59HH · …". Before, only the values of the last report were shown, which
+  time and, if different, "then still with JN58TD · …". Before, only the values of the last report were shown, which
   looked like a fixed locator as long as no new report had gone out.
 
 ## 1.7.86 – 2026-11-06

@@ -759,7 +759,7 @@ def los_conf(settings=None):
 
 
 def _loc_fix(v):
-    """Locator für die Abfrage in der üblichen Schreibweise (JN59hh), leer wenn ungültig."""
+    """Locator für die Abfrage in der üblichen Schreibweise (JN58td), leer wenn ungültig."""
     v = str(v or "").strip().upper()
     if not LOC_RE.match(v):
         return ""
