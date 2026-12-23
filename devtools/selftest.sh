@@ -4048,7 +4048,12 @@ for f in glob.glob(str(src / "bin" / "*.py")) + glob.glob(str(src / "bin" / "*.s
     s = Path(f).read_text()
     ev |= set(re.findall(r"""\w*log\w*\(\s*["'](?:DEBUG|INFO|WARN|WARNING|ERROR)["']\s*,\s*["']([\w-]+)["']\s*,\s*["'](\w+)["']\s*[,)]""", s))
     ev |= set(re.findall(r"""\b\w*log\w*\s+["']?(?:DEBUG|INFO|WARN|ERROR)["']?\s+["']?([\w-]+)["']?\s+["']?(\w+)""", s))
-missing = sorted(f"{c}.{e}" for c, e in ev if e not in text and f"{c}.{e}" not in text)
+    # 1.8.286: Stufe erst zur Laufzeit gewählt („INFO“ if ok else „WARN“) und Module mit eigenem Aufruf ohne Komponente
+    ev |= set(re.findall(r"""\w*log\w*\(\s*"(?:INFO|WARN|ERROR)" if [^,\n]{1,90} else "(?:INFO|WARN|ERROR)"\s*,\s*"([\w-]+)"\s*,\s*"(\w+)"\s*[,)]""", s))
+    ev |= {("", e) for e in re.findall(r"""\w*log\w*\(\s*"(?:INFO|WARN|ERROR)"\s*,\s*"(\w+_\w+)"\s*(?:\)|,\s*(?!["'])\S)""", s)}
+    ev |= set(re.findall(r""""\$LOGT" (?:INFO|WARN|ERROR) ([a-z_]+) (\w+)""", s))
+last = {k.split(".")[-1] for k in text}
+missing = sorted(f"{c}.{e}" for c, e in ev if e not in text and f"{c}.{e}" not in text and not (c == "" and e in last))
 assert not missing, missing
 untrans = sorted({v for k, v in text.items() if re.search(r"[äöüÄÖÜß]|\b(?:der|die|das|und|nicht|wird)\b", v)
                   and not re.search(r"['\"]" + re.escape(v) + r"['\"]\s*:", i18)})
@@ -15076,7 +15081,7 @@ for rule in ("details.bereich > summary, details.zusatz > summary { display: fle
     assert rule in css, rule
 assert css.index("details.bereich > summary, details.zusatz > summary") > css.index("details:not(.collapsible) > summary {")
 # Zustände ohne vorangestellten Punkt, englisch direkt
-for t in ("'connected' : 'verbunden'", "'in use' : 'in Benutzung'", "`on · ${c.targets}` : `an · ${c.targets}`", "`${liveFavs.length} favourites` : `${liveFavs.length} Favoriten`"):
+for t in ("'connected' : 'verbunden'", "'in use' : 'in Benutzung'", "`on · ${c.targets}` : `an · ${c.targets}`", "${liveFavs.length === 1 ? 'Favorit' : 'Favoriten'}"):
     assert t in js, t
 assert "'· verbunden'" not in js and "`· an ${c.targets}`" not in js and "`· ${antData.profiles.length}`" not in js
 # Navigation und offene Bereiche: pro Browser
@@ -22962,6 +22967,34 @@ for _ in range(40):
     time.sleep(0.5)
 assert SAT.read_results()["t_337"]["state"] == "done"
 SAT.write_result("t_337", state="running", pid=999999, boot=boot); assert hk() == [("pass_interrupted", "t_337")] and "Aufnahmeprozess beendet" in SAT.read_results()["t_337"]["error"]
+print("ok")
+PY
+echo "== 338 Handy und Tablet durchgesehen: Kopfzeile nie breiter als der Bildschirm, volle Breite, Griffe, Tabellen, Tippflächen (1.8.286)"
+(cd bin && timeout 30 python3 - "$SRC" <<'PY') && ok "Kopfzeile kürzt in jeder Breite zuerst Version und Stationsname, der Status bleibt lesbar; Übersicht am Handy ohne halbe Karte; Griff mit eigenem Platz; Häkchen neben dem Text; Antennenliste schmal als Block mit Beschriftung; Rufzeichen als Link; größere Tippflächen nur bei Touch; Klammern im Stylesheet vollständig" || bad "Handy/Tablet"
+import re, sys
+from pathlib import Path
+web = Path(sys.argv[1]) / "web"; css = (web / "style.css").read_text(); js = (web / "app.js").read_text(); html = (web / "index.html").read_text(); i18 = (web / "i18n.js").read_text()
+flat = re.sub(r"/\*.*?\*/", "", css, flags=re.S); assert flat.count("{") == flat.count("}")
+new = css[css.index("Handy und Tablet durchgesehen (1.8.286)"):]
+def media(cond):
+    """Inhalt aller Blöcke mit genau dieser Bedingung"""
+    out = ""
+    for m in re.finditer(re.escape(cond) + r"\s*\{", new):
+        d, k = 1, m.end()
+        while d: d += {"{": 1, "}": -1}.get(new[k], 0); k += 1
+        out += new[m.end():k - 1]
+    return out
+top = re.sub(r"@(?:media|container)[^{]*\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}", "", new)              # gilt in jeder Breite
+assert ".brand { min-width: 0; flex: 0 1000 auto; overflow: hidden; }" in top and ".brand-ver { min-width: 0; overflow: hidden; text-overflow: ellipsis" in top and ".topbar .theme-btn, .clock { flex: none;" in top
+assert ".brand-tag { display: none; }" in media("@media (max-width: 1099px)") and ".brand-ver { display: none; }" in media("@media (max-width: 400px)")
+assert "#ovTPass" in media("@media (max-width: 599px)") and "grid-column: 1 / -1" in media("@media (max-width: 599px)")
+assert "#filterBands { margin-right" in top and ".check:not(:has(> input ~ *)), .watch-table .check { flex-wrap: nowrap; }" in top and ".linklike { background: none; border: 0;" in top
+c = media("@container (max-width: 560px)"); assert "content: attr(data-l)" in c and ".ant-table thead { display: none; }" in c and ".ant-wrap { container-type: inline-size; }" in top
+t = media("@media (pointer: coarse)"); assert all(x in t for x in (".info-btn", ".track-btn", ".mesh-reply", ".jump-chip", "input[type=file]")) and "min-height: 32px" not in top
+assert 'class="table-wrap ant-wrap"' in html and html.count('class="check-info"') == 1 and js.count("<td data-l=") == 5
+assert "liveFavs.length === 1 ? 'Favorit' : 'Favoriten'" in js
+for de in ("Überflug unterbrochen", "SSTV-Termine geholt", "Stationsname geändert", "EiBi: Sendeplan nicht geholt"):
+    assert f"'{de}'" in js and f"'{de}': '" in i18, de
 print("ok")
 PY
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt

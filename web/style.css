@@ -1711,3 +1711,80 @@ p.node-telem { background: none; border-left-color: var(--line); padding: .2rem 
 .sv-livelvl { display: inline-flex; align-items: center; gap: .4rem; }
 .sv-smeter { width: 7rem; display: inline-block; vertical-align: middle; margin-top: 0; }
 .sv-smeter .smeter-bar { display: block; }
+
+/* ---------- Handy und Tablet durchgesehen (1.8.286) ---------- */
+/* Kopfzeile: in jeder Breite kürzt sich zuerst Version/Stationsname, dann erst der Status. Vorher galt das nur bis 640 px –
+   am Tablet und am Handy quer wurde die ganze Seite breiter als der Bildschirm. */
+.brand { min-width: 0; flex: 0 1000 auto; overflow: hidden; }
+.brand-icon, .brand .brand-name { flex: none; }
+.brand-ver { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.topbar .notice-pill, .topbar .update-pill, .topbar .theme-btn, .clock { flex: none; white-space: nowrap; }
+#statusPillText { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 1099px) { .brand-tag { display: none; } }
+@media (max-width: 640px) {
+  .brand { min-width: 8.9rem; flex: 0 1000 auto; }            /* Zeichen und „Hesperos DX“ bleiben ganz */
+  .status-pill { flex: 0 1 auto; max-width: 50%; padding: .25rem .55rem; }
+  #updatePillVer { display: none; }                            /* ⬆ genügt, die Nummer steht unter System */
+}
+@media (max-width: 400px) {   /* Status vor Version; mit Hinweis- oder Update-Zähler auch vor dem Schriftzug */
+  .brand-ver { display: none; } .brand { min-width: 0; flex: none; }
+  .topbar:has(.notice-pill:not([hidden]), .update-pill:not([hidden])) .brand { min-width: 28px; }
+  .topbar:has(.notice-pill:not([hidden]), .update-pill:not([hidden])) .brand-name { display: none; }
+}
+@media (max-width: 480px) {
+  .topbar:has(.notice-pill:not([hidden])):has(.update-pill:not([hidden])) .brand { min-width: 28px; }
+  .topbar:has(.notice-pill:not([hidden])):has(.update-pill:not([hidden])) .brand-name { display: none; }
+}
+/* Übersicht am Handy: „Dekodierungen / Nächste Überflüge“ stand auf halber Breite */
+@media (max-width: 599px) { #ovTPass, #ovTNow, #ovHeard { grid-column: 1 / -1; } }
+/* Karten ohne Überschrift: Platz für den Griff, damit er nichts verdeckt */
+#filterBands { margin-right: 2.3rem; }
+.sv-liveline { padding-right: 2.2rem; }
+@media (min-width: 900px) { .panel-mini:has(> .stats-mini, > * > .stats-mini) { padding-right: 2.2rem; } }
+/* Häkchen mit reinem Text: der Text bleibt neben dem Kästchen, statt darunter zu rutschen */
+.check > input[type=checkbox], .check > input[type=radio] { flex: none; }
+.check:not(:has(> input ~ *)), .watch-table .check { flex-wrap: nowrap; }
+.check-info { display: inline-flex; align-items: center; white-space: nowrap; }
+/* leere Bilderlisten: der Satz läuft über die ganze Breite */
+#liveImgList > .muted, #svGrid > .muted { grid-column: 1 / -1; }
+/* Aufklapp-Köpfe: Zustand immer am rechten Rand und ganz lesbar, der Titel bricht um */
+.b-title { flex: 0 1 auto; min-width: 0; }
+.b-state { flex: 0 0 auto; max-width: 50%; margin-left: auto; }
+details.bereich > summary:not(:has(.b-state:not(:empty)))::after { margin-left: auto; }
+.aw-row details summary { padding: .1rem .6rem; }
+/* Rufzeichen und Ähnliches als Link statt als Browser-Knopf */
+.linklike { background: none; border: 0; padding: .2rem 0; margin: 0; font: inherit; color: var(--accent); cursor: pointer; text-align: left; }
+.linklike:hover, .linklike:focus-visible { text-decoration: underline; }
+/* Tabellen: Zeiten und Beschreibungen brechen um, damit am Tablet kein Knopf hinter dem Rand liegt */
+.interf-table td, .fm-table td:nth-child(7) { white-space: normal; }
+.interf-table td, .interf-table th, .fm-table td, .fm-table th, .interf-table .btn { overflow-wrap: normal; word-break: normal; }   /* Zahlen und Wörter nie mittendrin trennen */
+.interf-table td:nth-child(-n+2), .interf-table td:nth-child(6), .interf-table td:last-child, .interf-table th:first-child { white-space: nowrap; }
+@media (max-width: 899px) { .fm-table th { white-space: normal; } .fm-table td.wrap { min-width: 9em; } }
+@media (max-width: 599px) {
+  .interf-table th:nth-child(4), .interf-table td:nth-child(4), .interf-table th:nth-child(6), .interf-table td:nth-child(6) { display: none; }
+  .interf-table td, .interf-table th { padding-left: .25rem; padding-right: .25rem; } .interf-table th, .interf-table td:last-child .btn, .fm-table th { white-space: normal; }
+  .fm-table td.wrap { min-width: 7em; } .rds-name { white-space: normal; }
+}
+/* Antennenliste in schmalen Karten (Handy, Tablet quer): je Antenne ein kleiner Block mit Beschriftung statt sechs Spalten */
+.ant-wrap { container-type: inline-size; }
+@container (max-width: 560px) {
+  .ant-table thead { display: none; }
+  .ant-table tr[data-i] { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .35rem .5rem; padding: .45rem 0 .6rem; border-bottom: 1px solid var(--line); }
+  .ant-table tr[data-i] td { display: block; padding: 0; border: 0; min-width: 0; }
+  .ant-table tr[data-i] td[data-l]::before { content: attr(data-l); display: block; font-size: .75rem; color: var(--muted); margin-bottom: .1rem; }
+  .ant-table tr[data-i] td:first-child { grid-column: 1 / 3; } .ant-table tr[data-i] td:last-child { grid-column: 3; grid-row: 1; align-self: end; text-align: right; }
+  .ant-table tr[data-i] td:nth-child(2) { grid-column: 1 / -1; }
+  .ant-table input { min-width: 0; }
+}
+/* Protokoll: Quelle ganz lesbar, aufgeklappte Einzelheiten brechen um, statt seitlich hinauszulaufen */
+@media (min-width: 600px) { .loghead { grid-template-columns: 4.4rem 3.36rem 6rem 1fr; } .loglist li { grid-template-columns: 5.5em 4.2em 7.5em 1fr; } }
+.loglist table td.mono { white-space: normal; overflow-wrap: anywhere; }
+@media (max-width: 599px) { .loglist li:has(details[open]) > .lmain { grid-column: 1 / -1; } }   /* aufgeklappt über die ganze Breite */
+/* Finger statt Maus: kleine Knöpfe mit mehr Trefffläche */
+@media (pointer: coarse) {
+  .info-btn { min-width: 38px; min-height: 32px; } .track-btn { min-width: 36px; min-height: 34px; }
+  .mesh-reply { min-width: 40px; min-height: 32px; } .linklike { padding: .45rem 0; } .jump-chip { padding: .45rem .8rem; }
+  .info-btn { margin: -.55rem 0; }                              /* größer zum Tippen, ohne die Zeile höher zu machen */
+  .stat-wrap > .track-btn { display: flex; align-items: flex-end; justify-content: flex-end; padding: .1rem .2rem; right: 0; bottom: 0; }
+  .loglist li details > summary { padding: .35rem 0; } input[type=file] { min-height: 40px; }
+}

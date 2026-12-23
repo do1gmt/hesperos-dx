@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.8.286 – 2026-12-23
+
+All pages were checked at eight sizes from 360 to 1180 px (phone and tablet, upright and sideways) with filled cards.
+
+- **Header never wider than the screen.** Up to 640 px this was solved long ago; between 641 and about 850 px (tablet
+  upright, phone sideways) version and station name pushed the page wider than the screen, by up to 260 px with an update
+  or notice counter showing. Now version and name shorten first at every width, and the status stays readable (on phones
+  it often read only "R…").
+- **Overview on the phone:** the card *Decodes / Next passes* took only half the width.
+- **Tables on tablets and phones:** the button *no interference* was behind the edge; times and descriptions wrap now.
+  The antenna list becomes one labelled block per antenna in narrow cards, so the name can be read while typing.
+- **Card handles** no longer cover band filters, the *Live* button or the next pass; tick boxes stay beside their text;
+  the state of fold-out sections is always at the right edge; callsigns in *Heard stations* look like links, not like
+  plain browser buttons.
+- **Touch:** larger targets for ⓘ, 🛰, reply, the jump bar, log lines and file fields (only on touch screens).
+- **Log:** 27 events that showed only their short name (`pass_interrupted`, `station_renamed`, `eibi_updated` …) have a
+  readable text now; the self-test finds such gaps. Opened entries use the full width on the phone.
+- Self-test 338; 101 stricter.
+
 ## 1.8.285 – 2026-12-23
 
 - **No empty scans with only *Satellites* selected.** Passes are recorded by the scheduler on its own; the band scan still

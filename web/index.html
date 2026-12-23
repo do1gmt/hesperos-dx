@@ -108,7 +108,7 @@ window.addEventListener('load', function () { setTimeout(function () { try { ses
       <label class="check"><input type="checkbox" id="filterAudio"> nur mit Ton</label>
       <label class="check" title="Gelernte Störlinien (immer wieder gleiche Frequenz, nur Träger) – sonst ausgeblendet"><input type="checkbox" id="filterInterf"> Störlinien</label>
       <label class="check"><input type="checkbox" id="filterProtected"> nur ★</label>
-      <label class="check"><input type="checkbox" id="practiceMode"> Übungsmodus</label><button type="button" class="info-btn" data-info="Übungsmodus: Betriebsart, Dekodierungen, Bandplan-Hinweise und Spektrum bleiben verdeckt. Erst hören, Betriebsart und Abstimmung selbst finden, festlegen – dann „Auflösen“ drücken.">ⓘ</button>
+      <span class="check-info"><label class="check"><input type="checkbox" id="practiceMode"> Übungsmodus</label><button type="button" class="info-btn" data-info="Übungsmodus: Betriebsart, Dekodierungen, Bandplan-Hinweise und Spektrum bleiben verdeckt. Erst hören, Betriebsart und Abstimmung selbst finden, festlegen – dann „Auflösen“ drücken.">ⓘ</button></span>
     </div>
     <div class="row pager-row hits-pager-top"><div class="result-count" id="hitCount" aria-live="polite"></div>
       <span class="pager-btns" data-hits-pager><button type="button" class="btn btn-small" data-hp="prev" aria-label="vorige Seite">◀</button><button type="button" class="btn btn-small" data-hp="next" aria-label="nächste Seite">▶</button></span></div>
@@ -1071,7 +1071,7 @@ window.addEventListener('load', function () { setTimeout(function () { try { ses
             <label class="field"><span>Antenne an der PMSDR</span><select id="antAtPmsdr"></select></label>
           </div>
           <p class="hint" id="antAtHint" hidden></p>
-          <div class="table-wrap"><table class="table ant-table"><thead><tr><th>Name</th><th>gilt für (MHz)</th><th>Richtung (°)</th><th>Öffnung (°)</th><th>Erhebung (°)</th><th></th></tr></thead><tbody id="antRows"></tbody></table></div>
+          <div class="table-wrap ant-wrap"><table class="table ant-table"><thead><tr><th>Name</th><th>gilt für (MHz)</th><th>Richtung (°)</th><th>Öffnung (°)</th><th>Erhebung (°)</th><th></th></tr></thead><tbody id="antRows"></tbody></table></div>
           <div class="actions"><button type="button" class="btn" id="antAdd">＋ Antenne</button><button type="button" class="btn btn-primary" id="antSave" hidden>Speichern</button></div>
           <div class="save-note" id="antNote" aria-live="polite"></div>
         </div></details>
