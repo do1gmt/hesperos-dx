@@ -143,7 +143,8 @@ shortwave.
     for the listeners log (suggestions incl. the FSK-ID only when the field is tapped), ★ keep, ↑ to the website,
     ↓ download, → the hit, ↩ reply (Live, with the radio set up). The number *SSTV images 24 h* in the scan card leads
     here – it always counted the Live images, the hits list did not show them.
-  - *SSTV events* moved here from *Radio weather & contests* (called *Events* before 1.8.282; without afu.tools that tab is gone).
+  - *SSTV events* moved here from *Radio weather & contests* (called *Events* before 1.8.282; since 1.8.284 that tab
+    is always there – without radio weather it says what is missing and leads to the setting).
   - *Listeners log*: callsigns with number of images, last time and source for today, 7 / 30 days, this year, all or a
     chosen range, and *↓ ADIF* for exactly that period.
   - **Callsigns on Live images:** entered in the image details or directly on the tile under *Images from Live*;
@@ -186,7 +187,7 @@ shortwave.
   every 15 s while a scan runs, a click opens the hit; the chosen tab is remembered – since 1.8.185 also what a
   satellite pass decodes while it is running: APRS packets at once, SSTV as a growing preview every 30 s, shown until an
   hour after the pass); open notices; stations heard – callsigns with their
-  bands on the left, MeshCore nodes on the right; new for the logbook – every tile leads to its tab), *Reception* (Scan · Live · Satellites · Events · MeshCore – MeshCore since 1.8.137, before under *Heard*), *Heard* (Hits · Stations · Broadcast & interference),
+  bands on the left, MeshCore nodes on the right; new for the logbook – every tile leads to its tab), *Reception* (Scan · Live · SSTV · Satellites · Radio weather & contests · Beacons · MeshCore – MeshCore since 1.8.137, before under *Heard*), *Heard* (Hits · Stations · Broadcast & interference),
   *System* (State · Devices & network · Maintenance · Log) and *Settings*. The last section of every tab is kept in
   the view profile; a link to a card (e.g. from a notice) opens its tab and section.
   If a section has cards in one column only, that column takes the full width.
@@ -248,6 +249,8 @@ shortwave.
   full-width heading with its state on the right and an arrow; open, its content hangs below it with a coloured line.
   An *extra option* (e.g. *Advanced*, *Add schedule*, *Manage favourites*, *Deletion log*) is a quieter line with a
   short hint of what is inside; open, its content sits in a box of its own. Small toggles inside lists keep their look.
+- **Hidden tabs** (since 1.8.284): a sub-tab without anything to show stays away (*Logbook* without Wavelog QSOs, *MeshCore*
+  without a device). *Settings → Access & view → Operation & view → Hidden tabs* lists them with the reason and a button to the matching setting.
 - **Sub-tabs on the phone** (since 1.8.208) stick under the top bar: they hide while you scroll down and come back
   as soon as you swipe up (and always at the very top), together with the jump bar to the cards below them.
 
@@ -1799,7 +1802,8 @@ backup (only into the encrypted credentials). The address of the Wavelog is not 
 
 *Settings → Services & sharing → afu.tools*: enter the free API key from your [afu.tools](https://afu.tools) account and a radius
 (10–200 km). Below the key, tick what Hesperos fetches from afu.tools – every part can be switched off on its own,
-so only what you want appears (repeaters and locations are on; parts added later start switched off). Once a day the Pi fetches the repeaters around your locator (one request, cached in
+so only what you want appears (repeaters and locations are on; parts added later start switched off – radio weather and the
+contest calendar can also be switched on right in *Reception → Radio weather & contests*, since 1.8.284). Once a day the Pi fetches the repeaters around your locator (one request, cached in
 `data/afutools_repeaters.json`; again at once after changing key, locator or radius; after a failure at most once an
 hour). Then
 - a hit on a repeater output shows the repeater – callsign (linked), site, distance, mode, CTCSS tone – as a 📡 badge

@@ -2598,14 +2598,32 @@
     if (r.right > b.right - 12) bar.scrollLeft += r.right - b.right + 28;
     else if (r.left < b.left + 12) bar.scrollLeft -= b.left - r.left + 28;
   }
+  // ohne sichtbare Karte (z. B. MeshCore ohne Node) bleibt der Unterreiter weg
+  const navEmpty = s => { const ps = [...document.querySelectorAll(`section.view[data-view="${s.view}"] .panel${s.sub ? `[data-sub="${s.sub}"]` : ''}`)];
+    return ps.length > 0 && ps.every(p => p.hidden); };
+  // … und Einstellungen → Zugang & Ansicht sagt, welcher fehlt, warum, und führt zur passenden Einstellung (1.8.284)
+  let hidHtml = '';
+  function renderHiddenTabs() {
+    const w = (settings && settings.wavelog) || {}, L = [];
+    const add = (view, sub, ready, txt, id, btn) => {
+      const m = Object.keys(NAV).find(k => NAV[k].some(e => e.view === view && (e.sub || null) === sub)), e = NAV[m].find(x => x.view === view && (x.sub || null) === sub);
+      if (ready && navEmpty(e)) L.push(`<div class="hid-tab"><p><b>${esc(I18N.t(tabBtn(view).firstChild.textContent.trim()))} → ${esc(EN ? e.en : e.de)}</b><br><small class="muted">${txt}</small></p>`
+        + `<button type="button" class="btn btn-small" data-gopanel="${id}">${btn}</button></div>`); };
+    add('stations', 'logbuch', !!(settings && settings.wavelog), w.url && w.has_key ? (EN ? 'Wavelog is set up, but no QSOs have been fetched yet.' : 'Wavelog ist eingetragen, aber es sind noch keine QSOs geholt.')
+      : (EN ? 'Needs your Wavelog: address and a read-only key.' : 'Braucht dein Wavelog: Adresse und einen Schlüssel „nur lesen“.'), 'panel-wavelog', EN ? 'To Wavelog' : 'Zu Wavelog');
+    add('mesh', null, !!$('panel-mesh').dataset.known, EN ? 'Needs a MeshCore device: a node or room server on USB, or a LoRa HAT.' : 'Braucht ein MeshCore-Gerät: Node oder Room-Server am USB oder einen LoRa-HAT.', 'panel-hat', EN ? 'To the HAT' : 'Zum HAT');
+    const h = L.join(''); if (h === hidHtml) return;
+    hidHtml = h; $('uiHidden').innerHTML = h; $('uiHiddenBox').hidden = !h;
+  }
+  const goPanel = id => { const p = $(id); setJump({ view: p.closest('section.view').dataset.view, sub: p.dataset.sub || null, panel: p, el: p }); };
+  document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('[data-gopanel]'); if (b) goPanel(b.dataset.gopanel); });
   function renderSubTabs() {
     const main = VIEW_MAIN[curView], list = NAV[main] || [], bar = $('subTabs');
     bar.hidden = !list.length;
     setTimeout(() => { if (typeof subSet === 'function') subSet(false); }, 0);   // nach dem Zeichnen: sichtbar, Höhe neu (1.8.208)
+    renderHiddenTabs();
     const html = list.map(s => {
-      // ohne sichtbare Karte (z. B. MeshCore ohne Node) bleibt der Unterreiter weg
-      const ps = [...document.querySelectorAll(`section.view[data-view="${s.view}"] .panel${s.sub ? `[data-sub="${s.sub}"]` : ''}`)];
-      if (ps.length && ps.every(p => p.hidden)) return '';
+      if (navEmpty(s)) return '';
       const on = s.view === curView && (s.sub || null) === (curSub || null);
       return `<button type="button" class="chip${on ? ' on' : ''}" data-sview="${s.view}" data-ssub="${s.sub || ''}" aria-pressed="${on}">${esc(EN ? s.en : s.de)}</button>`;
     }).join('');
@@ -3001,10 +3019,44 @@
     return /[äöüßÄÖÜ]|\b(und|gehen|geht|nachts|tagsüber|Tagsüber|gut|schlecht|kaum|offen|zu|bei|mit|ist|sind)\b/.test(r) ? '' : r;
   }
 
+  // Warum gerade kein Funkwetter da ist – mit dem Knopf, der hilft (1.8.284)
+  let wxWait = null;
+  function wxNone(d) {
+    if (!settings) return;                                          // Einstellungen noch nicht geladen: gleich noch einmal
+    const a = settings.afutools || {}, fs = a.features || {}, go = t => `<button type="button" class="btn" data-gopanel="panel-afutools">${t}</button>`;
+    let txt, btn = '';
+    if (!a.has_key) {
+      txt = (EN ? 'Radio weather, contests and DX activities come from afu.tools. Hesperos needs a key for that – it is free: '
+        : 'Funkwetter, Contests und DX-Aktivitäten kommen von afu.tools. Dafür braucht Hesperos einen Schlüssel – er ist kostenlos: ')
+        + '<a href="https://afu.tools/api" target="_blank" rel="noopener">afu.tools/api</a>.';
+      btn = go(EN ? 'Enter the key' : 'Schlüssel eintragen');
+    } else if (!d.on) {
+      txt = fs.cal ? (EN ? 'The radio weather is switched off.' : 'Das Funkwetter ist ausgeschaltet.') : (EN ? 'Radio weather and the contest calendar are switched off.' : 'Funkwetter und Contest-Kalender sind ausgeschaltet.');
+      btn = `<button type="button" class="btn btn-primary" data-wxon="wx">${EN ? 'Switch on radio weather' : 'Funkwetter einschalten'}</button>`
+        + (fs.cal ? '' : ` <button type="button" class="btn" data-wxon="wx,cal">${EN ? 'Switch on both' : 'Beides einschalten'}</button>`);
+    } else {
+      txt = d.error ? `${EN ? 'The radio weather could not be fetched' : 'Das Funkwetter ließ sich nicht holen'}: <span class="warn-text">${esc(I18N.t(d.error))}</span>. ${EN ? 'Hesperos keeps trying.' : 'Hesperos versucht es von selbst weiter.'}`
+        : (EN ? 'The radio weather is being fetched …' : 'Das Funkwetter wird gerade geholt …');
+      if (d.error) btn = go(EN ? 'To the afu.tools settings' : 'Zu den afu.tools-Einstellungen');
+      clearTimeout(wxWait); wxWait = setTimeout(() => { if (!document.hidden && curView === 'scan') { loadRadioWx(); loadCalendar(); } }, d.error ? 60000 : 5000);   // gleich nachsehen statt erst in 5 min
+    }
+    if ($('rwNoneText').innerHTML !== txt) $('rwNoneText').innerHTML = txt;
+    if ($('rwNoneBtns').dataset.h !== btn) { $('rwNoneBtns').innerHTML = btn; $('rwNoneBtns').dataset.h = btn; }
+  }
+  $('rwNoneBtns').addEventListener('click', async e => {
+    const b = e.target.closest('[data-wxon]'); if (!b) return;
+    try { const d = await post('/api/afutools', { features: Object.fromEntries(b.dataset.wxon.split(',').map(k => [k, true])) }); settings = d.settings; renderAft(); loadRadioWx();
+      [2000, 6000, 15000].forEach(ms => setTimeout(() => { loadCalendar(); if (!$('rwNone').hidden) loadRadioWx(); }, ms)); }   // der Kalender kommt aus einem eigenen Abruf
+    catch (err) { note($('rwNoneNote'), (EN ? 'Error: ' : 'Fehler: ') + I18N.t(err.message), true); }
+  });
+
   async function loadRadioWx() {
     let d; try { d = await api('/api/afutools/wx'); } catch (e) { return; }
-    $('panel-wx').hidden = !d.on || !d.head;
-    if ($('panel-wx').hidden) return;
+    // Funkwetter braucht man immer (1.8.284): Karte und Unterreiter bleiben da; fehlt etwas, steht statt des Blocks, was zu tun ist
+    const none = !d.on || !d.head;
+    $('rwBody').hidden = none; $('rwNone').hidden = !none;
+    if (none) { $('rwTag').textContent = ''; wxNone(d); return; }
+    clearTimeout(wxWait); wxWait = null; $('rwNoneNote').textContent = '';
     const h = d.head, n = v => v == null ? '–' : String(v).replace('.', DS);
     const kp = h.kp != null ? (Math.round(h.kp * 10) / 10) : null;
     $('rwTag').textContent = `· ${EN ? 'as of' : 'Stand'} ${fmtTime(d.generated || d.fetched)}`;
@@ -5971,10 +6023,10 @@
   // ---------- Parks & Gipfel (POTA/SOTA, 1.8.102) ----------
   async function loadXota() {
     let d; try { d = await api('/api/xota'); } catch (e) { return; }
-    const s = d.status || {}, c = settings.xota || s;
+    const s = d.status || {}, c = (settings || {}).xota || s;
     if (!document.activeElement.closest?.('#panel-xota')) {
       $('xoOn').checked = !!c.enabled; $('xoPota').checked = c.pota !== false; $('xoSota').checked = c.sota !== false;
-      $('xoNotify').checked = (settings.watchlist || []).some(r => r.type === 'event' && r.value === 'xota_heard' && r.enabled !== false);
+      $('xoNotify').checked = ((settings || {}).watchlist || []).some(r => r.type === 'event' && r.value === 'xota_heard' && r.enabled !== false);
     }
     $('xoSrc').hidden = !c.enabled;
     $('mapXotaChip').hidden = !(c.enabled || (d.refs || []).length);
@@ -6644,6 +6696,7 @@
     $('meshSrvHint').hidden = !servers.length;                      // Hinweis gilt den Geräten am USB
     renderHatRoom(hr);
     const any = st.state === 'connected' || d.total > 0 || d.nodes_total > 0 || d.port_setting !== 'auto' || st.error;
+    $('panel-mesh').dataset.known = '1';                            // erst jetzt steht fest, ob ein Gerät da ist (1.8.284)
     $('panel-mesh').hidden = !any; $('mapMeshChip').hidden = !d.nodes_total;
     // Repeater/Room-Server am USB (Text-Konsole): Zustand, Funk, Statistik, Uhr, schwarzes Brett, Verwaltung –
     // auch ohne Companion (sonst blieb die Karte leer, 1.8.54)

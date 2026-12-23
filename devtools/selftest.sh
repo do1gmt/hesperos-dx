@@ -4734,7 +4734,7 @@ try:
 finally:
     W.SETTINGS.write_text(bak); AFT.forget()
 src = Path(sys.argv[1]); js = (src / "web" / "app.js").read_text(); html = (src / "web" / "index.html").read_text()
-assert len(re.findall(r"async function loadWx\(", js)) == 1 and "async function loadRadioWx()" in js and 'id="panel-wx" data-sub="termine" hidden' in html and 'id="rwBands"' in html
+assert len(re.findall(r"async function loadWx\(", js)) == 1 and "async function loadRadioWx()" in js and 'id="panel-wx" data-sub="termine">' in html and 'id="rwBands"' in html   # 1.8.284: die Karte bleibt immer da
 assert "if (name === 'scan') setTimeout(() => { loadRadioWx(); loadCalendar(); }, 0);" in js and "'afutools_wx': 'afu.tools: Funkwetter abgerufen'" in js
 PY
 pkill -f "afutools_fake.py 8096" 2>/dev/null; rm -f "$AFL"
@@ -22832,5 +22832,48 @@ assert calls == ["status"] * 5, calls
 Path(W.SETTINGS).write_text(keep, encoding="utf-8")
 print("ok")
 PY
+echo "== 336 Funkwetter bleibt immer da und sagt, was fehlt; Liste der ausgeblendeten Reiter (1.8.284)"
+if command -v node >/dev/null && node -e "require('jsdom')" 2>/dev/null; then
+    node - "$SRC/web/app.js" "$SRC/web/index.html" <<'JS' && ok "Karte Funkwetter: ohne Schlüssel, ausgeschaltet, Abruf fehlgeschlagen, wird geholt – je Fall Text und passender Knopf, mit Daten der Block; Reiter immer da; Logbuch und MeshCore in der Liste, bis es dort etwas gibt; vor dem Laden der Einstellungen nichts (jsdom)" || bad "Funkwetter-Hinweis"
+const { JSDOM } = require('jsdom'); const fs = require('fs'), assert = require('assert');
+const js = fs.readFileSync(process.argv[2], 'utf8'), dom = new JSDOM(fs.readFileSync(process.argv[3], 'utf8')), document = dom.window.document;
+const cut = (a, b) => { const i = js.indexOf(a), k = js.indexOf(b, i); assert(i > 0 && k > i, a); return js.slice(i, k); };
+const mk = EN => new Function('document', 'EN', 'R', `
+  const $ = id => document.getElementById(id), esc = t => String(t ?? ''), I18N = { t: t => t, lang: EN ? 'en' : 'de' }, DS = ',', curView = 'scan';
+  let settings = null, timers = []; const setTimeout = (f, ms) => { timers.push(ms); return timers.length; }, clearTimeout = () => {};
+  const api = async () => R.wx, post = async (u, b) => { R.posted = b; return { settings }; }, note = () => {}, renderAft = () => {}, loadCalendar = () => {}, aftSrc = () => '', wxCell = x => String(x), fmtTime = x => String(x), lageEN = x => x;
+  ${cut('const NAV = {', 'const VIEW_MAIN')} ${cut('const VIEW_MAIN', 'let curView')}
+  ${cut('  // ohne sichtbare Karte (z. B. MeshCore ohne Node) bleibt der Unterreiter weg', '  const goPanel =')}
+  ${cut('  // Warum gerade kein Funkwetter da ist', '  setInterval(() => { if (!document.hidden && document.querySelector(\'section.view[data-view="scan"]')}
+  return { set: s => { settings = s; }, load: loadRadioWx, hid: renderHiddenTabs, navEmpty, NAV, timers };`);
+(async () => {
+  const $ = id => document.getElementById(id), R = {}, A = mk(false)(document, false, R);
+  const T = () => $('rwNoneText').textContent, btn = () => [...$('rwNoneBtns').querySelectorAll('button')].map(b => b.dataset.gopanel || b.dataset.wxon);
+  const wxTab = A.NAV.empfang.find(x => x.sub === 'termine'), visible = () => !A.navEmpty(wxTab);
+  assert(visible() && $('rwBody').hidden && $('panel-cal').hidden);
+  R.wx = { on: false }; await A.load(); assert.equal(T(), '');                                  // Einstellungen noch nicht da
+  A.hid(); assert($('uiHiddenBox').hidden);
+  A.set({ afutools: { has_key: false } }); await A.load();
+  assert(!$('rwNone').hidden && /Schlüssel – er ist kostenlos/.test(T()) && $('rwNoneText').querySelector('a').href === 'https://afu.tools/api'); assert.deepEqual(btn(), ['panel-afutools']);
+  A.set({ afutools: { has_key: true, features: { wx: false, cal: false } } }); await A.load();
+  assert(/Contest-Kalender sind ausgeschaltet/.test(T())); assert.deepEqual(btn(), ['wx', 'wx,cal']);
+  $('rwNoneBtns').querySelectorAll('button')[1].dispatchEvent(new dom.window.Event('click', { bubbles: true })); await new Promise(r => setImmediate(r));
+  assert.deepEqual(R.posted, { features: { wx: true, cal: true } });
+  A.set({ afutools: { has_key: true, features: { wx: false, cal: true } } }); await A.load(); assert(T() === 'Das Funkwetter ist ausgeschaltet.'); assert.deepEqual(btn(), ['wx']);
+  A.set({ afutools: { has_key: true, features: { wx: true } } }); R.wx = { on: true }; await A.load(); assert(/gerade geholt/.test(T()) && !btn().length && A.timers.at(-1) === 5000);
+  R.wx = { on: true, error: 'Zeit abgelaufen' }; await A.load(); assert(/ließ sich nicht holen: Zeit abgelaufen/.test(T()) && A.timers.at(-1) === 60000); assert.deepEqual(btn(), ['panel-afutools']);
+  R.wx = { on: true, error: 'x', head: { sfi: 120, kp: 1 }, bands: [], open: {} }; await A.load();    // alte Werte da: Block statt Hinweis
+  assert($('rwNone').hidden && !$('rwBody').hidden && /120/.test($('rwHead').textContent) && visible());
+  // Liste der ausgeblendeten Reiter
+  const L = () => $('uiHidden').textContent; A.set({ wavelog: {} }); A.hid(); assert(/Gehört → Logbuch/.test(L()) && /Braucht dein Wavelog/.test(L()) && !/MeshCore/.test(L()), L());   // MeshCore erst, wenn feststeht, dass keins da ist
+  $('panel-mesh').dataset.known = '1'; $('panel-mesh').hidden = $('panel-meshsrv').hidden = true; A.set({ wavelog: { url: 'x', has_key: true } }); A.hid();
+  assert(/noch keine QSOs/.test(L()) && /Empfang → MeshCore/.test(L()) && !/Funkwetter/.test(L()) && !$('uiHiddenBox').hidden);
+  $('uiHidden').querySelectorAll('[data-gopanel]').forEach(b => assert($(b.dataset.gopanel), b.dataset.gopanel));
+  $('panel-logbook').hidden = false; $('panel-meshsrv').hidden = false; A.hid(); assert($('uiHiddenBox').hidden && !L());
+  $('panel-logbook').hidden = true; const E = mk(true)(document, true, R); E.set({ wavelog: {}, afutools: {} }); E.hid(); assert(/Logbook/.test(L()) && /Needs your Wavelog/.test(L()));
+  R.wx = { on: false }; await E.load(); assert(/Hesperos needs a key/.test(T()));
+})().catch(e => { console.error(e); process.exit(1); });
+JS
+else echo "   (jsdom fehlt – übersprungen)"; fi
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

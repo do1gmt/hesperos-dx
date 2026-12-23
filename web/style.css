@@ -1182,6 +1182,9 @@ input[type=date] { font: inherit; color: var(--text); background: var(--panel-2)
 .set-hit:hover, .set-hit:focus-visible { border-color: var(--accent); outline: none; }
 .set-hit b { font-weight: 600; font-size: .9rem; }
 .set-hit small { font-size: .75rem; }
+/* ausgeblendete Reiter unter Einstellungen → Zugang & Ansicht (1.8.284) */
+.hid-tab { display: flex; align-items: center; justify-content: space-between; gap: .75rem; padding: .45rem 0; border-top: 1px solid var(--line); }
+.hid-tab p { margin: 0; min-width: 0; } .hid-tab .btn { flex: none; }
 .set-flash { outline: 2px solid var(--amber); outline-offset: 3px; border-radius: 6px; transition: outline-color .3s; }
 
 /* Stand gegen das Wavelog-Logbuch (1.8.88) */

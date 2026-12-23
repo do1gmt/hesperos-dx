@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.8.284 – 2026-12-23
+
+- **Radio weather is always there.** Without an afu.tools key, or with the radio weather switched off, the whole tab *Reception
+  → Radio weather & contests* was missing without a word. Now tab and card stay; in place of the empty block the card says
+  what is missing – no key, switched off, fetch failed, being fetched – with the matching button (enter the key, switch on
+  right there). After switching on the data appear by themselves.
+- **Hidden tabs are explained:** *Settings → Access & view → Operation & view → Hidden tabs* lists sub-tabs that are not shown (*Logbook* without
+  Wavelog QSOs, *MeshCore* without a device), says why and leads to the matching setting. They still appear by themselves.
+- Fixed: the *Parks & summits* card stopped with an error if its data arrived before the settings (slow start of the page).
+- Self-test 336; 126 adjusted.
+
 ## 1.8.283 – 2026-12-23
 
 - **Fewer writes to the SD card: beacons page.** Every request opened and closed the beacon database, and SQLite created

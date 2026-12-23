@@ -168,8 +168,10 @@ window.addEventListener('load', function () { setTimeout(function () { try { ses
         <p class="hint" id="intervalHint"></p>
         <div class="save-note" id="scanSaveNote" aria-live="polite"></div>
       </section>
-      <section class="panel" id="panel-wx" data-sub="termine" hidden>
+      <section class="panel" id="panel-wx" data-sub="termine">
         <h2>Funkwetter <small class="muted" id="rwTag"></small></h2>
+        <div id="rwNone" hidden><p class="hint" id="rwNoneText"></p><div class="actions" id="rwNoneBtns"></div><div class="save-note" id="rwNoneNote" aria-live="polite"></div></div>
+        <div id="rwBody" hidden>
         <div class="wx-head" id="rwHead"></div>
         <p class="hint" id="rwLage"></p>
         <div class="table-wrap"><table class="table wx-table">
@@ -177,6 +179,7 @@ window.addEventListener('load', function () { setTimeout(function () { try { ses
           <tbody id="rwBands"></tbody></table></div>
         <p class="hint" id="rwVhf"></p>
         <p class="hint src-note" id="rwSrc"></p>
+        </div>
       </section>
       <section class="panel" id="panel-cal" data-sub="termine" hidden>
         <h2>Contests &amp; DX <small class="muted" id="calTag"></small></h2>
@@ -1429,6 +1432,10 @@ window.addEventListener('load', function () { setTimeout(function () { try { ses
           <p class="hint" id="uiProfileHint">Design, Sprache, Anordnung, Filter und Live-Lautstärke liegen auf dem Pi – getrennt für PC und Handy, gleich in jedem Browser und in jeder Sicherung.</p>
           <div class="actions"><button type="button" class="btn" id="uiProfileCopy">Vom anderen Profil übernehmen</button>
             <button type="button" class="btn" id="uiProfileReset">Profil zurücksetzen</button></div>
+        </div>
+        <div class="field" id="uiHiddenBox" hidden><span>Ausgeblendete Reiter</span>
+          <p class="hint">Sie erscheinen von selbst, sobald es dort etwas zu sehen gibt.</p>
+          <div id="uiHidden"></div>
         </div>
       </section>
       <section class="panel" id="panel-watch" data-sub="melden">
