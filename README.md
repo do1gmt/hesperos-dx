@@ -1832,8 +1832,22 @@ nothing is fetched and everything works as before. **Radio weather** (switch it 
 "very quiet" … "storm"), A, MUF over DL (measured or modelled), X-ray, noise level and day/night in DL; afu.tools'
 short assessment; per band *now / day / night* (good, fair, poor, closed) and – measured from RBN and PSK Reporter
 over the last 30 minutes – to which continents signals from DL are being heard and by how many receivers;
-sporadic E on 6/4/2 m and aurora. Fetched every 30 minutes (two requests), sources below the card (NOAA SWPC, GFZ,
+Fetched every 30 minutes (two requests), sources below the card (NOAA SWPC, GFZ,
 GIRO, RBN, PSK Reporter).
+
+The card *Sporadic E & aurora* beside it (since 1.8.291, same data, no extra request) shows per band 6, 4 and 2 m the
+rating and a bar: how close foEs measured over Germany is to the value from which the band opens (10, 14 and 29 MHz).
+The rating itself uses the highest value in Europe within the last hour. Below that aurora with Kp and the northern lights
+over northern Europe in per cent.
+
+**Tropo** (since 1.8.291, independent of afu.tools, off by default): a card of its own with a switch. It estimates extended
+range on 2 m, 70 cm and 23 cm for now and the next 48 hours. Hesperos fetches temperature, humidity and height of several
+pressure levels from [Open-Meteo](https://open-meteo.com/) (DWD ICON model, free for private use, no key, CC BY 4.0) every
+3 hours, works out the radio refractivity (ITU-R P.453) and looks for the steepest gradient in the lowest 2 km above ground.
+About −40 N/km is normal; *slightly raised* starts at −79, *raised* at −110, *strong* at −157, where waves are trapped in a
+duct. The levels are some 200 m apart, so thin layers near the ground can be missed: an estimate, not a measurement. Only the
+centre of your grid square (4 characters) is sent, never the exact locator. If a fetch fails, the last forecast stays.
+Log: `tropo_set`, `tropo_fetched`, `tropo_failed`.
 
 **Contest and DX calendar** (switch it on below the key; fetched once a day): a card *Contests & DX* on the *Scan*
 page – contests running now and in the next 7 days (time, name linked to the rules, modes, bands) and DX activities

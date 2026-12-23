@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.8.291 – 2026-12-23
+
+- **New card *Sporadic E & aurora*** (Reception → Radio weather & contests) instead of the small line in the radio weather:
+  per band 6, 4 and 2 m the rating with a bar showing how close the measured value (foEs over Germany) is to the opening
+  threshold (10, 14, 29 MHz); aurora with Kp and the northern lights over northern Europe. From afu.tools, no extra request.
+- **New card *Tropo*:** extended range on 2 m, 70 cm and 23 cm for now and the next 48 hours, with the periods and the height
+  of the layer. afu.tools has nothing on this, so Hesperos works it out itself: temperature and humidity at several heights
+  from Open-Meteo (DWD ICON model, free, no key), from them the refractivity (ITU-R P.453) and its steepest gradient in the
+  lowest 2 km. Grades: slightly raised from −79 N/km, raised from −110, strong (duct) from −157; normal is about −40. It is an
+  estimate, not a measurement. Off by default, switched on in the card; only the grid square (4 characters) is sent. Fetched
+  every 3 hours. Log: `tropo_set`, `tropo_fetched`, `tropo_failed`.
+- Self-test 342; 126 adjusted.
+
 ## 1.8.290 – 2026-12-23
 
 - **Radio weather: the line with sporadic E and aurora disappeared, together with the sources, as soon as aurora was

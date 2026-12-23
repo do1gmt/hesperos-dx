@@ -1799,3 +1799,19 @@ details.bereich > summary:not(:has(.b-state:not(:empty)))::after { margin-left: 
   .topbar.hd2 .brand-name { display: none; } .topbar.hd2 .status-pill { max-width: 70%; }
   .subtabs { padding-bottom: .4rem; }
 }
+/* Sporadic-E & Aurora, Tropo (1.8.291) */
+.vh-rows { display: grid; gap: .35rem; margin: .3rem 0; }
+.vh-row { display: grid; grid-template-columns: 4rem 7.5rem minmax(3rem, 1fr) minmax(8rem, auto); gap: .6rem; align-items: center; }
+.vh-row .wx-q { justify-self: start; } .vh-row small { text-align: right; }
+.vh-bar { display: block; height: .5rem; border-radius: 999px; background: color-mix(in srgb, var(--muted) 25%, transparent); overflow: hidden; }
+.vh-bar i { display: block; height: 100%; border-radius: inherit; background: var(--accent); }
+.tr-now { margin: .3rem 0 .7rem; }
+.tr-c0 { color: var(--muted); border-color: var(--line); } .tr-c1 { color: var(--amber); border-color: var(--amber); }
+.tr-c2 { color: var(--green); border-color: var(--green); } .tr-c3 { color: var(--bg); background: var(--green); border-color: var(--green); }
+.tr-bars { display: flex; align-items: flex-end; gap: 1px; height: 2.6rem; border-bottom: 1px solid var(--line); }
+.tr-bars i { flex: 1 1 0; min-width: 0; height: 12%; background: color-mix(in srgb, var(--muted) 45%, transparent); border-radius: 2px 2px 0 0; }
+.tr-bars .tr-b1 { height: 40%; background: var(--amber); } .tr-bars .tr-b2 { height: 70%; background: var(--green); } .tr-bars .tr-b3 { height: 100%; background: var(--green); }
+.tr-bars[hidden] { display: none; }
+.tr-axis { position: relative; height: 1.3rem; font-size: .75rem; overflow: hidden; } .tr-axis span { position: absolute; top: .15rem; padding-left: 3px; border-left: 1px solid var(--line); }
+.tr-row { display: flex; flex-wrap: wrap; align-items: center; gap: .15rem .6rem; padding: .3rem 0; border-bottom: 1px solid var(--line); }
+@media (max-width: 599px) { .vh-row { grid-template-columns: 3.4rem auto minmax(2rem, 1fr); } .vh-row small { grid-column: 2 / -1; text-align: left; margin-top: -.2rem; } }

@@ -4740,7 +4740,7 @@ finally:
     W.SETTINGS.write_text(bak); AFT.forget()
 src = Path(sys.argv[1]); js = (src / "web" / "app.js").read_text(); html = (src / "web" / "index.html").read_text()
 assert len(re.findall(r"async function loadWx\(", js)) == 1 and "async function loadRadioWx()" in js and 'id="panel-wx" data-sub="termine">' in html and 'id="rwBands"' in html   # 1.8.284: die Karte bleibt immer da
-assert "if (name === 'scan') setTimeout(() => { loadRadioWx(); loadCalendar(); }, 0);" in js and "'afutools_wx': 'afu.tools: Funkwetter abgerufen'" in js
+assert "if (name === 'scan') setTimeout(() => { loadRadioWx(); loadTropo(); loadCalendar(); }, 0);" in js and "'afutools_wx': 'afu.tools: Funkwetter abgerufen'" in js
 PY
 pkill -f "afutools_fake.py 8096" 2>/dev/null; rm -f "$AFL"
 
@@ -23118,5 +23118,66 @@ fx["funkwetter"]["vhf"] = {"es": {"6m": "offen", "4m": "zu", "2m": None}, "auror
 d = A.wx_refresh({}, force=True); assert not d["error"] and d["es"] == {"6m": "offen", "4m": "zu"} and d["aurora"] == "hohe Breiten", d
 fx["funkwetter"].pop("vhf"); d = A.wx_refresh({}, force=True); assert not d["error"] and d["es"] == {} and d["aurora"] is None, d
 PY
+echo "== 342 Karten Sporadic-E & Aurora und Tropo (Open-Meteo) (1.8.291)"
+OML=$(mktemp); python3 "$SRC/devtools/openmeteo_fake.py" 8099 "$OML" >/dev/null 2>&1 & OMP=$!
+python3 "$SRC/devtools/openmeteo_fake.py" 8100 "" 429 >/dev/null 2>&1 & OMQ=$!
+sleep 1.5
+(cd bin && HSP_OPENMETEO_URL=http://127.0.0.1:8099/v1/dwd-icon timeout 60 python3 - "$OML" <<'PY') && ok "Brechwert nach ITU-R P.453, Stufen, fehlende Werte und Flächen unter dem Boden; Abruf nur eingeschaltet, alle 3 h, nur mit dem Großfeld; Fehler lässt die alte Vorhersage stehen, Zeiten zusammengefasst" || bad "Tropo"
+import json, sys, tempfile, time
+from pathlib import Path
+import tropo as T
+T.CACHE = Path(tempfile.mkdtemp()) / "tropo.json"; T._MEM.update(mtime=None, data=None)
+n = lambda: len(Path(sys.argv[1]).read_text().splitlines())
+assert abs(T.refractivity(1013.25, 15, 60) - 318.9) < .5
+assert [T.grade(g) for g in (-40, -78, -79, -109, -110, -156, -157, -300)] == [0, 0, 1, 1, 2, 2, 3, 3]
+assert T.center("JO62") == (52.5, 13.0) and T.center("AA00") == (-89.5, -179.0)
+assert T.steepest([(100, 320), (300, 312)], 100) == {"g": -40, "von": 0, "bis": 200} and T.steepest([], 0) is None and T.steepest([(5, 300)], 0) is None
+assert T.steepest([(100, 320), (120, 250), (300, 312)], 100)["g"] == -40                # 20 m Abstand zählt nicht
+assert T.steepest([(0, 320), (2500, 220), (2700, 100)], 0)["g"] == -40                  # Schicht über 2 km zählt nicht
+assert T.evaluate({}) == [] and T.evaluate({"hourly": {"time": [1], "temperature_2m": [None]}}) == []
+log = []; lg = lambda lv, c, e, **d: log.append((lv, e, d))
+st = {"my_locator": "JO62QM55"}
+assert T.refresh(st, lg) is None and T.view(st) == {"on": False, "square": "JO62"} and n() == 0      # ab Werk aus
+st["tropo"] = {"enabled": True}
+assert T.refresh({"tropo": {"enabled": True}, "my_locator": "12"}, lg) is None and n() == 0        # ohne Locator kein Abruf
+d = T.refresh(st, lg); assert not d["error"] and len(d["hours"]) == 49 and n() == 1, d
+q = Path(sys.argv[1]).read_text(); assert "latitude=52.5&longitude=13.0&" in q and "QM" not in q     # nur die Mitte des Großfelds
+T.refresh(st, lg); assert n() == 1                                                     # noch frisch
+h = d["hours"]; night = [x for x in h if x["t"] % 86400 == 3 * 3600][0]; noon = [x for x in h if x["t"] % 86400 == 14 * 3600][0]
+assert night["s"] == 3 and night["von"] == 150 and night["bis"] == 370 and noon["s"] == 0, (night, noon)
+v = T.view(st); assert v["now"] and v["now"]["t"] <= time.time() and 1 <= len(v["periods"]) <= 3 and all(p["s"] >= 1 for p in v["periods"])
+assert T.view(st, now=time.time() + 10 * 86400)["now"] is None                          # abgelaufen
+P = T.periods([{"t": 0, "s": 1, "g": -80, "von": 1, "bis": 2}, {"t": 3600, "s": 2, "g": -120, "von": 3, "bis": 4}, {"t": 7200, "s": 0, "g": -40, "von": 0, "bis": 1}, {"t": 10800, "s": 1, "g": -90, "von": 5, "bis": 6}])
+assert [(p["from"], p["to"], p["s"], p["von"]) for p in P] == [(0, 7200, 2, 3), (10800, 14400, 1, 5)], P
+T.API = "http://127.0.0.1:8100/v1/dwd-icon"; d = T.refresh(st, lg, force=True)
+assert "429" in d["error"] and len(d["hours"]) == 49 and T.view(st)["now"]                 # alte Vorhersage bleibt
+d["tried_ts"] = 0; T.API = "http://127.0.0.1:8099/v1/dwd-icon"
+assert T.refresh(dict(st, my_locator="JN58TD"), lg)["square"] == "JN58" and n() == 2 and T.view(st).get("now") is None   # anderes Großfeld
+assert [e for _, e, _ in log] == ["tropo_fetched", "tropo_failed", "tropo_fetched"]
+T.API = "http://127.0.0.1:9/x"; assert "nicht erreichbar" in T.refresh(dict(st, my_locator="JO31"), lg)["error"]
+T.forget(); assert T.cached() == {}
+PY
+kill $OMP $OMQ 2>/dev/null || true; wait $OMP $OMQ 2>/dev/null || true; rm -f "$OML"
+(cd "$SRC" && node - <<'JS') && ok "Karten: foEs je Band gegen die Schwelle, Aurora mit Kp und Nordeuropa, ohne Daten versteckt; Tropo aus mit Schalter, an mit Balken, Zeiten und Quelle, deutsch und englisch" || bad "Karten UKW und Tropo"
+const js = require('fs').readFileSync('web/app.js', 'utf8'), html = require('fs').readFileSync('web/index.html', 'utf8'), assert = require('assert');
+const a = js.indexOf('  const ES_MIN = {'), b = js.indexOf('  const trSet = async on'); assert(a > 0 && b > a);
+for (const id of ['panel-vhf', 'panel-tropo']) assert(html.includes(`id="${id}" data-sub="termine"`)); assert(!html.includes('id="rwVhf"'));
+function mk(EN) {
+  const E = {}, $ = i => E[i] = E[i] || { hidden: false, innerHTML: '', textContent: '', setAttribute() {} };
+  const g = { $, EN, DS: EN ? '.' : ',', esc: s => String(s), wxCell: v => `[${v}]`, aftSrc: () => 'Q', fmtTime: () => 'T', I18N: { t: x => x }, api: null, toDate: t => new Date(t * 1000), pad: n => String(n).padStart(2, '0'),
+    tparts: d => ({ h: d.getUTCHours(), wd: 0 }), WDM: ['Mo'], tfmt: t => 'Mi 23.12. ' + new Date(t * 1000).toISOString().slice(11, 16), setTimeout: () => 1, clearTimeout() {}, document: { hidden: false } };
+  const f = new Function(...Object.keys(g), js.slice(a, b) + '; return { renderVhf, renderTropo };')(...Object.values(g)); return { E, ...f };
+}
+let m = mk(false); const w = { on: true, es: { '6m': 'zu', '4m': 'zu', '2m': 'zu' }, aurora: 'hohe Breiten', head: { kp: 3, foes_dl: 5, aurora_nord: 44 } };
+m.renderVhf(w); assert.equal(m.E['panel-vhf'].hidden, false); assert(m.E.vhEs.innerHTML.includes('width:50%') && m.E.vhEs.innerHTML.includes('offen ab 29 MHz')); assert(m.E.vhEsNote.textContent.includes('5 MHz'));
+assert(m.E.vhAu.innerHTML.includes('[hohe Breiten]') && m.E.vhAu.innerHTML.includes('Kp 3 · Nordeuropa 44 %'));
+m.renderVhf({ ...w, head: { kp: 3 } }); assert(!m.E.vhEs.innerHTML.includes('vh-bar'));                  // alter Speicher ohne Messwert
+m.renderVhf({ on: false }); assert.equal(m.E['panel-vhf'].hidden, true);
+m.renderTropo({ on: false, square: 'JO62' }); assert.equal(m.E.trOff.hidden, false); assert.equal(m.E.trBody.hidden, true);
+const x = (t, s, g) => ({ t, s, g, von: 150, bis: 370 }), T = { on: true, square: 'JO62', fetched_ts: 1, now: x(0, 2, -120), hours: [x(0, 2, -120), x(3600, 0, -40)], periods: [{ from: 0, to: 3600, s: 2, g: -120, von: 150, bis: 370 }] };
+m.renderTropo(T); assert.equal(m.E.trBody.hidden, false); assert(m.E.trNow.innerHTML.includes('erhöht') && m.E.trNow.innerHTML.includes('−120 N/km')); assert.equal((m.E.trBars.innerHTML.match(/<i /g) || []).length, 2);
+assert(m.E.trPeriods.innerHTML.includes('Mi 23.12. 00:00 – 01:00') && m.E.trSrc.innerHTML.includes('Open-Meteo'));
+m = mk(true); m.renderTropo({ ...T, periods: [], now: null, error: 'X' }); assert(m.E.trNow.innerHTML.includes('Last attempt failed: X') && m.E.trPeriods.innerHTML.includes('No raised range'));
+JS
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

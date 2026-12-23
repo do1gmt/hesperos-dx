@@ -177,9 +177,33 @@ window.addEventListener('load', function () { setTimeout(function () { try { ses
         <div class="table-wrap"><table class="table wx-table">
           <thead><tr><th>Band</th><th>jetzt</th><th>Tag</th><th>Nacht</th><th>gemessen offen von DL <small class="muted" id="rwOpenAge"></small></th></tr></thead>
           <tbody id="rwBands"></tbody></table></div>
-        <p class="hint" id="rwVhf"></p>
         <p class="hint src-note" id="rwSrc"></p>
         </div>
+      </section>
+      <section class="panel" id="panel-vhf" data-sub="termine" hidden>
+        <h2>Sporadic-E &amp; Aurora <small class="muted" id="vhTag"></small></h2>
+        <div class="vh-rows" id="vhEs"></div>
+        <p class="hint" id="vhEsNote"></p>
+        <div class="vh-rows" id="vhAu"></div>
+        <p class="hint">Aurora: Kp-Index und Polarlicht über Nordeuropa. Bei Aurora die Antenne nach Norden drehen, Signale klingen rau.</p>
+        <p class="hint src-note" id="vhSrc"></p>
+      </section>
+      <section class="panel" id="panel-tropo" data-sub="termine">
+        <h2>Tropo <small class="muted" id="trTag"></small></h2>
+        <div id="trOff" hidden>
+          <p class="hint">Überreichweiten auf 2 m, 70 cm und 23 cm durch Inversionen in der Luft, für jetzt und die nächsten 48 Stunden. afu.tools hat dazu nichts, deshalb rechnet Hesperos es selbst aus Wetterdaten von Open-Meteo (kostenlos, ohne Schlüssel). Übermittelt wird nur dein Großfeld (4 Stellen), nicht dein genauer Standort.</p>
+          <div class="actions"><button type="button" class="btn btn-primary" id="trOn">Tropo einschalten</button></div>
+        </div>
+        <div id="trBody" hidden>
+          <div class="tr-now" id="trNow"></div>
+          <div class="tr-bars" id="trBars" role="img"></div>
+          <div class="tr-axis muted" id="trAxis"></div>
+          <div id="trPeriods"></div>
+          <p class="hint">Geschätzt aus dem Wettermodell, nicht gemessen: Dünne Schichten am Boden kann es übersehen. Wirkt zuerst auf 23 cm und 70 cm, 2 m braucht dickere Schichten.</p>
+          <p class="hint src-note" id="trSrc"></p>
+          <div class="actions"><button type="button" class="btn btn-small" id="trOffBtn">ausschalten</button></div>
+        </div>
+        <div class="save-note" id="trNote" aria-live="polite"></div>
       </section>
       <section class="panel" id="panel-cal" data-sub="termine" hidden>
         <h2>Contests &amp; DX <small class="muted" id="calTag"></small></h2>

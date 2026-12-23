@@ -7340,6 +7340,8 @@ class Handler(BaseHTTPRequestHandler):
                                        "attribution": near.get("attribution")})
             if path == "/api/afutools/calendar":           # Contest- und DX-Kalender (afu.tools, zwischengespeichert)
                 return self.send_json(__import__("afutools").calendar_view())
+            if path == "/api/tropo":                       # Überreichweiten auf UKW (Open-Meteo, zwischengespeichert, 1.8.291)
+                return self.send_json(__import__("tropo").view())
             if path == "/api/afutools/wx":                 # Funkwetter (afu.tools, zwischengespeichert)
                 return self.send_json(__import__("afutools").wx())
             if path == "/api/afutools/repeaters":          # Relais in der Nähe (afu.tools, zwischengespeichert)
@@ -8530,6 +8532,20 @@ class Handler(BaseHTTPRequestHandler):
                     threading.Thread(target=XO.refresh, args=(read_json(SETTINGS, {}), APPLOG.log), kwargs={"force": True},
                                      daemon=True).start()
                 return self.send_json({"ok": True, "xota": XO.status(read_json(SETTINGS, {}))})
+            if path == "/api/tropo":                           # Tropo-Karte: ein-/ausschalten (1.8.291)
+                import tropo as TR
+                on = bool(data.get("enabled"))
+                st = read_json(SETTINGS, {})
+                if on and not TR.square(st):
+                    return self.send_json({"ok": False, "error": "Erst den eigenen Locator eintragen (Einstellungen → Station)"}, 400)
+                st["tropo"] = {"enabled": on}
+                write_json(SETTINGS, st)
+                APPLOG.log("INFO", "webapp", "tropo_set", enabled=on)
+                if on:                                         # gleich holen; die Karte sieht nach
+                    threading.Thread(target=TR.refresh, args=(st, APPLOG.log), kwargs={"force": True}, daemon=True).start()
+                else:
+                    TR.forget()
+                return self.send_json({"ok": True, "tropo": TR.view(st)})
             if path == "/api/afutools":                        # Einstellungen → afu.tools
                 import afutools as AFT
                 try:
@@ -9810,6 +9826,10 @@ def main():
                 __import__("afutools").wx_refresh(read_json(SETTINGS, {}), APPLOG.log)
             except Exception as e:
                 APPLOG.log("WARN", "afutools", "afutools_failed", what="Funkwetter", error=f"{type(e).__name__}: {e}")
+            try:                                             # Tropo aus Wetterdaten (alle 3 h, nur eingeschaltet, 1.8.291)
+                __import__("tropo").refresh(read_json(SETTINGS, {}), APPLOG.log)
+            except Exception as e:
+                APPLOG.log("WARN", "tropo", "tropo_failed", error=f"{type(e).__name__}: {e}")
             try:                                             # afu.tools: seltene DX-Spots (alle 10 min, nur eingeschaltet)
                 __import__("afutools").spots_refresh(read_json(SETTINGS, {}), APPLOG.log)
             except Exception as e:

@@ -436,7 +436,7 @@ def wx_refresh(settings=None, log=None, force=False):
         w = _get("/funkwetter", {"kurz": "true"}, c["api_key"])
         o = _get("/funkwetter/offen", {"von": "dl"}, c["api_key"])
         k = w.get("kopf") or {}
-        head = {x: _num(k.get(x)) for x in ("sfi", "ssn", "a", "kp", "muf_dl", "fof2_dl", "wind", "bz", "aurora_eu")}
+        head = {x: _num(k.get(x)) for x in ("sfi", "ssn", "a", "kp", "muf_dl", "fof2_dl", "wind", "bz", "aurora_eu", "aurora_nord", "foes_dl")}
         head.update({"xray": str(k.get("xray") or "")[:8], "magnetfeld": str(k.get("magnetfeld") or "")[:30],
                      "magnetfeld_en": str(k.get("magnetfeld_en") or "")[:30], "rauschen": str(k.get("rauschen") or "")[:12],
                      "muf_gemessen": bool(k.get("muf_dl_gemessen")), "tag_dl": bool(k.get("tag_dl"))})
