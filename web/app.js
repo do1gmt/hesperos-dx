@@ -3038,7 +3038,10 @@
   // Funkwetter (afu.tools, 1.8.68): nur wenn unter Einstellungen → afu.tools eingeschaltet (nicht verwechseln mit
   // loadWx = WSJT-X-Weitergabe)
   const WXQ = { gut: ['good', 'wx-good'], mittel: ['fair', 'wx-fair'], schlecht: ['poor', 'wx-poor'], zu: ['closed', 'wx-closed'] };
-  const wxCell = v => v ? `<span class="wx-q ${WXQ[v][1]}">${EN ? WXQ[v][0] : v}</span>` : '–';
+  // Aurora kommt auch als Text („hohe Breiten“): unbekannte Wörter so zeigen, wie sie kommen – vorher verschwand die ganze UKW-Zeile (1.8.290)
+  const WXT = { 'hohe Breiten': 'high latitudes', 'mittlere Breiten': 'mid latitudes', offen: 'open', 'möglich': 'possible', unbekannt: 'unknown' };
+  const wxCell = v => { if (!v) return '–'; const q = WXQ[v] || [WXT[v] || v, v === 'unbekannt' ? 'wx-closed' : 'wx-fair'];
+    return `<span class="wx-q ${q[1]}">${esc(EN ? q[0] : v)}</span>`; };
   // Lagetext des Funkwetters kommt von afu.tools auf Deutsch: bekannte Satzteile übersetzen; bleibt etwas
   // Deutsches übrig, auf Englisch weglassen (die Zahlen und die Tabelle darunter sagen dasselbe)
   function lageEN(s) {
@@ -3046,7 +3049,8 @@
                [/Gestörtes Magnetfeld/g, 'Disturbed magnetic field'], [/Unruhiges Magnetfeld/g, 'Unsettled magnetic field'],
                [/Ruhiges Magnetfeld/g, 'Quiet magnetic field'], [/Geomagnetischer Sturm/g, 'Geomagnetic storm'], [/Solarflux/g, 'solar flux'],
                [/Tagsüber gehen (\d+) bis (\d+) m gut/g, 'by day $1 to $2 m are good'], [/Tagsüber geht (\d+) m gut/g, 'by day $1 m is good'],
-               [/nachts (\d+) bis (\d+) m/g, 'at night $1 to $2 m'], [/nachts (\d+) m/g, 'at night $1 m']];
+               [/nachts (\d+) bis (\d+) m/g, 'at night $1 to $2 m'], [/nachts (\d+) m/g, 'at night $1 m'],
+               [/Aurora in hohen? Breiten möglich/g, 'Aurora possible at high latitudes'], [/Aurora in mittleren? Breiten möglich/g, 'Aurora possible at mid latitudes']];
     let r = String(s);
     for (const [re, rep] of R) r = r.replace(re, rep);
     r = r.replace(/(^|\. )([a-z])/g, (m, a, b) => a + b.toUpperCase());

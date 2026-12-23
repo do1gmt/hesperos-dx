@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.8.290 – 2026-12-23
+
+- **Radio weather: the line with sporadic E and aurora disappeared, together with the sources, as soon as aurora was
+  possible.** afu.tools then sends a text such as "hohe Breiten" (high latitudes) instead of good/fair/poor/closed, and the
+  card stopped there. Unknown words are now shown as they come; the same for sporadic E, where they were dropped before.
+- English: the sentence about the conditions no longer disappears when it mentions aurora.
+- Self-test 341.
+
 ## 1.8.289 – 2026-12-23
 
 - Examples in the documentation and the data of the self-test use a neutral location (Munich) throughout. Nothing changes in the

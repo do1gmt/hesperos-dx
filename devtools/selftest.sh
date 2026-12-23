@@ -23093,5 +23093,30 @@ assert len(cards) >= 9 and not [c for c in cards if c not in o], [c for c in car
 seq = sorted(cards, key=lambda c: (o[c], cards.index(c)))
 assert seq.index("panel-scan") < seq.index("panel-scandec") < seq.index("panel-bands") and seq.index("panel-sat") < seq.index("panel-satprio")
 PY
+echo "== 341 Funkwetter: Aurora als Text (hohe Breiten) lässt die UKW-Zeile nicht mehr verschwinden (1.8.290)"
+(cd "$SRC" && node - <<'JS') && ok "bekannte Stufen wie bisher, Text der Aurora auf Deutsch und Englisch, unbekannte Wörter entschärft angezeigt; englischer Lagesatz mit Aurora" || bad "Funkwetter Aurora"
+const js = require('fs').readFileSync('web/app.js', 'utf8'), assert = require('assert');
+const a = js.indexOf('  const WXQ = {'), b = js.indexOf('  // Warum gerade kein Funkwetter da ist'); assert(a > 0 && b > a);
+const esc = s => String(s).replace(/</g, '&lt;');
+const mk = EN => new Function('EN', 'esc', js.slice(a, b) + '; return { wxCell, lageEN };')(EN, esc);
+const de = mk(false), en = mk(true);
+assert.equal(de.wxCell('gut'), '<span class="wx-q wx-good">gut</span>'); assert.equal(en.wxCell('zu'), '<span class="wx-q wx-closed">closed</span>');
+assert.equal(de.wxCell('hohe Breiten'), '<span class="wx-q wx-fair">hohe Breiten</span>'); assert(en.wxCell('hohe Breiten').includes('>high latitudes<'));
+assert(de.wxCell('<b>neu').includes('&lt;b>neu')); assert.equal(de.wxCell(null), '–');
+assert.equal(en.lageEN('Ruhiges Magnetfeld (Kp 3), Solarflux 88. Tagsüber gehen 60 bis 12 m gut, nachts 160 bis 40 m. Aurora in hohe Breiten möglich.'),
+  'Quiet magnetic field (Kp 3), solar flux 88. By day 60 to 12 m are good, at night 160 to 40 m. Aurora possible at high latitudes.');
+JS
+(cd bin && python3 - <<'PY') && ok "Abruf: Texte bei Sporadic-E und Aurora bleiben erhalten (gekürzt), fehlende Angaben stören nicht" || bad "Funkwetter Abruf"
+import json, tempfile
+from pathlib import Path
+import afutools as A
+A.WX = Path(tempfile.mkdtemp()) / "wx.json"
+fx = json.load(open("../devtools/afutools_fixture_wx.json"))
+A.config = lambda s=None: {"api_key": "afu_test", "features": {"wx": True}}
+A._get = lambda path, params, key, timeout=20: json.loads(json.dumps(fx["offen" if path.endswith("offen") else "funkwetter"]))
+fx["funkwetter"]["vhf"] = {"es": {"6m": "offen", "4m": "zu", "2m": None}, "aurora": "hohe Breiten"}
+d = A.wx_refresh({}, force=True); assert not d["error"] and d["es"] == {"6m": "offen", "4m": "zu"} and d["aurora"] == "hohe Breiten", d
+fx["funkwetter"].pop("vhf"); d = A.wx_refresh({}, force=True); assert not d["error"] and d["es"] == {} and d["aurora"] is None, d
+PY
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

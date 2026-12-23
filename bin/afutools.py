@@ -455,7 +455,7 @@ def wx_refresh(settings=None, log=None, force=False):
             if not any(y["name"] == x["name"] for y in src["sources"]):
                 src["sources"].append(x)
         new = {"fetched": _iso(), "tried_ts": time.time(), "error": None, "head": head, "lage": str(w.get("lage") or "")[:300],
-               "bands": bands, "es": {b: v for b, v in es.items() if v in ok}, "aurora": (w.get("vhf") or {}).get("aurora"),
+               "bands": bands, "es": {str(b)[:6]: str(v)[:30] for b, v in es.items() if v}, "aurora": str((w.get("vhf") or {}).get("aurora") or "")[:30] or None,
                "open": {"matrix": matrix, "minuten": int(o.get("minuten") or 30), "sender": int(o.get("sender") or 0),
                         "stand": str(o.get("stand") or "")[:20], "baender": list(o.get("baender") or [])[:20],
                         "kontinente": list(o.get("kontinente") or [])[:8]},
