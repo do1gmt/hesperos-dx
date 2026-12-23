@@ -343,6 +343,10 @@ window.addEventListener('load', function () { setTimeout(function () { try { ses
         </div>
         <label class="check check-long"><input type="checkbox" id="bcnNcdxf"> <span>Internationales Bakennetz NCDXF/IARU – 18 Baken, jede alle 3 Minuten je Band 10 Sekunden; erkannt am Morse-Rufzeichen</span></label>
         <div class="chips" id="bcnBands" role="group" aria-label="Bänder"></div>
+        <div class="actions bcn-set" id="bcnPerRow">
+          <label class="field"><span>Bänder je Runde</span><select id="bcnPer"><option value="1">1 Band (gut 3 min)</option><option value="2">2 Bänder (gut 6 min)</option><option value="3">3 Bänder (knapp 10 min)</option><option value="0">alle auf einmal</option></select></label>
+          <p class="hint" id="bcnPerHint"></p>
+        </div>
         <h3 class="bcn-h">Bakenpool <small class="muted" id="bcnPoolSum"></small></h3>
         <div class="pool-list bcn-pool" id="bcnPool"></div>
         <datalist id="bcnKnownList"></datalist>

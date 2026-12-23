@@ -1515,7 +1515,10 @@ squelch off; Hesperos sets USB 700 Hz below the beacon), with a button to its ca
 the reason, a band without the right frequency is discarded (log `beacon_tune_failed`). The round first
 does everything on the stick, then the PMSDR, then the radio. Each NCDXF band takes 3 minutes; since every 3-minute window that
 starts on a 10-second slot contains all 18 beacons once, the next band starts on the next slot (since 1.8.268 – before,
-every further band on the stick waited for the next full 3-minute step, which nearly doubled the round). The stick records I/Q at 240 kS/s tuned 60 kHz above the beacon (its DC spike stays far
+every further band on the stick waited for the next full 3-minute step, which nearly doubled the round). **Bands per round**
+(since 1.8.281, default 2): the NCDXF bands take turns, those that have waited longest come first, so a round with all five
+bands selected keeps the receiver busy for a good 6 minutes instead of 16; 1, 3 or *all at once* can be chosen. The page
+says how often each band is measured and which bands come next. The pool beacons are measured in every round. The stick records I/Q at 240 kS/s tuned 60 kHz above the beacon (its DC spike stays far
 outside) and brings it down to 8 kHz with the beacon at 0 Hz; the radio is tuned 700 Hz below in USB, so the tone lies
 at 700 Hz. Neither receiver is exactly on frequency, so the strongest tone is searched for in a window around the
 nominal position: ±300 Hz, on the stick at least 2 ppm of the frequency (±864 Hz on 70 cm, ±2.6 kHz on 23 cm); the ppm
@@ -1558,7 +1561,7 @@ tables are redrawn when new values come in, and open details keep their content 
 The CSV has the columns `zeit_utc;bake;band;mhz;snr_db;gehoert;stufen;ton_hz;ablage_hz;getastet;empfaenger;pi4_db;pi4_zeitversatz_s;traeger_ablage_hz`
 (time, beacon, band, MHz, dB, heard, steps, tone of the radio, offset from the nominal frequency, keyed, receiver, and for
 PI4 measurements the PI4 level or *–*, the time offset and the exact carrier offset; since 1.8.254).
-*Run a round now* starts at once, or at the next 3-minute step if it begins with an NCDXF band. Log:
+*Run a round now* starts at once, with an NCDXF band on the next 10-second slot (since 1.8.281; before, up to 3 minutes later). Log:
 `beacon_round_started`, `beacon_round_done`, `beacon_round_failed`, `beacon_round_skipped`, `beacon_round_stopped`,
 `beacon_round_paused`, `beacon_round_resumed`, `beacon_item_failed`, `beacon_settings`, `beacon_nearby`,
 `beacon_paste`, `beacon_sent`.

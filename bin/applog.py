@@ -9,6 +9,7 @@ Shell:    applog.py INFO cycle phase_start phase=analyze
 import json
 import os
 import sys
+import threading
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -17,6 +18,42 @@ BASE = Path(__file__).resolve().parent.parent
 LOGFILE = BASE / "log" / "app.jsonl"
 MAX_BYTES = 8 * 1024 * 1024
 LEVELS = ["DEBUG", "INFO", "WARN", "ERROR"]
+# Routine (1.8.281): Erfolgsmeldungen, die alle paar Minuten kommen, waren gut 40 % des Protokolls. Geschrieben wird die erste
+# nach dem Start und nach einem Fehler, danach eine Zusammenfassung je Stunde (times = wie oft, minutes = in welcher Zeit).
+# Ereignis: (zugehöriger Fehler, Felder zum Zusammenzählen – von den anderen gilt der letzte Wert)
+ROUTINE = {"wp_mesh_sent": ("wp_mesh_failed", ("packets", "saved")), "wp_map_sent": ("wp_map_failed", ()),
+           "afutools_spots": ("afutools_failed", ())}
+ROUTINE_S = 3600
+_routine, _routine_lock = {}, threading.Lock()
+
+
+def _routine_take(level, component, event, data):
+    """Routine-Ereignis einsammeln. → True: gesammelt, nicht schreiben. False: das erste (oder das erste nach einer Stunde
+    Ruhe), normal schreiben."""
+    now = time.time()
+    with _routine_lock:
+        w = _routine.get(event)
+        if w is None or (not w["n"] and not 0 <= now - w["t0"] < ROUTINE_S):
+            _routine[event] = {"t0": now, "n": 0, "level": level, "component": component, "data": {}}
+            return False
+        w["n"] += 1
+        for k, v in data.items():
+            if k in ROUTINE[event][1] and isinstance(v, (int, float)):
+                v += w["data"].get(k, 0)
+            w["data"][k] = v
+    return True
+
+
+def flush_routine(force=False):
+    """Fällige Zusammenfassungen schreiben – bei jedem Protokolleintrag geprüft; force: alle (Beenden, Diagnosepaket)."""
+    now, out = time.time(), []
+    with _routine_lock:
+        for ev, w in _routine.items():
+            if w["n"] and (force or not 0 <= now - w["t0"] < ROUTINE_S):
+                out.append((w["level"], w["component"], ev, dict(w["data"], times=w["n"], minutes=max(1, round(abs(now - w["t0"]) / 60)))))
+                w.update(t0=now, n=0, data={})
+    for lv, comp, ev, data in out:
+        _write({"ts": datetime.now(timezone.utc).isoformat(timespec="seconds"), "level": lv, "component": comp, "event": ev, "data": data})
 
 
 def log(level, component, event, **data):
@@ -27,6 +64,28 @@ def log(level, component, event, **data):
            "component": component, "event": event}
     if data:
         rec["data"] = {k: v for k, v in data.items() if v is not None}
+    if event in ROUTINE and _routine_take(level, component, event, rec.get("data", {})):
+        flush_routine()
+        return rec
+    failed = [ev for ev, (bad, _) in ROUTINE.items() if bad == event and ev in _routine]
+    if failed:                                             # Fehler: erst das Gesammelte, danach zählt der nächste Erfolg einzeln
+        flush_routine(force=True)
+        with _routine_lock:
+            for ev in failed:
+                _routine.pop(ev, None)
+    else:
+        flush_routine()
+    _write(rec)
+    if level == "ERROR" and component != "notice":         # Hinweise melden sich selbst (notices.py)
+        try:
+            from notify import notify_error
+            notify_error(component, event, rec.get("data", {}))
+        except Exception:
+            pass
+    return rec
+
+
+def _write(rec):
     try:
         LOGFILE.parent.mkdir(parents=True, exist_ok=True)
         if LOGFILE.exists() and LOGFILE.stat().st_size > MAX_BYTES:
@@ -35,13 +94,6 @@ def log(level, component, event, **data):
             f.write(json.dumps(rec, ensure_ascii=False) + "\n")
     except Exception:
         pass
-    if level == "ERROR" and component != "notice":         # Hinweise melden sich selbst (notices.py)
-        try:
-            from notify import notify_error
-            notify_error(component, event, rec.get("data", {}))
-        except Exception:
-            pass
-    return rec
 
 
 def _rev_lines(fp, block=256 * 1024):

@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.8.281 – 2026-12-23
+
+- **Beacon round: the NCDXF bands take turns.** All five bands in one go kept the stick busy for 16 minutes per round. New
+  setting *Bands per round* (default 2, a good 6 minutes; 1, 3 or all at once): the bands that have waited longest come
+  first and each one gets its turn equally often. The page shows how often each band is measured and which come next.
+  After a stopped round a band counts only if at least half of it was measured; your own beacons are measured in every
+  round as before. The order is kept in `data/beacon_turn.json`.
+- ***Run a round now* starts on the next 10-second slot** instead of waiting for the 3-minute step (up to 3 minutes).
+- **Log without routine noise:** "sent to the website" (MeshCore, map) and "DX spots fetched" were about 40 % of all
+  entries. The first one after a start or an error is still written, then one line per hour with how often and the sums.
+  The log and the diagnostic package (last 5 MB) reach further back.
+- Self-test 334; 294 adjusted.
+
 ## 1.8.280 – 2026-12-22
 
 - **Scan with the stick: 12, 11 and 10 m through the tuner.** The scan sent the whole block from 160 to 10 m through

@@ -5165,6 +5165,7 @@ def watchdog_loop(port):
 _beacon = {"running": False, "stop": False, "t0": None, "end": None, "band": None, "call": None, "done": 0, "total": 0,
            "last": None, "error": None, "next": None, "last_t0": None, "why": None, "dev": None, "paused": None,
            "skipped": [], "done0": 0, "rest": 0, "wait_until": None}
+BEACON_NOW_S = 6                                              # von Hand: so viel Vorlauf bis zum nächsten 10-s-Platz
 BEACON_LEAD_S = 25                                            # so lange vor dem Beginn anfangen (Live anhalten, Ton öffnen)
 BEACON_STICK = BASE / "data" / "beacon_stick.lock"
 BEACON_WAIT_MAX_S = 45 * 60                                   # so lange höchstens auf den Stick warten (Scan, Überflug)
@@ -5305,6 +5306,12 @@ def _skip_text(skipped):
     return "; ".join(f"{', '.join(w)} – {why}" for why, w in by.items())
 
 
+def _beacon_turn(items, c):
+    """Von den Bändern, die gerade zu hören sind, die dieser Runde (beacons.turn) → (Plan, Bänder danach)."""
+    import beacons as BC
+    return BC.turn(items, c.get("per_round", BC.PER_ROUND_DEFAULT))
+
+
 def beacon_tick(now):
     import beacons as BC
     if _beacon["running"]:
@@ -5326,6 +5333,7 @@ def beacon_start(t0, c, why):
     st = read_json(SETTINGS, {})
     items, skipped = beacon_plan(c, st, t0)
     _beacon["skipped"] = skipped
+    items, later = _beacon_turn(items, c)
     if not items:
         reason = ("Nichts zu hören: " + _skip_text(skipped)) if skipped else "Keine Bake eingeschaltet"
         APPLOG.log("INFO", "beacons", "beacon_round_skipped", reason=reason)
@@ -5338,7 +5346,7 @@ def beacon_start(t0, c, why):
     nc = [i["band"] for i in items if i["kind"] == "ncdxf"]
     APPLOG.log("INFO", "beacons", "beacon_round_started", bands=",".join(nc) or None,
                beacons=sum(1 for i in items if i["kind"] == "pool") or None, why=why,
-               skipped=len(skipped) or None)
+               skipped=len(skipped) or None, later=",".join(later) or None)
     return None
 
 
@@ -5352,7 +5360,7 @@ def _pi4_status_log(m, it):
 def beacon_run(t0, c, items=None):
     import beacons as BC
     if items is None:
-        items, _ = beacon_plan(c, read_json(SETTINGS, {}), t0)
+        items, _ = _beacon_turn(beacon_plan(c, read_json(SETTINGS, {}), t0)[0], c)
     acc, stopped, failed, errors, parts = [], False, False, [], 0
     try:
         devs = ("rtlsdr", "pmsdr", "trx")                       # 1.8.274: PMSDR zwischen Stick und Funkgerät
@@ -5387,6 +5395,13 @@ def beacon_run(t0, c, items=None):
             failed = True
             _beacon["error"] = f"Speichern: {e}"[:200]
             APPLOG.log("WARN", "beacons", "beacon_round_failed", error=_beacon["error"])
+        try:                                                     # wer war dran? Bei Abbruch nur Bänder, die halb fertig sind
+            nc = [i["band"] for i in items if i["kind"] == "ncdxf"]
+            half = [b for b in nc if sum(1 for r in acc if r["band"] == b and r["call"] in BC.CALLS) * 2 >= len(BC.CALLS)]
+            if half or (nc and not stopped):
+                BC.turn_mark(half if stopped else nc, t0)
+        except Exception as e:
+            APPLOG.log("WARN", "beacons", "beacon_turn_failed", error=str(e)[:160])
         heard = [r for r in acc if r["heard"]]
         if acc or not failed:
             top = sorted(heard, key=lambda r: -r["snr"])[:3]
@@ -5844,16 +5859,17 @@ def beacons_info(month):
         m = ms[0]
     stick_why, trx_why = _beacon_stick_why(), _beacon_trx_why(st)
     items, skipped = _beacon_round_items(c, time.time(), stick_why, trx_why)
+    items, later = _beacon_turn(items, c)
     loc = st.get("my_locator") or ""
     plan = {"n": len(items), "est_s": BC.round_seconds(items) if items else 0, "skipped": skipped,
             "ncdxf": [{"band": i["band"], "dev": i["dev"], "direct": bool(i.get("direct"))} for i in items if i["kind"] == "ncdxf"],
             "pool": sum(1 for i in items if i["kind"] == "pool"),
             "pi4": sum(1 for i in items if i["kind"] == "pool" and i.get("mgm") == "PI4"),
-            "devs": sorted({i["dev"] for i in items}), "ant": _beacon_antennas(items)}
+            "later": later, "devs": sorted({i["dev"] for i in items}), "ant": _beacon_antennas(items)}
     return {"cfg": c, "state": beacon_state(), "trx_why": trx_why, "stick": stick_why is None, "plan": plan,
             "beacons": BC.beacon_list(loc), "pool": BC.pool_list(c["entries"], loc), "has_loc": bool(loc),
             "bands": [{"name": b, "hz": hz} for b, hz in BC.BANDS], "months": ms, "month": m, "matrix": BC.matrix(m),
-            "intervals": list(BC.INTERVALS), "dwells": list(BC.DWELL_CHOICES), "radii": list(BC.RADII),
+            "intervals": list(BC.INTERVALS), "per_rounds": list(BC.PER_ROUND), "dwells": list(BC.DWELL_CHOICES), "radii": list(BC.RADII),
             "max_entries": BC.MAX_ENTRIES, "list_n": sum(1 for b in BC.iaru_list() if b["status"] == "O"),
             "web": _beacon_web_info(st), "pi4_ppm": BC.pi4_ppm(), "ppm_set": _beacon_ppm_set()}
 
@@ -8913,7 +8929,7 @@ class Handler(BaseHTTPRequestHandler):
                     new = BC.validate(data, old)
                     SIO.update(SETTINGS, lambda st_: st_.__setitem__("beacons", new))
                     APPLOG.log("INFO", "webapp", "beacon_settings", enabled=new["enabled"], interval_h=new["interval_h"],
-                               bands=",".join(new["bands"]), ncdxf=new["ncdxf"], beacons=len(new["entries"]), ip=self.client_ip())
+                               per_round=new["per_round"], bands=",".join(new["bands"]), ncdxf=new["ncdxf"], beacons=len(new["entries"]), ip=self.client_ip())
                     return self.send_json(dict(beacons_info(""), ok=True))
                 if act in ("nearby", "paste"):                   # Baken im Umkreis eintragen / Liste einfügen (1.8.243)
                     c = BC.cfg(st_b)
@@ -8941,13 +8957,13 @@ class Handler(BaseHTTPRequestHandler):
                         APPLOG.log("INFO", "webapp", "beacon_paste", added=added, dup=dup or None, full=full or None,
                                    errors=extra["n_errors"] or None, ip=self.client_ip())
                     return self.send_json(dict(beacons_info(""), ok=True, added=added, dup=dup, full=full, **extra))
-                if act == "run":                                 # jetzt eine Runde (NCDXF zuerst: ab dem nächsten 3-min-Takt)
+                if act == "run":                                 # jetzt eine Runde (NCDXF: ab dem nächsten 10-s-Platz)
                     if _beacon["running"]:
                         raise ValueError("Die Bakenrunde läuft schon")
                     c = BC.cfg(st_b)
                     items, _ = beacon_plan(c, st_b, time.time())
-                    if items and items[0]["kind"] == "ncdxf":
-                        t0 = (int(time.time() + BEACON_LEAD_S) // BC.CYCLE_S + 1) * BC.CYCLE_S
+                    if items and items[0]["kind"] == "ncdxf":    # 1.8.281: vorher bis 3 min Warten auf den 3-min-Takt
+                        t0 = BC.next_slot(time.time() + BEACON_NOW_S)
                     else:
                         t0 = int(time.time()) + 3
                     why = beacon_start(t0, c, "von Hand")
@@ -9815,6 +9831,7 @@ def main():
     def _on_term(signum, frame):
         # beim Stoppen (Neustart, Update): gesammelte Rufzeichen aus Live noch schreiben, dann beenden wie bisher
         try:
+            APPLOG.flush_routine(force=True)
             __import__("live_decode").flush_heard()
         finally:
             os._exit(0)

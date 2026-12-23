@@ -410,6 +410,11 @@ def write(fileobj, stream=True, scrub=None):
         except Exception as e:
             add("memcg.json", json.dumps({"error": str(e)}))
         add("webapp_mem.txt", mem_report())                                           # Speicher des Webservers
+        try:
+            import applog
+            applog.flush_routine(force=True)                                          # Gesammeltes mit hinein (1.8.281)
+        except Exception:
+            pass
         add("log/app.jsonl", _tail(BASE / "log" / "app.jsonl", 5_000_000))
         add("log/satellite.log", _tail(BASE / "log" / "satellite.log", 1_000_000))
         add("log/scan-cycle.log", _tail(BASE / "log" / "scan-cycle.log", 1_000_000))       # Ausgabe der Scanläufe

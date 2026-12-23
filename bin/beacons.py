@@ -36,6 +36,7 @@ Gespeichert wird jede Messung (data/beacons.db, 90 Tage) und je Tag das Mittel d
 (webapp.beacon_run): Scans warten, Überflüge und Zeitplan-Scans gehen vor, Live pausiert."""
 import csv
 import io
+import json
 import math
 import os
 import re
@@ -75,6 +76,8 @@ BANDS = (("20m", 14_100_000), ("17m", 18_110_000), ("15m", 21_150_000), ("12m", 
 BAND_NAMES = tuple(b for b, _ in BANDS)
 DB_PROVEN = 1                                                 # user_version der Datenbank: NCDXF nur am Morsemuster erkannt
 INTERVALS = (1, 2, 3, 4)
+PER_ROUND, PER_ROUND_DEFAULT = (0, 1, 2, 3), 2                # NCDXF-Bänder je Runde, reihum (1.8.281); 0 = alle auf einmal
+TURN = BASE / "data" / "beacon_turn.json"                     # Band → Beginn der Runde, in der es zuletzt dran war
 CYCLE_S, SLOT_S = 180, 10
 TONE_HZ = 700                 # Funkgerät TONE_HZ unter der Bakenfrequenz (USB) → Ton bei TONE_HZ
 WIN_HZ = 300                  # Suchfenster ± um die Sollage (Frequenzfehler von Funkgerät und Bake)
@@ -202,6 +205,7 @@ def cfg(settings):
     ents = [x for x in (_entry_clean(e) for e in (b.get("entries") if isinstance(b.get("entries"), list) else [])
                         if isinstance(e, dict)) if x]
     return {"enabled": bool(b.get("enabled")), "interval_h": iv if iv in INTERVALS else 2, "bands": bands or list(BAND_NAMES),
+            "per_round": b.get("per_round") if type(b.get("per_round")) is int and b.get("per_round") in PER_ROUND else PER_ROUND_DEFAULT,
             "ncdxf": b.get("ncdxf", True) is not False, "entries": sorted(ents, key=lambda e: (e["f"], e["call"])),
             "radius_km": b.get("radius_km") if b.get("radius_km") in RADII else 200}
 
@@ -266,6 +270,10 @@ def validate(data, old):
         if iv not in INTERVALS:
             raise ValueError("Abstand: 1, 2, 3 oder 4 Stunden")
         out["interval_h"] = iv
+    if "per_round" in data:
+        if type(data["per_round"]) is not int or data["per_round"] not in PER_ROUND:
+            raise ValueError("Bänder je Runde: 1, 2, 3 oder alle")
+        out["per_round"] = data["per_round"]
     if "bands" in data:
         if not isinstance(data["bands"], list) or not data["bands"]:
             raise ValueError("Mindestens ein Band wählen")
@@ -360,6 +368,44 @@ def round_items(c, now, stick_why=None, trx_why=None, stick_hf=None, pmsdr_why="
     order = {"rtlsdr": 0, "pmsdr": 1, "trx": 2}
     items.sort(key=lambda i: (order[i["dev"]], i["kind"] != "ncdxf", i["f"]))
     return items, skipped
+
+
+def turn_state(path=None):
+    try:
+        d = json.loads(Path(path or TURN).read_text(encoding="utf-8"))
+        return {b: float(d[b]) for b in BAND_NAMES if isinstance(d.get(b), (int, float))}
+    except (OSError, ValueError, AttributeError):
+        return {}
+
+
+def turn_mark(bands, t, path=None):
+    """Diese Bänder waren in der Runde ab t dran. Wer länger gewartet hat, bekommt die frühere Zeit (je 1 s) – so geht es
+    beim nächsten Mal genau reihum weiter und kein Band kommt öfter dran als die anderen."""
+    p = Path(path or TURN)
+    d = turn_state(p)
+    for k, b in enumerate(_turn_order([b for b in bands if b in BAND_NAMES], d)):
+        d[b] = int(t) + k
+    p.parent.mkdir(parents=True, exist_ok=True)
+    tmp = p.with_suffix(".tmp")
+    tmp.write_text(json.dumps(d), encoding="utf-8")
+    tmp.replace(p)
+
+
+def _turn_order(bands, seen):
+    return sorted(set(bands), key=lambda b: (seen.get(b, 0), BAND_NAMES.index(b)))
+
+
+def turn(items, per_round, seen=None):
+    """Bänder reihum (1.8.281): Alle fünf Bänder am Stück belegten den Stick 16 Minuten je Runde. Je Runde kommen nur
+    per_round NCDXF-Bänder dran – die, die am längsten warten; der Pool bleibt in jeder Runde. 0 = alle.
+    → (Plan dieser Runde, Bänder, die danach dran sind)."""
+    bands = [i["band"] for i in items if i["kind"] == "ncdxf"]
+    if not per_round or len(bands) <= per_round:
+        return items, []
+    seen = turn_state() if seen is None else seen
+    order = _turn_order(bands, seen)
+    now_b = order[:per_round]
+    return [i for i in items if i["kind"] != "ncdxf" or i["band"] in now_b], order[per_round:]
 
 
 def slot_count(items):

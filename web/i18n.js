@@ -28,6 +28,7 @@
   document.documentElement.lang = LANG;
 
   const D = {
+    'Bänder je Runde': 'Bands per round', '1 Band (gut 3 min)': '1 band (just over 3 min)', '2 Bänder (gut 6 min)': '2 bands (just over 6 min)', '3 Bänder (knapp 10 min)': '3 bands (just under 10 min)', 'alle auf einmal': 'all at once', 'wie oft': 'how often', 'Pakete': 'packets', 'gespeichert': 'saved', 'danach dran': 'up next', 'Baken: Reihenfolge der Bänder nicht gespeichert': 'Beacons: order of the bands not saved', 'Bänder je Runde: 1, 2, 3 oder alle': 'Bands per round: 1, 2, 3 or all',   // 1.8.281
     'Weg im Stick (direct = Direktabtastung, tuner = mit Verstärkung)': 'Way in the stick (direct = direct sampling, tuner = with gain)',   // 1.8.280
     // 1.8.279 – Fehlermeldungen und Protokollwerte, die im englischen Dashboard noch deutsch waren
     'Erst den HAT einrichten': 'Set up the HAT first', 'openHop wird schon installiert': 'openHop is already being installed',

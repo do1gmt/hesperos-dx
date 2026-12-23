@@ -17279,8 +17279,8 @@ assert B.detail("XX1XX", m0, db)["bands"] == {} and B.matrix("2001-01", db) == {
 csv = B.csv_text(m0, None, db)
 assert csv.startswith("zeit_utc;bake;band;mhz;snr_db;gehoert;stufen;ton_hz;ablage_hz;getastet;empfaenger;pi4_db;pi4_zeitversatz_s;traeger_ablage_hz;pi4_nachricht\n") and "ZS6DN;15m;21.150;2.0;nein;0;760;60;;Funkgerät" in csv and "OH2B;20m;15.0;20.0;2;3" in csv, csv
 # Einstellung
-assert B.cfg({}) == {"enabled": False, "interval_h": 2, "bands": list(B.BAND_NAMES), "ncdxf": True, "entries": [], "radius_km": 200}
-assert B.validate({"enabled": True, "interval_h": 3, "bands": ["10m", "20m"]}, {}) == {"enabled": True, "interval_h": 3, "bands": ["20m", "10m"], "ncdxf": True, "entries": [], "radius_km": 200}
+assert B.cfg({}) == {"enabled": False, "interval_h": 2, "bands": list(B.BAND_NAMES), "per_round": 2, "ncdxf": True, "entries": [], "radius_km": 200}
+assert B.validate({"enabled": True, "interval_h": 3, "bands": ["10m", "20m"]}, {}) == {"enabled": True, "interval_h": 3, "bands": ["20m", "10m"], "per_round": 2, "ncdxf": True, "entries": [], "radius_km": 200}
 for bad, msg in (({"interval_h": 5}, "Abstand"), ({"bands": []}, "Mindestens"), ({"bands": ["40m"]}, "Unbekanntes")):
     try:
         B.validate(bad, {}); raise SystemExit("angenommen: " + repr(bad))
@@ -17398,7 +17398,7 @@ assert "attachment" in h.headers["Content-Disposition"] and "_4U1UN.csv" in h.he
 started2 = []
 W.beacon_start = lambda t0_, c_, why: started2.append((t0_, why))
 r = post({"action": "run"})
-assert r["ok"] and started2 and started2[0][0] % 180 == 0 and 0 < started2[0][0] - time.time() <= 180 + W.BEACON_LEAD_S and started2[0][1] == "von Hand", started2
+assert r["ok"] and started2 and started2[0][0] % 10 == 0 and 0 < started2[0][0] - time.time() <= 10 + W.BEACON_NOW_S and started2[0][1] == "von Hand", started2
 W._beacon["running"] = True
 assert "läuft schon" in post({"action": "run"})["error"]
 assert post({"action": "stop"})["ok"] and W._beacon["stop"] and logs[-1][0] == "beacon_round_stopped"
@@ -22627,5 +22627,129 @@ grep -q "Kurzwelle (160–15 m per Direktabtastung, 12–10 m über den Tuner �
   && grep -q "HF are scanned (160–15 m by direct sampling, 12–10 m via the tuner – HF antenna needed)." "$SRC/web/i18n.js" \
   && ! grep -q "bis 28,8 MHz" "$SRC/web/app.js" "$SRC/web/i18n.js" \
   && ok "Texte zum Stick auf Kurzwelle deutsch und englisch" || bad "Stick auf Kurzwelle: Texte"
+echo "== 334 Bakenrunde: Bänder reihum statt alle auf einmal, „Runde jetzt“ ab dem nächsten 10-s-Platz; Protokoll: Routine je Stunde zusammengefasst (1.8.281)"
+(cd bin && timeout 120 python3 - <<'PY') && ok "Bänder reihum: die am längsten wartenden zuerst, jedes kommt gleich oft dran, Pool in jeder Runde; „alle“ wie bisher; nach Abbruch zählt nur, was halb fertig war; ein Empfänger mit Fehler hält die anderen Bänder nicht auf; beschädigte Merkdatei stört nicht; Einstellung geprüft" || bad "Baken: Bänder reihum"
+import collections, json, tempfile, time
+from pathlib import Path
+import beacons as B, webapp as W
+tmp = Path(tempfile.mkdtemp()); B.TURN = tmp / "t.json"; B.DB = tmp / "b.db"
+ent = [{"f": 144_444_000, "call": "DB0ABC", "dwell": 30, "on": True}]
+c = B.cfg({"beacons": {"entries": ent}}); assert c["per_round"] == 2
+items, _ = B.round_items(c, 0, None, "x", (0, 28.8e6))
+names = lambda x: [i["band"] for i in x if i["kind"] == "ncdxf"]
+seen = collections.Counter(); wait = {b: 0 for b in B.BAND_NAMES}
+for r in range(50):
+    a, later = B.turn(items, 2)
+    assert len(names(a)) == 2 and sorted(names(a) + later) == sorted(B.BAND_NAMES) and any(i["kind"] == "pool" for i in a)
+    for b in B.BAND_NAMES:
+        wait[b] = 0 if b in names(a) else wait[b] + 1
+        assert wait[b] <= 2, (r, b)                                       # höchstens zwei Runden Pause
+    seen.update(names(a)); B.turn_mark(names(a), 3600 * (r + 1))
+assert set(seen.values()) == {20}, seen
+assert B.turn(items, 0) == (items, []) and B.turn([i for i in items if i["band"] in ("20m", "2m")], 2)[1] == []
+assert B.round_seconds(B.turn(items, 2)[0]) < 0.5 * B.round_seconds(items)
+B.TURN.write_text("{kaputt"); assert B.turn_state() == {} and names(B.turn(items, 2)[0]) == ["20m", "17m"]
+B.TURN.write_text('{"20m": "x", "17m": 5, "99m": 7}'); assert B.turn_state() == {"17m": 5.0}
+B.TURN.unlink()
+assert B.validate({"per_round": 0}, {})["per_round"] == 0 and B.cfg({"beacons": {"per_round": 9}})["per_round"] == 2
+for bad in (4, "2", True, None):
+    try:
+        B.validate({"per_round": bad}, {}); raise SystemExit(bad)
+    except ValueError as e:
+        assert "Bänder je Runde" in str(e)
+# Runde im Webserver
+logs = []
+W.APPLOG.log = lambda lv, comp, ev, **kw: logs.append((ev, kw))
+W._beacon_stick_why = lambda: None; W._beacon_trx_why = lambda st: "x"; W._beacon_stick_hf = lambda: (0, 28_800_000)
+W._beacon_pmsdr_why = lambda: "x"; W._beacon_web_after = lambda: None; W._beacon_upconv = lambda: False
+W.BEACON_STICK = tmp / "stick"
+row = lambda b, i: {"t": 1000 + i, "call": B.CALLS[i], "band": b, "snr": 0.0, "tone": 0.0, "heard": False, "keyed": False, "stages": 0, "f": 1}
+def rnd(t0, rows, stop=False, err=None):
+    got = []
+    def stick(its, t, acc):
+        got.extend(i["band"] for i in its if i["kind"] == "ncdxf")
+        for b, n in rows(got):
+            acc.extend(row(b, i) for i in range(n))
+        if err:
+            raise RuntimeError(err)
+        if stop:
+            W._beacon["stop"] = True; raise B.Interrupted([])
+    W._beacon_stick = stick; W._beacon["running"] = False
+    assert W.beacon_start(t0, c, "Test") is None
+    for _ in range(100):
+        if not W._beacon["running"]:
+            break
+        time.sleep(0.05)
+    return got
+assert rnd(3600, lambda g: [(b, 18) for b in g]) == ["20m", "17m"] and next(kw for ev, kw in logs if ev == "beacon_round_started")["later"] == "15m,12m,10m"
+assert B.turn_state() == {"20m": 3600.0, "17m": 3601.0}
+assert rnd(7200, lambda g: [(g[0], 18), (g[1], 4)], stop=True) == ["15m", "12m"]
+assert B.turn_state() == {"20m": 3600.0, "17m": 3601.0, "15m": 7200.0}, B.turn_state()                     # 12 m kaum begonnen: kommt wieder
+assert rnd(10800, lambda g: [], err="Stick weg") == ["12m", "10m"] and sorted(B.turn_state()[b] for b in ("12m", "10m")) == [10800, 10801]     # Fehler: nicht ewig dieselben
+assert rnd(14400, lambda g: [], stop=True) == ["20m", "17m"] and B.turn_state()["20m"] == 3600            # gleich abgebrochen: nichts gemerkt
+W._beacon.update(running=False)
+st = W.read_json(W.SETTINGS, {}); st["beacons"] = {"enabled": True, "interval_h": 1, "bands": list(B.BAND_NAMES), "entries": ent}; W.write_json(W.SETTINGS, st)
+p = W.beacons_info(""); assert [x["band"] for x in p["plan"]["ncdxf"]] == ["20m", "17m"] and p["plan"]["later"] == ["15m", "12m", "10m"] and p["cfg"]["per_round"] == 2 and p["per_rounds"] == [0, 1, 2, 3]
+st["beacons"]["per_round"] = 0; W.write_json(W.SETTINGS, st); p = W.beacons_info(""); assert len(p["plan"]["ncdxf"]) == 5 and p["plan"]["later"] == []
+st.pop("beacons"); W.write_json(W.SETTINGS, st)
+print("ok")
+PY
+(cd bin && timeout 60 python3 - <<'PY') && ok "Protokoll: Routine (MeshCore und Karte an die Webseite, DX-Spots) – die erste einzeln, danach eine Zeile je Stunde mit Anzahl und Summen; nach einem Fehler steht der nächste Erfolg wieder einzeln da; nichts geht beim Beenden oder im Diagnosepaket verloren; andere Ereignisse unverändert" || bad "Protokoll: Routine zusammenfassen"
+import json, tempfile, threading
+from pathlib import Path
+import applog as A
+A.LOGFILE = Path(tempfile.mkdtemp()) / "app.jsonl"
+T = [1_800_000_000.0]
+class Clock:
+    time = staticmethod(lambda: T[0])
+A.time = Clock
+def ev():
+    return [(r["event"], r.get("data", {})) for r in map(json.loads, A.LOGFILE.read_text(encoding="utf-8").splitlines())] if A.LOGFILE.exists() else []
+send = lambda n=1: A.log("DEBUG", "mesh", "wp_mesh_sent", packets=n, saved=n)
+send(3); assert ev() == [("wp_mesh_sent", {"packets": 3, "saved": 3})]
+for _ in range(10):
+    T[0] += 240; send(2); A.log("DEBUG", "mesh", "wp_map_sent", nodes=900 + _)
+assert [e for e, _ in ev()] == ["wp_mesh_sent", "wp_map_sent"], ev()
+T[0] += 1300; A.log("INFO", "webapp", "etwas", x=1)                       # irgendein Eintrag nach einer Stunde schreibt sie
+e = ev(); assert e[2] == ("wp_mesh_sent", {"packets": 20, "saved": 20, "times": 10, "minutes": 62}) and e[-1] == ("etwas", {"x": 1}), e
+assert ("wp_map_sent", {"nodes": 909, "times": 9, "minutes": 58}) not in e   # deren Stunde läuft noch
+T[0] += 200; A.flush_routine(); assert ev()[-1] == ("wp_map_sent", {"nodes": 909, "times": 9, "minutes": 61}), ev()[-1]
+n = len(ev()); send(); send(); A.log("WARN", "mesh", "wp_mesh_failed", error="weg"); send(5)
+assert [x for x, _ in ev()[n:]] == ["wp_mesh_sent", "wp_mesh_failed", "wp_mesh_sent"] and ev()[n][1]["times"] == 2 and ev()[-1][1] == {"packets": 5, "saved": 5}, ev()[n:]
+n = len(ev()); T[0] += 86400 * 2; A.flush_routine(True); assert len(ev()) == n                       # nichts gesammelt: keine leere Zeile
+send(); assert len(ev()) == n + 1 and "times" not in ev()[-1][1]                                       # nach Stunden Ruhe: wieder einzeln
+send(); send(); T[0] -= 5000; A.log("INFO", "x", "uhr"); assert ev()[-2][1]["times"] == 2, ev()[-3:]     # Uhr zurückgestellt
+# ein Tag wie beim echten Pi: 372 Sendungen + 92 Karten + 95 Spots
+n = len(ev())
+for k in range(86400 // 60):
+    T[0] += 60
+    if k % 4 == 0: send()
+    if k % 15 == 0: A.log("DEBUG", "mesh", "wp_map_sent", nodes=1); A.log("DEBUG", "afutools", "afutools_spots", n=4)
+assert len(ev()) - n <= 76 and sum(d.get("times", 1) for e_, d in ev()[n:] if e_ == "wp_mesh_sent") >= 340, len(ev()) - n
+ts = [threading.Thread(target=lambda: [send() for _ in range(50)]) for _ in range(8)]
+A.flush_routine(True); n = len(ev()); [t.start() for t in ts]; [t.join() for t in ts]; A.flush_routine(True)
+assert sum(d["times"] for _, d in ev()[n:]) == 400
+assert "applog.flush_routine(force=True)" in open("diag.py", encoding="utf-8").read()
+w = open("webapp.py", encoding="utf-8").read(); i = w.index("def _on_term("); assert "APPLOG.flush_routine(force=True)" in w[i:i + 400]
+print("ok")
+PY
+if command -v node >/dev/null && node -e "require('jsdom')" 2>/dev/null; then
+    timeout 60 node - "$SRC" <<'JS' | grep -q '^ok$' && ok "Seite Baken: Auswahl „Bänder je Runde“, wie oft jedes Band dran ist und welches danach; Texte deutsch und englisch" || bad "Seite Baken: Bänder je Runde"
+const { JSDOM } = require('jsdom'); const fs = require('fs');
+const src = process.argv[2], app = fs.readFileSync(src + '/web/app.js', 'utf8'), html = fs.readFileSync(src + '/web/index.html', 'utf8');
+const d = new JSDOM(html).window.document;
+const o = [...d.querySelectorAll('#bcnPer option')].map(x => x.value).join();
+const a = app.indexOf('  function bcnPerText(d) {'), f = app.slice(a, app.indexOf('\n  }\n', a) + 4);
+const run = EN => new Function('EN', 'DS', 'bcnBand', f + '; return bcnPerText;')(EN, EN ? '.' : ',', b => b.replace(/(\d+)m/, '$1 m'));
+const info = (per, later, iv = 1) => ({ cfg: { per_round: per, interval_h: iv }, plan: { ncdxf: Array(5 - later.length).fill({}), later } });
+const t = [run(false)(info(2, ['15m', '12m', '10m'])), run(true)(info(2, ['15m', '12m', '10m'], 2)), run(false)(info(0, [])), run(false)({ cfg: { per_round: 2, interval_h: 1 }, plan: { ncdxf: [{}, {}], later: [] } })];
+const w = new JSDOM('<html><body></body></html>', { runScripts: 'outside-only', url: 'http://localhost/' }).window;
+w.localStorage.setItem('lang', 'en'); w.fetch = () => Promise.resolve({ ok: true, json: () => ({}) }); w.eval(fs.readFileSync(src + '/web/i18n.js', 'utf8'));
+const de = [...d.querySelectorAll('#bcnPer option')].map(x => x.textContent).concat(['Bänder je Runde', 'wie oft', 'danach dran', 'Baken: Reihenfolge der Bänder nicht gespeichert']);
+if (o !== '1,2,3,0' || t[0] !== 'Reihum: jedes Band etwa alle 2,5 h. Danach dran: 15 m, 12 m, 10 m.' || t[1] !== 'Taking turns: each band about every 5 h. Afterwards: 15 m, 12 m, 10 m.' || !t[2].startsWith('Jede Runde misst alle') || t[3] !== ''
+  || de.some(x => w.I18N.t(x) === x) || !app.includes("$('bcnPer').addEventListener('change', e => bcnSave({ per_round: Number(e.target.value) }));") || !app.includes("times: 'wie oft', packets: 'Pakete'")) { console.log('FEHLER', o, t, de.filter(x => w.I18N.t(x) === x)); process.exit(1); }
+console.log('ok');
+JS
+fi
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi
