@@ -43,6 +43,9 @@ LOPT="${HSP_LORA_OPT:-/opt/hesperosdx-lora}"
 LETC="${HSP_LORA_ETC:-/etc/hesperosdx-lora}"
 LVAR="${HSP_LORA_VAR:-/var/lib/hesperosdx-lora}"
 LUNIT=hesperosdx-lora
+LSTART="$LOPT/start_openhop.py"
+LUNITF="${HSP_LORA_UNITF:-}"
+[ -n "$LUNITF" ] || { if [ -n "$DRY" ]; then LUNITF="$LOPT/$LUNIT.service"; else LUNITF="/etc/systemd/system/$LUNIT.service"; fi; }
 LJWT="${HSP_LORA_JWT:-/run/hesperosdx-lora.jwt}"
 LPORT="${HSP_LORA_PORT:-8000}"              # Weboberfläche/API von openHop – nur 127.0.0.1 (HSP_LORA_PORT: Selbsttest)
 LCOMP_PORT=5000                             # Companion (für Hesperos, ab K3) – nur 127.0.0.1
@@ -52,6 +55,99 @@ LCONSTRAINTS="annotated-doc==0.0.7 annotated-types==0.8.0 cffi==2.1.1 cheroot==1
 MARK="# Hesperos DX: HAT an der Stiftleiste"
 PKGS=(gpsd chrony python3-spidev)
 export DEBIAN_FRONTEND=noninteractive LC_ALL=C
+
+# Startskript und Dienst von openHop (1.8.287). openHop selbst bleibt unverändert: Das Skript nimmt beim Start nur zwei
+# Schreiber zurück, die Hesperos nicht braucht – den Netzwerk-Verkehrszähler (alle 10 s eine Datenbank-Buchung, rund 14 MB
+# je Stunde auf die Karte) und den Rauschwert (alle 30 s → alle 5 min; angezeigt wird er aus dem Speicher, also so frisch
+# wie bisher). Passt openHop einmal nicht mehr dazu, startet es ganz normal. Ausgabe: „geändert“ oder „gleich“.
+lunit_files() {
+    local before after
+    before="$(cat "$LSTART" "$LUNITF" 2>/dev/null | cksum)"
+    cat > "$LSTART.neu" <<'PYSTART_END'
+#!/usr/bin/env python3
+# Hesperos DX: startet openHop und schreibt dabei weniger auf die Speicherkarte (1.8.287, siehe hesperosdx-hat)
+import os
+import runpy
+import sys
+import time
+
+NOISE_STORE_S = 300
+
+
+def quiet_usage():
+    from repeater.data_acquisition.network_usage import NetworkUsageCollector as C
+    if not callable(getattr(C, "start", None)) or not callable(getattr(C, "stop", None)):
+        raise AttributeError("NetworkUsageCollector.start/stop")
+    C.start = lambda self: None
+
+
+def slow_noise():
+    from repeater.data_acquisition.sqlite_handler import SQLiteHandler as S
+    keep = S.store_noise_floor
+    last = {}
+
+    def store_noise_floor(self, record, *a, **k):
+        rid = record.get("radio_id")
+        now = time.monotonic()
+        if rid in last and now - last[rid] < NOISE_STORE_S:
+            return None
+        last[rid] = now
+        return keep(self, record, *a, **k)
+    S.store_noise_floor = store_noise_floor
+
+
+def main():
+    here = os.path.dirname(os.path.abspath(__file__))
+    sys.path[:] = [p for p in sys.path if p and os.path.abspath(p) != here]
+    if not os.environ.get("HSP_LORA_PLAIN"):
+        for f in (quiet_usage, slow_noise):
+            try:
+                f()
+            except Exception as e:                       # openHop umgebaut: normal starten, nur ohne die Ersparnis
+                print(f"Hesperos: {f.__name__} nicht möglich – {type(e).__name__}: {e}", file=sys.stderr, flush=True)
+    runpy.run_module("repeater.main", run_name="__main__", alter_sys=True)
+
+
+if __name__ == "__main__":
+    main()
+PYSTART_END
+    chmod 644 "$LSTART.neu"
+    {
+        echo "# Hesperos DX: openHop auf dem HAT an der Stiftleiste (1.8.236, Startskript 1.8.287) – Repeater, später Room-Server und Companion"
+        echo "[Unit]"
+        echo "Description=Hesperos DX – openHop (LoRa-HAT)"
+        echo "After=network-online.target"
+        echo "Wants=network-online.target"
+        echo ""
+        echo "[Service]"
+        echo "Type=simple"
+        echo "User=$LUSER"
+        echo "Group=$LUSER"
+        echo "SupplementaryGroups=spi gpio"
+        echo "WorkingDirectory=$LVAR"
+        echo "ExecStart=$LOPT/venv/bin/python $LSTART --config $LETC/config.yaml"
+        echo "Restart=on-failure"
+        echo "RestartSec=10"
+        echo "TimeoutStopSec=10"
+        echo "MemoryHigh=192M"
+        echo "MemoryMax=256M"
+        echo "Nice=5"
+        echo "NoNewPrivileges=yes"
+        echo "ProtectSystem=strict"
+        echo "ProtectHome=yes"
+        echo "PrivateTmp=yes"
+        echo "ReadWritePaths=$LETC $LVAR"
+        echo "StandardOutput=journal"
+        echo "StandardError=journal"
+        echo "SyslogIdentifier=hesperosdx-lora"
+        echo ""
+        echo "[Install]"
+        echo "WantedBy=multi-user.target"
+    } > "$LUNITF.neu"; chmod 644 "$LUNITF.neu"
+    after="$(cat "$LSTART.neu" "$LUNITF.neu" | cksum)"
+    if [ "$before" = "$after" ]; then rm -f "$LSTART.neu" "$LUNITF.neu"; echo gleich; return 0; fi
+    mv -f "$LSTART.neu" "$LSTART"; mv -f "$LUNITF.neu" "$LUNITF"; echo geändert
+}
 
 state() {   # state <zustand> [schlüssel=wert …] – JSON über python3 (sicher maskiert)
     python3 -I - "${STATE_FILE:-$STATE}" "$@" <<'PY'
@@ -811,44 +907,33 @@ PY
     if [ ! -s "$LETC/config.yaml" ]; then
         echo '{}' | bash "$0" lora-config --no-restart >> "$LLOG" 2>&1 || lfail "Konfiguration ließ sich nicht anlegen"
     fi
+    lunit_files >/dev/null || lfail "Dienst ließ sich nicht anlegen"
     if [ -z "$DRY" ]; then
-        {
-            echo "# Hesperos DX: openHop auf dem HAT an der Stiftleiste (1.8.236) – Repeater, später Room-Server und Companion"
-            echo "[Unit]"
-            echo "Description=Hesperos DX – openHop (LoRa-HAT)"
-            echo "After=network-online.target"
-            echo "Wants=network-online.target"
-            echo ""
-            echo "[Service]"
-            echo "Type=simple"
-            echo "User=$LUSER"
-            echo "Group=$LUSER"
-            echo "SupplementaryGroups=spi gpio"
-            echo "WorkingDirectory=$LVAR"
-            echo "ExecStart=$LOPT/venv/bin/python -m repeater.main --config $LETC/config.yaml"
-            echo "Restart=on-failure"
-            echo "RestartSec=10"
-            echo "TimeoutStopSec=10"
-            echo "MemoryHigh=192M"
-            echo "MemoryMax=256M"
-            echo "Nice=5"
-            echo "NoNewPrivileges=yes"
-            echo "ProtectSystem=strict"
-            echo "ProtectHome=yes"
-            echo "PrivateTmp=yes"
-            echo "ReadWritePaths=$LETC $LVAR"
-            echo "StandardOutput=journal"
-            echo "StandardError=journal"
-            echo "SyslogIdentifier=hesperosdx-lora"
-            echo ""
-            echo "[Install]"
-            echo "WantedBy=multi-user.target"
-        } > "/etc/systemd/system/$LUNIT.service"
         systemctl daemon-reload
         systemctl enable --now "$LUNIT" >> "$LLOG" 2>&1 || lfail "Dienst ließ sich nicht starten"
     fi
     echo "$(date '+%F %T') fertig – openHop läuft ohne Senden (no_tx)" >> "$LLOG"
     STATE_FILE="$LSTATE" state done
+    ;;
+  lora-unit)
+    # Bei jedem Update (setup_system.sh): Startskript und Dienst auf Stand bringen; nur bei einer Änderung neu starten.
+    # Läuft openHop danach nicht, kommt der alte Dienst zurück.
+    [ -x "$LOPT/venv/bin/python" ] && [ -f "$LUNITF" ] || { echo "nicht installiert"; exit 0; }
+    cp -p "$LUNITF" "$LUNITF.alt"
+    R="$(lunit_files)" || { rm -f "$LUNITF.alt"; exit 1; }
+    if [ "$R" = geändert ] && [ -z "$DRY" ]; then
+        systemctl daemon-reload
+        if systemctl is-active --quiet "$LUNIT"; then
+            systemctl restart "$LUNIT"; rm -f "$LJWT"
+            sleep "${HSP_LORA_CHECK_S:-12}"
+            if ! systemctl is-active --quiet "$LUNIT" || [ "$(systemctl show -p NRestarts --value "$LUNIT")" != 0 ]; then
+                mv -f "$LUNITF.alt" "$LUNITF"; systemctl daemon-reload; systemctl restart "$LUNIT"
+                echo zurück; exit 1
+            fi
+        fi
+    fi
+    rm -f "$LUNITF.alt"
+    echo "$R"
     ;;
   lora-config)
     # Einstellungen aus Hesperos (JSON auf stdin) – nur die Werte, die Hesperos verwaltet; Schlüssel und Passwörter
@@ -896,5 +981,5 @@ PY
         "${PID:-0}" "${SINCE:-0}" "$ERR" "$LLOG"
     ;;
   *)
-    echo "Aufruf: hesperosdx-hat setup <modell> | run <modell> | probe | lora-install | lora-config | lora-start | lora-stop | lora-status | lora-advert"; exit 2 ;;
+    echo "Aufruf: hesperosdx-hat setup <modell> | run <modell> | probe | lora-install | lora-unit | lora-config | lora-start | lora-stop | lora-status | lora-advert"; exit 2 ;;
 esac

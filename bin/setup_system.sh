@@ -284,6 +284,15 @@ install -m 755 -o root -g root "$DIR/share/root/hesperosdx-net" /usr/local/sbin/
 install -m 755 -o root -g root "$DIR/share/root/hesperosdx-store" /usr/local/sbin/hesperosdx-store
 install -m 755 -o root -g root "$DIR/share/root/hesperosdx-sys" /usr/local/sbin/hesperosdx-sys     # Systemupdates (apt)
 install -m 755 -o root -g root "$DIR/share/root/hesperosdx-hat" /usr/local/sbin/hesperosdx-hat     # HAT an der Stiftleiste (1.8.234)
+if [ -x /opt/hesperosdx-lora/venv/bin/python ]; then              # openHop: Startskript, das weniger auf die Karte schreibt (1.8.287)
+    LU="$(/usr/local/sbin/hesperosdx-hat lora-unit 2>/dev/null | tail -n 1 || true)"
+    case "$LU" in
+        geändert) ok "$(t "openHop startet jetzt mit weniger Schreiben auf die Karte" "openHop now starts with fewer writes to the card")"
+                  asuser python3 "$DIR/bin/applog.py" INFO update lora_start_new >/dev/null 2>&1 || true ;;
+        zurück)   warn "$(t "openHop lief mit dem neuen Startskript nicht – der alte Start gilt weiter" "openHop did not run with the new start script – the old start stays")"
+                  asuser python3 "$DIR/bin/applog.py" WARN update lora_start_old >/dev/null 2>&1 || true ;;
+    esac
+fi
 
 bold "$(t "System" "System")"
 # Systemprotokoll über Neustarts behalten (höchstens 64 MB, gebündelt geschrieben)

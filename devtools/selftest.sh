@@ -17959,8 +17959,8 @@ const run = async lang => {
   if ($('bcnPoolSum').textContent !== (de ? '· 1 von 2 an (höchstens 40)' : '· 1 of 2 on (max. 40)')) throw new Error('Summe ' + $('bcnPoolSum').textContent);
   if ($('bcnRadius').value !== '200' || $('bcnRadius').options.length !== 7 || !$('bcnNcdxf').checked) throw new Error('Umkreis/NCDXF');
   const plan = $('bcnPlan').textContent;
-  if (!plan.startsWith(de ? 'Eine Runde jetzt: NCDXF 12 m, 10 m (Stick) und 1 Bake aus dem Pool · etwa 9 min · Nicht dabei: NCDXF 20 m, NCDXF 15 m – Funkgerät nicht eingerichtet'
-    : 'A round now: NCDXF 12 m, 10 m (stick) and 1 beacon from the pool · about 9 min · Not included: NCDXF 20 m, NCDXF 15 m – Radio not set up')) throw new Error('Plan ' + plan);
+  if (!plan.startsWith(de ? 'Nächste Runde: NCDXF 12 m, 10 m (Stick) und 1 Bake aus dem Pool · etwa 9 min · Nicht dabei: NCDXF 20 m, NCDXF 15 m – Funkgerät nicht eingerichtet'
+    : 'Next round: NCDXF 12 m, 10 m (stick) and 1 beacon from the pool · about 9 min · Not included: NCDXF 20 m, NCDXF 15 m – Radio not set up')) throw new Error('Plan ' + plan);
   // Pool bearbeiten
   g(rows[1], 'on').checked = true; g(rows[1], 'on').dispatchEvent(new w.Event('change', { bubbles: true })); await sleep(150);
   let p = posts.at(-1);
@@ -22748,13 +22748,14 @@ const src = process.argv[2], app = fs.readFileSync(src + '/web/app.js', 'utf8'),
 const d = new JSDOM(html).window.document;
 const o = [...d.querySelectorAll('#bcnPer option')].map(x => x.value).join();
 const a = app.indexOf('  function bcnPerText(d) {'), f = app.slice(a, app.indexOf('\n  }\n', a) + 4);
-const run = EN => new Function('EN', 'DS', 'bcnBand', f + '; return bcnPerText;')(EN, EN ? '.' : ',', b => b.replace(/(\d+)m/, '$1 m'));
-const info = (per, later, iv = 1) => ({ cfg: { per_round: per, interval_h: iv }, plan: { ncdxf: Array(5 - later.length).fill({}), later } });
+const run = EN => new Function('EN', 'DS', 'bcnBand', 'tfmt', f + '; return bcnPerText;')(EN, EN ? '.' : ',', b => b.replace(/(\d+)m/, '$1 m'), (t, o) => (o.date ? 'alt ' : '') + '10:00');
+const NB = ['20m', '17m', '15m', '12m', '10m'], T0 = Math.floor(Date.now() / 1000);
+const info = (per, later, iv = 1) => ({ cfg: { per_round: per, interval_h: iv }, bands: NB.map(name => ({ name })), plan: { ncdxf: NB.filter(b => !later.includes(b)).map(band => ({ band })), later, seen: { '20m': T0 - 3600, '17m': T0 - 200000 } } });
 const t = [run(false)(info(2, ['15m', '12m', '10m'])), run(true)(info(2, ['15m', '12m', '10m'], 2)), run(false)(info(0, [])), run(false)({ cfg: { per_round: 2, interval_h: 1 }, plan: { ncdxf: [{}, {}], later: [] } })];
 const w = new JSDOM('<html><body></body></html>', { runScripts: 'outside-only', url: 'http://localhost/' }).window;
 w.localStorage.setItem('lang', 'en'); w.fetch = () => Promise.resolve({ ok: true, json: () => ({}) }); w.eval(fs.readFileSync(src + '/web/i18n.js', 'utf8'));
 const de = [...d.querySelectorAll('#bcnPer option')].map(x => x.textContent).concat(['Bänder je Runde', 'wie oft', 'danach dran', 'Baken: Reihenfolge der Bänder nicht gespeichert']);
-if (o !== '1,2,3,0' || t[0] !== 'Reihum: jedes Band etwa alle 2,5 h. Danach dran: 15 m, 12 m, 10 m.' || t[1] !== 'Taking turns: each band about every 5 h. Afterwards: 15 m, 12 m, 10 m.' || !t[2].startsWith('Jede Runde misst alle') || t[3] !== ''
+if (o !== '1,2,3,0' || t[0] !== 'Reihum: jedes Band etwa alle 2,5 h. Zuletzt gemessen: 20 m 10:00, 17 m alt 10:00, 15 m noch nie, 12 m noch nie, 10 m noch nie.' || t[1] !== 'Taking turns: each band about every 5 h. Last measured: 20 m 10:00, 17 m alt 10:00, 15 m not yet, 12 m not yet, 10 m not yet.' || !t[2].startsWith('Jede Runde misst alle') || t[3] !== ''
   || de.some(x => w.I18N.t(x) === x) || !app.includes("$('bcnPer').addEventListener('change', e => bcnSave({ per_round: Number(e.target.value) }));") || !app.includes("times: 'wie oft', packets: 'Pakete'")) { console.log('FEHLER', o, t, de.filter(x => w.I18N.t(x) === x)); process.exit(1); }
 console.log('ok');
 JS
@@ -22996,6 +22997,68 @@ assert "liveFavs.length === 1 ? 'Favorit' : 'Favoriten'" in js
 for de in ("Überflug unterbrochen", "SSTV-Termine geholt", "Stationsname geändert", "EiBi: Sendeplan nicht geholt"):
     assert f"'{de}'" in js and f"'{de}': '" in i18, de
 print("ok")
+PY
+echo "== 339 openHop schreibt weniger auf die Karte (Startskript); Seite Baken hält sich frisch und nennt die nächste Runde (1.8.287)"
+L339=$(mktemp -d); H="$SRC/share/root/hesperosdx-hat"
+E339="HSP_LORA_STATE=$L339/st.json HSP_LORA_LOG=$L339/log HSP_LORA_OPT=$L339/opt HSP_LORA_ETC=$L339/etc HSP_LORA_VAR=$L339/var HSP_LORA_JWT=$L339/jwt HSP_HAT_DRY=1 HSP_HAT_NOSYSTEMD=1"
+(set -e
+ [ "$(env $E339 bash "$H" lora-unit)" = "nicht installiert" ]
+ env $E339 bash "$H" lora-install >/dev/null
+ U="$L339/opt/hesperosdx-lora.service"; S="$L339/opt/start_openhop.py"
+ grep -qx "ExecStart=$L339/opt/venv/bin/python $S --config $L339/etc/config.yaml" "$U" && grep -qx "NoNewPrivileges=yes" "$U"
+ [ "$(env $E339 bash "$H" lora-unit)" = gleich ]
+ sed -i "s#python $S#python -m repeater.main#" "$U"                          # Dienst wie bis 1.8.286
+ [ "$(env $E339 bash "$H" lora-unit)" = geändert ] && grep -q "$S" "$U" && [ "$(env $E339 bash "$H" lora-unit)" = gleich ]
+ [ -z "$(ls "$L339/opt" | grep -E '\.(neu|alt)$')" ]
+ grep -q 'hesperosdx-hat lora-unit' "$SRC/bin/setup_system.sh"
+ # mit nachgebildetem systemd: läuft es, genau ein Neustart; stürzt es ab, kommt der alte Dienst zurück; ruht es, kein Neustart
+ mkdir "$L339/fb"; cat > "$L339/fb/systemctl" <<'SC'
+#!/bin/bash
+echo "$*" >> "$SCLOG"
+case "$1" in is-active) [ "$SCMODE" != aus ] ;; show) [ "$SCMODE" = absturz ] && echo 3 || echo 0 ;; esac
+SC
+ chmod +x "$L339/fb/systemctl"; X="$(echo "$E339" | sed 's/HSP_HAT_DRY=1//') HSP_LORA_UNITF=$U HSP_LORA_CHECK_S=0 SCLOG=$L339/sc PATH=$L339/fb:$PATH"
+ alt() { sed -i "s#python $S#python -m repeater.main#" "$U"; : > "$L339/sc"; }
+ alt; [ "$(env $X SCMODE=gut bash "$H" lora-unit)" = geändert ]; grep -q "$S" "$U"; [ "$(grep -c '^restart hesperosdx-lora' "$L339/sc")" = 1 ]
+ : > "$L339/sc"; [ "$(env $X SCMODE=gut bash "$H" lora-unit)" = gleich ]; ! grep -q restart "$L339/sc"
+ alt; [ "$(env $X SCMODE=absturz bash "$H" lora-unit || true)" = zurück ]; grep -q -- "-m repeater.main" "$U"; [ "$(grep -c '^restart' "$L339/sc")" = 2 ]
+ alt; [ "$(env $X SCMODE=aus bash "$H" lora-unit)" = geändert ]; ! grep -q '^restart' "$L339/sc"
+ [ -z "$(ls "$L339/opt" | grep -E '\.(neu|alt)$')" ]
+) && ok "Dienst und Startskript: neu angelegt, beim Update nachgezogen, ohne Änderung kein Neustart, nichts bleibt liegen" || bad "openHop-Dienst"
+(cd "$L339" && timeout 60 python3 - "$L339/opt/start_openhop.py" <<'PY') && ok "Startskript: Verkehrszähler startet nicht, Rauschwert je Funkmodul höchstens alle 5 min gespeichert, Pakete unberührt; passt openHop nicht mehr dazu, startet es trotzdem normal; Argumente kommen an" || bad "openHop-Startskript"
+import os, subprocess, sys
+from pathlib import Path
+S = sys.argv[1]; p = Path("fake/repeater"); (p / "data_acquisition").mkdir(parents=True)
+(p / "__init__.py").write_text(""); (p / "data_acquisition/__init__.py").write_text("")
+usage = "class NetworkUsageCollector:\n    def start(self): print('ZAEHLER')\n    def stop(self): print('stop')\n"
+db = "class SQLiteHandler:\n    def store_noise_floor(self, r): print('RAUSCH', r['radio_id'])\n    def store_packet(self, r): print('PAKET')\n"
+(p / "main.py").write_text("""import sys, time
+from repeater.data_acquisition import network_usage as N, sqlite_handler as Q
+if __name__ == '__main__':
+    print('ARG', sys.argv[1:]); u = N.NetworkUsageCollector(); u.start(); u.stop(); h = Q.SQLiteHandler()
+    real = time.monotonic
+    for off in (0, 30, 299, 301):
+        time.monotonic = lambda: 1000 + off
+        for rid in (None, 'b'): h.store_noise_floor({'radio_id': rid})
+        h.store_packet({})
+""")
+def run(**env):
+    r = subprocess.run([sys.executable, S, "--config", "x.yaml"], capture_output=True, text=True, env=dict(os.environ, PYTHONPATH=str(Path("fake").resolve()), **env))
+    assert r.returncode == 0, r.stderr; return r.stdout.split("\n")[:-1], r.stderr
+(p / "data_acquisition/network_usage.py").write_text(usage); (p / "data_acquisition/sqlite_handler.py").write_text(db)
+o, e = run(); assert o[0] == "ARG ['--config', 'x.yaml']" and "ZAEHLER" not in o and o.count("RAUSCH None") == 2 and o.count("RAUSCH b") == 2 and o.count("PAKET") == 4 and not e, (o, e)
+o, e = run(HSP_LORA_PLAIN="1"); assert "ZAEHLER" in o and o.count("RAUSCH None") == 4
+(p / "data_acquisition/network_usage.py").write_text(usage.replace("def start", "def begin") + "    start = None\n"); (p / "main.py").write_text((p / "main.py").read_text().replace("u.start(); ", ""))
+o, e = run(); assert "nicht möglich" in e and o.count("PAKET") == 4 and o.count("RAUSCH b") == 2, (o, e)
+print("ok")
+PY
+rm -rf "$L339"
+(python3 - "$SRC" <<'PY') && ok "Baken: Plan nennt diese oder die nächste Runde, danach und zuletzt gemessen; ohne laufende Runde jede Minute frisch, im Hintergrund nicht" || bad "Baken-Seite"
+import sys
+from pathlib import Path
+js = (Path(sys.argv[1]) / "web/app.js").read_text(); wa = (Path(sys.argv[1]) / "bin/webapp.py").read_text()
+assert "else bcnPoll = setTimeout(bcnIdleTick, 60000);" in js and "if (document.hidden) { bcnPoll = setTimeout(bcnIdleTick, 60000); return; }" in js
+assert all(x in js for x in ("'Diese Runde: '", "'Nächste Runde: '", "'Eine Runde jetzt: '", "'then ' : 'danach '")) and '"seen": {b: round(t) for b, t in BC.turn_state().items()}' in wa
 PY
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

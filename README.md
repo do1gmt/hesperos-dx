@@ -251,6 +251,7 @@ shortwave.
   full-width heading with its state on the right and an arrow; open, its content hangs below it with a coloured line.
   An *extra option* (e.g. *Advanced*, *Add schedule*, *Manage favourites*, *Deletion log*) is a quieter line with a
   short hint of what is inside; open, its content sits in a box of its own. Small toggles inside lists keep their look.
+- **Beacons page** (since 1.8.287): says which bands come next and when each was last measured, and refreshes itself every minute.
 - **Hidden tabs** (since 1.8.284): a sub-tab without anything to show stays away (*Logbook* without Wavelog QSOs, *MeshCore*
   without a device). *Settings → Access & view → Operation & view → Hidden tabs* lists them with the reason and a button to the matching setting.
 - **Sub-tabs on the phone** (since 1.8.208) stick under the top bar: they hide while you scroll down and come back

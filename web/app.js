@@ -2163,6 +2163,7 @@
     pass_recording_problem: 'Überflug: Aufnahme gestört', loop_exception: 'Scheduler: Fehler in der Schleife',
     channel_watch_failed: 'Kanalbeobachtung fehlgeschlagen', voice_watch_failed: 'Sprachbeobachtung fehlgeschlagen',
     live_start: 'Live-Empfang gestartet', login: 'Anmeldung', login_failed: 'Anmeldung fehlgeschlagen', login_blocked: 'Anmeldung gesperrt', password_set: 'Passwort gesetzt', auth_disabled: 'Zugangsschutz ausgeschaltet', run_summary: 'Scan-Zusammenfassung', phase_start: 'Auswertung', decode_done: 'Dekodierung fertig', live_stop: 'Live-Empfang beendet', notify_sent: 'Mail verschickt', notify_failed: 'Mail fehlgeschlagen',
+    lora_start_new: 'openHop: startet jetzt mit weniger Schreiben auf die Karte', lora_start_old: 'openHop: neues Startskript lief nicht, alter Start gilt weiter',
     // 1.8.286: standen bisher mit ihrem Kurznamen im Protokoll
     eibi_readme_failed: 'EiBi: Erklärungen nicht geholt', eibi_updated: 'EiBi: Sendeplan geholt', auto_cleanup_failed: 'Automatisches Aufräumen fehlgeschlagen', pass_interrupted: 'Überflug unterbrochen', mdns_alias: 'Name im Heimnetz angemeldet', mdns_alias_failed: 'Name im Heimnetz nicht angemeldet', pskreporter_offline: 'PSK Reporter nicht erreichbar', pskreporter_resumed: 'PSK Reporter wieder erreichbar', run_yielded: 'Scan für einen Überflug beendet', scan_yielded_for_pass: 'Scan macht einem Überflug Platz', step_failed: 'Auswertungsschritt fehlgeschlagen', repo_url_changed: 'Update-Adresse geändert', repo_url_kept: 'Update-Adresse nicht geändert', usb_remounted: 'USB-Stick neu eingehängt', usb_gone_unmounted: 'USB-Stick abgezogen', usb_mounted: 'USB-Stick eingehängt', nas_mounted: 'Netzwerkfreigabe eingehängt', wifi_scan: 'WLAN: Netze gesucht', station_renamed: 'Stationsname geändert', wsjtx_udp_failed: 'WSJT-X-Ausgabe: Ziel nicht erreichbar', wsjtx_udp_resumed: 'WSJT-X-Ausgabe: Ziel wieder erreichbar', sysupgrade_error: 'Systemupdates fehlgeschlagen',
   };
@@ -3163,6 +3164,13 @@
       bcnLoadKnown();
     } catch (e) { /* nächste Runde */ }
     if (bcn && bcn.state && bcn.state.running && (panelShown('panel-beacons') || panelShown('panel-bcnlist'))) bcnPoll = setTimeout(() => loadBeacons(), 5000);
+    else bcnPoll = setTimeout(bcnIdleTick, 60000);                // auch ohne laufende Runde frisch halten (1.8.287): sonst blieb der Plan stehen
+  }
+  function bcnIdleTick() {
+    clearTimeout(bcnPoll);
+    if (document.hidden) { bcnPoll = setTimeout(bcnIdleTick, 60000); return; }   // Tab im Hintergrund: später wieder nachsehen
+    if (!panelShown('panel-beacons') && !panelShown('panel-bcnlist')) return;   // beim nächsten Öffnen lädt die Karte ohnehin
+    loadBeacons();
   }
   function bcnStateText(d) {
     const s = d.state || {}, c = d.cfg || {};
@@ -3189,7 +3197,10 @@
     const c = d.cfg || {}, p = d.plan || {}, later = p.later || [], n = (p.ncdxf || []).length + later.length;
     if (!later.length) return n > 2 ? (EN ? 'Every round measures all bands; the receiver is busy for that long.' : 'Jede Runde misst alle Bänder; so lange ist der Empfänger belegt.') : '';
     const h = String(Math.round(c.interval_h * n / c.per_round * 10) / 10).replace('.', DS);
-    return EN ? `Taking turns: each band about every ${h} h. Afterwards: ${later.map(bcnBand).join(', ')}.` : `Reihum: jedes Band etwa alle ${h} h. Danach dran: ${later.map(bcnBand).join(', ')}.`;
+    // wann war jedes Band zuletzt dran (1.8.287)? Reihenfolge wie die Bänder, älter als ein Tag mit Datum
+    const seen = p.seen || {}, all = (p.ncdxf || []).map(x => x.band).concat(later), order = (d.bands || []).map(b => b.name).filter(b => all.includes(b));
+    const last = order.map(b => `${bcnBand(b)} ${seen[b] ? tfmt(seen[b], { date: Date.now() / 1000 - seen[b] > 86400 }) : (EN ? 'not yet' : 'noch nie')}`).join(', ');
+    return (EN ? `Taking turns: each band about every ${h} h.` : `Reihum: jedes Band etwa alle ${h} h.`) + (last ? (EN ? ` Last measured: ${last}.` : ` Zuletzt gemessen: ${last}.`) : '');
   }
   function bcnPlanText(d) {
     const p = d.plan; if (!p) return '';
@@ -3202,7 +3213,9 @@
       Object.entries(byDev).forEach(([dv, bs]) => what.push(`NCDXF ${bs.join(', ')} (${dv === 'rtlsdr_ds' ? (EN ? 'stick, direct sampling' : 'Stick, Direktabtastung') : bcnDev(dv)})`));
       if (p.pool) what.push((EN ? `${p.pool} ${p.pool === 1 ? 'beacon' : 'beacons'} from the pool` : `${p.pool} ${p.pool === 1 ? 'Bake' : 'Baken'} aus dem Pool`)
         + (p.pi4 ? (EN ? ` (${p.pi4} with PI4, one whole minute each)` : ` (${p.pi4} mit PI4, je eine ganze Minute)`) : ''));
-      out.push((EN ? 'A round now: ' : 'Eine Runde jetzt: ') + what.join(EN ? ' and ' : ' und ') + (EN ? ` · about ${Math.max(1, Math.round(p.est_s / 60))} min` : ` · etwa ${Math.max(1, Math.round(p.est_s / 60))} min`));
+      const run = d.state && d.state.running, on = d.cfg && d.cfg.enabled;                    // 1.8.287: sagen, welche Runde gemeint ist
+      out.push((run ? (EN ? 'This round: ' : 'Diese Runde: ') : on ? (EN ? 'Next round: ' : 'Nächste Runde: ') : (EN ? 'A round now: ' : 'Eine Runde jetzt: ')) + what.join(EN ? ' and ' : ' und ') + (EN ? ` · about ${Math.max(1, Math.round(p.est_s / 60))} min` : ` · etwa ${Math.max(1, Math.round(p.est_s / 60))} min`));
+      if ((p.later || []).length) out.push((EN ? 'then ' : 'danach ') + p.later.map(bcnBand).join(', '));
     } else out.push(EN ? 'There is nothing to listen to right now.' : 'Gerade wäre nichts zu hören.');
     const by = {};
     (p.skipped || []).forEach(x => (by[x.why] = by[x.why] || []).push(x.what.replace(/^NCDXF (\d+c?m)$/, (m, b) => 'NCDXF ' + bcnBand(b))));

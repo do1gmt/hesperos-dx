@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.8.287 – 2026-12-23
+
+- **openHop on the HAT writes about half as much to the SD card.** Measured with its own database code: of roughly 39 MB per
+  hour, 14 came from a network traffic counter booked every 10 s (not used by Hesperos, no switch in openHop) and 5 from the
+  noise value stored every 30 s. Hesperos now starts openHop through a small script that leaves the counter off and stores the
+  noise value every 5 minutes; the displayed value comes from memory and stays as fresh as before. openHop itself is not
+  changed; if a later version no longer fits, it starts normally without the saving. The update switches over with one
+  restart of openHop and goes back to the old start if the service does not stay up.
+- **Beacons page:** refreshes itself every minute while open (before only during a round, so the plan could be stale). The
+  plan says *This round* or *Next round* and what comes after; for each band the time of the last measurement is shown.
+- Self-test 339; 295 and 334 adjusted.
+
 ## 1.8.286 – 2026-12-23
 
 All pages were checked at eight sizes from 360 to 1180 px (phone and tablet, upright and sideways) with filled cards.

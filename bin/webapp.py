@@ -5896,7 +5896,7 @@ def beacons_info(month):
             "ncdxf": [{"band": i["band"], "dev": i["dev"], "direct": bool(i.get("direct"))} for i in items if i["kind"] == "ncdxf"],
             "pool": sum(1 for i in items if i["kind"] == "pool"),
             "pi4": sum(1 for i in items if i["kind"] == "pool" and i.get("mgm") == "PI4"),
-            "later": later, "devs": sorted({i["dev"] for i in items}), "ant": _beacon_antennas(items)}
+            "later": later, "seen": {b: round(t) for b, t in BC.turn_state().items()}, "devs": sorted({i["dev"] for i in items}), "ant": _beacon_antennas(items)}
     return {"cfg": c, "state": beacon_state(), "trx_why": trx_why, "stick": stick_why is None, "plan": plan,
             "beacons": BC.beacon_list(loc), "pool": BC.pool_list(c["entries"], loc), "has_loc": bool(loc),
             "bands": [{"name": b, "hz": hz} for b, hz in BC.BANDS], "months": ms, "month": m, "matrix": BC.matrix(m),
