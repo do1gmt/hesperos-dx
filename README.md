@@ -268,13 +268,13 @@ the latest decodes, stations heard, the MeshCore nodes heard and what is new for
 | ![Hits: filters by band, mode and time, hit cards](docs/screenshots/hits.png) | ![Live listening: SSTV on 20 m, waterfall, images from Live, shortwave on air now, recently heard](docs/screenshots/live.png) |
 | Hits: filters by band, mode and time; every hit with spectrum, audio and decodes | Live listening: SSTV on 20 m with the HF antenna on the RTL stick (direct sampling); waterfall, EiBi entry for the frequency, the images received in Live with callsign field and the way to the website, what is on air on shortwave right now and the recently heard frequencies |
 | ![Radio weather with band conditions, contests and DX activities](docs/screenshots/radio-weather.png) | ![Beacons: beacon round, NCDXF/IARU list and the own beacon pool](docs/screenshots/beacons.png) |
-| Reception → Radio weather & contests: radio weather (solar flux, Kp, MUF, conditions per band day and night, openings from DL) and the coming contests and DX activities | Reception → Beacons: the beacon round with the NCDXF/IARU beacons and your own pool (here 2 m beacons, two of them PI4), the month per beacon |
+| Reception → Radio weather & contests: radio weather (solar flux, Kp, MUF, conditions per band day and night, openings from DL) and the coming contests and DX activities | Reception → Beacons: the beacon round with the NCDXF/IARU beacons and your own pool (here 2 m beacons, two of them PI4), the month per beacon – here OH2B opened, heard on 20 m |
 | ![Satellite passes and priorities](docs/screenshots/satellites.png) | ![Readable event log](docs/screenshots/log.png) |
 | Satellites: the next passes (preview only until the band is ticked) and the priorities per channel with gain, horizon and the last 14 days | Event log: levels, components, search, repeats grouped |
 | ![Logbook from Wavelog with propagation and awards](docs/screenshots/logbook.png) | ![FM stations with RDS and the interference lines](docs/screenshots/broadcast.png) |
 | Heard → Logbook: your Wavelog logbook per band, propagation by hour (your QSOs and what Hesperos heard) and the awards (WAC, DXCC, WAZ, WAS, 5BDXCC, VUCC) with the contests on your bands | Heard → Broadcast & interference: FM stations from the scans with PI, programme type and radio text; carriers that keep coming back marked as local interference |
-| ![Settings: station, watchlist, notifications](docs/screenshots/settings.png) | ![Phone: satellite passes and live listening (German UI)](docs/screenshots/mobile.png) |
-| Settings: station (ADIF, PSK Reporter, WSJT-X UDP), your website (SSTV images and beacons), watchlist, mail and push notifications | On the phone (here with the German UI) |
+| ![Settings: station, sharing decodes on the network, own frequencies](docs/screenshots/settings.png) | ![Phone: overview and satellite passes (German UI)](docs/screenshots/mobile.png) |
+| Settings → Station: callsign and locator, PSK Reporter, WSJT-X UDP, band plan and own frequencies; watchlist, mail and push are under *Alerts*, website and Wavelog under *Services & sharing* | On the phone (here with the German UI): overview and the next satellite passes |
 
 ![System: live values and history, Hesperos DX processes, services, the Raspberry Pi](docs/screenshots/system.png)
 System → State: live values and history (CPU, memory, temperature, writes, Wi-Fi – with scans, passes and Live
@@ -283,10 +283,11 @@ download and the Raspberry Pi with its network.
 
 | | |
 |---|---|
-| ![Devices and network: Wi-Fi, PSK Reporter, the HAT with openHop, the sticks](docs/screenshots/devices.png) | ![Maintenance: update, system updates, clean-up and backup](docs/screenshots/maintenance.png) |
-| System → Devices & network: Wi-Fi with fallback networks and outages, the last PSK Reporter report, the HAT on the pin header (LoRa, GPS, repeater and room server with openHop) and the sticks with their roles | System → Maintenance: update from GitHub, Raspberry Pi OS updates, clean-up and the backup (USB stick, network share or Nextcloud, automatically, credentials only encrypted) with restore |
+| ![Devices and network: radio, antennas, Wi-Fi, the HAT with openHop, the sticks, PSK Reporter](docs/screenshots/devices.png) | ![Maintenance: update, system updates, clean-up and backup](docs/screenshots/maintenance.png) |
+| System → Devices & network: the radio (CAT and sound card), antennas and which receiver listens where, Wi-Fi, the last PSK Reporter report, the HAT on the pin header (LoRa, GPS, repeater and room server with openHop) and the sticks with their roles | System → Maintenance: update from GitHub, Raspberry Pi OS updates, clean-up and the backup (USB stick, network share or Nextcloud, automatically, credentials only encrypted) with restore |
 
-(Network names, addresses, the server and the exact locator are blacked out in these pictures.)
+(Network names, addresses, the server, the exact locator and the distances from it are covered in these pictures; *Scan*,
+*Send SSTV*, *Settings*, *One station in detail* and the phone show a demo station.)
 
 **Cleanup** (*System → Cleanup*): *Delete once* removes unprotected hits with their recordings – older than 1 to 90
 days or all, whatever their age; *Check* shows how many first. Protected hits (★) always stay. Deleting runs in the
@@ -587,6 +588,13 @@ start* of openHop (it counts in memory only – every restart begins at 0; neigh
 errors. openHop sends its first own advert only a full interval (10 h) after its start, and every restart begins anew;
 so Hesperos sends one itself within 30 min after a start with transmitting allowed (at most once per hour, log
 `lora_advert`), and *Send advert* does it by hand (at most every 5 min). The *Transmit* line shows the last advert. Log: `lora_install_started`, `lora_set`, `lora_started`, `lora_stopped`.
+
+*Fewer writes* (since 1.8.287): Hesperos starts openHop through a small script of its own, `start_openhop.py`, beside the
+installation. It leaves openHop's network traffic counter off (booked every 10 s, not used here) and stores the noise value
+every 5 minutes instead of every 30 s – measured 21.5 instead of 39 MB per hour; the values on the card stay fresh. openHop's
+own files are not changed. If a later version no longer fits, it starts normally without the saving; to try it without, set
+`HSP_LORA_PLAIN=1` for the service. The update switches over with one restart of openHop and goes back to the old start if the
+service does not stay up (log `lora_start_new`, `lora_start_old`).
 
 **Bot on the HAT** (since 1.8.240): openHop brings a companion of its own (TCP on 127.0.0.1:5000, the same frames as
 on USB). With *Bot on the HAT* ticked, messages, heard nodes and the answer bot run through it instead of the companion

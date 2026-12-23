@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.8.288 – 2026-12-23
+
+- **Phone header with a large system font:** the status was still cut off ("Rea…") when Android enlarges the text. If it does
+  not fit, first version and lettering shrink, then the lettering goes; the logo stays and the status is readable in full.
+- **Empty strips above and below the page** in browsers that report room for the status and navigation bar but do not draw
+  the page behind them (seen with DuckDuckGo): Hesperos recognises this by the screen size and leaves the strips out.
+- **Phone and tablet, order of the cards:** *Decodes from the scan* stood above the scan card and *Satellite priorities*
+  above the passes. Now: scan, decodes, bands … and passes first, priorities after them.
+- Jump bar on the phone in the font of the page; start and end time in the SSTV pool no longer cut off with AM/PM; the hint
+  about passes names the right place for the priorities; English: *Kind of card* (was *Map*), *Satellites* in the antenna hint.
+- **Documentation:** new pictures of scan, SSTV, beacons, devices, stations, one station in detail, settings and phone.
+  Distances from the station are covered in all of them, in the older MeshCore pictures too – several distances to known
+  places give the location away. New paragraph on the openHop start.
+- Self-test 340; 116 and 135 adjusted.
+
 ## 1.8.287 – 2026-12-23
 
 - **openHop on the HAT writes about half as much to the SD card.** Measured with its own database code: of roughly 39 MB per

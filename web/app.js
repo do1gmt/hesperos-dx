@@ -1126,7 +1126,28 @@
     if (!confirm(EN ? 'Stop Live reception (and the continuous watch)? Scans then run to plan again.' : 'Live-Empfang beenden (auch die Dauerwache)? Danach laufen die Scans wieder nach Plan.')) return;
     await liveStop(); toast('Live beendet – Scans laufen wieder nach Plan'); pollStatus();
   });
-  function setPill(text, cls) { const p = $('statusPill'); p.className = 'status-pill ' + (cls || ''); $('statusPillText').textContent = text; }
+  function setPill(text, cls) { const p = $('statusPill'); p.className = 'status-pill ' + (cls || ''); $('statusPillText').textContent = text; requestAnimationFrame(() => headFit()); }   // erst nach der Übersetzung messen
+  // Handy (1.8.288): große Systemschrift → „Ber…“. Passt der Status nicht, wird der Schriftzug kleiner (hd1) oder fällt weg (hd2)
+  let headKey = '';
+  function headFit() {
+    const bar = document.querySelector('.topbar'), t = $('statusPillText'); if (!bar || !t) return;
+    const key = [t.textContent, innerWidth, $('noticePill').hidden, $('updatePill').hidden].join('|');
+    if (key === headKey) return;
+    headKey = key; bar.classList.remove('hd1', 'hd2');
+    if (innerWidth > 640) return;
+    for (const c of ['hd1', 'hd2']) { if (t.scrollWidth <= t.clientWidth + 1) break; bar.classList.add(c); }
+  }
+  // Manche Android-Browser (z. B. DuckDuckGo) melden Ränder für Status- und Navigationsleiste, zeichnen die Seite aber gar
+  // nicht darunter: oben und unten blieb leerer Platz. Passt die Seite samt oberem Rand auf den Schirm, ist er falsch.
+  function insetFit() {
+    if (!/Android/i.test(navigator.userAgent) || /^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || '')) return;
+    const h = document.documentElement; h.classList.remove('no-inset');
+    const p = document.createElement('div'); p.style.cssText = 'position:fixed;visibility:hidden;height:env(safe-area-inset-top,0px)';
+    document.body.appendChild(p); const top = p.offsetHeight; p.remove();
+    h.classList.toggle('no-inset', top > 0 && innerHeight + top <= screen.height + 2);
+  }
+  insetFit(); addEventListener('resize', () => { insetFit(); headFit(); });
+  document.addEventListener('fullscreenchange', () => setTimeout(insetFit, 300));
   $('scanStop').addEventListener('click', async () => {
     const sat = lastStatus && lastStatus.phase === 'satellite';
     if (!confirm(sat ? 'Satellitenaufnahme abbrechen? Bisher Aufgenommenes wird noch ausgewertet.' : 'Laufenden Scan abbrechen?')) return;
@@ -3634,7 +3655,7 @@
       if (d.problem) parts.push('⚠ ' + d.problem);
       if (!d.nesdr) parts.push('⚠ ' + devName('rtlsdr') + ' nicht angeschlossen – Überflüge werden nur angezeigt.');
       (d.warnings || []).forEach(w => parts.push('⚠ ' + w));
-      if (!parts.length) parts.push(future.length ? 'Aufnahme startet 15 s vor dem Aufgang. Überschneiden sich Überflüge, entscheidet die Punktzahl (Priorität, Höhe, Wartezeit, Aktivität – einstellbar unter Einstellungen). Passen die Frequenzen in ein Empfangsfenster, werden die Satelliten gemeinsam aufgenommen.' : 'In den nächsten 24 h kein Überflug über 10° Höhe.');
+      if (!parts.length) parts.push(future.length ? 'Aufnahme startet 15 s vor dem Aufgang. Überschneiden sich Überflüge, entscheidet die Punktzahl (Priorität, Höhe, Wartezeit, Aktivität – einstellbar unter „Satelliten-Prioritäten“). Passen die Frequenzen in ein Empfangsfenster, werden die Satelliten gemeinsam aufgenommen.' : 'In den nächsten 24 h kein Überflug über 10° Höhe.');
       hint.textContent = parts.join(' ');
     }
     const t = x => tfmt(x, { date: false, label: false });
@@ -7606,7 +7627,7 @@
       : `Zeitplan „${sch.name}“ gilt gerade – Antenne: ${sch.antenna === 'auto' ? 'automatisch nach Band' : (antById(sch.antenna) || {}).name || sch.antenna}. Die Wahl hier gilt danach wieder.`) : '';
     const sp = antById(scanSel), sel = (settings && settings.schedule_active && settings.schedule_active.bands) || (settings && settings.selected_bands) || [];
     const out = sp ? bandplan.filter(b => sel.includes(b.name) && b.name !== 'EiBi' && !(act === 'auto' && (b.device || 'pmsdr') === 'pmsdr' && (settings.receivers || {}).hf === 'pmsdr') && b.start_hz != null && !antCovers(sp, b.start_hz, b.stop_hz)).map(b => b.name) : [];
-    $('antHint').textContent = out.length ? (EN ? `${sp.name} is not made for ${out.join(', ')} – scanned anyway.` : `${sp.name} ist nicht für ${out.join(', ')} gedacht – wird trotzdem gescannt.`) : '';
+    $('antHint').textContent = out.length ? (EN ? `${sp.name} is not made for ${out.map(x => I18N.t(x)).join(', ')} – scanned anyway.` : `${sp.name} ist nicht für ${out.join(', ')} gedacht – wird trotzdem gescannt.`) : '';
     $('antHint').hidden = !out.length;
     const lp = antById(at.rtlsdr || antData.current.live), f = freqHz($('liveFreq').value);
     const lpm = f > 0 && f < 30e6 && (settings && settings.receivers || {}).hf === 'pmsdr';   // Kurzwelle hört die PMSDR mit ihrer eigenen Antenne

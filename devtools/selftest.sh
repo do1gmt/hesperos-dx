@@ -4455,7 +4455,7 @@ import sys
 from pathlib import Path
 src = Path(sys.argv[1]); css = (src / "web" / "style.css").read_text(); html = (src / "web" / "index.html").read_text(); js = (src / "web" / "app.js").read_text()
 r = (src / "bin" / "rescue.py").read_text()
-assert ".toast { bottom: auto; top: calc(.6rem + env(safe-area-inset-top))" in css and 'id="svcDiagNote"' in html
+assert ".toast { bottom: auto; top: calc(.6rem + var(--sat))" in css and 'id="svcDiagNote"' in html
 assert "satCollapse" not in html and "collapse-btn" not in html[html.index('id="panel-sat"'):html.index('id="panel-sat"') + 300]
 assert "http-equiv=refresh" not in r and "onsubmit=\"return diag()\"" in r
 PY
@@ -5135,7 +5135,7 @@ src = Path(sys.argv[1]); lj = (src / "web" / "layout.js").read_text(); css = (sr
 assert "function visualList(v)" in lj and "flat: flatOf(p)" in lj and "if (drag.flat) {" in lj and "applyFlat();" in lj
 assert "state.order[v.dataset.view + '-flat']" in lj and "window.addEventListener('resize'" in lj
 base = re.search(r"^\.toast \{[^}]*\}", css, re.M).group(0)
-assert "top: calc(.6rem + env(safe-area-inset-top))" in base and "bottom:" not in base, base
+assert "top: calc(.6rem + var(--sat))" in base and "bottom:" not in base, base
 PY
 if command -v node >/dev/null && node -e "require('jsdom')" 2>/dev/null; then
     node - "$SRC/web/layout.js" <<'JS' && ok "aufgelöste Spalten: ↑/↓ stellt die sichtbare Reihenfolge um, bleibt nach dem Neuladen; Spalten normal: keine order-Werte (jsdom)" || bad "flache Reihenfolge"
@@ -23059,6 +23059,39 @@ from pathlib import Path
 js = (Path(sys.argv[1]) / "web/app.js").read_text(); wa = (Path(sys.argv[1]) / "bin/webapp.py").read_text()
 assert "else bcnPoll = setTimeout(bcnIdleTick, 60000);" in js and "if (document.hidden) { bcnPoll = setTimeout(bcnIdleTick, 60000); return; }" in js
 assert all(x in js for x in ("'Diese Runde: '", "'Nächste Runde: '", "'Eine Runde jetzt: '", "'then ' : 'danach '")) and '"seen": {b: round(t) for b, t in BC.turn_state().items()}' in wa
+PY
+echo "== 340 Handy: Kopfzeile mit großer Schrift, falsche Bildschirmränder, Reihenfolge der Karten (1.8.288)"
+(cd "$SRC" && node - <<'JS') && ok "Status passt: nichts ändert sich; zu lang: erst Schriftzug kleiner, dann weg; Ränder nur dort weg, wo die Seite nicht unter den Leisten liegt" || bad "Kopfzeile am Handy"
+const fs = require('fs'), assert = require('assert'), js = fs.readFileSync('web/app.js', 'utf8');
+const src = js.slice(js.indexOf("  let headKey = '';"), js.indexOf("  insetFit(); addEventListener('resize'")); assert(src.length > 300 && src.length < 3000);
+const cls = () => { const c = new Set(); return { c, add: (...x) => x.forEach(y => c.add(y)), remove: (...x) => x.forEach(y => c.delete(y)), toggle: (x, on) => on ? c.add(x) : c.delete(x) }; };
+function run(o) {                                                     // room: Platz ohne/mit hd1/mit hd2, need: Breite des Textes
+  const bar = { classList: cls() }, root = { classList: cls() }, n = () => bar.classList.c.has('hd2') ? 2 : bar.classList.c.has('hd1') ? 1 : 0;
+  const t = { textContent: o.text || 'Bereit', get scrollWidth() { return Math.max(o.need, o.room[n()]); }, get clientWidth() { return o.room[n()]; } };
+  const probe = { style: {}, offsetHeight: o.top || 0, remove() {} };
+  const document = { querySelector: () => bar, documentElement: root, activeElement: { tagName: o.focus || 'BODY' }, createElement: () => probe, body: { appendChild() {} } };
+  const $ = i => i === 'statusPillText' ? t : { hidden: true };
+  const f = new Function('document', '$', 'innerWidth', 'innerHeight', 'screen', 'navigator', src + '\nreturn { headFit, insetFit };')(document, $, o.w || 360, o.h || 734, { height: o.sh || 820 }, { userAgent: o.ua || 'Android 14' });
+  f.headFit(); f.insetFit(); return [[...bar.classList.c].join(' '), root.classList.c.has('no-inset')];
+}
+assert.deepEqual(run({ need: 60, room: [60, 70, 90] })[0], ''); assert.deepEqual(run({ need: 68, room: [40, 70, 90] })[0], 'hd1');
+assert.deepEqual(run({ need: 85, room: [40, 70, 90] })[0], 'hd1 hd2'); assert.deepEqual(run({ need: 85, room: [40, 70, 90], w: 800 })[0], '');
+const R = { need: 1, room: [9, 9, 9] };
+assert.equal(run({ ...R, top: 43 })[1], true); assert.equal(run({ ...R, top: 36, h: 820 })[1], false);   // Fenster · Vollbild
+assert.equal(run({ ...R, top: 0 })[1], false); assert.equal(run({ ...R, top: 43, ua: 'iPhone' })[1], false);
+assert(js.includes("requestAnimationFrame(() => headFit()); }"));                          // erst nach der Übersetzung messen
+const css = fs.readFileSync('web/style.css', 'utf8'); assert.equal((css.match(/env\(safe-area-inset-(top|bottom)/g) || []).length, 2);
+assert(/html\.no-inset \{ --sat: 0px; --sab: 0px; \}/.test(css));
+JS
+(cd "$SRC" && python3 - <<'PY') && ok "Handy: jede Karte unter Empfang mit Platznummer – Scan vor Dekodierungen, Überflüge vor Prioritäten" || bad "Reihenfolge am Handy"
+import re
+css = open("web/style.css", encoding="utf-8").read(); html = open("web/index.html", encoding="utf-8").read()
+m = css[css.index('.view[data-view="scan"] .two-col > .col { display: contents; }'):][:900]; o = {}
+for sel, n in re.findall(r"((?:#panel-[a-z]+(?:, )?)+) \{ order: (\d+); \}", m): o.update({x.strip()[1:]: int(n) for x in sel.split(",")})
+cards = re.findall(r'<section class="panel" id="(panel-[a-z]+)" data-sub="(?:scan|sat)"', html)
+assert len(cards) >= 9 and not [c for c in cards if c not in o], [c for c in cards if c not in o]
+seq = sorted(cards, key=lambda c: (o[c], cards.index(c)))
+assert seq.index("panel-scan") < seq.index("panel-scandec") < seq.index("panel-bands") and seq.index("panel-sat") < seq.index("panel-satprio")
 PY
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

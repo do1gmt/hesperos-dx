@@ -24,9 +24,11 @@
   --font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --mono: ui-monospace, Menlo, Consolas, monospace;
 }
+:root { --sat: env(safe-area-inset-top, 0px); --sab: env(safe-area-inset-bottom, 0px); }
+html.no-inset { --sat: 0px; --sab: 0px; }                      /* Browser meldet Ränder, zeichnet aber nicht darunter (1.8.288) */
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
-body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.45 var(--font); padding-bottom: env(safe-area-inset-bottom); }
+body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.45 var(--font); padding-bottom: var(--sab); }
 h2 { font-size: 1.12rem; margin: 0 0 .7rem; color: var(--text); font-weight: 700; letter-spacing: .01em; }
 /* Kartenüberschrift: farbiger Balken links – im Überblick sofort zu finden */
 .panel > h2, .panel > summary h2, .panel > .panel-head h2 { border-left: 4px solid var(--accent); padding-left: .55rem; line-height: 1.25; }
@@ -37,7 +39,7 @@ a { color: var(--accent); }
 :focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
 
 /* Kopf */
-.topbar { position: sticky; top: 0; z-index: 30; background: var(--bar-bg); backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); padding-top: env(safe-area-inset-top); }
+.topbar { position: sticky; top: 0; z-index: 30; background: var(--bar-bg); backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); padding-top: var(--sat); }
 .topbar-inner { display: flex; align-items: center; gap: .6rem; padding: .55rem .8rem; max-width: 1400px; margin: 0 auto; }
 .brand { font-weight: 700; font-size: 1.05rem; white-space: nowrap; }
 .brand span { color: var(--muted); font-weight: 500; }
@@ -60,6 +62,7 @@ a { color: var(--accent); }
 .pool-row .pool-f { width: 6.5rem; }
 .pool-row select { width: auto; flex: 0 0 auto; }
 .pool-row input[type="time"] { width: 5.6rem; min-width: 0; padding-left: .3rem; padding-right: .2rem; }
+@media (min-width: 641px) { .pool-row input[type="time"] { width: auto; } }   /* sonst fehlt AM/PM (1.8.288) */
 .pool-win { display: inline-flex; align-items: center; gap: .2rem; flex-wrap: nowrap; }
 .pool-hits { background: var(--accent); color: var(--accent-ink); }
 .pool-rx { background: transparent; color: var(--muted); border: 1px solid var(--line); white-space: nowrap; }
@@ -243,7 +246,7 @@ summary { cursor: pointer; min-height: var(--tap); display: flex; align-items: c
 .log { font: .75rem/1.4 var(--mono); background: var(--log-bg); border-radius: 8px; padding: .6rem; overflow-x: auto; max-height: 300px; color: var(--log-text); }
 
 /* Einblendungen immer oben – dort schaut man ohnehin hin, wo die Hinweise des Systems stehen (1.8.77, vorher am PC unten) */
-.toast { position: fixed; left: 50%; top: calc(.6rem + env(safe-area-inset-top)); transform: translateX(-50%) translateY(-20px); background: var(--panel-2); border: 2px solid var(--accent); color: var(--text); padding: .75rem 1.2rem; border-radius: 14px; opacity: 0; transition: .25s; pointer-events: none; z-index: 1100; max-width: min(92vw, 640px); font-size: 1rem; font-weight: 600; box-shadow: 0 8px 28px rgba(0,0,0,.5); }
+.toast { position: fixed; left: 50%; top: calc(.6rem + var(--sat)); transform: translateX(-50%) translateY(-20px); background: var(--panel-2); border: 2px solid var(--accent); color: var(--text); padding: .75rem 1.2rem; border-radius: 14px; opacity: 0; transition: .25s; pointer-events: none; z-index: 1100; max-width: min(92vw, 640px); font-size: 1rem; font-weight: 600; box-shadow: 0 8px 28px rgba(0,0,0,.5); }
 .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 
@@ -310,12 +313,12 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
 .col { display: grid; gap: .8rem; align-content: start; min-width: 0; }
 @media (min-width: 960px) { .two-col { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; } }
 @media (max-width: 640px) {
-  .tabs-main { position: fixed; top: auto; bottom: 0; left: 0; right: 0; max-width: none; padding: 0 0 env(safe-area-inset-bottom); border-top: 1px solid var(--line); border-bottom: 0; justify-content: space-around; background: var(--bar-bg); backdrop-filter: blur(8px); }
+  .tabs-main { position: fixed; top: auto; bottom: 0; left: 0; right: 0; max-width: none; padding: 0 0 var(--sab); border-top: 1px solid var(--line); border-bottom: 0; justify-content: space-around; background: var(--bar-bg); backdrop-filter: blur(8px); }
   .tabs-main button { flex: 1; padding: .5rem .2rem; font-size: .78rem; border-bottom: 0; border-top: 3px solid transparent; }
   .tabs-main button.on { border-top-color: var(--accent); }
   .views { padding-bottom: 5rem; }
   /* Handy: oben einblenden – unten liegen die Reiter und oft die Download-Abfrage des Browsers darüber */
-  .toast { bottom: auto; top: calc(.6rem + env(safe-area-inset-top)); transform: translateX(-50%) translateY(-20px); }
+  .toast { bottom: auto; top: calc(.6rem + var(--sat)); transform: translateX(-50%) translateY(-20px); }
   .toast.show { transform: translateX(-50%) translateY(0); }
 }
 .column-controls, .layout { all: unset; }
@@ -592,7 +595,7 @@ table.heat td.h0 { background: var(--panel-2); }
 .badge-interf { background: rgba(251,191,36,.12); color: var(--amber); border: 1px solid rgba(251,191,36,.4); }
 .interf-table td { white-space: nowrap; }
 
-.lightbox-bg { position: fixed; inset: 0; z-index: 1000; background: rgba(5,8,14,.82); display: flex; align-items: center; justify-content: center; padding: env(safe-area-inset-top,0) .8rem env(safe-area-inset-bottom,0); }
+.lightbox-bg { position: fixed; inset: 0; z-index: 1000; background: rgba(5,8,14,.82); display: flex; align-items: center; justify-content: center; padding: var(--sat) .8rem var(--sab); }
 .lightbox-bg[hidden] { display: none; }
 .lightbox-box { background: var(--panel, #172131); border: 1px solid var(--line, #2a3648); border-radius: 10px; max-width: min(96vw, 1200px); max-height: 92vh; display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 10px 40px rgba(0,0,0,.5); }
 .lightbox-head { display: flex; align-items: center; gap: .8rem; padding: .45rem .7rem; border-bottom: 1px solid var(--line, #2a3648); font-size: .9rem; }
@@ -778,13 +781,14 @@ input[type=time] { color-scheme: dark; min-width: 7.5rem; }
 @media (max-width: 959px) {
   .view[data-view="scan"] .two-col > .col { display: contents; }
   #panel-scan { order: 1; } #panel-bands { order: 2; } #panel-sched { order: 3; } #panel-sat { order: 4; } #panel-eibiscan { order: 5; } #panel-runs { order: 6; }
+  #panel-scandec { order: 1; } #panel-satprio, #panel-follow { order: 7; }   /* ohne Nummer standen sie ganz oben (1.8.288) */
 }
 .ant-profiles { margin: .3rem 0 .8rem; } .ant-profiles summary { cursor: pointer; }
 .ant-table input { width: 100%; min-width: 4.5rem; }
 .ant-quick { max-width: 22rem; margin-top: .4rem; }
 .map-mode { display: inline-flex; margin-right: .6rem; } .map-tip { font-size: .82rem; line-height: 1.35; }
 #liveHistory { max-height: 420px; overflow-y: auto; } .live-hist-row .badge { font-size: .72rem; }
-.st-detail-bg { position: fixed; inset: 0; z-index: 950; background: rgba(0,0,0,.6); display: flex; align-items: flex-start; justify-content: center; padding: calc(env(safe-area-inset-top, 0px) + 3vh) 1rem 1rem; overflow-y: auto; }
+.st-detail-bg { position: fixed; inset: 0; z-index: 950; background: rgba(0,0,0,.6); display: flex; align-items: flex-start; justify-content: center; padding: calc(var(--sat) + 3vh) 1rem 1rem; overflow-y: auto; }
 .st-detail-bg[hidden] { display: none; }
 .st-detail-box { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; width: min(1100px, 100%); padding: 1rem 1.2rem; }
 .st-detail-head { display: flex; align-items: center; gap: .6rem; } .st-detail-head h2 { margin: 0; flex: 1; font-size: 1.4rem; }
@@ -818,7 +822,7 @@ input[type=time] { color-scheme: dark; min-width: 7.5rem; }
               margin: 0 -.2rem; padding: .45rem .2rem; background: var(--bar-bg); backdrop-filter: blur(8px);
               border-bottom: 1px solid var(--line); scrollbar-width: none; -webkit-overflow-scrolling: touch; }
   .jump-bar::-webkit-scrollbar { display: none; }
-  .jump-chip { flex: 0 0 auto; padding: .3rem .7rem; border-radius: 999px; border: 1px solid var(--line); background: var(--panel);
+  .jump-chip { font-family: inherit; flex: 0 0 auto; padding: .3rem .7rem; border-radius: 999px; border: 1px solid var(--line); background: var(--panel);
                color: var(--text); font-size: .8rem; white-space: nowrap; }
   .view .panel { scroll-margin-top: calc(var(--topbar-h, 56px) + var(--subtabs-h, 0px) + 3.2rem); }
   /* Unterreiter (1.8.208): kleben unter der Kopfleiste, beim Runterscrollen ausgeblendet, beim Hochwischen wieder da –
@@ -827,7 +831,7 @@ input[type=time] { color-scheme: dark; min-width: 7.5rem; }
              backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); transition: transform .2s ease; }
   .subtabs.sub-hide { transform: translateY(calc(-100% - 2px)); pointer-events: none; }
   .jump-bar { top: calc(var(--topbar-h, 56px) + var(--sub-h, 0px)); transition: top .2s ease; }
-  .to-top { display: block; position: fixed; right: .8rem; bottom: calc(4.6rem + env(safe-area-inset-bottom)); z-index: 26;
+  .to-top { display: block; position: fixed; right: .8rem; bottom: calc(4.6rem + var(--sab)); z-index: 26;
             width: 2.6rem; height: 2.6rem; border-radius: 50%; border: 1px solid var(--line); background: var(--panel);
             color: var(--text); font-size: 1.2rem; box-shadow: 0 2px 8px rgba(0,0,0,.4); }
   .to-top[hidden] { display: none; }
@@ -1787,4 +1791,11 @@ details.bereich > summary:not(:has(.b-state:not(:empty)))::after { margin-left: 
   .info-btn { margin: -.55rem 0; }                              /* größer zum Tippen, ohne die Zeile höher zu machen */
   .stat-wrap > .track-btn { display: flex; align-items: flex-end; justify-content: flex-end; padding: .1rem .2rem; right: 0; bottom: 0; }
   .loglist li details > summary { padding: .35rem 0; } input[type=file] { min-height: 40px; }
+}
+/* Kopfzeile am Handy mit großer Systemschrift (1.8.288): passt der Status nicht, wird erst der Schriftzug kleiner, dann fällt er weg */
+@media (max-width: 640px) {
+  .topbar.hd1 .brand-ver { display: none; } .topbar.hd1 .brand { min-width: 0; flex: none; } .topbar.hd1 .brand-name { font-size: .9rem; }
+  .topbar.hd1 .status-pill { padding: .25rem .45rem; gap: .3rem; max-width: 60%; }
+  .topbar.hd2 .brand-name { display: none; } .topbar.hd2 .status-pill { max-width: 70%; }
+  .subtabs { padding-bottom: .4rem; }
 }

@@ -172,8 +172,8 @@
     'übersprungen': 'skipped', 'voll': 'full', 'wenn Stick frei': 'if stick is free', 'keine Überflüge': 'no passes',
     'aufgenommen': 'recorded', 'nimmt auf': 'recording', 'wird ausgewertet': 'analysing', 'Auswertung nicht beendet': 'analysis did not finish', 'Aufnahme nicht beendet': 'recording did not finish', 'nicht aufgenommen': 'not recorded',
     'In den nächsten 24 h kein Überflug über 10° Höhe.': 'No pass above 10° elevation in the next 24 h.',
-    'Aufnahme startet 15 s vor dem Aufgang. Überschneiden sich Überflüge, entscheidet die Punktzahl (Priorität, Höhe, Wartezeit, Aktivität – einstellbar unter Einstellungen). Passen die Frequenzen in ein Empfangsfenster, werden die Satelliten gemeinsam aufgenommen.':
-      'Recording starts 15 s before AOS. If passes overlap, the score decides (priority, elevation, waiting time, activity – adjustable under Settings). If the frequencies fit into one receive window, the satellites are recorded together.',
+    'Aufnahme startet 15 s vor dem Aufgang. Überschneiden sich Überflüge, entscheidet die Punktzahl (Priorität, Höhe, Wartezeit, Aktivität – einstellbar unter „Satelliten-Prioritäten“). Passen die Frequenzen in ein Empfangsfenster, werden die Satelliten gemeinsam aufgenommen.':
+      'Recording starts 15 s before AOS. If passes overlap, the score decides (priority, elevation, waiting time, activity – adjustable under “Satellite priorities”). If the frequencies fit into one receive window, the satellites are recorded together.',
     'Unter „Bänder & Betriebsarten“ das Band „Satelliten“ einschalten – dann nimmt der RTL-SDR jeden Überflug automatisch auf (Doppler-Korrektur, SSTV und APRS werden dekodiert). Die mit „SSTV ·“ markierten Bildsatelliten senden nur gelegentlich; sie werden nur aufgenommen, wenn der Stick frei ist.':
       'Switch on the band "Satelliten" under "Bands & modes" – the RTL-SDR then records every pass automatically (Doppler correction, SSTV and APRS are decoded). The image satellites marked "SSTV ·" transmit only occasionally; they are only recorded when the stick is free.',
     'Scan-Verlauf': 'Scan history', 'Start (UTC)': 'Start (UTC)', 'Bänder': 'Bands', 'Status': 'Status', 'Treffer / verworfen': 'Hits / rejected',
@@ -297,7 +297,7 @@
     'Der Überflug wird gerade ausgewertet – der Empfänger ist schon frei.': 'The pass is being analysed – the receiver is already free.',
     'Überflug abgebrochen (Benutzer)': 'Pass stopped (user)',
     'Wasserfall – antippen zum Abstimmen': 'Waterfall – tap to tune',
-    'Karte': 'Map', 'Kartenhintergrund: OpenStreetMap (braucht Internet im Browser). Nur Stationen mit Locator.': 'Map background: OpenStreetMap (needs internet in the browser). Only stations with a locator.',
+    'Karte': 'Map', 'Art der Karte': 'Kind of card', 'Kartenhintergrund: OpenStreetMap (braucht Internet im Browser). Nur Stationen mit Locator.': 'Map background: OpenStreetMap (needs internet in the browser). Only stations with a locator.',
     'Karte nicht verfügbar – der Browser erreicht cdnjs.cloudflare.com bzw. OpenStreetMap nicht.': 'Map not available – the browser cannot reach cdnjs.cloudflare.com or OpenStreetMap.',
     'Aktivität': 'Activity', '90 Tage': '90 days', 'Noch keine Daten.': 'No data yet.', 'Wochentag und Stunde (alle Bänder)': 'Weekday and hour (all bands)',
     'Wann auf welchem Band etwas zu hören war – Treffer je Abstimmung, damit die Zahl der Scans das Bild nicht verfälscht. Stunden in':
