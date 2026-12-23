@@ -4777,6 +4777,8 @@ try:
 finally:
     W.SETTINGS.write_text(bak); AFT.forget()
 src = Path(sys.argv[1]); js = (src / "web" / "app.js").read_text(); html = (src / "web" / "index.html").read_text()
+assert "sub: 'termine', de: 'Funkwetter & Contests', en: 'Radio weather & contests' }" in js   # 1.8.282: vorher „Termine“
+assert "if (changed) setTimeout(() => subInView(bar), 0);" in js and js.count("subInView(") == 2
 assert 'id="panel-cal" data-sub="termine" hidden' in html and "async function loadCalendar()" in js and "r.contests.join(', ')" in js and "DX ${esc(r.dx.entity || '')}" in js
 assert "'afutools_cal': 'afu.tools: Contest- und DX-Kalender abgerufen'" in js
 PY

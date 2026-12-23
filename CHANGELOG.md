@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.8.282 – 2026-12-23
+
+- **Reception → *Events* is now called *Radio weather & contests*** (German *Funkwetter & Contests*). The SSTV events moved
+  to *SSTV* in 1.8.251; what is left are radio weather, contests and DX activities, and the old name did not say so.
+  Place and content are unchanged.
+- **Phone:** the selected sub-tab is scrolled fully into view; before, one at the edge of the bar stayed half hidden.
+
 ## 1.8.281 – 2026-12-23
 
 - **Beacon round: the NCDXF bands take turns.** All five bands in one go kept the stick busy for 16 minutes per round. New

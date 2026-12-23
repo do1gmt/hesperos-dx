@@ -143,7 +143,7 @@ shortwave.
     for the listeners log (suggestions incl. the FSK-ID only when the field is tapped), ★ keep, ↑ to the website,
     ↓ download, → the hit, ↩ reply (Live, with the radio set up). The number *SSTV images 24 h* in the scan card leads
     here – it always counted the Live images, the hits list did not show them.
-  - *SSTV events* moved here from *Events* (which keeps radio weather and contests; without afu.tools that tab is gone).
+  - *SSTV events* moved here from *Radio weather & contests* (called *Events* before 1.8.282; without afu.tools that tab is gone).
   - *Listeners log*: callsigns with number of images, last time and source for today, 7 / 30 days, this year, all or a
     chosen range, and *↓ ADIF* for exactly that period.
   - **Callsigns on Live images:** entered in the image details or directly on the tile under *Images from Live*;
@@ -262,7 +262,7 @@ the latest decodes, stations heard, the MeshCore nodes heard and what is new for
 | ![Hits: filters by band, mode and time, hit cards](docs/screenshots/hits.png) | ![Live listening: SSTV on 20 m, waterfall, images from Live, shortwave on air now, recently heard](docs/screenshots/live.png) |
 | Hits: filters by band, mode and time; every hit with spectrum, audio and decodes | Live listening: SSTV on 20 m with the HF antenna on the RTL stick (direct sampling); waterfall, EiBi entry for the frequency, the images received in Live with callsign field and the way to the website, what is on air on shortwave right now and the recently heard frequencies |
 | ![Radio weather with band conditions, contests and DX activities](docs/screenshots/radio-weather.png) | ![Beacons: beacon round, NCDXF/IARU list and the own beacon pool](docs/screenshots/beacons.png) |
-| Reception → Events: radio weather (solar flux, Kp, MUF, conditions per band day and night, openings from DL) and the coming contests and DX activities | Reception → Beacons: the beacon round with the NCDXF/IARU beacons and your own pool (here 2 m beacons, two of them PI4), the month per beacon |
+| Reception → Radio weather & contests: radio weather (solar flux, Kp, MUF, conditions per band day and night, openings from DL) and the coming contests and DX activities | Reception → Beacons: the beacon round with the NCDXF/IARU beacons and your own pool (here 2 m beacons, two of them PI4), the month per beacon |
 | ![Satellite passes and priorities](docs/screenshots/satellites.png) | ![Readable event log](docs/screenshots/log.png) |
 | Satellites: the next passes (preview only until the band is ticked) and the priorities per channel with gain, horizon and the last 14 days | Event log: levels, components, search, repeats grouped |
 | ![Logbook from Wavelog with propagation and awards](docs/screenshots/logbook.png) | ![FM stations with RDS and the interference lines](docs/screenshots/broadcast.png) |

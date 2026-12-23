@@ -2558,7 +2558,7 @@
   const NAV = {
     empfang: [{ view: 'scan', sub: 'scan', de: 'Scan', en: 'Scan' }, { view: 'live', de: 'Live', en: 'Live' },
               { view: 'scan', sub: 'sstv', de: 'SSTV', en: 'SSTV' },                 // SSTV an einem Ort (1.8.251)
-              { view: 'scan', sub: 'sat', de: 'Satelliten', en: 'Satellites' }, { view: 'scan', sub: 'termine', de: 'Termine', en: 'Events' },
+              { view: 'scan', sub: 'sat', de: 'Satelliten', en: 'Satellites' }, { view: 'scan', sub: 'termine', de: 'Funkwetter & Contests', en: 'Radio weather & contests' },
               { view: 'scan', sub: 'baken', de: 'Baken', en: 'Beacons' }, { view: 'mesh', de: 'MeshCore', en: 'MeshCore' }],
     gehoert: [{ view: 'hits', de: 'Treffer', en: 'Hits' }, { view: 'stations', sub: 'stationen', de: 'Stationen', en: 'Stations' },
               { view: 'stations', sub: 'logbuch', de: 'Logbuch', en: 'Logbook' },
@@ -2590,17 +2590,28 @@
       tc.classList.toggle('blk-empty', empty.every(Boolean));          // Abschnitt ohne sichtbare Karte (1.8.91)
     });
   }
+  // Handy: der gewählte Unterreiter ist ganz zu sehen (1.8.282) – nur wenn sich die Leiste geändert hat, nicht beim Wischen
+  let subHtml = '';
+  function subInView(bar) {
+    const a = bar.querySelector('.chip.on'); if (!a) return;
+    const r = a.getBoundingClientRect(), b = bar.getBoundingClientRect();
+    if (r.right > b.right - 12) bar.scrollLeft += r.right - b.right + 28;
+    else if (r.left < b.left + 12) bar.scrollLeft -= b.left - r.left + 28;
+  }
   function renderSubTabs() {
     const main = VIEW_MAIN[curView], list = NAV[main] || [], bar = $('subTabs');
     bar.hidden = !list.length;
     setTimeout(() => { if (typeof subSet === 'function') subSet(false); }, 0);   // nach dem Zeichnen: sichtbar, Höhe neu (1.8.208)
-    bar.innerHTML = list.map(s => {
+    const html = list.map(s => {
       // ohne sichtbare Karte (z. B. MeshCore ohne Node) bleibt der Unterreiter weg
       const ps = [...document.querySelectorAll(`section.view[data-view="${s.view}"] .panel${s.sub ? `[data-sub="${s.sub}"]` : ''}`)];
       if (ps.length && ps.every(p => p.hidden)) return '';
       const on = s.view === curView && (s.sub || null) === (curSub || null);
       return `<button type="button" class="chip${on ? ' on' : ''}" data-sview="${s.view}" data-ssub="${s.sub || ''}" aria-pressed="${on}">${esc(EN ? s.en : s.de)}</button>`;
     }).join('');
+    const changed = html !== subHtml; subHtml = html;
+    bar.innerHTML = html;
+    if (changed) setTimeout(() => subInView(bar), 0);
   }
   // Unterreiter neu zeichnen, sobald eine Karte erscheint oder verschwindet (1.8.108): MeshCore, Logbuch usw. werden
   // erst nach dem Laden ihrer Daten sichtbar – vorher tauchte ihr Unterreiter erst beim nächsten Klick auf.
