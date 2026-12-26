@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.8.292 – 2026-12-26
+
+- **MeshCore region list on the phone:** the table under *Region (scope)* ran out of the card on the right and made the whole
+  page wider than the screen, so everything could be pushed sideways. It now stays in the card and wraps.
+- A repeater without a region of its own is shown in plain words, *no region – only packets without a region*, instead of
+  "– + without region".
+- Self-test 314 extended.
+
 ## 1.8.291 – 2026-12-23
 
 - **New card *Sporadic E & aurora*** (Reception → Radio weather & contests) instead of the small line in the radio weather:

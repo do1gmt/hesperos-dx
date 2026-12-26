@@ -1815,3 +1815,8 @@ details.bereich > summary:not(:has(.b-state:not(:empty)))::after { margin-left: 
 .tr-axis { position: relative; height: 1.3rem; font-size: .75rem; overflow: hidden; } .tr-axis span { position: absolute; top: .15rem; padding-left: 3px; border-left: 1px solid var(--line); }
 .tr-row { display: flex; flex-wrap: wrap; align-items: center; gap: .15rem .6rem; padding: .3rem 0; border-bottom: 1px solid var(--line); }
 @media (max-width: 599px) { .vh-row { grid-template-columns: 3.4rem auto minmax(2rem, 1fr); } .vh-row small { grid-column: 2 / -1; text-align: left; margin-top: -.2rem; } }
+
+/* Regionsliste (1.8.292): .kv ist ein Raster – die Tabelle lief damit in einer Zeile aus der Karte und machte am Handy die ganze Seite breiter */
+.mesh-scope-tab { display: table; width: 100%; border-collapse: collapse; }
+.mesh-scope-tab th { text-align: left; font-weight: 600; width: 45%; }
+.mesh-scope-tab th, .mesh-scope-tab td { padding: .2rem .8rem .2rem 0; vertical-align: top; white-space: normal; overflow-wrap: anywhere; }

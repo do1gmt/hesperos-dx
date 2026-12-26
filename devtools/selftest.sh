@@ -21054,10 +21054,21 @@ const run = async (lang, n) => {
   const hint = $('meshScopeList').querySelector('p.hint');
   if (n > 12 ? !hint || hint.textContent !== (de ? `${n - 12} ältere Abfragen ausgeblendet` : `${n - 12} older queries not shown`) : hint) throw new Error('Hinweis ' + (hint && hint.textContent));
   if (![...$('meshScope').options].some(o => o.value === 'de-by-an')) throw new Error('Regionen im Auswahlfeld');
+  // 1.8.292: Repeater ohne Regionstabelle im Klartext statt „– + auch ohne Region“
+  asked.length = 0; asked.push({ key: 'a', name: 'Leer', time: '2026-12-26T10:00:00Z', answered: true, regions: [], unscoped: true }, { key: 'b', name: 'Beides', time: '2026-12-26T09:00:00Z', answered: true, regions: ['de-by'], unscoped: true }, { key: 'c', name: 'Nichts', time: '2026-12-26T08:00:00Z', answered: true, regions: [], unscoped: false });
+  $('meshScopeScan').disabled = false; $('meshScopeScan').click(); await sleep(2000);
+  const cells = [...$('meshScopeList').querySelectorAll('tr td')].map(t => t.textContent).join('|');
+  if (cells !== (de ? 'keine Region – nur Pakete ohne Region|de-by + auch ohne Region|–' : 'no region – only packets without a region|de-by + without region|–')) throw new Error('Klartext: ' + cells);
 };
 (async () => { await run('de', 15); await run('en', 15); await run('de', 5); console.log('ok'); })().catch(e => { console.log('FEHLER ' + e.message); process.exit(1); });
 JS
 fi
+python3 - "$SRC/web/style.css" <<'PY' && ok "Regionsliste ist eine echte Tabelle mit Umbruch, nicht das Raster von .kv" || bad "Regionsliste: Stil"
+import re, sys
+css = open(sys.argv[1], encoding="utf-8").read()
+m = re.search(r"\.mesh-scope-tab \{([^}]*)\}", css); assert m and "display: table" in m[1] and "width: 100%" in m[1]
+assert css.index(".mesh-scope-tab {") > css.index("\n.kv {") and re.search(r"\.mesh-scope-tab td \{[^}]*overflow-wrap: anywhere", css)
+PY
 echo "== 315 LoRa-Monitor-Plugin 0.10.3 im Repo: geheime Befehle des Antwortbots weder gespeichert noch angezeigt (1.8.261)"
 if command -v php >/dev/null; then
 (cd "$SRC" && timeout 120 python3 - <<'PY') && ok "Plugin 0.10.3 (PHP): Befehlsliste wie meshbot.OWNER_COMMANDS; Erkennung „!mesh“, „!Mesh rep“, „  !reboot“, „DO1GMT: !sys“, aber nicht „!ping“, „!meshx“, „wer kann !mesh?“; der Importer speichert solche Textpakete nicht (andere schon, auch Telemetrie mit gleichem Text); Paketliste, Zähler und letzte Zeit fragen mit der Bedingung ab, die in SQL dasselbe ergibt; Version überall 0.10.3; alle PHP-Dateien fehlerfrei" || bad "LoRa Monitor 0.10.3"

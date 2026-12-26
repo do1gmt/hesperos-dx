@@ -5789,7 +5789,9 @@
     // 1.8.260: nur die zuletzt gefragten Repeater, neueste zuerst – die Liste wuchs sonst mit jeder Suche (14 Tage)
     const asked = [...(d.asked || [])].sort((x, y) => String(y.time || '').localeCompare(String(x.time || ''))), shown = asked.slice(0, SCOPE_ROWS);
     $('meshScopeList').innerHTML = shown.length ? `<table class="kv mesh-scope-tab"><tbody>${shown.map(x => `<tr><th class="no-i18n">${esc(x.name)}</th><td>${!x.answered ? `<span class="muted">${EN ? 'no answer' : 'keine Antwort'}</span>`
-      : `<span class="no-i18n">${esc((x.regions || []).join(', ') || '–')}</span>${x.unscoped ? ` <small class="muted">${EN ? '+ without region' : '+ auch ohne Region'}</small>` : ''}`}</td></tr>`).join('')}</tbody></table>`
+      : (x.regions || []).length ? `<span class="no-i18n">${esc(x.regions.join(', '))}</span>${x.unscoped ? ` <small class="muted">${EN ? '+ without region' : '+ auch ohne Region'}</small>` : ''}`
+      // 1.8.292: Repeater ohne eigene Regionen – vorher stand dort nur „– + auch ohne Region“
+      : x.unscoped ? (EN ? 'no region – only packets without a region' : 'keine Region – nur Pakete ohne Region') : '–'}</td></tr>`).join('')}</tbody></table>`
       + (asked.length > shown.length ? `<p class="hint">${EN ? `${asked.length - shown.length} older queries not shown` : `${asked.length - shown.length} ältere Abfragen ausgeblendet`}</p>` : '') : '';
     if (sc.running) meshScopeTimer = setTimeout(meshScopeLoad, 4000);
   }
