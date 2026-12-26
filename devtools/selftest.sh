@@ -23034,15 +23034,17 @@ SC
  : > "$L339/sc"; [ "$(env $X SCMODE=gut bash "$H" lora-unit)" = gleich ]; ! grep -q restart "$L339/sc"
  alt; [ "$(env $X SCMODE=absturz bash "$H" lora-unit || true)" = zurück ]; grep -q -- "-m repeater.main" "$U"; [ "$(grep -c '^restart' "$L339/sc")" = 2 ]
  alt; [ "$(env $X SCMODE=aus bash "$H" lora-unit)" = geändert ]; ! grep -q '^restart' "$L339/sc"
+ env $X SCMODE=gut bash "$H" lora-unit >/dev/null; echo "# alt" >> "$S"          # nur das Skript anders: bei Absturz kommt es zurück (1.8.293)
+ [ "$(env $X SCMODE=absturz bash "$H" lora-unit || true)" = zurück ]; [ "$(tail -n 1 "$S")" = "# alt" ]
  [ -z "$(ls "$L339/opt" | grep -E '\.(neu|alt)$')" ]
 ) && ok "Dienst und Startskript: neu angelegt, beim Update nachgezogen, ohne Änderung kein Neustart, nichts bleibt liegen" || bad "openHop-Dienst"
-(cd "$L339" && timeout 60 python3 - "$L339/opt/start_openhop.py" <<'PY') && ok "Startskript: Verkehrszähler startet nicht, Rauschwert je Funkmodul höchstens alle 5 min gespeichert, Pakete unberührt; passt openHop nicht mehr dazu, startet es trotzdem normal; Argumente kommen an" || bad "openHop-Startskript"
+(cd "$L339" && timeout 60 python3 - "$L339/opt/start_openhop.py" <<'PY') && ok "Startskript: Verkehrszähler startet nicht, Rauschwert je Funkmodul höchstens alle 5 min gespeichert, Pakete unberührt, „zuletzt benutzt“ der Regionen stündlich, echte Änderungen sofort; passt openHop nicht mehr dazu, startet es trotzdem normal; Argumente kommen an" || bad "openHop-Startskript"
 import os, subprocess, sys
 from pathlib import Path
 S = sys.argv[1]; p = Path("fake/repeater"); (p / "data_acquisition").mkdir(parents=True)
 (p / "__init__.py").write_text(""); (p / "data_acquisition/__init__.py").write_text("")
 usage = "class NetworkUsageCollector:\n    def start(self): print('ZAEHLER')\n    def stop(self): print('stop')\n"
-db = "class SQLiteHandler:\n    def store_noise_floor(self, r): print('RAUSCH', r['radio_id'])\n    def store_packet(self, r): print('PAKET')\n"
+db = "class SQLiteHandler:\n    def store_noise_floor(self, r): print('RAUSCH', r['radio_id'])\n    def store_packet(self, r): print('PAKET')\n    def update_transport_key(self, key_id, name=None, flood_policy=None, transport_key=None, parent_id=None, last_used=None): print('REGION', key_id, flood_policy, bool(last_used)); return True\n"
 (p / "main.py").write_text("""import sys, time
 from repeater.data_acquisition import network_usage as N, sqlite_handler as Q
 if __name__ == '__main__':
@@ -23051,13 +23053,15 @@ if __name__ == '__main__':
     for off in (0, 30, 299, 301):
         time.monotonic = lambda: 1000 + off
         for rid in (None, 'b'): h.store_noise_floor({'radio_id': rid})
-        h.store_packet({})
+        h.store_packet({}); assert h.update_transport_key(key_id=1, last_used=5.0) is True; h.update_transport_key(2, None, None, None, None, 5.0)
+    h.update_transport_key(1, flood_policy='deny'); time.monotonic = lambda: 4601; h.update_transport_key(1, None, None, None, None, 6.0)
 """)
 def run(**env):
     r = subprocess.run([sys.executable, S, "--config", "x.yaml"], capture_output=True, text=True, env=dict(os.environ, PYTHONPATH=str(Path("fake").resolve()), **env))
     assert r.returncode == 0, r.stderr; return r.stdout.split("\n")[:-1], r.stderr
 (p / "data_acquisition/network_usage.py").write_text(usage); (p / "data_acquisition/sqlite_handler.py").write_text(db)
 o, e = run(); assert o[0] == "ARG ['--config', 'x.yaml']" and "ZAEHLER" not in o and o.count("RAUSCH None") == 2 and o.count("RAUSCH b") == 2 and o.count("PAKET") == 4 and not e, (o, e)
+assert [x for x in o if x.startswith("REGION")] == ["REGION 1 None True", "REGION 2 None True", "REGION 1 deny False", "REGION 1 None True"], o   # 1.8.293: stündlich
 o, e = run(HSP_LORA_PLAIN="1"); assert "ZAEHLER" in o and o.count("RAUSCH None") == 4
 (p / "data_acquisition/network_usage.py").write_text(usage.replace("def start", "def begin") + "    start = None\n"); (p / "main.py").write_text((p / "main.py").read_text().replace("u.start(); ", ""))
 o, e = run(); assert "nicht möglich" in e and o.count("PAKET") == 4 and o.count("RAUSCH b") == 2, (o, e)
@@ -23189,6 +23193,107 @@ const x = (t, s, g) => ({ t, s, g, von: 150, bis: 370 }), T = { on: true, square
 m.renderTropo(T); assert.equal(m.E.trBody.hidden, false); assert(m.E.trNow.innerHTML.includes('erhöht') && m.E.trNow.innerHTML.includes('−120 N/km')); assert.equal((m.E.trBars.innerHTML.match(/<i /g) || []).length, 2);
 assert(m.E.trPeriods.innerHTML.includes('Mi 23.12. 00:00 – 01:00') && m.E.trSrc.innerHTML.includes('Open-Meteo'));
 m = mk(true); m.renderTropo({ ...T, periods: [], now: null, error: 'X' }); assert(m.E.trNow.innerHTML.includes('Last attempt failed: X') && m.E.trPeriods.innerHTML.includes('No raised range'));
+JS
+echo "== 343 HAT: Regionen, die der Repeater weiterleitet (1.8.293)"
+(cd bin && timeout 150 python3 - "$SRC/share/root/hesperosdx-hat" <<'PY') && ok "Helfer: Regionen lesen und setzen (erst eintragen, dann entfernen), gesperrte Einträge bleiben, Unterregionen nur gesperrt, abgelaufene Anmeldung neu, Schlüssel gehen nicht heraus" || bad "HAT-Regionen: Helfer"
+import json, os, subprocess, sys, tempfile, threading, urllib.parse
+from http.server import BaseHTTPRequestHandler, HTTPServer
+import yaml
+H = sys.argv[1]; L = tempfile.mkdtemp(); os.makedirs(f"{L}/etc")
+S = {"login": 0, "expire": False, "log": [], "n": 10, "rows": [{"id": 1, "name": "#de-by", "flood_policy": "allow", "transport_key": "R0VIRUlN", "parent_id": None},
+     {"id": 2, "name": "gesperrt", "flood_policy": "deny", "transport_key": "R0VIRUlN", "parent_id": None}]}
+class F(BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+    def _send(self, code, obj):
+        b = json.dumps(obj).encode(); self.send_response(code); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
+    def _go(self):
+        n = int(self.headers.get("Content-Length") or 0); body = json.loads(self.rfile.read(n) or b"{}") if n else {}
+        u = urllib.parse.urlparse(self.path); kid = int((urllib.parse.parse_qs(u.query).get("key_id") or [0])[0])
+        if u.path == "/auth/login":
+            S["login"] += 1; return self._send(200, {"success": body.get("password") == "Adm1n", "token": "tok-1" if body.get("password") == "Adm1n" else None})
+        if S["expire"] or self.headers.get("Authorization") != "Bearer tok-1":
+            S["expire"] = False; return self._send(401, {})
+        m = self.command
+        if m != "GET": S["log"].append((m, body.get("name") or kid, body.get("flood_policy")))
+        if u.path == "/api/transport_keys" and m == "GET": return self._send(200, {"success": True, "data": S["rows"]})
+        if u.path == "/api/transport_keys" and m == "POST":
+            S["n"] += 1; S["rows"].append({"id": S["n"], "name": body["name"], "flood_policy": body["flood_policy"], "transport_key": "R0VIRUlN", "parent_id": None}); return self._send(200, {"success": True, "data": {"id": S["n"]}})
+        r = next((x for x in S["rows"] if x["id"] == kid), None)
+        if u.path != "/api/transport_key" or not r: return self._send(200, {"success": False, "error": "not found"})
+        if m == "PUT": r["flood_policy"] = body["flood_policy"]
+        else: S["rows"].remove(r)
+        self._send(200, {"success": True, "data": {"id": kid}})
+    do_GET = do_POST = do_PUT = do_DELETE = _go
+srv = HTTPServer(("127.0.0.1", 0), F); threading.Thread(target=srv.serve_forever, daemon=True).start()
+env = dict(os.environ, HSP_LORA_STATE=f"{L}/st", HSP_LORA_LOG=f"{L}/log", HSP_LORA_OPT=f"{L}/opt", HSP_LORA_ETC=f"{L}/etc", HSP_LORA_VAR=f"{L}/var",
+           HSP_LORA_JWT=f"{L}/jwt", HSP_HAT_DRY="1", HSP_LORA_PORT=str(srv.server_address[1]))
+yaml.safe_dump({"repeater": {"mode": "no_tx", "security": {"admin_password": "Adm1n"}}, "mesh": {"global_flood_allow": True}}, open(f"{L}/etc/config.yaml", "w"))
+def reg(what, names=None, e=env, raw=None):
+    r = subprocess.run(["bash", H, "lora-region", what], input=raw if raw is not None else json.dumps({"regions": names}), capture_output=True, text=True, env=e, timeout=60)
+    assert not any(x in r.stdout + r.stderr for x in ("R0VIRUlN", "Adm1n", "tok-1")); return json.loads(r.stdout.strip().splitlines()[-1])
+assert reg("get") == {"ok": True, "regions": ["de-by"], "unscoped": True} and S["login"] == 1 and not S["log"]
+S["expire"] = True
+assert reg("set", ["de-by-xx", "gesperrt", "de-by-xx"]) == {"ok": True, "regions": ["de-by-xx", "gesperrt"], "unscoped": True} and S["login"] == 2
+assert S["log"] == [("POST", "de-by-xx", "allow"), ("PUT", 2, "allow"), ("DELETE", 1, None)], S["log"]
+S["rows"].append({"id": 5, "name": "kind", "flood_policy": "deny", "transport_key": "R0VIRUlN", "parent_id": 11}); S["log"].clear()
+assert reg("set", [])["regions"] == [] and sorted(S["log"]) == [("DELETE", 2, None), ("PUT", 11, "deny")] and [r["name"] for r in S["rows"]] == ["de-by-xx", "kind"], S
+S["log"].clear()
+for bad in (["ä"], ["a b"], ["x" * 30], ["*"], [1], ["a"] * 17, "de", None):
+    assert reg("set", bad)["ok"] is False
+assert reg("set", raw="kaputt")["ok"] is False and reg("quatsch")["ok"] is False and not S["log"]
+assert "nicht erreichbar" in reg("get", e=dict(env, HSP_LORA_PORT="1"))["error"]
+PY
+(cd bin && timeout 150 python3 - <<'PY') && ok "Server: Auswahl aus den gefundenen Regionen ohne den eigenen Repeater, höchstens alle 10 min gelesen, Setzen mit Protokoll, Fehler ohne Speichern, nur bei laufendem openHop" || bad "HAT-Regionen: Server"
+import json, subprocess, threading, urllib.error, urllib.request
+import hat as HAT, webapp as W, mesh as M
+logs, calls = [], []; W.APPLOG.log = lambda lv, comp, ev, **kw: logs.append((lv, ev, kw))
+STATE = {"regions": [], "fail": None}
+LO = {"installed": True, "active": True, "config": {"name": "Demo Rep."}}; HAT.lora_status = lambda force=False, runner=None: LO
+def helper(args, data=None, timeout=30, runner=None):
+    calls.append((args, json.loads(data)["regions"]))
+    if STATE["fail"]: o = {"ok": False, "error": STATE["fail"]}
+    else:
+        if args[1] == "set": STATE["regions"] = json.loads(data)["regions"]
+        o = {"ok": True, "regions": STATE["regions"], "unscoped": True}
+    return subprocess.CompletedProcess(args, 0, json.dumps(o) + "\n", "")
+HAT._helper = helper
+M.region_summary = lambda days=14: {"regions": {"de-by": ["Rep01", "Demo Rep."], "nur-ich": ["Demo Rep."], "bö se": ["Rep01"]}, "asked": []}
+srv = W.ThreadingHTTPServer(("127.0.0.1", 0), W.Handler); threading.Thread(target=srv.serve_forever, daemon=True).start(); U = f"http://127.0.0.1:{srv.server_address[1]}"
+def rq(path, body=None):
+    r = urllib.request.Request(U + path, data=json.dumps(body).encode() if body is not None else None, headers={"Content-Type": "application/json", "X-Requested-With": "fetch"})
+    try: return 200, json.loads(urllib.request.urlopen(r, timeout=20).read())
+    except urllib.error.HTTPError as e: return e.code, json.loads(e.read())
+c, d = rq("/api/hat/regions"); assert c == 200 and d == {"ok": True, "regions": [], "unscoped": True, "found": {"de-by": ["Rep01"]}, "max": 16}, (c, d)
+rq("/api/hat/regions"); assert len(calls) == 1                                       # gemerkt
+c, d = rq("/api/hat", {"action": "lora_regions", "regions": ["de-by", "de-by"]}); assert c == 200 and d["regions"] == ["de-by"] and calls[-1] == (["lora-region", "set"], ["de-by"]) and len(calls) == 2, (c, d)
+assert [(a, b, k["regions"]) for a, b, k in logs if b == "lora_regions"] == [("INFO", "lora_regions", "de-by")]
+for bad in (["a b"], "de", [1], [f"r{i}" for i in range(17)]):
+    assert rq("/api/hat", {"action": "lora_regions", "regions": bad})[0] == 400
+assert len(calls) == 2
+STATE["fail"] = "HTTP 500"; c, d = rq("/api/hat", {"action": "lora_regions", "regions": []}); assert c == 400 and "HTTP 500" in d["error"] and logs[-1][0] == "WARN" and HAT._regions["d"] is None, (c, d)
+STATE["fail"] = None; assert rq("/api/hat/regions")[1]["regions"] == ["de-by"]
+LO["active"] = False; n = len(calls); assert rq("/api/hat/regions")[0] == 400 and rq("/api/hat", {"action": "lora_regions", "regions": []})[0] == 400 and len(calls) == n
+PY
+(cd "$SRC" && node - <<'JS') && ok "Karte: Haken je Region mit den Repeatern, Hinweis ohne Haken und ohne gefundene Regionen, Fehler stellt den alten Stand her, deutsch und englisch; Protokolltexte übersetzt" || bad "HAT-Regionen: Karte"
+const fs = require('fs'), assert = require('assert'), js = fs.readFileSync('web/app.js', 'utf8'), html = fs.readFileSync('web/index.html', 'utf8'), i18 = fs.readFileSync('web/i18n.js', 'utf8');
+const a = js.indexOf('  let hatRegAt = 0'), b = js.indexOf("  $('hatLoraInstall').addEventListener('click'"); assert(a > 0 && b > a);
+for (const id of ['hatRegBox', 'hatRegList', 'hatRegState']) assert(html.includes(`id="${id}"`));
+for (const t of [...html.slice(html.indexOf('id="hatRegBox"'), html.indexOf('id="hatRegState"')).matchAll(/<(?:h4|p class="hint")>([^<]+)</g)].map(m => m[1]).concat('openHop: Regionen des Repeaters geändert', 'Regionen')) assert(i18.includes(`'${t}':`), t);
+assert(js.includes("'lora_regions': 'openHop: Regionen des Repeaters geändert'"));
+(async () => { for (const EN of [false, true]) {
+  const E = {}, H = {}, notes = [], posts = []; let boxes = [], fail = false, gets = 0;
+  const $ = i => E[i] = E[i] || { hidden: true, textContent: '', html: '', set innerHTML(v) { this.html = v; boxes = [...v.matchAll(/value="([^"]*)"( checked)?/g)].map(m => ({ value: m[1], checked: !!m[2], disabled: false })); }, querySelectorAll: () => boxes, addEventListener: (e, f) => { H[i] = f; } };
+  const srv = { regions: [], unscoped: true, found: { 'de-by': ['A<b>', 'B', 'C', 'D'], 'de-by-xx': ['A'] } };
+  const f = new Function('$', 'EN', 'esc', 'I18N', 'api', 'post', 'note', js.slice(a, b) + '; return hatRegLoad;')($, EN, s => String(s).replace(/</g, '&lt;'), { t: x => x }, async () => { gets++; return { ...srv }; },
+    async (u, d) => { posts.push(d); assert(boxes.every(x => x.disabled)); if (fail) throw new Error('X'); srv.regions = d.regions; return { ...srv }; }, (el, t, bad) => notes.push([t, !!bad]));
+  await f(false); assert(E.hatRegBox.hidden && !gets); await f(true); assert(!E.hatRegBox.hidden && gets === 1); await f(true); assert.equal(gets, 1);
+  assert.deepEqual(boxes.map(x => [x.value, x.checked]), [['de-by', false], ['de-by-xx', false]]); assert(E.hatRegList.html.includes('A&lt;b>, B, C …'));
+  assert(E.hatRegState.textContent.startsWith(EN ? 'No region ticked: packets with a region are dropped.' : 'Keine Region angehakt: Pakete mit Region verwirft er.'));
+  boxes[1].checked = true; await H.hatRegList(); assert.deepEqual(posts[0], { action: 'lora_regions', regions: ['de-by-xx'] }); assert(!notes[0][1] && boxes[1].checked && !boxes[1].disabled);
+  assert.equal(E.hatRegState.textContent, EN ? 'Packets without a region are passed on as well.' : 'Pakete ohne Region leitet er auch weiter.');
+  fail = true; boxes[0].checked = true; await H.hatRegList(); assert(notes[1][1]); assert.deepEqual(boxes.map(x => x.checked), [false, true]);
+  srv.found = {}; srv.regions = []; await f(false); await f(true); assert(E.hatRegState.textContent.includes(EN ? 'No regions found yet' : 'Noch keine Regionen gefunden'));
+} })().catch(e => { console.log(e); process.exit(1); });
 JS
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

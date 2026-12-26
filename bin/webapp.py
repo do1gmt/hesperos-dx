@@ -1755,6 +1755,21 @@ def hat_room_board():
             **(hat_room_card() or {})}
 
 
+def hat_regions():
+    """Regionen, die der Repeater auf dem HAT weiterleitet, dazu die im Mesh gefundenen zur Auswahl (ohne ihn selbst)."""
+    import hat as HAT
+    lo = HAT.lora_status()
+    if not (lo.get("installed") and lo.get("active")):
+        raise ValueError("openHop läuft nicht")
+    d = HAT.region_api()
+    if not d.get("ok"):
+        raise ValueError(f"openHop: {d.get('error')}")
+    own = (lo.get("config") or {}).get("name")
+    found = {r: rp for r, ns in MESH.region_summary()["regions"].items() if MESH.REGION_RE.fullmatch(r)
+             for rp in [[n for n in ns if n != own]] if rp}
+    return {"ok": True, "regions": d["regions"], "unscoped": d.get("unscoped"), "found": found, "max": HAT.REGION_MAX}
+
+
 def hat_room_members():
     """Mitglieder des Rooms auf dem HAT (1.8.259, nur zum Ansehen): Zugriffsliste und Abgleich des Bretts aus openHop –
     Schlüsselanfang, Name, Rolle, zuletzt angemeldet/aktiv, offene Beiträge; der eigene Bot ist markiert (Schlüsselanfang
@@ -7811,6 +7826,11 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/hat":                               # HAT an der Stiftleiste (1.8.234) – ohne genaue Position
                 import hat as HAT
                 return self.send_json(HAT.status(read_json(SETTINGS, {})))
+            if path == "/api/hat/regions":                       # Regionen des Repeaters auf dem HAT (1.8.293)
+                try:
+                    return self.send_json(hat_regions())
+                except ValueError as e:
+                    return self.send_json({"ok": False, "error": str(e)}, 400)
             if path == "/api/hat/room/members":                  # Mitglieder des Rooms auf dem HAT (1.8.259, nur ansehen)
                 try:
                     return self.send_json(hat_room_members())
@@ -9180,6 +9200,21 @@ class Handler(BaseHTTPRequestHandler):
                     if not r["ok"]:
                         raise ValueError(f"Advert nicht gesendet: {r['error']}")
                     return self.send_json({"ok": True, "hat": HAT.status(st, do_probe=False)})
+                if act == "lora_regions":                        # 1.8.293: Regionen, die der Repeater weiterleitet
+                    names = data.get("regions")
+                    if not isinstance(names, list) or not all(isinstance(x, str) and MESH.REGION_RE.fullmatch(x) for x in names):
+                        raise ValueError("Region: 1 bis 29 Zeichen, nur Buchstaben, Ziffern, - _ .")
+                    names = list(dict.fromkeys(names))
+                    if len(names) > HAT.REGION_MAX:
+                        raise ValueError(f"Höchstens {HAT.REGION_MAX} Regionen")
+                    if not HAT.lora_status(force=True).get("active"):
+                        raise ValueError("openHop läuft nicht")
+                    r = HAT.region_api(names)
+                    APPLOG.log("INFO" if r.get("ok") else "WARN", "webapp", "lora_regions",
+                               regions=", ".join(r.get("regions") or names) or "–", error=r.get("error"), ip=self.client_ip())
+                    if not r.get("ok"):
+                        raise ValueError(f"openHop: {r.get('error')}")
+                    return self.send_json(hat_regions())
                 if act == "lora_bot":                            # 1.8.240 (K3): Bot über den HAT oder über den USB-Node
                     on = bool(data.get("on"))
                     if HAT.CLONE.get("state") == "running":

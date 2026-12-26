@@ -12,6 +12,7 @@
 #   hesperosdx-hat lora-start|lora-stop   Dienst starten/stoppen (und beim Systemstart an/aus)
 #   hesperosdx-hat lora-status      Zustand als JSON: Dienst, Speicher, Schreiblast, Funkzähler – ohne Schlüssel und Passwörter
 #   hesperosdx-hat lora-advert      ein Advert des Repeaters senden (nur mit erlaubtem Senden; 1.8.239)
+#   hesperosdx-hat lora-region get|set   Regionen, die der Repeater weiterleitet, lesen oder setzen (Namen auf stdin; 1.8.293)
 #   hesperosdx-hat lora-room <was>  Room-Server auf dem HAT (1.8.249): board (Beiträge und Zahlen), post (Text auf stdin,
 #                                   als Server – nur mit erlaubtem Senden), delete (IDs auf stdin), clear,
 #                                   members (1.8.259: Mitglieder nur zum Ansehen – Schlüsselanfang, Name, Rolle, Zeiten)
@@ -56,7 +57,8 @@ MARK="# Hesperos DX: HAT an der Stiftleiste"
 PKGS=(gpsd chrony python3-spidev)
 export DEBIAN_FRONTEND=noninteractive LC_ALL=C
 
-# Startskript und Dienst von openHop (1.8.287). openHop selbst bleibt unverändert: Das Skript nimmt beim Start nur zwei
+# Startskript und Dienst von openHop (1.8.287, 1.8.293: „zuletzt benutzt“ der Regionen nur stündlich). openHop selbst
+# bleibt unverändert: Das Skript nimmt beim Start nur zwei
 # Schreiber zurück, die Hesperos nicht braucht – den Netzwerk-Verkehrszähler (alle 10 s eine Datenbank-Buchung, rund 14 MB
 # je Stunde auf die Karte) und den Rauschwert (alle 30 s → alle 5 min; angezeigt wird er aus dem Speicher, also so frisch
 # wie bisher). Passt openHop einmal nicht mehr dazu, startet es ganz normal. Ausgabe: „geändert“ oder „gleich“.
@@ -72,6 +74,7 @@ import sys
 import time
 
 NOISE_STORE_S = 300
+REGION_USED_S = 3600
 
 
 def quiet_usage():
@@ -96,11 +99,28 @@ def slow_noise():
     S.store_noise_floor = store_noise_floor
 
 
+def slow_region_use():
+    # 1.8.293: bei jedem Paket mit passender Region bucht openHop „zuletzt benutzt“ und baut danach seine Regionstabelle
+    # neu auf – einmal je Stunde und Region reicht. Echte Änderungen (Name, Sperre …) gehen immer sofort durch.
+    from repeater.data_acquisition.sqlite_handler import SQLiteHandler as S
+    keep = S.update_transport_key
+    last = {}
+
+    def update_transport_key(self, key_id, name=None, flood_policy=None, transport_key=None, parent_id=None, last_used=None):
+        if last_used is not None and name is None and flood_policy is None and transport_key is None and parent_id is None:
+            now = time.monotonic()
+            if key_id in last and now - last[key_id] < REGION_USED_S:
+                return True
+            last[key_id] = now
+        return keep(self, key_id, name, flood_policy, transport_key, parent_id, last_used)
+    S.update_transport_key = update_transport_key
+
+
 def main():
     here = os.path.dirname(os.path.abspath(__file__))
     sys.path[:] = [p for p in sys.path if p and os.path.abspath(p) != here]
     if not os.environ.get("HSP_LORA_PLAIN"):
-        for f in (quiet_usage, slow_noise):
+        for f in (quiet_usage, slow_noise, slow_region_use):
             try:
                 f()
             except Exception as e:                       # openHop umgebaut: normal starten, nur ohne die Ersparnis
@@ -566,6 +586,97 @@ for attempt in (0, 1):
         break
 print(json.dumps(out, ensure_ascii=False))
 PYROOM_END
+read -r -d '' LREGION_PY <<'PYREGION_END'
+# Regionen, die der Repeater weiterleitet (1.8.293), über die Schnittstelle von openHop – wirkt ohne Neustart (spätestens
+# nach einer Minute). Regionen sind öffentlich (Schlüssel = SHA-256 von „#name“, rechnet openHop selbst). Einträge, die in
+# openHop gesperrt sind („deny“), bleiben unangetastet; Pakete ohne Region regelt weiter die Konfiguration.
+import json, os, re, sys, urllib.error, urllib.parse, urllib.request
+cfgp, jwtp, port, what = sys.argv[1:5]
+def done(o):
+    print(json.dumps(o, ensure_ascii=False)); sys.exit(0)
+try:
+    import yaml
+    cfg = yaml.safe_load(open(cfgp)) or {}
+except Exception as e:
+    done({"ok": False, "error": f"Konfiguration unlesbar: {type(e).__name__}"})
+R, mesh = cfg.get("repeater") or {}, cfg.get("mesh") or {}
+want = None
+if what == "set":
+    try:
+        want = json.loads(sys.stdin.read() or "{}").get("regions")
+    except (ValueError, AttributeError):
+        want = None
+    if not isinstance(want, list) or len(want) > 16 or not all(isinstance(x, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,28}", x) for x in want):
+        done({"ok": False, "error": "Regionen: höchstens 16, je 1 bis 29 Zeichen, nur Buchstaben, Ziffern, - _ ."})
+elif what != "get":
+    done({"ok": False, "error": "Aktion: get oder set"})
+def call(path, data=None, tok=None, method=None, timeout=6):
+    h = {"Content-Type": "application/json"}
+    if tok:
+        h["Authorization"] = "Bearer " + tok
+    rq = urllib.request.Request(f"http://127.0.0.1:{port}{path}", data=json.dumps(data).encode() if data is not None else None,
+                                headers=h, method=method)
+    op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    return json.loads(op.open(rq, timeout=timeout).read())
+def ok(r):
+    if not isinstance(r, dict) or not r.get("success"):
+        raise RuntimeError(str((r or {}).get("error") or "openHop hat abgelehnt")[:160])
+    return r.get("data") or []
+name = lambda r: str(r.get("name") or "").strip().lstrip("#")
+def rows(tok):
+    return [r for r in ok(call("/api/transport_keys", tok=tok)) if name(r) and name(r) != "*"]
+tok = None
+try:
+    tok = open(jwtp).read().strip() or None
+except OSError:
+    pass
+out = {"ok": False}
+for attempt in (0, 1):
+    try:
+        if not tok:
+            r = call("/auth/login", {"username": "admin", "password": (R.get("security") or {}).get("admin_password"), "client_id": "hesperos"})
+            tok = r.get("token")
+            if not tok:
+                out["error"] = "Anmeldung an openHop fehlgeschlagen"
+                break
+            fd = os.open(jwtp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            os.write(fd, tok.encode())
+            os.close(fd)
+        rs = rows(tok)
+        if want is not None:
+            have = {name(r): r for r in rs}
+            for w in dict.fromkeys(want):                # erst eintragen, dann entfernen: nie zwischendurch ganz leer
+                if w not in have:
+                    ok(call("/api/transport_keys", {"name": w, "flood_policy": "allow"}, tok))
+                elif have[w].get("flood_policy") != "allow":
+                    ok(call(f"/api/transport_key?key_id={int(have[w]['id'])}", {"flood_policy": "allow"}, tok, method="PUT"))
+            parents = {r.get("parent_id") for r in rs}
+            for r in rs:
+                if name(r) in want or r.get("flood_policy") != "allow":
+                    continue
+                k = f"/api/transport_key?key_id={int(r['id'])}"
+                if r["id"] in parents:                   # hat Unterregionen: nur sperren, sonst hingen die in der Luft
+                    ok(call(k, {"flood_policy": "deny"}, tok, method="PUT"))
+                else:
+                    ok(call(k, tok=tok, method="DELETE"))
+            rs = rows(tok)
+        out = {"ok": True, "regions": sorted({name(r) for r in rs if r.get("flood_policy") == "allow"}, key=str.lower),
+               "unscoped": bool(mesh.get("unscoped_flood_allow", mesh.get("global_flood_allow", True)))}
+        break
+    except urllib.error.HTTPError as e:
+        if e.code == 401 and attempt == 0:
+            tok = None
+            continue
+        out = {"ok": False, "error": f"HTTP {e.code}"}
+        break
+    except RuntimeError as e:
+        out = {"ok": False, "error": str(e)}
+        break
+    except Exception as e:
+        out = {"ok": False, "error": f"openHop nicht erreichbar ({type(e).__name__})"}
+        break
+print(json.dumps(out, ensure_ascii=False))
+PYREGION_END
 read -r -d '' LSTATUS_PY <<'PYSTATUS_END'
 import json, os, sys, time, urllib.error, urllib.request
 cfgp, statep, jwtp, port, opt, active, enabled, pid, since, err, logp = sys.argv[1:12]
@@ -919,20 +1030,21 @@ PY
     # Bei jedem Update (setup_system.sh): Startskript und Dienst auf Stand bringen; nur bei einer Änderung neu starten.
     # Läuft openHop danach nicht, kommt der alte Dienst zurück.
     [ -x "$LOPT/venv/bin/python" ] && [ -f "$LUNITF" ] || { echo "nicht installiert"; exit 0; }
-    cp -p "$LUNITF" "$LUNITF.alt"
-    R="$(lunit_files)" || { rm -f "$LUNITF.alt"; exit 1; }
+    cp -p "$LUNITF" "$LUNITF.alt"; [ ! -f "$LSTART" ] || cp -p "$LSTART" "$LSTART.alt"
+    R="$(lunit_files)" || { rm -f "$LUNITF.alt" "$LSTART.alt"; exit 1; }
     if [ "$R" = geändert ] && [ -z "$DRY" ]; then
         systemctl daemon-reload
         if systemctl is-active --quiet "$LUNIT"; then
             systemctl restart "$LUNIT"; rm -f "$LJWT"
             sleep "${HSP_LORA_CHECK_S:-12}"
             if ! systemctl is-active --quiet "$LUNIT" || [ "$(systemctl show -p NRestarts --value "$LUNIT")" != 0 ]; then
-                mv -f "$LUNITF.alt" "$LUNITF"; systemctl daemon-reload; systemctl restart "$LUNIT"
+                mv -f "$LUNITF.alt" "$LUNITF"; [ ! -f "$LSTART.alt" ] || mv -f "$LSTART.alt" "$LSTART"   # 1.8.293: auch das Skript
+                systemctl daemon-reload; systemctl restart "$LUNIT"
                 echo zurück; exit 1
             fi
         fi
     fi
-    rm -f "$LUNITF.alt"
+    rm -f "$LUNITF.alt" "$LSTART.alt"
     echo "$R"
     ;;
   lora-config)
@@ -960,6 +1072,11 @@ PY
     [ -n "$DRY" ] || systemctl is-active --quiet "$LUNIT" || { echo '{"ok": false, "error": "openHop läuft nicht"}'; exit 0; }
     "$PYBIN" -I -c "$LROOM_PY" "$LETC/config.yaml" "$LJWT" "$LPORT" "${2:-}"
     ;;
+  lora-region)
+    PYBIN="$LOPT/venv/bin/python"; [ -x "$PYBIN" ] || PYBIN=python3
+    [ -n "$DRY" ] || systemctl is-active --quiet "$LUNIT" || { echo '{"ok": false, "error": "openHop läuft nicht"}'; exit 0; }
+    "$PYBIN" -I -c "$LREGION_PY" "$LETC/config.yaml" "$LJWT" "$LPORT" "${2:-}"
+    ;;
   lora-advert)
     PYBIN="$LOPT/venv/bin/python"; [ -x "$PYBIN" ] || PYBIN=python3
     [ -n "$DRY" ] || systemctl is-active --quiet "$LUNIT" || { echo '{"ok": false, "error": "openHop läuft nicht"}'; exit 0; }
@@ -981,5 +1098,5 @@ PY
         "${PID:-0}" "${SINCE:-0}" "$ERR" "$LLOG"
     ;;
   *)
-    echo "Aufruf: hesperosdx-hat setup <modell> | run <modell> | probe | lora-install | lora-unit | lora-config | lora-start | lora-stop | lora-status | lora-advert"; exit 2 ;;
+    echo "Aufruf: hesperosdx-hat setup <modell> | run <modell> | probe | lora-install | lora-unit | lora-config | lora-start | lora-stop | lora-status | lora-advert | lora-region | lora-room"; exit 2 ;;
 esac

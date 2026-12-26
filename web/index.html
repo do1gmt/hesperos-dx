@@ -1176,6 +1176,12 @@ window.addEventListener('load', function () { setTimeout(function () { try { ses
             <label class="check"><input type="checkbox" id="hatLoraTx"> Senden erlauben</label>
             <div class="row"><button type="button" class="btn" id="hatLoraAdvert" hidden>Advert senden</button></div>
             <p class="hint">Vorher die 868-MHz-Antenne anschließen – ohne Antenne kann der Sender Schaden nehmen. Der Repeater leitet dann weiter und schickt eigene Adverts; die Sendezeit hält openHop unter der Grenze des Bandes.</p>
+            <div id="hatRegBox" hidden>
+              <h4>Regionen, die der Repeater weiterleitet</h4>
+              <p class="hint">Pakete mit einer Region leitet er nur weiter, wenn sie hier angehakt ist. Zur Auswahl stehen die Regionen, die Repeater in der Nähe weiterleiten.</p>
+              <div id="hatRegList" class="hat-reg"></div>
+              <p class="hint" id="hatRegState" aria-live="polite"></p>
+            </div>
           </div>
           <div id="hatBotBox" hidden>
             <p class="hint">Nachrichten und Antwortbot können statt über den USB-Node über den HAT laufen – openHop bringt dafür einen eigenen Companion mit. „Vom USB-Node übernehmen“ holt Identität, Kanäle (auch private, samt Schlüssel) und Kontakte vom USB-Node auf den HAT; der USB-Node bekommt danach einen neuen Schlüssel und ruht. Senden kann der Bot über den HAT nur mit „Senden erlauben“.</p>

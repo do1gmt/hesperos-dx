@@ -956,6 +956,13 @@
     // 1.8.237 – USB-Reset des Sticks, Pool wartet
     'Live: Stick am USB zurückgesetzt': 'Live: stick reset on USB', 'geklappt': 'Succeeded', 'USB-Resets': 'USB resets',
     'Empfänger liefert keine Daten': 'Receiver delivers no data',
+    // 1.8.293 – Regionen des Repeaters auf dem HAT
+    'Regionen, die der Repeater weiterleitet': 'Regions the repeater passes on',
+    'Pakete mit einer Region leitet er nur weiter, wenn sie hier angehakt ist. Zur Auswahl stehen die Regionen, die Repeater in der Nähe weiterleiten.': 'It only passes on packets with a region if that region is ticked here. You can choose from the regions that repeaters nearby pass on.',
+    'openHop: Regionen des Repeaters geändert': 'openHop: regions of the repeater changed',
+    'Regionen': 'Regions',
+    'Region: 1 bis 29 Zeichen, nur Buchstaben, Ziffern, - _ .': 'Region: 1 to 29 characters, only letters, digits, - _ .',
+    'Höchstens 16 Regionen': 'At most 16 regions',
     // 1.8.236 – openHop auf dem HAT
     'Repeater (openHop)': 'Repeater (openHop)', 'openHop installieren': 'Install openHop', 'Starten': 'Start', 'Stoppen': 'Stop', 'Name des Repeaters': 'Repeater name', 'Senden erlauben': 'Allow transmitting',
     'openHop macht den HAT zum MeshCore-Repeater. Hesperos installiert eine feste Version als eigenen Dienst; Weboberfläche und Zugang bleiben auf dem Pi. Gesendet wird erst, wenn du „Senden erlauben“ anhakst.':

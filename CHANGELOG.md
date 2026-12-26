@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.8.293 – 2026-12-26
+
+- **Repeater on the HAT: choose the regions it passes on** (System → Devices & network → HAT, *Regions the repeater passes on*).
+  Without any region openHop drops every flood packet that carries one, and Hesperos never set any – the repeater only passed
+  on packets without a region. Tick them from the regions the repeaters nearby pass on (found by the search under Reception →
+  MeshCore → ⚙ Settings → *Region (scope)*). It applies within a minute, openHop does not restart. Packets without a region are
+  passed on as before; the repeater's own adverts still go out without a region. Nothing is ticked by itself. Log: `lora_regions`.
+- openHop writes "last used" to its database for every packet of a ticked region and rebuilds its region table each time; the
+  start script now lets that through once per hour and region. openHop restarts once with this update.
+- If openHop does not run with a changed start script, the old script comes back too, not only the old service file.
+- Self-test 343; 339 extended.
+
 ## 1.8.292 – 2026-12-26
 
 - **MeshCore region list on the phone:** the table under *Region (scope)* ran out of the card on the right and made the whole

@@ -1820,3 +1820,8 @@ details.bereich > summary:not(:has(.b-state:not(:empty)))::after { margin-left: 
 .mesh-scope-tab { display: table; width: 100%; border-collapse: collapse; }
 .mesh-scope-tab th { text-align: left; font-weight: 600; width: 45%; }
 .mesh-scope-tab th, .mesh-scope-tab td { padding: .2rem .8rem .2rem 0; vertical-align: top; white-space: normal; overflow-wrap: anywhere; }
+
+/* HAT: Regionen des Repeaters zum Anhaken (1.8.293) */
+.hat-reg { display: grid; gap: .35rem; margin: .4rem 0; }
+.hat-reg .check { flex-wrap: nowrap; align-items: flex-start; }
+.hat-reg .check span { overflow-wrap: anywhere; min-width: 0; }

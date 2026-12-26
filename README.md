@@ -596,6 +596,15 @@ own files are not changed. If a later version no longer fits, it starts normally
 `HSP_LORA_PLAIN=1` for the service. The update switches over with one restart of openHop and goes back to the old start if the
 service does not stay up (log `lora_start_new`, `lora_start_old`).
 
+*Regions the repeater passes on* (since 1.8.293): openHop passes on a flood packet that carries a region only if that region is
+in its table – with an empty table it drops all of them and only passes on packets without a region. The HAT card lists the
+regions that repeaters nearby pass on (from the search under *Region (scope)* in the companion settings, last 14 days) with a
+tick box each, at most 16. A tick goes to openHop's local API through the root helper (`lora-region`) and applies within a
+minute, without a restart. Packets without a region are passed on as before, the repeater's own adverts carry no region, and
+entries blocked in openHop stay as they are. The ticks are kept in openHop's own database, not in the Hesperos backup. More
+packets passed on means more airtime; openHop keeps its limit. The start script writes "last used" of a region once per hour
+instead of with every packet. Log: `lora_regions`.
+
 **Bot on the HAT** (since 1.8.240): openHop brings a companion of its own (TCP on 127.0.0.1:5000, the same frames as
 on USB). With *Bot on the HAT* ticked, messages, heard nodes and the answer bot run through it instead of the companion
 node on USB; a companion node on USB then rests (Hesperos no longer talks to it, the card says it can be unplugged),

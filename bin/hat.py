@@ -724,6 +724,30 @@ def room_api(what, data=None, runner=None):
         return {"ok": False, "error": f"{type(e).__name__}: {e}"[:160]}
 
 
+# ---------- Regionen des Repeaters (1.8.293) ----------
+# Ohne eingetragene Region verwirft openHop jedes Flood-Paket, das eine trägt. Gelesen wird höchstens alle 10 min (der
+# Helfer startet dafür ein Python), nach dem Setzen gilt die Antwort des Helfers.
+REGION_TTL, REGION_MAX = 600, 16
+_regions = {"t": 0.0, "d": None}
+
+
+def region_api(names=None, force=False, runner=None):
+    """names None: lesen, sonst Liste setzen. → {"ok", "regions", "unscoped"} – Fehler als {"ok": False, "error"}."""
+    with _lock:
+        if names is None and not force and _regions["d"] is not None and time.time() - _regions["t"] < REGION_TTL:
+            return dict(_regions["d"])
+    try:
+        r = _helper(["lora-region", "get" if names is None else "set"], data=json.dumps({"regions": names or []}), timeout=40,
+                    runner=runner)
+        out = (r.stdout or "").strip().splitlines()
+        d = json.loads(out[-1]) if out else {"ok": False, "error": (r.stderr or "keine Antwort").strip()[-160:]}
+    except (OSError, ValueError, subprocess.SubprocessError) as e:
+        d = {"ok": False, "error": f"{type(e).__name__}: {e}"[:160]}
+    with _lock:
+        _regions.update(t=time.time(), d=d if d.get("ok") else None)
+    return d
+
+
 ROOM_CLONE = {"state": "idle"}
 
 
