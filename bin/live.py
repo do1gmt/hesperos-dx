@@ -465,6 +465,14 @@ class LiveSession:
             "stall": self._stall["n"] or None,           # Wache: so viele Neustarts ohne Daten hintereinander (1.8.235)
         }
 
+    def _viewed(self):
+        """FT8-Ansicht offen (oder bis vor KEEP_S)? Dann läuft Live ohne Zuhörer weiter (1.8.294)."""
+        v = getattr(getattr(self, "dec", None), "view", None)
+        if v is None:
+            return False
+        import ft8view
+        return time.time() - v.seen < ft8view.KEEP_S
+
     # ---------------- Hauptschleife
     def _run(self):
         failures = 0
@@ -472,7 +480,7 @@ class LiveSession:
         try:
             while self.running:
                 # Ohne Zuhoerer (Browser weg) nach 90 s von selbst beenden
-                if not self.subscribers and not self.keep_alive:
+                if not self.subscribers and not self.keep_alive and not self._viewed():
                     idle_since = idle_since or time.time()
                     if time.time() - idle_since > 90:
                         self.status_text = "beendet – kein Zuhörer mehr"

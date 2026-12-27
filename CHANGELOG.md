@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.8.294 – 2026-12-27
+
+- **FT8/FT4 page** (Reception → FT8), step 1: reception only, nothing is transmitted. Pick FT8 or FT4 and a band – Hesperos tunes the
+  radio or the stick to USB on the right frequency and shows after every slot who was heard: SNR, message, country, distance and
+  direction, audio offset and time offset, CQ calls highlighted, *new entity / new on band* with Wavelog, filters *All / CQ only /
+  New for the logbook / To me*. Waterfall 0–3000 Hz with the start of each slot. The page says whether the clock is synchronised and
+  how far off the stations are on average. No sound is needed: it keeps running while the page is open and 15 min after that.
+  Scans wait meanwhile, a satellite pass interrupts and the page continues afterwards.
+- **Second decoder:** on this page *jt9* from the package `wsjtx` runs after ft8_lib and adds what it finds in addition (38 real
+  recordings: 694 → 1015 messages). It measures how long the Pi takes and picks the faster or the more thorough level, or pauses.
+  The update installs the package (not on Pis that only record satellites, not with less than 1 GB free); without it everything
+  works with ft8_lib as before.
+- **Fixed: Live lost about every second FT8/FT4 slot.** The audio arrives in blocks with slightly varying timing; as soon as a slot
+  was even one sample longer than 15 s, ft8_lib returned nothing. This also affected the continuous watch, the stations list and
+  PSK Reporter. Scans were not affected.
+- The time offset of ft8_lib is now given as in WSJT-X (it was 0.66 s too high, also in the network output); the SNR is measured
+  over exactly the transmission.
+- Log: `ft8_start`, `jt9_installed`, `jt9_missing`. Self-test 344.
+
 ## 1.8.293 – 2026-12-26
 
 - **Repeater on the HAT: choose the regions it passes on** (System → Devices & network → HAT, *Regions the repeater passes on*).

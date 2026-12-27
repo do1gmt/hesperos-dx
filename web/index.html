@@ -135,6 +135,20 @@ window.addEventListener('load', function () { setTimeout(function () { try { ses
       <div class="stat-wrap" id="ssNextWrap"><button type="button" class="stat stat-next" data-go="sat" title="Zur Überflugliste"><b id="ssNext">–</b><span id="ssNextLbl">nächster Überflug</span></button><button type="button" class="track-btn" id="ssNextTrack" title="Flugbahn ansehen" aria-label="Flugbahn ansehen" hidden>🛰</button></div>
     </div>
   </section>
+  <section class="panel" id="panel-ft8" data-sub="ft8">
+    <h2>FT8 / FT4</h2>
+    <p class="hint">Hört auf der FT8- oder FT4-Frequenz eines Bandes und zeigt nach jedem Takt, wer zu hören war. Nur Empfang – gesendet wird nichts.</p>
+    <div class="ft8-pick"><div class="chips" id="ft8Proto" role="group" aria-label="Betriebsart"></div><div class="chips" id="ft8Bands" role="group" aria-label="Band"></div></div>
+    <div class="ft8-line" aria-live="polite"><span class="sv-livedot" id="ft8Dot"></span><span class="ft8-text" id="ft8Text">–</span><button type="button" class="btn btn-small" id="ft8Stop" hidden>■ Stopp</button></div>
+    <div id="ft8Body" hidden>
+      <div class="ft8-slot" title="Laufender Takt"><span id="ft8SlotBar"></span></div>
+      <canvas id="ft8Wf" width="512" height="150" title="Wasserfall des Tonbands: links 0 Hz, rechts 3000 Hz, neu oben; Linien = Taktbeginn"></canvas>
+      <div class="wf-scale"><span>0</span><span>500</span><span>1000</span><span>1500</span><span>2000</span><span>2500</span><span>3000 Hz</span></div>
+      <p class="hint" id="ft8Info"></p>
+      <div class="chips ft8-filter" id="ft8Filter" role="group" aria-label="Anzeigen"></div>
+      <div id="ft8List" class="ft8-list"></div>
+    </div>
+  </section>
   <section class="panel panel-mini sv-live" id="panel-sstvlive" data-sub="sstv">
     <div class="sv-liveline" aria-live="polite"><span class="sv-livedot" id="svLiveDot"></span><span class="sv-livetext" id="svLiveText">Live aus</span>
       <span class="sv-livelvl" id="svLiveLvlWrap" hidden><span class="smeter sv-smeter"><span class="smeter-bar" id="svLiveLvl"></span></span><small id="svLiveLvlVal" class="mono-num"></small></span>

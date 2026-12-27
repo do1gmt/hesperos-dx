@@ -189,7 +189,7 @@ shortwave.
   every 15 s while a scan runs, a click opens the hit; the chosen tab is remembered – since 1.8.185 also what a
   satellite pass decodes while it is running: APRS packets at once, SSTV as a growing preview every 30 s, shown until an
   hour after the pass); open notices; stations heard – callsigns with their
-  bands on the left, MeshCore nodes on the right; new for the logbook – every tile leads to its tab), *Reception* (Scan · Live · SSTV · Satellites · Radio weather & contests · Beacons · MeshCore – MeshCore since 1.8.137, before under *Heard*), *Heard* (Hits · Stations · Broadcast & interference),
+  bands on the left, MeshCore nodes on the right; new for the logbook – every tile leads to its tab), *Reception* (Scan · Live · FT8 · SSTV · Satellites · Radio weather & contests · Beacons · MeshCore – MeshCore since 1.8.137, before under *Heard*), *Heard* (Hits · Stations · Broadcast & interference),
   *System* (State · Devices & network · Maintenance · Log) and *Settings*. The last section of every tab is kept in
   the view profile; a link to a card (e.g. from a notice) opens its tab and section.
   If a section has cards in one column only, that column takes the full width.
@@ -428,6 +428,21 @@ for languages, countries and transmitter sites) is fetched automatically at the 
 the last Sunday in March, B = winter from the last Sunday in October) and every 14 days; if the new season's list
 is not published yet, the latest/previous one is used; without internet the last fetched list stays in use. Both
 files can also be uploaded by hand (Live → "Manage list").
+
+**FT8/FT4 page** (since 1.8.294, *Reception → FT8*): reception only, nothing is transmitted. Pick FT8 or FT4 and a band; bands
+without a receiver are grey. It runs on top of Live (radio, PMSDR or stick – the same choice as in Live) in USB on the usual dial
+frequency. After every slot the messages appear, newest slot on top: SNR, text, country, distance and direction, audio and time
+offset (as in WSJT-X), CQ calls highlighted, *new entity / new on band* with Wavelog; a tap on the callsign opens its details.
+Filters: *All*, *CQ only*, *New for the logbook*, *To me*. The waterfall shows 0–3000 Hz, green lines mark the start of a slot. *Clock*
+says whether the Pi's clock is synchronised and how early or late the stations are on average – if all are off by the same time,
+it is your clock. It needs no listener: it runs while the page is open and 15 min after that; for longer use *continuous watch* in
+Live. Scans wait, a satellite pass interrupts and the page continues afterwards. Messages stay in memory (last 12 slots on the page);
+the stations go to the stations list and PSK Reporter as from Live.
+*Second decoder:* ft8_lib is done in a moment but misses weak stations, so `jt9` (package `wsjtx`, installed by the setup, not on Pis
+that only record satellites) runs after it on this page and only new messages are added, marked **+**. On 38 recordings from a busy
+20 m band ft8_lib found 694 messages, together with jt9 1015. Hesperos measures each run and uses the thorough level only if the Pi
+is fast enough, otherwise the fast one; if even that takes too long, jt9 pauses for 5 min. By hand:
+`sudo apt install --no-install-recommends wsjtx`.
 
 **Share decodes on the network (WSJT-X protocol):** under *Settings → Station → Share on the network* every FT8/FT4
 decode (scan and Live) is sent as UDP packets in the WSJT-X "UDP Server" format (heartbeat, status with dial

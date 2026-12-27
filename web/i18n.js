@@ -956,6 +956,16 @@
     // 1.8.237 – USB-Reset des Sticks, Pool wartet
     'Live: Stick am USB zurückgesetzt': 'Live: stick reset on USB', 'geklappt': 'Succeeded', 'USB-Resets': 'USB resets',
     'Empfänger liefert keine Daten': 'Receiver delivers no data',
+    // 1.8.294 – FT8-Ansicht
+    'Hört auf der FT8- oder FT4-Frequenz eines Bandes und zeigt nach jedem Takt, wer zu hören war. Nur Empfang – gesendet wird nichts.': 'Listens on the FT8 or FT4 frequency of a band and shows after every slot who was heard. Reception only – nothing is transmitted.',
+    'Laufender Takt': 'Current slot',
+    'Wasserfall des Tonbands: links 0 Hz, rechts 3000 Hz, neu oben; Linien = Taktbeginn': 'Waterfall of the audio band: 0 Hz on the left, 3000 Hz on the right, newest on top; lines = start of a slot',
+    'FT8-Ansicht gestartet': 'FT8 view started',
+    'Zweiter FT8-Dekoder installiert (jt9 aus wsjtx)': 'Second FT8 decoder installed (jt9 from wsjtx)',
+    'Zweiter FT8-Dekoder ließ sich nicht installieren – ft8_lib läuft weiter': 'Second FT8 decoder could not be installed – ft8_lib keeps running',
+    'Betriebsart: FT8 oder FT4': 'Mode: FT8 or FT4',
+    'Band unbekannt': 'Unknown band',
+    'Anzeigen': 'Show',
     // 1.8.293 – Regionen des Repeaters auf dem HAT
     'Regionen, die der Repeater weiterleitet': 'Regions the repeater passes on',
     'Pakete mit einer Region leitet er nur weiter, wenn sie hier angehakt ist. Zur Auswahl stehen die Regionen, die Repeater in der Nähe weiterleiten.': 'It only passes on packets with a region if that region is ticked here. You can choose from the regions that repeaters nearby pass on.',

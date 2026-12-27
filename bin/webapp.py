@@ -6008,7 +6008,8 @@ def watch_tick():
                     if _live:
                         _watch["resume"] = {"freq_hz": int(_live.active_hz or _live.freq_hz), "mode": _live.mode,
                                             "device": _live.device, "gain": getattr(_live, "gain", None),
-                                            "kind": _live_dec_kind[0], "watch": bool(w)}
+                                            "kind": _live_dec_kind[0], "watch": bool(w),
+                                            "ft8": _ft8_of(_live)}
                         _live.stop()
                         globals()["_live"] = None
                 _watch["paused_until"], _watch["sat"], _watch["why"] = float(y.get("until", now + 900)), y.get("sat"), why
@@ -6028,9 +6029,13 @@ def watch_tick():
                 elif w:
                     if _watch_start(w):
                         APPLOG.log("INFO", "live", "watch_resumed", reason=why)
+                    if r and r.get("ft8"):                        # die FT8-Ansicht geht mit weiter (1.8.294)
+                        ft8_attach(*r["ft8"])
                 elif r:
                     live_start({"freq_hz": r["freq_hz"], "mode": r["mode"], "device": r.get("device"),
                                 "gain": r.get("gain") if r.get("gain") not in (None, "") else ""})
+                    if r.get("ft8"):
+                        ft8_attach(*r["ft8"])
                     APPLOG.log("INFO", "live", "live_resumed", reason=why, freq_hz=r["freq_hz"])
             return
         if w and running and _live_hung(now):                           # hängt, ohne dass die Wache in Live es merkt
@@ -6879,6 +6884,83 @@ def live_start(data, log_fail=True, if_idle=False):
             st = dict(st, retuned=retuned)
             APPLOG.log("INFO", "live", "live_retuned", kind=retuned["kind"], from_hz=retuned["from"], to_hz=retuned["to"])
         return st
+
+
+# ---------------------------------------------------------------- FT8-Ansicht (Empfang → FT8, 1.8.294)
+def ft8_attach(band, proto):
+    """FT8-Ansicht an den laufenden Live-Empfang hängen: Dekoder fest auf FT8/FT4, Meldungen und Wasserfall sammeln."""
+    import ft8view as FV
+    st = read_json(SETTINGS, {})
+    with _live_lock:
+        if not (_live and _live.running):
+            return None
+        _live.dec.set_kind(proto)
+        _live.dec.view = FV.View(band, proto, st.get("my_call"), st.get("my_locator"))
+        return _live.dec.view
+
+
+def _ft8_of(L):
+    v = getattr(getattr(L, "dec", None), "view", None)
+    return [v.band, v.proto] if v is not None else None
+
+
+def ft8_start(data):
+    import ft8view as FV
+    band, proto = str(data.get("band") or ""), str(data.get("proto") or "ft8")
+    if proto not in FV.PROTOS:
+        raise ValueError("Betriebsart: FT8 oder FT4")
+    f = FV.dial(band, proto)
+    pool_manual(f, "usb")                                        # wie Live von Hand: Frequenzpool und Automatik enden
+    auto_manual(f)
+    d = {"freq_hz": f, "mode": "usb", "squelch_db": 0, "stop_scan": bool(data.get("stop_scan"))}
+    watch_keep(live_start(d), d)
+    ft8_attach(band, proto)
+    live_state()["ft8"] = {"band": band, "proto": proto}
+    _live_state["dirty"] = True
+    _live_state_write()
+    APPLOG.log("INFO", "live", "ft8_start", band=band, mode=proto, freq_hz=f, device=getattr(_live, "device", None))
+    return ft8_status()
+
+
+_ft8_dev = {"t": 0.0, "v": []}
+
+
+def _ft8_bands():
+    """[Band, Frequenz FT8, Frequenz FT4 oder None, Empfänger oder None] – womit das Band gerade zu hören wäre."""
+    import ft8view as FV
+    if time.time() - _ft8_dev["t"] > 30:
+        v = []
+        for b, f8, f4 in FV.BANDS:
+            try:
+                dev = live_device_for(f8)
+            except Exception:
+                dev = None
+            v.append([b, f8, f4, dev])
+        _ft8_dev.update(t=time.time(), v=v)
+    return _ft8_dev["v"]
+
+
+def ft8_status(since=0, wf=0, sid=None):
+    """Stand der FT8-Ansicht. Ohne sie: was Live gerade tut, damit die Seite es sagen kann."""
+    import ft8view as FV
+    import jt9dec as JT
+    out = {"on": False, "bands": _ft8_bands(), "last": live_state().get("ft8") or None}
+    L = _live
+    if L and L.running:
+        out["live"] = {"device": L.device, "freq_hz": int(L.active_hz or L.freq_hz), "mode": L.mode, "text": L.status_text,
+                       "level_db": round(L.level_db, 1), "clip_pct": getattr(L, "clip_pct", None), "stall": L._stall["n"] or None}
+        v = L.dec.view
+        if v is not None:
+            if abs(L.freq_hz - FV.dial(v.band, v.proto)) > 5 or L.mode != "usb" or L.dec.kind != v.proto:
+                L.dec.view = None                                # in Live umgestimmt oder anderer Dekoder: Ansicht endet
+                if L.dec.kind == v.proto:
+                    L.dec.set_kind(_live_dec_kind[0])
+            else:
+                return dict(out, on=True, note=L.dec.note, **v.status(since, wf, sid))
+    elif _watch.get("resume") and _watch["resume"].get("ft8"):
+        out["paused"] = {"why": _watch.get("why") or ""}
+    out["jt9"] = JT.state()
+    return out
 
 
 def live_stop(keep_watch=False):
@@ -7806,6 +7888,13 @@ class Handler(BaseHTTPRequestHandler):
                 except ValueError:
                     since = 0
                 return self.send_json(live_status(since, str(qs.get("sid") or "")[:16] or None))
+            if path == "/api/ft8/status":                        # FT8-Ansicht (1.8.294)
+                def num(k):
+                    try:
+                        return max(0, int(qs.get(k) or 0))
+                    except ValueError:
+                        return 0
+                return self.send_json(ft8_status(num("since"), num("wf"), str(qs.get("sid") or "")[:16] or None))
             if path.startswith("/api/live/recording/"):
                 # Mitschnitt aus Live herunterladen (nur Dateinamen aus recordings/live/)
                 import live_decode as LD
@@ -8870,6 +8959,8 @@ class Handler(BaseHTTPRequestHandler):
                 pool_manual(data.get("freq_hz"), data.get("mode"))    # von Hand: Frequenzpool endet (1.8.228)
                 auto_manual(data.get("freq_hz"))                      # … und der Automatikbetrieb (1.8.231)
                 return self.send_json({"ok": True, "live": watch_keep(live_start(data), data)})
+            if path == "/api/ft8/start":                        # FT8-Ansicht: Band und Betriebsart (1.8.294)
+                return self.send_json(dict(ft8_start(data), ok=True))
             if path == "/api/live/pool":                       # Frequenzpool einstellen (1.8.228)
                 pool_set(data)
                 return self.send_json(dict(pool_info(), ok=True))

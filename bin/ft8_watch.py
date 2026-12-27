@@ -28,6 +28,9 @@ REPORTS = BASE / "reports"
 DEFAULT_DECODER = Path.home() / "ft8_lib" / "decode_ft8"
 
 SLOT_S = {"ft8": 15.0, "ft4": 7.5}
+# ft8_lib zählt den Zeitversatz ab Taktbeginn und liegt 0,66 s über WSJT-X (an 211 Meldungen verglichen, FT8 und FT4
+# gleich). Seit 1.8.294 gilt überall der Wert wie in WSJT-X: 0 = pünktlich (Netzwerk-Ausgabe, SNR-Messung, FT8-Ansicht).
+DT_REF = 0.66
 
 
 def usb_audio_12k(i, q, rate, conjugate, shift_hz, side="USB", bw=3200.0):
@@ -64,8 +67,11 @@ def decode(audio, protocol, decoder):
         tmp = Path(t.name)
     try:
         pad = int(SLOT_S[protocol] * 12000)
-        a = np.zeros(max(pad, len(audio)))
-        a[: len(audio)] = audio[: len(a)]
+        # Genau ein Takt: Ist die Datei auch nur einen Abtastwert länger als 15 s, bricht ft8_lib ohne Meldung ab. In Live
+        # kommt der Ton blockweise mit schwankender Ankunftszeit – bis 1.8.293 ging so jeder zweite Takt verloren.
+        a = np.zeros(pad)
+        n = min(pad, len(audio))
+        a[:n] = audio[:n]
         write_wav12k(tmp, a)
         args = [str(decoder)] + (["-ft4"] if protocol == "ft4" else []) + [str(tmp)]
         r = subprocess.run(args, capture_output=True, text=True, timeout=60)
@@ -73,7 +79,7 @@ def decode(audio, protocol, decoder):
         for line in (r.stdout + "\n" + r.stderr).splitlines():
             m = MSG_RX.match(line.strip())
             if m and len(m.group(4).strip()) >= 3:
-                out.append({"snr": float(m.group(1)), "dt": float(m.group(2)),
+                out.append({"snr": float(m.group(1)), "dt": round(float(m.group(2)) - DT_REF, 2),
                             "audio_hz": int(m.group(3)), "text": m.group(4).strip()})
         if out:                                           # echte SNR (2500 Hz) statt Sync-Bewertung des Dekoders
             import ft8_snr

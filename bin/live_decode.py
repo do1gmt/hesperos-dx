@@ -356,6 +356,7 @@ class LiveDecoders:
         self._sstv = None                                         # fortlaufender SSTV-Dekoder (1.8.199)
         self.data = None                                          # gerade erkanntes Datensignal (1.8.209)
         self._ds = {"buf": [], "n": 0, "key": None, "hits": 0, "miss": 0, "last": None, "acc": None, "cur": None, "ev": None}
+        self.view = None                                          # FT8-Ansicht (ft8view.View, 1.8.294)
         self.recordings = []
         self._clip = collections.deque(maxlen=1800)              # Übersteuerung je Sekunde, 30 min (1.8.224)
         self._clip_cur = None                                     # [Sekunde, größter Anteil, Blöcke, Blöcke darüber]
@@ -1088,6 +1089,11 @@ class LiveDecoders:
     def _ft8_feed(self, t_end, x):
         self._ring.append((t_end, x))
         self._ring_n += len(x)
+        if self.view is not None:
+            try:
+                self.view.audio(t_end, x)                         # Wasserfall der FT8-Ansicht
+            except Exception:
+                pass
         while self._ring_n > RATE * 20 and self._ring:            # 20 s reichen für einen Takt
             self._ring_n -= len(self._ring.popleft()[1])
         self._ft8_tick(t_end)
@@ -1126,11 +1132,28 @@ class LiveDecoders:
 
     def _ft8_run(self, audio12, proto, T, dial):
         import ft8_watch as FW
+        view, t0 = self.view, time.monotonic()
         try:
             msgs = FW.decode(audio12, proto, self._decoder)
         except Exception as e:
             self.note = f"{proto.upper()}-Dekoder: {e}"
             return
+        self._ft8_out(msgs, proto, T, dial)
+        if view is None:
+            return
+        view.add(T, msgs, took=time.monotonic() - t0)
+        import jt9dec as JT                                       # zweiter Dekoder nur in der FT8-Ansicht (1.8.294)
+        t0 = time.monotonic()
+        more = JT.decode(audio12, proto)
+        if more is None:
+            return
+        more = JT.extra(msgs, more)
+        view.add(T, more, second=True, took=time.monotonic() - t0)
+        if more:
+            self._ft8_out(more, proto, T, dial, len(msgs))
+
+    def _ft8_out(self, msgs, proto, T, dial, before=0):
+        """Meldungen eines Takts ausgeben: Ereignisse, Netz (WSJT-X-Protokoll), Stationsliste, PSK Reporter."""
         stamp = time.strftime("%H:%M:%S", time.gmtime(T))
         try:                                                          # Band abgehört – Bandöffnungs-Meldung (1.8.210)
             import bandopen as BO
@@ -1154,4 +1177,4 @@ class LiveDecoders:
         if not msgs:
             self.note = f"{proto.upper()} Takt {stamp} UTC: keine Dekodierung"
         else:
-            self.note = f"{proto.upper()} Takt {stamp} UTC: {len(msgs)} Nachrichten"
+            self.note = f"{proto.upper()} Takt {stamp} UTC: {before + len(msgs)} Nachrichten"

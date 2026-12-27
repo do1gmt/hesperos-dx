@@ -1812,6 +1812,114 @@
     }
     liveListenUI();
   }
+  // ---------- FT8-Ansicht (Empfang → FT8, 1.8.294) ----------
+  // Schritt 1: nur Empfang. Der Pi dekodiert, die Seite holt jede Sekunde nur das Neue (Meldungen und Wasserfallzeilen).
+  const ft8 = { sid: null, seq: 0, wf: 0, rows: [], slots: [], st: null, proto: null, busy: false, n: 0, lastSlot: null, sig: '' };
+  const FT8_S = { ft8: 15, ft4: 7.5 }, FT8_DEV = { trx: EN => EN ? 'radio' : 'Funkgerät', rtlsdr: () => 'Stick', pmsdr: () => 'PMSDR' };
+  const ft8Utc = t => new Date(t * 1000).toISOString().slice(11, 19);
+  let ft8Show = 'all'; try { ft8Show = localStorage.getItem('f.ft8show') || 'all'; } catch (e) { }
+  const FT8_FILTER = { all: ['Alle', 'All', () => true], cq: ['Nur CQ', 'CQ only', r => r.cq],
+    neu: ['Neu fürs Logbuch', 'New for the logbook', r => r.wl && (r.wl.new || (r.cq && !r.wl.worked_call))], me: ['An mich', 'To me', r => r.me] };
+  function ft8Chips() {
+    const s = ft8.st || {}, bands = s.bands || [], p = s.on ? s.proto : (ft8.proto || (s.last && s.last.proto) || 'ft8');
+    ft8.proto = p;
+    const h1 = ['ft8', 'ft4'].map(x => `<button type="button" class="chip${x === p ? ' on' : ''}" data-ft8p="${x}" aria-pressed="${x === p}">${x.toUpperCase()}</button>`).join('');
+    const h2 = bands.map(([b, f8, f4, dev]) => { const f = p === 'ft8' ? f8 : f4, on = s.on && s.band === b, off = !f || !dev;
+      const tip = !f ? (EN ? `no ${p.toUpperCase()} frequency on this band` : `keine ${p.toUpperCase()}-Frequenz auf diesem Band`) : !dev ? (EN ? 'no receiver for this band' : 'kein Empfänger für dieses Band')
+        : `${(f / 1e6).toFixed(3).replace('.', DS)} MHz · ${FT8_DEV[dev] ? FT8_DEV[dev](EN) : dev}`;
+      return `<button type="button" class="chip${on ? ' on' : ''}" data-ft8b="${esc(b)}" aria-pressed="${on}" title="${esc(tip)}"${off ? ' disabled' : ''}>${esc(b)}</button>`; }).join('');
+    if ($('ft8Proto').dataset.h !== h1) { $('ft8Proto').innerHTML = h1; $('ft8Proto').dataset.h = h1; }
+    if ($('ft8Bands').dataset.h !== h2) { $('ft8Bands').innerHTML = h2; $('ft8Bands').dataset.h = h2; }
+    const n = k => ft8.rows.filter(FT8_FILTER[k][2]).length, wl = ft8.rows.some(r => r.wl);
+    const h3 = Object.entries(FT8_FILTER).filter(([k]) => (k !== 'neu' || wl || ft8Show === k) && (k !== 'me' || s.me))
+      .map(([k, v]) => `<button type="button" class="chip${ft8Show === k ? ' on' : ''}" data-ft8f="${k}" aria-pressed="${ft8Show === k}">${EN ? v[1] : v[0]} <small>${n(k)}</small></button>`).join('');
+    if ($('ft8Filter').dataset.h !== h3) { $('ft8Filter').innerHTML = h3; $('ft8Filter').dataset.h = h3; }
+  }
+  function ft8Row(r) {
+    const DIR = EN ? ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'] : ['N', 'NO', 'O', 'SO', 'S', 'SW', 'W', 'NW'];
+    let t = esc(r.text);
+    if (r.call) { const c = esc(r.call); t = t.replace(c, `<button type="button" class="linklike" data-stcall="${c}">${c}</button>`); }
+    const more = [r.land ? esc(r.land) : '', r.km != null ? `${Math.round(r.km).toLocaleString(EN ? 'en' : 'de')} km ${DIR[Math.round(r.deg / 45) % 8]}` : '', `${r.hz} Hz`, `DT ${r.dt > 0 ? '+' : ''}${String(r.dt.toFixed(1)).replace('.', DS)}`].filter(Boolean).join(' · ');
+    return `<div class="ft8-row${r.cq ? ' cq' : ''}${r.me ? ' me' : ''}"><span class="ft8-snr mono-num">${r.snr > 0 ? '+' : ''}${r.snr}</span><span class="ft8-msg no-i18n">${t}</span>`
+      + `<span class="ft8-bad">${r.x ? `<span class="badge ft8-x" title="${EN ? 'only found by the second decoder' : 'nur vom zweiten Dekoder gefunden'}">+</span>` : ''}${wlBadge(r.wl)}</span><small class="ft8-more muted">${more}</small></div>`;
+  }
+  function ft8List() {
+    const f = (FT8_FILTER[ft8Show] || FT8_FILTER.all)[2], by = new Map();
+    ft8.rows.forEach(r => { if (f(r)) { if (!by.has(r.t)) by.set(r.t, []); by.get(r.t).push(r); } });
+    const slots = ft8.slots.slice().sort((a, b) => b.t - a.t);
+    $('ft8List').innerHTML = slots.map(s => { const rs = (by.get(s.t) || []).sort((a, b) => a.hz - b.hz), all = s.n + (s.n2 || 0);
+      if (!rs.length && ft8Show !== 'all') return '';
+      return `<div class="ft8-slothead"><b class="mono-num">${ft8Utc(s.t)}</b> <span class="muted">${!all ? (EN ? 'nothing decoded' : 'nichts dekodiert') : all === 1 ? (EN ? '1 message' : '1 Meldung') : `${all} ${EN ? 'messages' : 'Meldungen'}`}${s.n2 ? ` (${EN ? 'second decoder' : 'zweiter Dekoder'} +${s.n2})` : ''}</span></div>${rs.map(ft8Row).join('')}`;
+    }).join('') || `<p class="hint">${!slots.length ? (EN ? 'Waiting for the first full slot …' : 'Wartet auf den ersten vollen Takt …') : (EN ? 'Nothing matching in the last slots.' : 'In den letzten Takten nichts Passendes.')}</p>`;
+  }
+  function ft8Wf(rows, slotS) {
+    const c = $('ft8Wf'), ctx = c.getContext('2d'); if (!ctx) return;
+    for (const [, t, b] of rows) {
+      const raw = atob(b), n = raw.length;
+      ctx.drawImage(c, 0, 0, c.width, c.height - 1, 0, 1, c.width, c.height - 1);
+      const k = Math.floor(t / slotS), line = ft8.lastSlot != null && k !== ft8.lastSlot; ft8.lastSlot = k;
+      const img = ctx.createImageData(c.width, 1);
+      for (let x = 0; x < c.width; x++) { const p = line ? [90, 210, 130] : wfPal[raw.charCodeAt(Math.floor(x * n / c.width))]; img.data.set([p[0], p[1], p[2], 255], x * 4); }
+      ctx.putImageData(img, 0, 0);
+      if (line) { ctx.fillStyle = 'rgba(200,255,215,.9)'; ctx.font = '10px monospace'; ctx.fillText(ft8Utc(k * slotS), 3, 11); }
+    }
+  }
+  function ft8Line() {
+    const s = ft8.st || {}, lv = s.live, f = lv ? `${(lv.freq_hz / 1e6).toFixed(4).replace('.', DS)} MHz` : '';
+    $('ft8Dot').parentElement.classList.toggle('on', !!s.on); $('ft8Stop').hidden = !s.on; $('ft8Body').hidden = !s.on;
+    const cat = lv && /CAT: (.+)$/.exec(lv.text || '');
+    $('ft8Text').textContent = s.on ? `${s.proto.toUpperCase()} · ${s.band} · ${f} · ${FT8_DEV[lv.device] ? FT8_DEV[lv.device](EN) : lv.device}${cat ? ' · CAT: ' + cat[1] : ''}${lv.stall ? (EN ? ' · receiver delivers no data' : ' · Empfänger liefert keine Daten') : ''}`
+      : s.paused ? (EN ? 'Paused for ' : 'Pausiert für ') + whyText(s.paused.why) + (EN ? ' – continues by itself' : ' – geht von selbst weiter')
+        : lv ? (EN ? `Off – Live is listening on ${f}. Pick a band to switch over.` : `Aus – Live hört gerade ${f}. Band antippen, um umzuschalten.`) : (EN ? 'Off – pick a band to start.' : 'Aus – zum Starten ein Band antippen.');
+    if (!s.on) return;
+    const c = s.clock || {}, j = s.jt9 || {}, last = (s.slots || [])[(s.slots || []).length - 1] || {}, sec = x => String(x.toFixed(1)).replace('.', DS);
+    const cl = (c.state === 'ok' ? '✓ ' : c.state ? '⚠ ' : '') + (EN ? 'Clock: ' : 'Uhr: ') + (c.synced === false ? (EN ? 'not synchronised' : 'nicht abgeglichen') : c.synced ? (EN ? 'synchronised' : 'abgeglichen') : (EN ? 'unknown' : 'unbekannt'))
+      + (c.dt != null ? (EN ? `, stations are ${sec(Math.abs(c.dt))} s ${c.dt < 0 ? 'early' : 'late'} on average` : `, Stationen im Mittel ${sec(Math.abs(c.dt))} s zu ${c.dt < 0 ? 'früh' : 'spät'}`) : '')
+      + (c.state === 'bad' ? (EN ? ' – most likely your clock is off' : ' – wahrscheinlich geht deine Uhr falsch') : '');
+    const jt = !j.available ? (EN ? 'Second decoder not installed (package wsjtx) – weak stations are missing.' : 'Zweiter Dekoder nicht installiert (Paket wsjtx) – schwache Stationen fehlen.')
+      : j.pause_s ? (EN ? 'Second decoder paused – the Pi is too busy.' : 'Zweiter Dekoder pausiert – der Pi ist zu beschäftigt.')
+        : (EN ? 'Second decoder' : 'Zweiter Dekoder') + (j.last_s != null ? `: ${sec(j.last_s)} s` : '') + ` (${j.level === 1 ? (EN ? 'fast' : 'schnell') : (EN ? 'thorough' : 'gründlich')})`;
+    const clip = lv.clip_pct > 0.2 ? (EN ? ' · ⚠ input overloaded' : ' · ⚠ Eingang übersteuert') : '';
+    $('ft8Info').textContent = `${cl} · ${last.took != null ? `${EN ? 'Decoder' : 'Dekoder'}: ${sec(last.took)} s · ` : ''}${jt}${clip}`;
+  }
+  function ft8Apply(d) {
+    ft8.st = d;
+    if (d.on) {
+      if (d.full) { ft8.rows = []; ft8.lastSlot = null; $('ft8Body').hidden = false; const c = $('ft8Wf'), x = c.getContext('2d'); c.width = Math.max(300, Math.min(1400, c.clientWidth || 512)); if (x) { x.fillStyle = '#071018'; x.fillRect(0, 0, c.width, c.height); } }
+      const fresh = d.full || d.seq !== ft8.seq;
+      ft8.sid = d.sid; ft8.seq = d.seq; ft8.wf = d.wf_seq; ft8.slots = d.slots || [];
+      if (d.rows.length) ft8.rows = ft8.rows.concat(d.rows);
+      const t0 = ft8.slots.length ? ft8.slots[0].t : 0; ft8.rows = ft8.rows.filter(r => r.t >= t0);
+      if (d.wf.length) ft8Wf(d.wf, FT8_S[d.proto]);
+      if (fresh) ft8List();
+    } else { ft8.sid = null; ft8.seq = ft8.wf = 0; ft8.rows = []; ft8.slots = []; }
+    ft8Chips(); ft8Line();
+  }
+  async function ft8Poll(now) {
+    if (ft8.busy || (!now && (!panelOpen('panel-ft8') || !pageShown()))) return;
+    if (!now && !(ft8.st && ft8.st.on) && ++ft8.n % 5) return;
+    ft8.busy = true;
+    try { ft8Apply(await api(`/api/ft8/status?since=${ft8.seq}&wf=${ft8.wf}${ft8.sid ? '&sid=' + ft8.sid : ''}`)); } catch (e) { } finally { ft8.busy = false; }
+  }
+  async function ft8Start(band, proto, stop) {
+    $('ft8Text').textContent = EN ? 'starting …' : 'startet …';
+    try { ft8.sid = null; ft8Apply(await post('/api/ft8/start', { band, proto, stop_scan: !!stop })); }
+    catch (e) {
+      if (!stop && /läuft ein Scan/.test(e.message) && confirm(EN ? 'A scan or a satellite recording is running. Cancel it and listen to FT8?' : 'Gerade läuft ein Scan oder eine Satellitenaufnahme. Abbrechen und FT8 hören?')) return ft8Start(band, proto, true);
+      toast('FT8: ' + I18N.t(e.message), 6000); ft8Poll(true);
+    }
+  }
+  $('panel-ft8').addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.ft8b) ft8Start(b.dataset.ft8b, ft8.proto || 'ft8');
+    else if (b.dataset.ft8p) { ft8.proto = b.dataset.ft8p; const s = ft8.st || {}, x = s.on && (s.bands || []).find(y => y[0] === s.band);
+      if (s.on && s.proto !== ft8.proto && x && (ft8.proto === 'ft8' ? x[1] : x[2])) ft8Start(s.band, ft8.proto); else if (!s.on) ft8Chips();
+      else if (s.proto !== ft8.proto) toast(EN ? `No ${ft8.proto.toUpperCase()} frequency on ${s.band}` : `Auf ${s.band} gibt es keine ${ft8.proto.toUpperCase()}-Frequenz`); }
+    else if (b.dataset.ft8f) { ft8Show = b.dataset.ft8f; try { localStorage.setItem('f.ft8show', ft8Show); } catch (x) { } ft8Chips(); ft8List(); }
+  });
+  $('ft8Stop').addEventListener('click', async () => { await liveStop(); ft8Poll(true); });
+  setInterval(() => ft8Poll(false), 1000);
+  setInterval(() => { if (!(ft8.st && ft8.st.on) || !panelOpen('panel-ft8')) return; const T = FT8_S[ft8.st.proto]; $('ft8SlotBar').style.width = `${(Date.now() / 1000 % T) / T * 100}%`; }, 250);
   // Live-Zeile oben unter Empfang → SSTV (1.8.253): was Live gerade tut, Pegel, Stopp – zum Senden und für den Pool
   // nicht zwischen Live und SSTV wechseln müssen
   function svLiveLine(st) {
@@ -2131,6 +2239,7 @@
     'hat_room_set': 'Room-Server auf dem HAT: Einstellungen geändert',
     // 1.8.293
     'lora_regions': 'openHop: Regionen des Repeaters geändert',
+    'ft8_start': 'FT8-Ansicht gestartet', 'jt9_installed': 'Zweiter FT8-Dekoder installiert (jt9 aus wsjtx)', 'jt9_missing': 'Zweiter FT8-Dekoder ließ sich nicht installieren – ft8_lib läuft weiter',
     // 1.8.242
     'beacon_back': 'Baken: laut Liste außer Betrieb, sendet aber wieder', 'antenna_attached': 'Antenne am Empfänger eingetragen', 'device_auto_set': 'Scan: Gerätewahl auf „automatisch“ gestellt', 'device_auto_failed': 'Scan: Gerätewahl nicht umgestellt', 'beacon_round_started': 'Baken: Runde gestartet', 'beacon_round_done': 'Baken: Runde fertig', 'beacon_round_failed': 'Baken: Runde fehlgeschlagen', 'beacon_overload': 'Baken: Messung verworfen – Stick übersteuert (Direktabtastung)', 'beacon_band_rejected': 'Baken: Band verworfen – Bake außer Betrieb „gehört“ (Störung auf dem Band)', 'beacon_tune_failed': 'Baken: Funkgerät hat nicht umgestimmt – Band verworfen', 'beacon_purged': 'Baken: Messungen der Direktabtastung gelöscht', 'beacon_purged_old': 'Baken: alte NCDXF-Messungen gelöscht (vor der Erkennung am Morse-Rufzeichen)', 'beacon_purge_failed': 'Baken: Aufräumen alter Messungen fehlgeschlagen',
     'beacon_round_skipped': 'Baken: Runde ausgelassen', 'beacon_round_stopped': 'Baken: Runde von Hand abgebrochen', 'beacon_settings': 'Baken: Einstellung geändert',
@@ -2579,7 +2688,7 @@
     [['panel-logbook'], () => loadLogbook()], [['panel-prop'], () => loadProp()], [['panel-awards'], () => loadAwards()], [['panel-sat'], () => loadSatPasses()], [['panel-eibi'], () => eibiList(), 1], [['panel-liveimg'], () => loadLiveImgs(), 1],
     [['panel-eibiscan'], () => loadEibiScan(), 1], [['panel-beacons', 'panel-bcnlist'], () => loadBeacons(), 1],
     [['panel-sstvimg'], () => loadSstvImgs(), 1], [['panel-sstvlog'], () => loadSstvLog(), 1],
-    [['panel-sstvpool'], () => poolLoad(), 1], [['panel-sstvtrx'], () => { trxLoad(); autoLoad(); }, 1], [['panel-trxdev'], () => trxLoad(), 1]
+    [['panel-ft8'], () => ft8Poll(true), 1], [['panel-sstvpool'], () => poolLoad(), 1], [['panel-sstvtrx'], () => { trxLoad(); autoLoad(); }, 1], [['panel-trxdev'], () => trxLoad(), 1]
   ];   // 1 = Kopfzeile zeigt eine Zusammenfassung: einmal je Öffnen des Reiters laden, auch zugeklappt
   let lazyDone = new Set();
   function lazyRun(again) {
@@ -2593,6 +2702,7 @@
   document.addEventListener('layoutchange', () => { lazyRun(); try { applySub(curView, curSub); } catch (e) { /* noch beim Start */ } });
   const NAV = {
     empfang: [{ view: 'scan', sub: 'scan', de: 'Scan', en: 'Scan' }, { view: 'live', de: 'Live', en: 'Live' },
+              { view: 'scan', sub: 'ft8', de: 'FT8', en: 'FT8' },                    // FT8-Ansicht, Schritt 1: Empfang (1.8.294)
               { view: 'scan', sub: 'sstv', de: 'SSTV', en: 'SSTV' },                 // SSTV an einem Ort (1.8.251)
               { view: 'scan', sub: 'sat', de: 'Satelliten', en: 'Satellites' }, { view: 'scan', sub: 'termine', de: 'Funkwetter & Contests', en: 'Radio weather & contests' },
               { view: 'scan', sub: 'baken', de: 'Baken', en: 'Beacons' }, { view: 'mesh', de: 'MeshCore', en: 'MeshCore' }],

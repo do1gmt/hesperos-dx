@@ -386,9 +386,9 @@ def parse_messages(output):
             "snr": float(
                 m.group(1)
             ),
-            "dt": float(
+            "dt": round(float(
                 m.group(2)
-            ),
+            ) - 0.66, 2),                       # wie WSJT-X: 0 = pünktlich (ft8_watch.DT_REF)
             "audio_hz": int(
                 m.group(3)
             ),

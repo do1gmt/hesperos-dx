@@ -5342,7 +5342,7 @@ assert 'id="subTabs"' in html
 def view(v):
     i = html.index(f'<section class="view" data-view="{v}"'); j = html.find('<section class="view"', i + 10)
     return html[i:j if j > 0 else len(html)]
-for v, subs in (("scan", {"scan", "sstv", "sat", "termine", "baken"}), ("stations", {"stationen", "rundfunk", "logbuch"}), ("system", {"zustand", "geraete", "wartung"})):
+for v, subs in (("scan", {"scan", "ft8", "sstv", "sat", "termine", "baken"}), ("stations", {"stationen", "rundfunk", "logbuch"}), ("system", {"zustand", "geraete", "wartung"})):
     body = view(v)
     ids = re.findall(r'<section class="panel[^"]*" id="(panel-[\w-]+)"([^>]*)>', body)
     missing = [i for i, rest in ids if "data-sub=" not in rest]
@@ -19635,7 +19635,7 @@ const run = async lang => {
   d.querySelector('.tabs-main [data-main="empfang"]').click(); await sleep(200);
   const tabs = [...d.querySelectorAll('#subTabs [data-sview]')];
   const names = tabs.map(b => b.textContent);
-  if (names.indexOf('SSTV') !== names.indexOf('Live') + 1) throw new Error('Reihenfolge ' + names.join('|'));
+  if (names.indexOf('FT8') !== names.indexOf('Live') + 1 || names.indexOf('SSTV') !== names.indexOf('Live') + 2) throw new Error('Reihenfolge ' + names.join('|'));
   tabs.find(b => b.dataset.ssub === 'sstv').click(); await sleep(700);
   for (const id of ['panel-sstvimg', 'panel-sstvev', 'panel-sstvlog']) if ($(id).classList.contains('sub-off') || $(id).dataset.sub !== 'sstv') throw new Error('nicht unter SSTV: ' + id);
   if (!$('panel-sat').classList.contains('sub-off') || !$('panel-scan').classList.contains('sub-off')) throw new Error('andere Karten sichtbar');
@@ -23293,6 +23293,135 @@ assert(js.includes("'lora_regions': 'openHop: Regionen des Repeaters geändert'"
   assert.equal(E.hatRegState.textContent, EN ? 'Packets without a region are passed on as well.' : 'Pakete ohne Region leitet er auch weiter.');
   fail = true; boxes[0].checked = true; await H.hatRegList(); assert(notes[1][1]); assert.deepEqual(boxes.map(x => x.checked), [false, true]);
   srv.found = {}; srv.regions = []; await f(false); await f(true); assert(E.hatRegState.textContent.includes(EN ? 'No regions found yet' : 'Noch keine Regionen gefunden'));
+} })().catch(e => { console.log(e); process.exit(1); });
+JS
+echo "== 344 FT8-Ansicht: Empfang mit zwei Dekodern, Wasserfall, Uhr, Logbuch (1.8.294)"
+F344=$(mktemp -d); cat > "$F344/jt9" <<'SH'
+#!/bin/bash
+echo "$*" >> "$(dirname "$0")/calls"; [ -f "$(dirname "$0")/slow" ] && sleep "$(cat "$(dirname "$0")/slow")"
+cat <<'OUT'
+000000   5  0.1 1512 ~  JO1COV DL4SBF 73
+000000 -21 -0.2  900 ~  CQ DX N0CALL EM10
+000000 -24  0.3  700 ~  DL0ABC G4XYZ IO91                    ? a2
+000000 -19  0.2 1700 ~  DL0ABC G4XYZ IO91
+000000  10  0.8 2138 ~  LZ1AB <...> 73                       a1
+<DecodeFinished>   0   1        0
+OUT
+SH
+cat > "$F344/decode_ft8" <<'SH'
+#!/usr/bin/env python3
+import sys, wave
+w = wave.open(sys.argv[-1]); n = w.getnframes()
+if n > int((7.5 if "-ft4" in sys.argv else 15) * 12000): sys.exit(255)      # wie ft8_lib: zu lang = gar nichts
+print("000000 +05.0 +0.76 1512 ~  JO1COV DL4SBF 73"); print("000000 +03.0 +0.96 2138 ~  LZ1AB <DL1ABC> 73")
+SH
+chmod +x "$F344"/*
+(cd bin && PATH="$F344:$PATH" timeout 120 python3 - "$F344" <<'PY') && ok "ft8_lib bekommt genau einen Takt (ein Wert zu viel verlor bis 1.8.293 den ganzen Takt), Zeitversatz wie WSJT-X; jt9: nur Neues, unsichere weg, Stufe nach Rechenzeit, Pause, nie doppelt, fehlt es, geht es ohne; Paket nicht auf reinen Satelliten-Pis" || bad "FT8-Dekoder"
+import os, sys, threading, time
+from pathlib import Path
+import numpy as np
+import ft8_watch as FW, jt9dec as J
+F = Path(sys.argv[1]); D = F / "decode_ft8"
+for proto, n in (("ft8", 180000), ("ft8", 180001), ("ft8", 180400), ("ft8", 150000), ("ft4", 90007)):
+    m = FW.decode(np.random.default_rng(1).normal(0, .1, n), proto, D); assert len(m) == 2 and m[0]["dt"] == 0.1 and m[1]["dt"] == 0.3, (proto, n, m)
+have = FW.decode(np.zeros(180000), "ft8", D); more = J.decode(np.zeros(180001), "ft8")
+assert [m["text"] for m in more] == ["JO1COV DL4SBF 73", "CQ DX N0CALL EM10", "DL0ABC G4XYZ IO91", "LZ1AB <...> 73"] and more[1]["snr"] == -21 and more[1]["dt"] == -0.2, more
+assert [m["text"] for m in J.extra(have, more)] == ["CQ DX N0CALL EM10", "DL0ABC G4XYZ IO91"]
+J.decode(np.zeros(90000), "ft4"); c = (F / "calls").read_text().splitlines()
+assert c[0].startswith("-8 -p 15 -d 1 -a /dev/shm/") and c[1].startswith("-5 -d 1 "), c
+s = {"level": 1, "calm": 0, "over": 0, "pause": 0.0, "last_s": None}
+for _ in range(3): J.adapt(1.0, "ft8", s)
+assert s["level"] == 1; J.adapt(1.0, "ft8", s); assert s["level"] == 2
+J.adapt(6.0, "ft8", s); assert s["level"] == 2; J.adapt(7.5, "ft8", s); assert s["level"] == 1 and not s["pause"]
+J.adapt(2.5, "ft8", s); [J.adapt(2.5, "ft8", s) for _ in range(9)]; assert s["level"] == 1             # Stufe 2 würde zu knapp
+J.adapt(8, "ft8", s, now=100); J.adapt(8, "ft8", s, now=115); assert s["pause"] == 115 + J.PAUSE_S
+(F / "slow").write_text("1"); r = []; t = threading.Thread(target=lambda: r.append(J.decode(np.zeros(180000), "ft8"))); t.start(); time.sleep(.4)
+assert J.decode(np.zeros(180000), "ft8") is None and J.state()["skipped"] == 1; t.join(); assert len(r[0]) == 4; (F / "slow").unlink()
+J._state["pause"] = time.time() + 60; assert J.decode(np.zeros(180000), "ft8") is None and J.state()["pause_s"] > 50; J._state["pause"] = 0
+os.environ["PATH"] = "/nix"; assert J.decode(np.zeros(180000), "ft8") is None and J.state()["available"] is False
+assert J.wanted({"selected_bands": ["Satelliten"]}) is False and J.wanted({"selected_bands": ["Satelliten"], "trx": {"enabled": True}}) and J.wanted({"selected_bands": ["40m"]}) and J.wanted({})
+PY
+(cd bin && PATH="$F344:$PATH" timeout 150 python3 - "$F344" <<'PY') && ok "Ansicht: CQ, an mich, Locator aus der Stationsliste, Entfernung, nur Neues je Abfrage, Wasserfall, Uhr; jt9 nur mit Ansicht; Start je Band, falsche Angaben abgewiesen, umgestimmt endet sie, nach dem Überflug geht sie weiter, ohne Zuhörer läuft Live weiter" || bad "FT8-Ansicht: Server"
+import json, sys, threading, time, types, urllib.error, urllib.request
+from pathlib import Path
+import numpy as np
+import ft8view as FV, live as LV, live_decode as LD, stations as ST, webapp as W
+F = Path(sys.argv[1]); W.ensure_schema()
+import sqlite3
+db = sqlite3.connect(ST.DB); ST.ensure_tables(db); db.execute("INSERT OR REPLACE INTO station (call, first, last, n, grid) VALUES ('DL4SBF','x','x',1,'JN48AA')"); db.commit(); db.close()
+v = FV.View("20m", "ft8", "DL0ABC/P", "JO62QM")
+M = lambda text, hz, dt=0.1, snr=-5: {"text": text, "audio_hz": hz, "dt": dt, "snr": snr}
+v.add(15.0, [M("JO1COV DL4SBF 73", 1512), M("CQ OK6LZ JN99", 1369)], took=0.03); v.add(15.0, [M("DL0ABC G4XYZ IO91", 700)], second=True, took=1.2)
+s = v.status(); r = {x["call"]: x for x in s["rows"]}
+assert s["full"] and r["DL4SBF"]["grid"] == "JN48" and 400 < r["DL4SBF"]["km"] < 700 and r["OK6LZ"]["cq"] and not r["OK6LZ"]["me"] and r["G4XYZ"]["me"] and r["G4XYZ"]["x"], s
+assert s["slots"] == [{"t": 15.0, "n": 2, "n2": 1, "took": 0.03, "took2": 1.2}] and s["clock"]["dt"] is None
+v.add(30.0, [M(f"CQ DL{i}ABC JO62", 300 + i * 100, dt=1.4) for i in range(1, 9)]); v.add(45.0, [])
+s2 = v.status(s["seq"], s["wf_seq"], s["sid"]); assert not s2["full"] and len(s2["rows"]) == 8 and s2["slots"][-1]["n"] == 0 and s2["clock"]["dt"] == 1.4 and s2["clock"]["state"] == "bad", s2
+assert v.status(s2["seq"], 0, s["sid"])["rows"] == [] and v.status(0, 0, "alt")["full"]
+t = np.arange(24000 * 2) / 24000; x = (0.003 * np.sin(2 * np.pi * 1500 * t) + np.random.default_rng(3).normal(0, .01, len(t))).astype(np.float32)
+for i in range(0, len(x), 480): v.audio(100 + i / 24000, x[i:i + 480])
+import base64
+w = v.status()["wf"]; row = np.frombuffer(base64.b64decode(w[-1][2]), np.uint8); assert len(row) == 512 and abs(int(np.argmax(row)) - 256) <= 1 and len(w) >= 3
+assert FV.dial("20m", "ft4") == 14_080_000
+# Dekoder von Live: ohne Ansicht kein jt9, mit Ansicht beide und das Neue auch als Ereignis
+d = LD.LiveDecoders(); d.running = False; d.active, d._decoder, d.freq_hz = "ft8", F / "decode_ft8", 14_074_000; heard = []; d._heard = lambda rows, t: heard.extend(r[0] for r in rows)
+(F / "calls").write_text(""); d._ft8_run(np.zeros(180000, np.float32), "ft8", 60.0, 14_074_000); assert len(d.events) == 2 and not (F / "calls").read_text()
+d.view = FV.View("20m", "ft8"); d._ft8_run(np.zeros(180000, np.float32), "ft8", 75.0, 14_074_000)
+assert len(d.events) == 6 and "N0CALL" in heard and d.note.endswith("4 Nachrichten") and [x["x"] for x in d.view.rows] == [False, False, True, True], (list(d.events), d.note)
+# Server
+class Sess:
+    def __init__(s, f): s.running, s.device, s.freq_hz, s.active_hz, s.mode, s.status_text, s.level_db, s._stall, s.keep_alive = True, "rtlsdr", f, f, "usb", "läuft", -20.0, {"n": 0}, False; s.dec = LD.LiveDecoders()
+    def stop(s): s.running = False; s.dec.stop()
+def start(dd, log_fail=True, if_idle=False): W._live = Sess(dd["freq_hz"]); W._live.args = dd; return {"running": True}
+W.live_start = start; W.live_device_for = lambda f, settings=None: "rtlsdr" if f > 5e6 else (_ for _ in ()).throw(ValueError("nein"))
+logs = []; W.APPLOG.log = lambda lv, c, ev, **k: logs.append((ev, k))
+srv = W.ThreadingHTTPServer(("127.0.0.1", 0), W.Handler); threading.Thread(target=srv.serve_forever, daemon=True).start(); U = f"http://127.0.0.1:{srv.server_address[1]}"
+def rq(p, body=None):
+    q = urllib.request.Request(U + p, data=json.dumps(body).encode() if body is not None else None, headers={"Content-Type": "application/json", "X-Requested-With": "fetch"})
+    try: return 200, json.loads(urllib.request.urlopen(q, timeout=20).read())
+    except urllib.error.HTTPError as e: return e.code, json.loads(e.read())
+c, a = rq("/api/ft8/status"); assert c == 200 and not a["on"] and {b[0]: b[3] for b in a["bands"]}["80m"] is None and a["jt9"]["available"]
+for bad in ({"band": "11m"}, {"band": "160m", "proto": "ft4"}, {"band": "20m", "proto": "cw"}): assert rq("/api/ft8/start", bad)[0] == 400
+c, a = rq("/api/ft8/start", {"band": "40m", "proto": "ft4", "stop_scan": True}); assert c == 200 and a["on"] and a["proto"] == "ft4" and W._live.args == {"freq_hz": 7_047_500, "mode": "usb", "squelch_db": 0, "stop_scan": True} and W._live.dec.kind == "ft4", a
+assert ("ft8_start", "40m") in [(e, k.get("band")) for e, k in logs] and W.live_state()["ft8"] == {"band": "40m", "proto": "ft4"}
+assert LV.LiveSession._viewed(W._live); W._live.dec.view.seen -= FV.KEEP_S + 1; assert not LV.LiveSession._viewed(W._live); W._live.dec.view = None; assert not LV.LiveSession._viewed(W._live)
+rq("/api/ft8/start", {"band": "20m"}); W._live.freq_hz = 14_200_000; assert not rq("/api/ft8/status")[1]["on"] and W._live.dec.view is None and W._live.dec.kind == W._live_dec_kind[0]
+rq("/api/ft8/start", {"band": "20m"}); W._live.dec.set_kind("cw"); assert not rq("/api/ft8/status")[1]["on"] and W._live.dec.kind == "cw"
+rq("/api/ft8/start", {"band": "30m"}); W.write_json(W.LIVE_YIELD, {"why": "pass", "sat": "ISS", "until": time.time() + 600, "t": time.time()}); W._yield_done = lambda y, now: False; W.watch_tick()
+a = rq("/api/ft8/status")[1]; assert W._live is None and not a["on"] and a["paused"]["why"] == "ISS", a
+W._yield_done = lambda y, now: True; W.watch_tick(); a = rq("/api/ft8/status")[1]; assert a["on"] and a["band"] == "30m" and a["proto"] == "ft8", a
+W._live.stop(); W._live = None
+PY
+rm -rf "$F344"
+(cd "$SRC" && node - <<'JS') && ok "Seite: Bänder ohne Empfänger grau, Meldungen je Takt neueste oben, Filter Nur CQ / Neu fürs Logbuch / An mich, Uhr, zweiter Dekoder, Rufzeichen öffnet den Steckbrief, nichts Fremdes als HTML; Unterreiter FT8, Texte übersetzt, Paket freiwillig" || bad "FT8-Ansicht: Seite"
+const fs = require('fs'), assert = require('assert'), js = fs.readFileSync('web/app.js', 'utf8'), html = fs.readFileSync('web/index.html', 'utf8'), i18 = fs.readFileSync('web/i18n.js', 'utf8'), sh = fs.readFileSync('bin/setup_system.sh', 'utf8');
+const a = js.indexOf('  const ft8 = { sid'), b = js.indexOf("  setInterval(() => ft8Poll(false), 1000);"); assert(a > 0 && b > a);
+const p = html.slice(html.indexOf('id="panel-ft8"'), html.indexOf('id="panel-sstvlive"'));
+for (const m of p.matchAll(/(?:title|aria-label)="([^"]+)"|<p class="hint">([^<]+)</g)) { const t = m[1] || m[2]; assert(t === 'Band' || i18.includes(`'${t}':`), t); }
+for (const e of ['ft8_start', 'jt9_installed', 'jt9_missing']) { const t = new RegExp(`'${e}': '([^']+)'`).exec(js); assert(t && i18.includes(`'${t[1]}':`), e); }
+assert(js.includes("{ view: 'scan', sub: 'ft8', de: 'FT8', en: 'FT8' }") && sh.includes('--no-install-recommends wsjtx') && sh.includes('jt9dec.py" wanted'));
+(async () => { for (const EN of [false, true]) {
+  const E = {}, H = {}, posts = [], toasts = []; let scan = false;
+  const ctx = new Proxy({}, { get: (o, k) => k === 'createImageData' ? w => ({ data: { set() {} } }) : o[k] || (() => {}), set: (o, k, v) => (o[k] = v, true) });
+  const $ = i => E[i] = E[i] || { hidden: false, textContent: '', innerHTML: '', dataset: {}, width: 512, height: 150, clientWidth: 380, getContext: () => ctx, parentElement: { classList: { toggle() {} } }, addEventListener: (e, f) => { H[i] = f; } };
+  const row = (o) => Object.assign({ snr: -5, dt: 0.1, hz: 1000, text: 'X', call: null, cq: false, me: false, x: false, t: 15, seq: 1 }, o);
+  let st = { on: true, full: true, sid: 's', seq: 9, wf_seq: 1, band: '20m', proto: 'ft8', me: 'DL0ABC', bands: [['160m', 1840000, null, null], ['20m', 14074000, 14080000, 'trx'], ['60m', 5357000, null, 'trx']], live: { freq_hz: 14074000, device: 'trx', text: '' },
+    clock: { synced: true, dt: 0.2, state: 'ok' }, jt9: { available: true, level: 2, last_s: 2.3 }, slots: [{ t: 15, n: 3, n2: 1, took: 0.05 }, { t: 30, n: 0, n2: null }], wf: [[1, 16.2, Buffer.from([0, 255]).toString('base64')]],
+    rows: [row({ text: 'CQ DL1ABC JO62', call: 'DL1ABC', cq: true, km: 512, deg: 45, land: 'Fed. Rep. of Germany', wl: { new: 'band', bands: ['20m'], name: 'x' } }), row({ text: 'DL0ABC G4XYZ -10', call: 'G4XYZ', me: true, wl: { worked_call: true } }), row({ text: '<b>X</b>' }), row({ text: 'K1ABC W9XYZ 73', call: 'W9XYZ', x: true })] };
+  const f = new Function('$', 'EN', 'DS', 'esc', 'I18N', 'api', 'post', 'toast', 'wfPal', 'wlBadge', 'whyText', 'panelOpen', 'pageShown', 'liveStop', 'confirm', 'localStorage', 'atob',
+    js.slice(a, b) + '; return { ft8Apply, ft8Poll, ft8 };')($, EN, EN ? '.' : ',', s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;'), { t: x => x }, async () => st,
+    async (u, d) => { posts.push(d); if (scan && !d.stop_scan) throw new Error('Gerade läuft ein Scan – bitte warten'); return st; }, t => toasts.push(t), Array(256).fill([1, 2, 3]), w => w && w.new ? '<i>NEU</i>' : '', x => x, () => true, () => true, async () => {}, () => true, { getItem: () => null, setItem() {} }, s => Buffer.from(s, 'base64').toString('binary'));
+  f.ft8Apply(st);
+  const L = () => E.ft8List.innerHTML; assert(L().indexOf('00:00:30') < L().indexOf('00:00:15') && L().includes(EN ? 'nothing decoded' : 'nichts dekodiert') && L().includes('data-stcall="DL1ABC"') && !L().includes('<b>X</b>') && L().includes(EN ? '512 km NE' : '512 km NO'));
+  assert(/data-ft8b="160m"[^>]*disabled/.test(E.ft8Bands.innerHTML) && !/data-ft8b="20m"[^>]*disabled/.test(E.ft8Bands.innerHTML) && E.ft8Text.textContent.includes(EN ? '14.0740 MHz · radio' : '14,0740 MHz · Funkgerät'));
+  assert(E.ft8Info.textContent.startsWith(EN ? '✓ Clock: synchronised, stations are 0.2 s late' : '✓ Uhr: abgeglichen, Stationen im Mittel 0,2 s zu spät') && E.ft8Info.textContent.includes(EN ? '2.3 s (thorough)' : '2,3 s (gründlich)'));
+  const click = d => H['panel-ft8']({ target: { closest: () => ({ dataset: d }) } });
+  click({ ft8f: 'cq' }); assert(L().includes('DL1ABC') && !L().includes('G4XYZ')); click({ ft8f: 'me' }); assert(!L().includes('DL1ABC') && L().includes('G4XYZ')); click({ ft8f: 'neu' }); assert(L().includes('DL1ABC') && !L().includes('W9XYZ')); click({ ft8f: 'all' });
+  assert(/data-ft8f="all"[^>]*>[^<]+<small>4</.test(E.ft8Filter.innerHTML));
+  scan = true; click({ ft8b: '20m' }); await new Promise(r => setTimeout(r, 20)); assert.deepEqual(posts.map(x => x.stop_scan), [false, true]);
+  st = Object.assign({}, st, { full: false, seq: 12, rows: [row({ text: 'CQ OK1AB JN79', call: 'OK1AB', cq: true, t: 45, seq: 12 })], slots: [{ t: 30, n: 0 }, { t: 45, n: 1 }], wf: [] }); await f.ft8Poll(true); assert(L().includes('OK1AB') && !L().includes('DL1ABC') && f.ft8.rows.length === 1);
+  f.ft8Apply({ on: false, bands: st.bands, jt9: {}, last: null }); assert(E.ft8Body.hidden && E.ft8Text.textContent.includes(EN ? 'pick a band' : 'ein Band antippen') && !f.ft8.rows.length);
+  f.ft8Apply({ on: false, bands: st.bands, jt9: {}, paused: { why: 'ISS' } }); assert(E.ft8Text.textContent.includes('ISS'));
 } })().catch(e => { console.log(e); process.exit(1); });
 JS
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt

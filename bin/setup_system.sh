@@ -76,6 +76,22 @@ else
     ok "$(t "alle Pakete vorhanden" "all packages present")"
 fi
 
+# Zweiter Dekoder für die FT8-Ansicht (jt9 aus dem Paket wsjtx, 1.8.294): freiwillig – scheitert es (kein Internet, wenig
+# Platz), geht alles mit ft8_lib weiter. Nicht auf Pis, die nur Satelliten aufnehmen. Ohne empfohlene Pakete, die Oberfläche
+# von WSJT-X wird nie gestartet.
+if ! command -v jt9 >/dev/null 2>&1 && [ "$(asuser python3 "$DIR/bin/jt9dec.py" wanted 2>/dev/null)" = ja ]; then
+    if [ "$(df -Pm /usr | awk 'NR==2{print $4}')" -lt 1000 ]; then
+        warn "$(t "zweiter FT8-Dekoder (wsjtx) nicht installiert: weniger als 1 GB frei" "second FT8 decoder (wsjtx) not installed: less than 1 GB free")"
+    elif DEBIAN_FRONTEND=noninteractive timeout 900 apt-get install -y -q --no-install-recommends wsjtx >/dev/null 2>&1 \
+         || { apt-get update -q >/dev/null 2>&1 && DEBIAN_FRONTEND=noninteractive timeout 900 apt-get install -y -q --no-install-recommends wsjtx >/dev/null 2>&1; }; then
+        ok "$(t "zweiter FT8-Dekoder installiert (wsjtx)" "second FT8 decoder installed (wsjtx)")"
+        asuser python3 "$DIR/bin/applog.py" INFO update jt9_installed >/dev/null 2>&1 || true
+    else
+        warn "$(t "zweiter FT8-Dekoder (wsjtx) ließ sich nicht installieren – FT8 läuft mit ft8_lib weiter" "second FT8 decoder (wsjtx) could not be installed – FT8 keeps running with ft8_lib")"
+        asuser python3 "$DIR/bin/applog.py" WARN update jt9_missing >/dev/null 2>&1 || true
+    fi
+fi
+
 bold "$(t "RTL-SDR-Stick" "RTL-SDR stick")"
 mkdir -p /etc/modprobe.d /etc/udev/rules.d /etc/systemd/system /etc/sudoers.d
 if ! grep -rqs "dvb_usb_rtl28xxu" /etc/modprobe.d/; then
