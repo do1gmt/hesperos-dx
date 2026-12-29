@@ -18530,7 +18530,7 @@ const run = async lang => {
   if (!det || det.previousElementSibling !== row || row.getAttribute('aria-expanded') !== 'true') throw new Error('auf');
   const t = det.textContent;
   if (!t.includes(de ? 'OH2B – Lohja, Finnland · Locator KP20eh' : 'OH2B – Lohja, Finland · Locator KP20eh') || !t.includes(de ? '10 m · Mittel 18,4 dB · bestes 18,4 dB · gehört 1 von 1 · zuletzt gehört' : '10 m · mean 18.4 dB · best 18.4 dB · heard 1 of 1 · last heard')) throw new Error('Text ' + t);
-  if (det.querySelectorAll('.hsp-bcn-hours span').length !== 24 || det.querySelectorAll('.hsp-bcn-days span').length !== 1) throw new Error('Stunden/Tage');
+  if (det.querySelectorAll('.hsp-bcn-hours span').length !== 24 || det.querySelectorAll('.hsp-bcn-days i').length !== 1 || det.querySelectorAll('.hsp-bcn-days span').length < 28) throw new Error('Stunden/Tage');
   row.click();
   if (d.querySelector('tr.hsp-bcn-detail')) throw new Error('nochmal antippen');
   row.click(); d.querySelector('tr[data-call="DL0AAA"]').click();
@@ -21968,12 +21968,12 @@ assert '("rtlsdr", "pmsdr", "trx")' in src
 print("ok")
 PY
 grep -q "('rtlsdr', 'pmsdr', 'trx')" "$SRC/share/wordpress/hesperosdx-baken/includes/baken-plugin.php" \
-  && grep -q "define('HSP_BCN_VERSION', '1.5.1');" "$SRC/share/wordpress/hesperosdx-baken/hesperosdx-baken.php" \
-  && grep -q "Stable tag: 1.5.1" "$SRC/share/wordpress/hesperosdx-baken/readme.txt" \
+  && grep -q "define('HSP_BCN_VERSION', '1.5.[1-9]');" "$SRC/share/wordpress/hesperosdx-baken/hesperosdx-baken.php" \
+  && grep -q "= 1.5.1 =" "$SRC/share/wordpress/hesperosdx-baken/readme.txt" \
   && grep -q "dv === 'pmsdr' ? 'PMSDR'" "$SRC/web/app.js" \
   && grep -q "'Soundkarte der PMSDR fehlt (Aureon oder Behringer UCA202)': 'PMSDR sound card missing (Aureon or Behringer UCA202)'" "$SRC/web/i18n.js" \
   && grep -q "PMSDR blieb belegt" "$SRC/web/i18n.js" \
-  && ok "Plugin 1.5.1 mit PMSDR, Anzeige und Texte deutsch/englisch" || bad "PMSDR: Plugin und Texte"
+  && ok "Plugin ab 1.5.1 mit PMSDR, Anzeige und Texte deutsch/englisch" || bad "PMSDR: Plugin und Texte"
 echo "== 328 Funkgerät unter System → Geräte: Anschluss, Hamlib-Liste, Verbindung prüfen, Geschwindigkeit suchen, Soundkarte im selben Kabel; PMSDR-Bereich (1.8.275)"
 rm -rf "$T/fakebin328"; mkdir -p "$T/fakebin328"
 cat > "$T/fakebin328/rigctl" <<'SH'
@@ -23424,5 +23424,27 @@ assert(js.includes("{ view: 'scan', sub: 'ft8', de: 'FT8', en: 'FT8' }") && sh.i
   f.ft8Apply({ on: false, bands: st.bands, jt9: {}, paused: { why: 'ISS' } }); assert(E.ft8Text.textContent.includes('ISS'));
 } })().catch(e => { console.log(e); process.exit(1); });
 JS
+echo "== 345 Baken-Plugin 1.5.2: Tagesmittel mit Monatsachse 1 bis 31 (1.8.295)"
+if command -v node >/dev/null && node -e "require('jsdom')" 2>/dev/null; then
+    timeout 60 node - "$SRC" <<'JS' | grep -q '^ok$' && ok "Plugin-Skript 1.5.2 (jsdom): so viele Tage wie der Monat hat (31, 28, 29), jeder Balken über seinem Tag, Tage ohne Messung leer, nicht gehört dünn, Hinweis je Tag deutsch/englisch; Version, Changelog und Stil passen" || bad "Baken-Plugin: Monatsachse"
+const { JSDOM } = require('jsdom'); const fs = require('fs'), assert = require('assert'); const P = process.argv[2] + '/share/wordpress/hesperosdx-baken/';
+const show = (days, en) => {
+  const D = { en, days: true, hours: false, info: { DB0XYZ: { kind: 'pool' } }, cells: { DB0XYZ: {} }, details: { DB0XYZ: { '2m': { days } } } };
+  const w = new JSDOM(`<!doctype html><body><div class="hsp-bcn"><table><tbody><tr class="hsp-bcn-row" data-call="DB0XYZ"><th>x</th></tr></tbody></table><script type="application/json" class="hsp-bcn-data">${JSON.stringify(D)}</script></div></body>`, { runScripts: 'outside-only' }).window;
+  w.eval(fs.readFileSync(P + 'assets/baken.js', 'utf8')); w.document.querySelector('tr.hsp-bcn-row').dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+  return w.document.querySelector('.hsp-bcn-days');
+};
+for (const en of [false, true]) {
+  const b = show([{ day: '2026-12-19', mean: null, heard: 0, n: 7 }, { day: '2026-12-20', mean: 15, heard: 3, n: 7 }, { day: '2026-12-29', mean: 1.5, heard: 5, n: 7 }], en), s = [...b.children];
+  assert.deepEqual(s.map(x => x.querySelector('small').textContent), Array.from({ length: 31 }, (_, i) => String(i + 1))); assert(b.getAttribute('style').includes('repeat(31,'));
+  assert.deepEqual(s.map((x, i) => x.querySelector('i') ? i + 1 : 0).filter(Boolean), [19, 20, 29]); assert.deepEqual([18, 19, 28].map(i => s[i].querySelector('i').style.height), ['1px', '17px', '3px']);
+  assert.equal(s[19].title, en ? '2026-12-20: 15.0 dB · 3/7' : '2026-12-20: 15,0 dB · 3/7'); assert.equal(s[0].title, '2026-12-01: ' + (en ? 'no measurement' : 'keine Messung')); assert(s[19].classList.contains('hsp-bcn-day-on') && !s[0].classList.contains('hsp-bcn-day-on'));
+}
+const x = { mean: 5, heard: 1, n: 1 }; assert.equal(show([{ ...x, day: '2027-02-03' }]).children.length, 28); assert.equal(show([{ ...x, day: '2028-02-29' }]).children.length, 29); assert.equal(show([]), null);
+const main = fs.readFileSync(P + 'hesperosdx-baken.php', 'utf8'), rd = fs.readFileSync(P + 'readme.txt', 'utf8'), v = /HSP_BCN_VERSION', '([\d.]+)'/.exec(main)[1];
+assert(main.includes(` * Version:           ${v}\n`) && rd.includes(`Stable tag: ${v}\n`) && rd.includes('= 1.5.2 =') && fs.readFileSync(P + 'assets/baken.css', 'utf8').includes('.hsp-bcn-day:nth-child(even) small { bottom: 0; }'));
+console.log('ok');
+JS
+fi
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

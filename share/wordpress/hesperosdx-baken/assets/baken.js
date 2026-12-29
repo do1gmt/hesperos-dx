@@ -60,9 +60,16 @@
         }
         if (D.days && days.length) {
           var maxm = Math.max.apply(null, [30].concat(means));
-          out += '<div>' + T('Tagesmittel', 'Daily means') + '</div><div class="hsp-bcn-days">' + days.map(function (x) {
-            return '<span title="' + esc(x.day) + ': ' + (x.mean != null ? num(x.mean) + ' dB · ' : '') + x.heard + '/' + x.n + '" style="height:' + (x.mean != null ? Math.max(3, Math.round(x.mean / maxm * 34)) : 1) + 'px' + (x.mean == null ? ';opacity:.25' : '') + '"></span>';
-          }).join('') + '</div>';
+          // 1.5.2: der ganze Monat als Achse, jeder Balken über seinem Tag; Tage ohne Messung bleiben leer
+          var ym = String(days[0].day).slice(0, 7), byDay = {}, len = new Date(Date.UTC(+ym.slice(0, 4), +ym.slice(5, 7), 0)).getUTCDate(), bars = '';
+          days.forEach(function (x) { byDay[String(x.day)] = x; });
+          for (var dn = 1; dn <= len; dn++) {
+            var x = byDay[ym + '-' + pad(dn)];
+            bars += '<span class="hsp-bcn-day' + (x ? ' hsp-bcn-day-on' : '') + '" title="' + esc(ym) + '-' + pad(dn) + ': '
+              + (x ? (x.mean != null ? num(x.mean) + ' dB · ' : '') + x.heard + '/' + x.n : T('keine Messung', 'no measurement')) + '">'
+              + (x ? '<i style="height:' + (x.mean != null ? Math.max(3, Math.round(x.mean / maxm * 34)) : 1) + 'px' + (x.mean == null ? ';opacity:.25' : '') + '"></i>' : '') + '<small>' + dn + '</small></span>';
+          }
+          out += '<div>' + T('Tagesmittel', 'Daily means') + '</div><div class="hsp-bcn-days" style="grid-template-columns:repeat(' + len + ',minmax(0,1fr))">' + bars + '</div>';
         }
         return out + '</div>';
       }).join('') || '<p>' + T('In diesem Monat noch keine Messungen.', 'No measurements in this month yet.') + '</p>';

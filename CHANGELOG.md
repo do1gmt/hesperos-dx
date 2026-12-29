@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.8.295 – 2026-12-29
+
+- **Beacons on the website (plugin 1.5.2):** the daily means of a beacon now stand on a month axis – days 1 to 31 below the bars (28 to
+  31 depending on the month), every bar above its day. Until now the measured days were simply lined up from the left. Days without a
+  measurement stay empty; on a phone the numbers are staggered in two lines so that all of them can be read. Install the new plugin
+  ZIP in WordPress (dashboard: Settings → Website).
+- Self-test 345.
+
 ## 1.8.294 – 2026-12-27
 
 - **FT8/FT4 page** (Reception → FT8), step 1: reception only, nothing is transmitted. Pick FT8 or FT4 and a band – Hesperos tunes the

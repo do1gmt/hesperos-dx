@@ -1,7 +1,7 @@
 === Hesperos DX Baken ===
 Requires at least: 5.6
 Requires PHP: 7.4
-Stable tag: 1.5.1
+Stable tag: 1.5.2
 License: GPL-3.0-or-later
 
 Empfängt die Bakenmessungen von Hesperos DX und zeigt sie als Monatsmatrix.
@@ -61,6 +61,12 @@ the beacons and not its own locator. Access: the SSTV gallery user (role SSTV re
 "Baken-Melder", each with an application password; in Hesperos DX: Settings → Website (WordPress) → "Beacons to the website".
 
 == Changelog ==
+= 1.5.2 =
+* Tagesmittel mit Monatsachse: unter den Balken stehen die Tage 1 bis 31 (je nach Monat 28 bis 31), jeder Balken über
+  seinem Tag. Tage ohne Messung bleiben leer. Am Handy stehen die Zahlen versetzt in zwei Zeilen.
+* Daily means on a month axis: days 1 to 31 below the bars, every bar above its day, days without a measurement stay
+  empty; staggered in two lines on a phone.
+
 = 1.5.1 =
 * Empfänger PMSDR im Steckbrief (Hesperos DX 1.8.274).
 * Receiver PMSDR in the station card (Hesperos DX 1.8.274).

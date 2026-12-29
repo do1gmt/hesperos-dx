@@ -121,8 +121,19 @@
 .hsp-bcn-band > div:not([class]) { font-size: .78rem; color: var(--hsp-bcn-muted); margin-top: .35rem; }
 .hsp-bcn-hours { display: grid; grid-template-columns: repeat(24, 1fr); gap: 2px; margin: .2rem 0; }
 .hsp-bcn-hours span { height: 14px; border-radius: 2px; background: color-mix(in srgb, currentColor 8%, transparent); }
-.hsp-bcn-days { display: flex; align-items: flex-end; gap: 2px; height: 38px; margin: .2rem 0; }
-.hsp-bcn-days span { flex: 1 1 0; max-width: 14px; background: var(--hsp-bcn-bar); border-radius: 2px 2px 0 0; }
+/* Tagesmittel (1.5.2): Achse 1 … 31, jeder Balken über seinem Tag. Schmal (Handy, Stationen nebeneinander) stehen die
+   geraden Tage eine Zeile tiefer, so bleiben alle Zahlen lesbar. */
+.hsp-bcn-band { container-type: inline-size; }
+.hsp-bcn-days { display: grid; gap: 0; margin: .2rem 0; }
+.hsp-bcn-days .hsp-bcn-day { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; min-width: 0; height: 52px; padding-bottom: 14px; position: relative; box-sizing: border-box; }
+.hsp-bcn-days .hsp-bcn-day i { display: block; width: calc(100% - 2px); max-width: 14px; background: var(--hsp-bcn-bar); border-radius: 2px 2px 0 0; }
+.hsp-bcn .hsp-bcn-days .hsp-bcn-day small { position: absolute; left: 50%; bottom: 0; transform: translateX(-50%); display: block; font-size: 11px; line-height: 13px; white-space: nowrap; color: var(--hsp-bcn-muted); opacity: .6; }
+.hsp-bcn .hsp-bcn-days .hsp-bcn-day-on small { color: var(--hsp-bcn-text); opacity: 1; }
+@container (max-width: 520px) {
+  .hsp-bcn-days .hsp-bcn-day { height: 63px; padding-bottom: 25px; }
+  .hsp-bcn .hsp-bcn-days .hsp-bcn-day small { bottom: 12px; font-size: 10px; line-height: 12px; }
+  .hsp-bcn .hsp-bcn-days .hsp-bcn-day:nth-child(even) small { bottom: 0; }
+}
 
 /* Erklärung und Farbstufen */
 .hsp-bcn-legend { font-size: .85rem; color: var(--hsp-bcn-muted); margin: 1rem 0 0; display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .8rem; }
