@@ -3587,7 +3587,11 @@
         return `<span title="${pad(h)} UTC: ${o ? (o.heard ? bcnDb(o.mean) + ' dB, ' : '') + `${o.heard}/${o.n}` : '–'}"${a ? ` style="background:rgba(46,160,67,${a.toFixed(2)})"` : ''}></span>`;
       }).join('');
       const maxm = Math.max(30, ...means);
-      const bars = days.map(y => `<span title="${y.day}: ${y.mean != null ? bcnDb(y.mean) + ' dB · ' : ''}${y.heard}/${y.n}" style="height:${y.mean != null ? Math.max(3, Math.round(y.mean / maxm * 34)) : 1}px${y.mean == null ? ';opacity:.25' : ''}"></span>`).join('');
+      // Tagesmittel auf der Monatsachse (1.8.296, wie auf der Webseite): jeder Balken über seinem Tag, Tage ohne Messung leer
+      const ym = days.length ? days[0].day.slice(0, 7) : '', dayN = ym ? new Date(Date.UTC(+ym.slice(0, 4), +ym.slice(5, 7), 0)).getUTCDate() : 0, byDay = new Map(days.map(y => [y.day, y]));
+      const bars = Array.from({ length: dayN }, (_, i) => { const d = `${ym}-${pad(i + 1)}`, y = byDay.get(d);
+        return `<span class="bcn-day${y ? ' on' : ''}" title="${d}: ${y ? `${y.mean != null ? bcnDb(y.mean) + ' dB · ' : ''}${y.heard}/${y.n}` : (EN ? 'no measurement' : 'keine Messung')}">`
+          + (y ? `<i style="height:${y.mean != null ? Math.max(3, Math.round(y.mean / maxm * 34)) : 1}px${y.mean == null ? ';opacity:.25' : ''}"></i>` : '') + `<small>${i + 1}</small></span>`; }).join('');
       const last = v.last_heard ? (EN ? `last heard ${tfmt(v.last_heard.t)} (${bcnDb(v.last_heard.snr)} dB)` : `zuletzt gehört ${tfmt(v.last_heard.t)} (${bcnDb(v.last_heard.snr)} dB)`) : (EN ? 'not heard yet' : 'noch nicht gehört');
       const kind = r => r.keyed == null || b || r.mgm === 'PI4' ? '' : r.keyed ? (EN ? ' keyed' : ' getastet') : (EN ? ' carrier' : ' Träger');
       const hz1 = h => `${h > 0 ? '+' : ''}${String((Math.round(h * 10) / 10).toFixed(1)).replace('.', DS)} Hz`;
@@ -3605,7 +3609,7 @@
         + (best.best != null ? (EN ? ` · best ${bcnDb(best.best)} dB` : ` · bestes ${bcnDb(best.best)} dB`) : '')
         + (EN ? ` · heard ${hd} of ${n}` : ` · gehört ${hd} von ${n}`) + ` · ${last}`
         + `<div class="hint">${EN ? 'Hours (UTC) 0 … 23' : 'Stunden (UTC) 0 … 23'}</div><div class="bcn-hours">${hours}</div>`
-        + (days.length ? `<div class="hint">${EN ? 'Daily means' : 'Tagesmittel'}</div><div class="bcn-days">${bars}</div>` : '')
+        + (days.length ? `<div class="hint">${EN ? 'Daily means' : 'Tagesmittel'}</div><div class="bcn-days-w"><div class="bcn-days" style="grid-template-columns:repeat(${dayN},minmax(0,1fr))">${bars}</div></div>` : '')
         + piLine + (recent ? `<div class="hint">${EN ? 'Latest: ' : 'Zuletzt: '}${recent}</div>` : '') + '</div>';
     }).join('') || `<p class="muted">${EN ? 'No measurements in this month yet.' : 'In diesem Monat noch keine Messungen.'}</p>`;
     td.innerHTML = `<div class="bcn-dhead"><div>${head}</div><button type="button" class="btn btn-small" data-bcclose title="${EN ? 'close the details' : 'Details schließen'}">${EN ? '▲ collapse' : '▲ zuklappen'}</button></div>${bandHtml}<div class="actions"><a class="btn btn-small" href="/api/beacons.csv?month=${bcn.month}&call=${encodeURIComponent(call)}" download>↓ CSV</a>`

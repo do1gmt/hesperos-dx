@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.8.296 – 2026-12-29
+
+- **Beacon details in the dashboard:** the daily means stand on the same month axis as on the website (1.8.295) – days 1 to 28…31, every
+  bar above its day, days without a measurement empty, on a phone the numbers in two staggered lines.
+
 ## 1.8.295 – 2026-12-29
 
 - **Beacons on the website (plugin 1.5.2):** the daily means of a beacon now stand on a month axis – days 1 to 31 below the bars (28 to

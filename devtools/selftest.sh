@@ -17481,7 +17481,11 @@ const run = async lang => {
   const det = $('bcnMatrix').querySelector('tr.bcn-detail td');
   if (!det || !det.textContent.includes('2.345 km'.replace('.', de ? '.' : ',')) || !det.textContent.includes(de ? 'Richtung 33°' : 'bearing 33°')) throw new Error('Details ' + (det && det.textContent));
   if (!det.textContent.includes(de ? 'Mittel 18,2 dB · bestes 25,1 dB · gehört 6 von 10' : 'mean 18.2 dB · best 25.1 dB · heard 6 of 10')) throw new Error('Band ' + det.textContent);
-  if (det.querySelectorAll('.bcn-hours span').length !== 24 || det.querySelectorAll('.bcn-days span').length !== 1) throw new Error('Stunden/Tage');
+  if (det.querySelectorAll('.bcn-hours span').length !== 24 || det.querySelectorAll('.bcn-days i').length !== 1) throw new Error('Stunden/Tage');
+  // 1.8.296: Monatsachse – alle Tage des Monats, der Balken über seinem Tag
+  if (!/\.bcn-band \.bcn-days \.bcn-day small \{ display: block;/.test(fs.readFileSync(src + '/web/style.css', 'utf8'))) throw new Error('Tageszahlen: die Handy-Regel für die Bakentabelle würde sie ausblenden');
+  const dsp = [...det.querySelectorAll('.bcn-days span')], don = dsp.filter(x => x.querySelector('i'));
+  if (dsp.map(x => x.textContent).join() !== Array.from({ length: dsp.length }, (_, i) => i + 1).join() || dsp.length < 28 || +don[0].title.slice(8, 10) !== +don[0].textContent || !dsp.filter(x => x !== don[0]).every(x => x.title.endsWith(lang === 'de' ? ': keine Messung' : ': no measurement'))) throw new Error('Monatsachse ' + dsp.length);
   if (det.querySelector('a[download]').getAttribute('href') !== '/api/beacons.csv?month=2026-12&call=OH2B') throw new Error('CSV Bake');
   det.querySelector('[data-bcsend]').click(); await sleep(150);
   if (JSON.stringify(posts.at(-1)) !== '{"action":"send","month":"2026-12","call":"OH2B"}') throw new Error('Postfach ' + JSON.stringify(posts.at(-1)));
