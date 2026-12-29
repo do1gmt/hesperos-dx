@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.8.297 – 2026-12-29
+
+- **Beacons, daily means:** on phones with larger text the day numbers ran into the bars, on the website (plugin 1.5.3) and in the
+  dashboard. Their height now follows the text size.
+
 ## 1.8.296 – 2026-12-29
 
 - **Beacon details in the dashboard:** the daily means stand on the same month axis as on the website (1.8.295) – days 1 to 28…31, every

@@ -1625,15 +1625,15 @@ p.node-telem { background: none; border-left-color: var(--line); padding: .2rem 
 .bcn-hours span { height: 14px; border-radius: 2px; background: rgba(127,127,127,.15); }
 /* Tagesmittel mit Monatsachse 1 … 31 (1.8.296); schmal stehen die geraden Tage eine Zeile tiefer, damit alle lesbar sind */
 .bcn-days-w { container-type: inline-size; max-width: 520px; }
-.bcn-days { display: grid; margin: 4px 0; }
-.bcn-days .bcn-day { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; min-width: 0; height: 50px; padding-bottom: 14px; box-sizing: border-box; }
-.bcn-days .bcn-day i { display: block; width: calc(100% - 2px); max-width: 14px; background: rgba(46,160,67,.6); border-radius: 2px 2px 0 0; }
-.bcn-band .bcn-days .bcn-day small { display: block; max-width: none; overflow: visible; position: absolute; left: 50%; bottom: 0; transform: translateX(-50%); font-size: 10px; line-height: 12px; white-space: nowrap; color: var(--muted); opacity: .6; }
+.bcn-days { display: grid; margin: 4px 0; }   /* Höhe in Zeilen statt in Pixeln (1.8.297): sonst stößt größere Handyschrift in die Balken */
+.bcn-days .bcn-day { display: flex; flex-direction: column; align-items: center; min-width: 0; min-height: 50px; }
+.bcn-days .bcn-day::before { content: ''; flex: 1 0 0; }
+.bcn-days .bcn-day i { display: block; flex: none; width: calc(100% - 2px); max-width: 14px; background: rgba(46,160,67,.6); border-radius: 2px 2px 0 0; }
+.bcn-band .bcn-days .bcn-day small { display: block; flex: none; max-width: none; overflow: visible; margin: 2px 0 0; font-size: 10px; line-height: 1.2; white-space: nowrap; color: var(--muted); opacity: .6; }
 .bcn-band .bcn-days .bcn-day.on small { color: inherit; opacity: 1; }
 @container (max-width: 440px) {
-  .bcn-days .bcn-day { height: 62px; padding-bottom: 26px; }
-  .bcn-band .bcn-days .bcn-day small { bottom: 12px; }
-  .bcn-band .bcn-days .bcn-day:nth-child(even) small { bottom: 0; }
+  .bcn-days .bcn-day { min-height: 62px; }
+  .bcn-band .bcn-days .bcn-day:nth-child(even) small::before, .bcn-band .bcn-days .bcn-day:nth-child(odd) small::after { content: '\200b'; display: block; }
 }
 /* Bakenpool (1.8.243): Zeilen wie im SSTV-Pool */
 .bcn-h { margin: 14px 0 4px; font-size: 1em; }

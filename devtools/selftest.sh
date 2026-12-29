@@ -23428,7 +23428,7 @@ assert(js.includes("{ view: 'scan', sub: 'ft8', de: 'FT8', en: 'FT8' }") && sh.i
   f.ft8Apply({ on: false, bands: st.bands, jt9: {}, paused: { why: 'ISS' } }); assert(E.ft8Text.textContent.includes('ISS'));
 } })().catch(e => { console.log(e); process.exit(1); });
 JS
-echo "== 345 Baken-Plugin 1.5.2: Tagesmittel mit Monatsachse 1 bis 31 (1.8.295)"
+echo "== 345 Baken-Plugin ab 1.5.2: Tagesmittel mit Monatsachse 1 bis 31 (1.8.295), auch bei größerer Schrift (1.8.297)"
 if command -v node >/dev/null && node -e "require('jsdom')" 2>/dev/null; then
     timeout 60 node - "$SRC" <<'JS' | grep -q '^ok$' && ok "Plugin-Skript 1.5.2 (jsdom): so viele Tage wie der Monat hat (31, 28, 29), jeder Balken über seinem Tag, Tage ohne Messung leer, nicht gehört dünn, Hinweis je Tag deutsch/englisch; Version, Changelog und Stil passen" || bad "Baken-Plugin: Monatsachse"
 const { JSDOM } = require('jsdom'); const fs = require('fs'), assert = require('assert'); const P = process.argv[2] + '/share/wordpress/hesperosdx-baken/';
@@ -23446,7 +23446,10 @@ for (const en of [false, true]) {
 }
 const x = { mean: 5, heard: 1, n: 1 }; assert.equal(show([{ ...x, day: '2027-02-03' }]).children.length, 28); assert.equal(show([{ ...x, day: '2028-02-29' }]).children.length, 29); assert.equal(show([]), null);
 const main = fs.readFileSync(P + 'hesperosdx-baken.php', 'utf8'), rd = fs.readFileSync(P + 'readme.txt', 'utf8'), v = /HSP_BCN_VERSION', '([\d.]+)'/.exec(main)[1];
-assert(main.includes(` * Version:           ${v}\n`) && rd.includes(`Stable tag: ${v}\n`) && rd.includes('= 1.5.2 =') && fs.readFileSync(P + 'assets/baken.css', 'utf8').includes('.hsp-bcn-day:nth-child(even) small { bottom: 0; }'));
+assert(main.includes(` * Version:           ${v}\n`) && rd.includes(`Stable tag: ${v}\n`) && rd.includes('= 1.5.2 =') && rd.includes('= 1.5.3 ='));
+for (const f of [P + 'assets/baken.css', process.argv[2] + '/web/style.css']) {           // 1.8.297: Zahlen im Fluss mit Zeilenhöhe nach Schriftgröße, nichts in festen Pixeln
+  const c = fs.readFileSync(f, 'utf8'), r = /bcn-days \.[\w-]*bcn-day small \{([^}]*)\}/.exec(c)[1]; assert(/line-height: 1\.2;/.test(r) && !/position: absolute|bottom:|height: \d+px/.test(r), f); assert(c.includes('bcn-day:nth-child(even) small::before'));
+}
 console.log('ok');
 JS
 fi
