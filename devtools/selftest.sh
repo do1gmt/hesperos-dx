@@ -17285,7 +17285,7 @@ d = B.detail("OH2B", m0, db)
 assert d["bands"]["20m"]["last_heard"]["snr"] == 20 and len(d["bands"]["20m"]["recent"]) == 3 and d["bands"]["20m"]["days"][0]["mean"] == 15.0
 assert B.detail("XX1XX", m0, db)["bands"] == {} and B.matrix("2001-01", db) == {}
 csv = B.csv_text(m0, None, db)
-assert csv.startswith("zeit_utc;bake;band;mhz;snr_db;gehoert;stufen;ton_hz;ablage_hz;getastet;empfaenger;pi4_db;pi4_zeitversatz_s;traeger_ablage_hz;pi4_nachricht\n") and "ZS6DN;15m;21.150;2.0;nein;0;760;60;;Funkgerät" in csv and "OH2B;20m;15.0;20.0;2;3" in csv, csv
+assert csv.startswith("zeit_utc;bake;band;mhz;snr_db;gehoert;stufen;ton_hz;ablage_hz;getastet;empfaenger;pi4_db;pi4_zeitversatz_s;traeger_ablage_hz;pi4_nachricht;cw_kennung;cw_wpm\n") and "ZS6DN;15m;21.150;2.0;nein;0;760;60;;Funkgerät" in csv and "OH2B;20m;15.0;20.0;2;3" in csv, csv
 # Einstellung
 assert B.cfg({}) == {"enabled": False, "interval_h": 2, "bands": list(B.BAND_NAMES), "per_round": 2, "ncdxf": True, "entries": [], "radius_km": 200}
 assert B.validate({"enabled": True, "interval_h": 3, "bands": ["10m", "20m"]}, {}) == {"enabled": True, "interval_h": 3, "bands": ["20m", "10m"], "per_round": 2, "ncdxf": True, "entries": [], "radius_km": 200}
@@ -17714,7 +17714,7 @@ assert mx["DL0AAA"]["2m"]["heard"] == 1 and mx["DL0AAA"]["2m"]["n"] == 2 and mx[
 d = B.detail("DL0AAA", mo, db)
 assert list(d["bands"]) == ["2m"] and d["bands"]["2m"]["recent"][1]["keyed"] is False and d["bands"]["2m"]["recent"][1]["dev"] == "rtlsdr" and d["bands"]["2m"]["recent"][1]["f"] == 144_410_000
 csv = B.csv_text(mo, None, db)
-assert ";DL0AAA;2m;144.410;14.2;ja;0;;-180;nein;Stick;;;;\n" in csv and ";DRA5;60m;5.195;9.0;ja;0;650;-50;ja;Funkgerät;;;;\n" in csv and ";OH2B;20m;14.100;12.0;ja;2;760;60;;Funkgerät;;;;\n" in csv, csv   # 1.8.257: pi4_nachricht
+assert ";DL0AAA;2m;144.410;14.2;ja;0;;-180;nein;Stick;;;;;;\n" in csv and ";DRA5;60m;5.195;9.0;ja;0;650;-50;ja;Funkgerät;;;;;;\n" in csv and ";OH2B;20m;14.100;12.0;ja;2;760;60;;Funkgerät;;;;;;\n" in csv, csv   # 1.8.257: pi4_nachricht
 assert B.detail("../x", mo, db)["bands"] == {}
 print("ok")
 PY
@@ -20102,8 +20102,8 @@ assert d["pi4"]["n"] == 4 and d["pi4"]["found"] == 3 and d["pi4"]["best"] == -17
 assert d["recent"][0]["mgm"] == "PI4" and d["recent"][0]["pi4"] is None and d["recent"][1]["pi4"] == -19.0 and d["recent"][1]["off_hz"] == 29.0 and d["recent"][1]["pi4_dt"] == 0.3, d["recent"]
 assert B.detail("DL0CWA", mo, db)["bands"]["2m"]["pi4"] is None
 csv = B.csv_text(mo, None, db)
-assert ";OZ7IGY;2m;144.471;12.0;ja;0;;23;nein;Stick;-19;0.30;29.0;\n" in csv and ";OZ7IGY;2m;144.471;3.0;nein;0;;0;nein;Stick;–;;;\n" in csv, csv   # 1.8.257: pi4_nachricht (alte Zeilen leer)
-assert ";DL0CWA;2m;144.410;9.0;ja;0;;-180;ja;Stick;;;;\n" in csv, csv
+assert ";OZ7IGY;2m;144.471;12.0;ja;0;;23;nein;Stick;-19;0.30;29.0;;;\n" in csv and ";OZ7IGY;2m;144.471;3.0;nein;0;;0;nein;Stick;–;;;;;\n" in csv, csv   # 1.8.257: pi4_nachricht (alte Zeilen leer)
+assert ";DL0CWA;2m;144.410;9.0;ja;0;;-180;ja;Stick;;;;;;\n" in csv, csv
 pp = B.pi4_ppm(db, now)
 assert pp["n"] == 3 and pp["beacons"] == 1 and abs(pp["ppm"] - 29.5 / 144.471) < 0.01 and pp["days"] == 7, pp
 B.save([dict(rows[0], dev="trx")], db)
@@ -20324,7 +20324,7 @@ $html = call_user_func($GLOBALS['SC']['hesperos_baken'], array());
 $row = function ($call) use (&$html) { preg_match('#<tr class="hsp-bcn-row[^"]*" data-call="' . $call . '".*?</tr>#s', $html, $m); return $m ? $m[0] : ''; };
 if ($argv[3] === 'alt') {
     if (strpos($html, 'hsp-bcn-pi4') !== false || !empty($info['OZ7IGY']['mgm']) || isset($d['details']['OZ7IGY']['6m']['pi4'])) $fail('älterer Pi zeigt PI4');
-    if (strpos(hsp_bcn_csv($d), "\n" . $d['month'] . ';OZ7IGY;6m;14.5;15.0;2;3;1;;;;' . "\n") === false) $fail('CSV alt ' . hsp_bcn_csv($d));   // 1.4.0: pi4_zustand
+    if (strpos(hsp_bcn_csv($d), "\n" . $d['month'] . ';OZ7IGY;6m;14.5;15.0;2;3;1;;;;;;' . "\n") === false) $fail('CSV alt ' . hsp_bcn_csv($d));   // 1.4.0: pi4_zustand
     echo "ok\n"; exit;
 }
 if ($info['OZ7IGY']['mgm'] !== 'PI4' || isset($info['DL0AAA']['mgm'])) $fail('Betriebsart ' . json_encode($info));
@@ -20345,8 +20345,8 @@ if (strpos($row('DL0AAA'), 'hsp-bcn-pi4') !== false || strpos($row('OH2B'), 'hsp
 if (strpos($html, '<span class="hsp-bcn-pi4-note"><span class="hsp-bcn-pi4 hsp-bcn-pi4-ok">PI4 ✓</span> ' . ($en ? '= call sign decoded in the PI4 transmission, not just the carrier heard.' : '= Rufzeichen in der PI4-Aussendung erkannt, nicht nur der Träger gehört.')) === false) $fail('Erklärung');
 $csv = hsp_bcn_csv(json_decode($GLOBALS['M'][hsp_bcn_find(hsp_bcn_station_key($d['station']['name'] ?: $d['station']['call']), $d['month'])]['_hsp_bcn_data'], true));
 if (strpos($csv, "\nmonat;bake;band;mittel_db;bester_db;gehoert;messungen;tage;pi4_minuten;pi4_erkannt;pi4_bester_db;") === false   // 1.4.0: pi4_zustand dahinter
-    || strpos($csv, "\n" . $d['month'] . ";OZ7IGY;6m;14.5;15.0;2;3;1;3;2;-18;\n") === false || strpos($csv, "\n" . $d['month'] . ";DL0ABC;2m;;;0;1;0;1;0;;\n") === false
-    || strpos($csv, "\n" . $d['month'] . ";DL0AAA;2m;12.0;12.0;1;1;1;;;;\n") === false) $fail('CSV ' . $csv);
+    || strpos($csv, "\n" . $d['month'] . ";OZ7IGY;6m;14.5;15.0;2;3;1;3;2;-18;;;\n") === false || strpos($csv, "\n" . $d['month'] . ";DL0ABC;2m;;;0;1;0;1;0;;;;\n") === false
+    || strpos($csv, "\n" . $d['month'] . ";DL0AAA;2m;12.0;12.0;1;1;1;;;;;;\n") === false) $fail('CSV ' . $csv);
 file_put_contents('/tmp/hsp_bcn309_' . $argv[3] . '.html', $html);
 echo "ok\n";
 """
@@ -20632,9 +20632,9 @@ assert p["n"] == 4 and p["found"] == 2 and p["loc"] == 1 and p["status"] == [{"t
 assert [r["pi4_msg"] for r in d["recent"]] == [None, "GPSERR", "loc", "call"], d["recent"]
 csv = B.csv_text(mo, None, db)
 head = csv.splitlines()[0]
-assert head.endswith(";pi4_db;pi4_zeitversatz_s;traeger_ablage_hz;pi4_nachricht"), head
-assert ";DL0ABC;2m;144.480;5.0;ja;0;;0;nein;Stick;-20;0.30;21.0;rufzeichen\n" in csv and ";Stick;-22;0.30;21.2;locator\n" in csv \
-       and ";Stick;–;0.20;21.1;GPSERR\n" in csv and ";DL0ABC;2m;144.480;2.0;nein;0;;0;nein;Stick;–;;;\n" in csv, csv
+assert head.endswith(";pi4_db;pi4_zeitversatz_s;traeger_ablage_hz;pi4_nachricht;cw_kennung;cw_wpm"), head
+assert ";DL0ABC;2m;144.480;5.0;ja;0;;0;nein;Stick;-20;0.30;21.0;rufzeichen;;\n" in csv and ";Stick;-22;0.30;21.2;locator;;\n" in csv \
+       and ";Stick;–;0.20;21.1;GPSERR;;\n" in csv and ";DL0ABC;2m;144.480;2.0;nein;0;;0;nein;Stick;–;;;;;\n" in csv, csv
 print("ok")
 PY
 (cd bin && timeout 120 python3 - <<'PY') && ok "Webserver: Zustandsmeldung einer PI4-Bake nur ins Protokoll (beacon_pi4_status mit Rufzeichen, Band, Code), keine Benachrichtigung; Rufzeichen/Locator/nichts → kein Eintrag; Stick- und Funkgerät-Runde geben den Locator an measure_pi4" || bad "PI4-Zustand: Webserver"
@@ -20730,10 +20730,10 @@ $d = json_decode($GLOBALS['M'][$r['id']]['_hsp_bcn_data'], true);
 $html = call_user_func($GLOBALS['SC']['hesperos_baken'], array());
 $row = function ($call) use (&$html) { preg_match('#<tr class="hsp-bcn-row[^"]*" data-call="' . $call . '".*?</tr>#s', $html, $m); return $m ? $m[0] : ''; };
 $csv = hsp_bcn_csv($d);
-if (strpos($csv, ";pi4_minuten;pi4_erkannt;pi4_bester_db;pi4_zustand\n") === false) $fail('CSV-Kopf');
+if (strpos($csv, ";pi4_minuten;pi4_erkannt;pi4_bester_db;pi4_zustand;cw_geprueft;cw_erkannt\n") === false) $fail('CSV-Kopf');
 if ($argv[3] === 'alt') {
     if (strpos($html, 'hsp-bcn-pi4-warn') !== false || isset($d['details']['DL0ABC']['6m']['pi4']['status'])) $fail('älterer Pi zeigt ⚠');
-    if (strpos($csv, ";DL0ABC;6m;") === false || !preg_match('/;DL0ABC;6m;[^\n]*;7;1;-18;\n/', $csv)) $fail('CSV alt ' . $csv);
+    if (strpos($csv, ";DL0ABC;6m;") === false || !preg_match('/;DL0ABC;6m;[^\n]*;7;1;-18;;;\n/', $csv)) $fail('CSV alt ' . $csv);
     echo "ok\n"; exit;
 }
 $st = $d['details']['DL0ABC']['6m']['pi4']['status'];
@@ -20745,7 +20745,7 @@ $warn = '<span class="hsp-bcn-pi4 hsp-bcn-pi4-warn" title="' . ($en ? "PI4: beac
 if (strpos($row('DL0ABC'), $want) === false || strpos($row('DL0ABC'), '</span> ' . $warn) === false) $fail('⚠ ' . $row('DL0ABC'));
 if (strpos($row('DL0XYZ'), 'hsp-bcn-pi4-warn') !== false) $fail('⚠ ohne Zustand');
 if (strpos($html, '<span class="hsp-bcn-pi4-note"><span class="hsp-bcn-pi4 hsp-bcn-pi4-warn">⚠</span> ' . ($en ? '= the beacon reports a state in PI4 (e.g. GPS error) – tap it to see it.' : '= Bake meldet in PI4 einen Zustand (z. B. GPS-Fehler) – antippen zeigt ihn.')) === false) $fail('Erklärung');
-if (!preg_match('/;DL0ABC;6m;[^\n]*;7;1;-18;INTRUD\n/', $csv)) $fail('CSV ' . $csv);
+if (!preg_match('/;DL0ABC;6m;[^\n]*;7;1;-18;INTRUD;;\n/', $csv)) $fail('CSV ' . $csv);
 file_put_contents('/tmp/hsp_bcn312_' . $argv[3] . '.html', $html);
 echo "ok\n";
 """
@@ -23568,5 +23568,142 @@ setTimeout(() => {
 JS
 fi
 rm -f /tmp/hsp_bcn346.* /tmp/hsp_wp346.* /tmp/hsp_wpstub.php
+echo "== 347 Baken: CW-Kennung des Rufzeichens erkennen, „CW ✓“ (1.8.299, Plugin 1.7.0)"
+(cd bin && timeout 400 python3 - <<'PY') && ok "CW-Kennung: erwartetes Rufzeichen in unbekanntem Tempo (8–25 WpM) ab 12 dB gefunden, auch mit /B, F1A (auch am Ruheton), Schwund, Frequenzdrift und am Ton der Soundkarte; nie aus Rauschen, Träger, Pulsen, Sprache, FSK, QSO, fremden oder fast gleichen Rufzeichen und nicht aus einem längeren (HB9FX statt HB9F)" || bad "CW-Kennung"
+import math, numpy as np
+import cwid as C, ncdxf as N
+fs = 8000; rng = np.random.default_rng(3); n = 75 * fs; t = np.arange(n) / fs
+def nz(): return (rng.normal(size=n) + 1j * rng.normal(size=n)) / math.sqrt(2) / math.sqrt(24 / fs)      # 0 dB = Rauschen in 24 Hz
+def sig(text, wpm, snr, f1a=0, fade=0, drift=0, f0=None):
+    dot = 1.2 / wpm; on, T = N.keying(text, dot); e = np.zeros(n); f0 = rng.uniform(-200, 200) if f0 is None else f0; p = -rng.uniform(0, T); L = rng.uniform(4, 9)
+    while p < 75:
+        for a, b in on + [(T + 7 * dot, T + 7 * dot + L)]:
+            if p + b > 0: e[max(0, int((p + a) * fs)):int((p + b) * fs)] = 1
+        p += T + 14 * dot + L
+    ph = 2 * np.pi * (f0 * t + drift / 150 * t * t); z = e * np.exp(1j * ph)
+    if f1a: z = z + (1 - e) * np.exp(1j * (ph - 2 * np.pi * f1a * t))
+    if fade: z = z * 10 ** (fade * np.sin(2 * np.pi * t / 9) / 20)
+    return z * 10 ** (snr / 20)
+F = lambda x, c, **k: C.find(x, fs, c, **k)
+r = F(sig("DB0FGB JO50WB", 12, 20, f0=40) + nz(), "DB0FGB"); assert r["found"] and abs(r["wpm"] - 12) < 0.3 and abs(r["tone"] - 40) < 10 and not r["inv"], r
+hit = [F(sig(c + x, w, 12) + nz(), c)["found"] for c, x, w in (("OK0EB", " JN78DU", 9), ("OK0EB", "/B", 14), ("HB9F", "", 20), ("DO0JT", " JN67JT", 25), ("DK0A", "/B JN48CO", 11), ("DB0FGB", " JO50WB", 16), ("DB0FGB", "", 8), ("OE5XHE", " JN78DN", 18))]
+assert sum(hit) >= 7, hit
+assert F(sig("OK0EB JN78DU", 12, 14, fade=5) + nz(), "OK0EB")["found"] and F(sig("DB0FGB", 14, 15, drift=30) + nz(), "DB0FGB/B")["found"]
+r = F(sig("DB0FGB JO50WB", 12, 16, f1a=400, f0=350) + nz(), "DB0FGB"); assert r["found"] and r["inv"] and abs(r["tone"] + 50) < 12, r      # nur der Ruheton liegt im Fenster
+x48 = np.repeat(np.real((sig("DB0FGB", 12, 20, f0=720) + nz())), 6); r = C.find(x48, 48000, "DB0FGB", 700.0, 300); assert r["found"] and abs(r["tone"] - 20) < 10, r
+tone = lambda: np.exp(2j * np.pi * rng.uniform(-250, 250) * t) * 10 ** (rng.uniform(15, 38) / 20)
+def onoff(f):
+    e = np.zeros(n); p, on = 0, False
+    while p < n:
+        L = int(f() * fs); e[p:p + L] = on; p += L; on = not on
+    return e
+bad = {"Rauschen": lambda: 0, "Träger": tone, "Pulse": lambda: tone() * onoff(lambda: rng.uniform(.03, .4)), "Punkte und Striche": lambda: tone() * onoff(lambda: .09 * rng.choice([1, 1, 3])),
+       "Takt": lambda: tone() * onoff(lambda: .1), "kurz": lambda: tone() * ((t > 20) & (t < 24)), "Sprache": lambda: tone() * np.convolve(nz() * onoff(lambda: rng.uniform(.05, .6)), np.hanning(60) / 90, "same"),
+       "FSK": lambda: 30 * np.exp(2j * np.pi * np.cumsum(np.repeat(rng.integers(0, 8, 470) * 6.25, 1280)[:n] + 90) / fs), "QSO": lambda: sig("CQ CQ DE OK1ABC PSE K", 18, 25), "Bake": lambda: sig("DB0MFI JN58HW", 13, 25),
+       "DK0EB": lambda: sig("DK0EB", 12, 25), "OK0EA": lambda: sig("OK0EA JO70UP", 12, 25), "OK0EBB": lambda: sig("OK0EBB JN78DU", 12, 25)}
+for k, g in bad.items():
+    for c in ("OK0EB", "HB9F"):
+        for _ in range(2):
+            r = F(g() + nz(), c); assert not r["found"], (k, c, r)
+r = F(sig("HB9FX JN36", 12, 25) + nz(), "HB9F"); assert not r["found"] and r["rival"] == "HB9FX", r
+assert C.find(nz()[:fs * 3], fs, "OK0EB") is None and F(nz(), "") is None
+PY
+(cd bin && timeout 200 python3 - <<'PY') && ok "Messung: gehörte Bake wird bis 75 s weitergehört und geprüft (nicht gehörte nicht), Pegel weiter aus der Hörzeit, stärkerer Störton daneben → Pegel am Ton der Kennung, Datenstrom endet oder Vorrang → Messung bleibt; keine Suche bei Baken, die nur digital senden; Speicher (alte Datenbank bekommt die Spalten), Monat, Details, CSV, Lieferung" || bad "CW-Kennung in der Bakenrunde"
+import json, math, sqlite3, tempfile, time
+from pathlib import Path
+import numpy as np
+import beacons as B, ncdxf as N, wpbeacons as WB, webapp as W
+fs = B.FS; rng = np.random.default_rng(4); n = 80 * fs; t = np.arange(n) / fs
+noise = (rng.normal(size=n) + 1j * rng.normal(size=n)) / math.sqrt(2) / math.sqrt(24 / fs)
+def cw(text, f, snr, wpm=12, gap=6.0):
+    dot = 1.2 / wpm; on, T = N.keying(text, dot); e = np.zeros(n); p = 35.0 if gap is None else 1.0
+    while p < 80:
+        for a, b in on + [(T + 7 * dot, T + 7 * dot + (gap or 6))]: e[int((p + a) * fs):int((p + b) * fs)] = 1
+        p += T + 14 * dot + (gap or 6)
+    if gap is None: e[:int(33 * fs)] = 1                          # erst Träger, die Kennung kommt nach 35 s
+    return e * np.exp(2j * np.pi * f * t) * 10 ** (snr / 20)
+class Flow:
+    def __init__(self, x, fail=None): self.x, self.i, self.fail = x, 0, fail
+    def __iter__(self): return self
+    def __next__(self):
+        i = self.i
+        if self.fail and i >= self.fail * fs: raise RuntimeError("Stick liefert nichts")
+        if i >= len(self.x): raise StopIteration
+        self.i += 2000; return 1000.0 + i / fs, self.x[i:i + 2000]
+sec = lambda f: f.i / fs
+f = Flow(cw("OK0EB JN78DU", 60, 20, gap=None) + noise); longer = []
+m = B.measure_entry(f, fs, 30, 0.0, 300, call="OK0EB", more=longer.append)
+assert m["cw"] == 1 and round(m["cw_wpm"]) == 12 and m["cw_score"] > 0.8 and 18 < m["snr"] < 24 and sec(f) >= 75 and 40 < sum(longer) < 46, (m, longer)
+f = Flow(noise); m = B.measure_entry(f, fs, 30, 0.0, 300, call="OK0EB"); assert not m["heard"] and "cw" not in m and sec(f) < 32
+f = Flow(np.exp(2j * np.pi * 70 * t) * 40 + noise); m = B.measure_entry(f, fs, 30, 0.0, 300, call="OK0EB"); assert m["heard"] and m["cw"] == 0 and m["cw_wpm"] is None, m
+m = B.measure_entry(Flow(np.exp(2j * np.pi * -150 * t) * 40 + cw("OK0EB", 60, 18) + noise), fs, 30, 0.0, 300, call="OK0EB"); assert m["cw"] == 1 and abs(m["tone"] - 60) < 10 and m["snr"] < 24, m
+m = B.measure_entry(Flow(cw("OK0EB", 60, 18) + noise, fail=40), fs, 30, 0.0, 300, call="OK0EB"); assert m["heard"] and m["cw"] in (0, 1), m
+f = Flow(cw("OK0EB", 60, 18) + noise); m = B.measure_entry(f, fs, 30, 0.0, 300, stop=lambda: sec(f) > 45, call="OK0EB"); assert m["heard"] and "cw" not in m, m
+m = B.measure_entry(Flow(cw("OK0EB", 60, 18) + noise), fs, 30, 0.0, 300); assert "cw" not in m
+B.iaru_list = lambda path=None: [{"call": "DL0WSP", "f": 144_490_000, "loc": "JO50aa", "qth": "", "status": "O", "keying": "WSPR", "mgm": "WSPR"}, {"call": "DL0ABC", "f": 144_450_000, "loc": "JO50aa", "qth": "", "status": "O", "keying": "A1A", "mgm": "JT65"}]
+assert B.cw_call({"call": "DL0WSP", "f": 144_490_000}) is None and B.cw_call({"call": "DL0ABC", "f": 144_450_000}) == "DL0ABC" and B.cw_call({"call": "X", "f": 1, "mgm": "PI4"}) is None and B.cw_call({"call": "DL0XYZ", "f": 144_400_000}) == "DL0XYZ"
+# Speicher: alte Datenbank ohne die Spalten
+db = Path(tempfile.mkdtemp()) / "b.db"; now = int(time.time()); mo = time.strftime("%Y-%m", time.gmtime(now))
+c = sqlite3.connect(db); c.execute("CREATE TABLE obs (t INTEGER, band TEXT, call TEXT, snr REAL, tone REAL, heard INTEGER, stages INTEGER)"); c.execute("INSERT INTO obs VALUES (?,?,?,?,?,?,?)", (now - 9, "2m", "OK0EB", 20, 0, 1, 0)); c.commit(); c.close()
+row = lambda i, call, **k: dict({"t": now - i, "call": call, "band": "2m", "snr": 15.0, "tone": 10.0, "heard": True, "stages": 0, "f": 144_444_000, "dev": "rtlsdr", "keyed": True}, **k)
+B.save([row(5, "DB0FGB", cw=1, cw_wpm=12.04), row(4, "DB0FGB", cw=0), row(3, "DB0FGB", cw=1, cw_wpm=11.9), row(2, "OK0EB", cw=0), row(2, "HB9F"), row(1, "DB0MMO", mgm="PI4", pi4=-15.0)], db)
+mx = B.matrix(mo, db); assert mx["DB0FGB"]["2m"]["cw"] == [2, 3] and mx["OK0EB"]["2m"]["cw"] == [0, 1] and "cw" not in mx["HB9F"]["2m"] and mx["DB0MMO"]["2m"]["pi4"] == [1, 1] and "cw" not in mx["DB0MMO"]["2m"], mx
+d = B.detail("DB0FGB", mo, db)["bands"]["2m"]; assert d["cw"] == {"n": 3, "found": 2, "last": now - 3, "wpm": 12} and [r["cw"] for r in d["recent"]] == [1, 0, 1] and B.detail("HB9F", mo, db)["bands"]["2m"]["cw"] is None, d
+x = B.csv_text(mo, path=db); assert ";cw_kennung;cw_wpm\n" in x and ";;;;;ja;12\n" in x and ";OK0EB;2m;144.444;15.0;ja;0;;10;ja;Stick;;;;;nein;\n" in x, x
+p = WB.payload(mo, {"beacons": {"entries": [{"on": True, "call": k, "f": 144_444_000 + i * 2000} for i, k in enumerate(("DB0FGB", "OK0EB", "HB9F"))]}}, db); assert p["details"]["DB0FGB"]["2m"]["cw"]["found"] == 2 and "cw" not in p["details"]["HB9F"]["2m"]
+json.dump(p, open("/tmp/hsp_bcn347.json", "w"))
+W._beacon.update(end=1000.0, cw=[]); W._beacon_longer(45); W._beacon_cw_note({"cw": 1, "cw_score": 0.957, "cw_wpm": 12.0}, {"call": "DB0FGB"}); W._beacon_cw_note({"cw": 0, "cw_score": 0.41}, {"call": "OK0EB"}); W._beacon_cw_note({"heard": False}, {"call": "HB9F"}); W._beacon_cw_note(None, {})
+assert W._beacon["end"] == 1045.0 and W._beacon["cw"] == ["DB0FGB 0.96 ✓ 12 WpM", "OK0EB 0.41"], W._beacon["cw"]
+PY
+python3 - "$SRC" <<'PY'
+import sys
+s = open(sys.argv[1] + "/devtools/selftest.sh", encoding="utf-8").read()
+mk = "cat > /tmp/hsp_wpstub.php <<'PHPS'\n"
+i = s.index(mk) + len(mk)
+open("/tmp/hsp_wpstub.php", "w").write(s[i:s.index("\nPHPS\n", i) + 1] + """
+function has_shortcode($c, $t) { return false; } function get_post_field($f, $id) { return ''; } function get_permalink($id) { return ''; } function clean_post_cache($id) {}
+""")
+PY
+if command -v php >/dev/null; then
+cat > /tmp/hsp_wp347.php <<'PHPT'
+<?php
+require '/tmp/hsp_wpstub.php';
+require $argv[1] . '/share/wordpress/hesperosdx-baken/hesperosdx-baken.php';
+$fail = function ($m) { echo "FEHLER $m\n"; exit(1); };
+do_action('init'); do_action('rest_api_init'); $GLOBALS['CAPS'] = array('hsp_bcn_send' => true);
+$d = json_decode(file_get_contents('/tmp/hsp_bcn347.json'), true); $d['details']['HB9F']['2m']['cw'] = array('n' => 0, 'found' => 5);
+$d['details']['DB0FGB']['2m']['cw']['x'] = '<script>'; $d['details']['OK0EB']['2m']['cw']['found'] = -0; $post = $GLOBALS['R']['hsp-bcn/v1/month'][0];
+$r = call_user_func($post['callback'], new Req(json_encode($d))); $s = json_decode($GLOBALS['M'][$r['id']]['_hsp_bcn_data'], true);
+if (array_keys($s['details']['DB0FGB']['2m']['cw']) !== array('n', 'found', 'last', 'wpm') || isset($s['details']['HB9F']['2m']['cw'])) $fail('gesäubert');
+$html = call_user_func($GLOBALS['SC']['hesperos_baken'], array());
+$row = function ($c) use ($html) { preg_match('~<tr class="hsp-bcn-row[^>]*data-call="' . $c . '".*?</tr>~s', $html, $m); return $m[0]; };
+if (strpos($row('DB0FGB'), 'hsp-bcn-pi4-ok" title="CW: Rufzeichen in 2 von 3 gehörten Messungen erkannt">CW ✓</span>') === false) $fail('CW ✓ ' . $row('DB0FGB'));
+if (strpos($row('OK0EB'), 'class="hsp-bcn-pi4" title="CW: Signal gehört, Rufzeichen nicht erkannt – kann auch eine Störung sein">CW</span>') === false || strpos($row('HB9F'), 'CW') !== false) $fail('graues CW / ohne');
+if (strpos($html, 'es war also wirklich die Bake') === false) $fail('Erklärung');
+if (strpos(hsp_bcn_csv($s), ';cw_geprueft;cw_erkannt') === false || strpos(hsp_bcn_csv($s), ';;;;;3;2' . "\n") === false) $fail('CSV ' . hsp_bcn_csv($s));
+file_put_contents('/tmp/hsp_bcn347.html', $html);
+foreach ($d['details'] as $c => $b) unset($d['details'][$c]['2m']['cw']); call_user_func($post['callback'], new Req(json_encode($d)));
+$old = call_user_func($GLOBALS['SC']['hesperos_baken'], array()); if (strpos($old, 'CW ✓') !== false || strpos($old, 'graues CW') !== false || strpos($old, 'Graues CW') !== false) $fail('alter Pi');
+echo "ok\n";
+PHPT
+php /tmp/hsp_wp347.php "$SRC" > /tmp/hsp_wp347.out; grep -q '^ok$' /tmp/hsp_wp347.out && ok "Plugin 1.7.0 (PHP): Angaben gesäubert, „CW ✓“ mit Hinweis, graues „CW“ (gehört, nicht erkannt), ohne Prüfung und bei älteren Pis nichts, Erklärung unter den Tabellen, CSV" || { bad "Baken-Plugin 1.7.0"; cat /tmp/hsp_wp347.out; }
+fi
+if command -v node >/dev/null && node -e "require('jsdom')" 2>/dev/null && [ -s /tmp/hsp_bcn347.html ]; then
+    timeout 60 node - "$SRC" <<'JS' | grep -q '^ok$' && ok "jsdom: Details auf der Webseite nennen erkannt/gehört, Tempo und zuletzt; Zeichen „CW ✓“, „PI4 ✓“ und grau in der Bakenliste des Dashboards, deutsch und englisch" || bad "CW ✓ in der Anzeige"
+const { JSDOM } = require('jsdom'); const fs = require('fs'), assert = require('assert'); const R = process.argv[2];
+const w = new JSDOM('<!doctype html><body>' + fs.readFileSync('/tmp/hsp_bcn347.html', 'utf8'), { runScripts: 'outside-only' }).window, d = w.document;
+w.eval(fs.readFileSync(R + '/share/wordpress/hesperosdx-baken/assets/baken.js', 'utf8'));
+setTimeout(() => {
+  const open = c => { d.querySelector(`tr[data-call="${c}"]`).click(); return d.querySelector('tr.hsp-bcn-detail').textContent; };
+  assert(/CW ✓ Rufzeichen erkannt in 2 von 3 gehörten Messungen · 12 WpM · zuletzt 20\d\d-/.test(open('DB0FGB'))); assert(open('OK0EB').includes('Rufzeichen nicht erkannt – kann auch eine Störung sein (1 Messung)')); assert(!open('HB9F').includes('CW'));
+  const js = fs.readFileSync(R + '/web/app.js', 'utf8'), a = js.indexOf('  const bcnId = '), src = js.slice(a, js.indexOf('  function bcnCell', a));
+  const f = EN => new Function('EN', src + ';return bcnId')(EN), de = f(false), en = f(true);
+  assert.equal(de(null), ''); assert.equal(de({ mean: 1 }), ''); assert(/bcn-id ok" title="Rufzeichen in 2 von 3 Messungen erkannt">CW ✓</.test(de({ cw: [2, 3] }).replace(/\n\s*/g, ''))); assert(/bcn-id" title="Rufzeichen noch nicht erkannt \(1 Messung\)">CW</.test(de({ cw: [0, 1] }).replace(/\n\s*/g, '')));
+  assert(en({ pi4: [4, 9] }).includes('Call sign decoded in 4 of 9 measurements') && en({ pi4: [4, 9] }).includes('PI4 ✓'));
+  console.log('ok');
+}, 60);
+JS
+fi
+rm -f /tmp/hsp_bcn347.* /tmp/hsp_wp347.* /tmp/hsp_wpstub.php
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

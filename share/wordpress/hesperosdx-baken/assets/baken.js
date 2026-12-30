@@ -40,6 +40,12 @@
         var last = v.last_heard ? T('zuletzt gehört ', 'last heard ') + when(v.last_heard.t) + ' (' + num(v.last_heard.snr) + ' dB)' : T('noch nicht gehört', 'not heard yet');
         var out = '<div class="hsp-bcn-band"><b>' + esc(band(bd)) + '</b> · ' + (avg != null ? T('Mittel ', 'mean ') + num(avg) + ' dB' : T('kein Mittel', 'no mean'))
           + (c.best != null ? T(' · bestes ', ' · best ') + num(c.best) + ' dB' : '') + T(' · gehört ', ' · heard ') + hd + T(' von ', ' of ') + n + ' · ' + esc(last);
+        if (v.cw && v.cw.n) {                    // 1.7.0: CW-Kennung
+          out += '<div class="hsp-bcn-pi4line"><span class="hsp-bcn-pi4' + (v.cw.found ? ' hsp-bcn-pi4-ok">CW ✓' : '">CW') + '</span> ' + (v.cw.found
+            ? T('Rufzeichen erkannt in ', 'call sign decoded in ') + v.cw.found + T(' von ', ' of ') + v.cw.n + T(' gehörten Messungen', ' heard measurements')
+              + (v.cw.wpm ? ' · ' + v.cw.wpm + T(' WpM', ' wpm') : '') + (v.cw.last ? T(' · zuletzt ', ' · last ') + when(v.cw.last) : '')
+            : T('Signal gehört, Rufzeichen nicht erkannt – kann auch eine Störung sein (', 'signal heard, call sign not decoded – may also be interference (') + v.cw.n + (v.cw.n === 1 ? T(' Messung)', ' measurement)') : T(' Messungen)', ' measurements)'))) + '</div>';
+        }
         if (v.pi4 && v.pi4.n) {                  // 1.3.0: PI4-Bake
           out += '<div class="hsp-bcn-pi4line">' + (v.pi4.found
             ? '<span class="hsp-bcn-pi4 hsp-bcn-pi4-ok">PI4 ✓</span> ' + T('Rufzeichen erkannt in ', 'call sign decoded in ') + v.pi4.found + T(' von ', ' of ') + v.pi4.n + T(' Minuten', ' minutes')

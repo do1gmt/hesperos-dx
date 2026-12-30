@@ -246,6 +246,31 @@ function hsp_bcn_pi4_warn($p4)
 }
 
 /** Lieferung des Pi prüfen und auf bekannte Felder kürzen. Rückgabe: Daten oder WP_Error. */
+/** CW-Kennung (1.7.0): gehörte Messungen, in denen sie gesucht wurde, davon erkannt, zuletzt, Tempo. */
+function hsp_bcn_clean_cw($p)
+{
+    if (!is_array($p) || empty($p['n'])) {
+        return null;
+    }
+    $n = min(absint($p['n']), 50000);
+    $found = min(absint(isset($p['found']) ? $p['found'] : 0), $n);
+    return array('n' => $n, 'found' => $found, 'last' => $found && !empty($p['last']) ? absint($p['last']) : null,
+                 'wpm' => $found && !empty($p['wpm']) ? min(absint($p['wpm']), 60) : null);
+}
+
+/** „CW ✓“ hinter dem Rufzeichen (1.7.0), wenn die CW-Kennung im Monat erkannt wurde – sonst graues „CW“: gehört, aber
+ *  das Rufzeichen ist nicht belegt. */
+function hsp_bcn_cw_badge($cw)
+{
+    if (!$cw) {
+        return '';
+    }
+    $ok = $cw['found'] > 0;
+    $tip = $ok ? sprintf(hsp_bcn_t('CW: Rufzeichen in %1$d von %2$d gehörten Messungen erkannt', 'CW: call sign decoded in %1$d of %2$d heard measurements'), $cw['found'], $cw['n'])
+        : hsp_bcn_t('CW: Signal gehört, Rufzeichen nicht erkannt – kann auch eine Störung sein', 'CW: signal heard, call sign not decoded – may also be interference');
+    return ' <span class="hsp-bcn-pi4' . ($ok ? ' hsp-bcn-pi4-ok' : '') . '" title="' . esc_attr($tip) . '">CW' . ($ok ? ' ✓' : '') . '</span>';
+}
+
 /** Zurzeit stärker/schwächer als in den sieben Tagen davor (1.6.0): {dir: 1/0/−1, now, ref} oder null. */
 function hsp_bcn_clean_trend($t)
 {
@@ -368,6 +393,10 @@ function hsp_bcn_clean($in)
             }
             if ($h24) {
                 $out['details'][$call][$band]['h24'] = $h24;
+            }
+            $cw = hsp_bcn_clean_cw(isset($v['cw']) ? $v['cw'] : null);
+            if ($cw) {
+                $out['details'][$call][$band]['cw'] = $cw;
             }
             $p4 = hsp_bcn_clean_pi4(isset($v['pi4']) ? $v['pi4'] : null);
             if ($p4) {
@@ -583,14 +612,15 @@ function hsp_bcn_csv($d)
         return $a[0] === 'tag_utc' ? -1 : ($b[0] === 'tag_utc' ? 1 : strcmp($a[0] . $a[1] . $a[2], $b[0] . $b[1] . $b[2]));
     });
     $rows[] = array();
-    $rows[] = array('monat', 'bake', 'band', 'mittel_db', 'bester_db', 'gehoert', 'messungen', 'tage', 'pi4_minuten', 'pi4_erkannt', 'pi4_bester_db', 'pi4_zustand');
+    $rows[] = array('monat', 'bake', 'band', 'mittel_db', 'bester_db', 'gehoert', 'messungen', 'tage', 'pi4_minuten', 'pi4_erkannt', 'pi4_bester_db', 'pi4_zustand', 'cw_geprueft', 'cw_erkannt');
     foreach ($d['cells'] as $call => $bands) {
         foreach ($bands as $band => $c) {
             $p4 = isset($d['details'][$call][$band]['pi4']) ? $d['details'][$call][$band]['pi4'] : null;   // 1.3.0
+            $cw = isset($d['details'][$call][$band]['cw']) ? $d['details'][$call][$band]['cw'] : null;      // 1.7.0
             $rows[] = array($d['month'], $call, $band, $c['mean'] === null ? '' : number_format((float) $c['mean'], 1, '.', ''),
                             $c['best'] === null ? '' : number_format((float) $c['best'], 1, '.', ''), $c['heard'], $c['n'], $c['days'],
                             $p4 ? $p4['n'] : '', $p4 ? $p4['found'] : '', $p4 && $p4['best'] !== null ? number_format((float) $p4['best'], 0, '.', '') : '',
-                            $p4 && !empty($p4['status']) ? $p4['status'][0]['code'] : '');                     // 1.4.0: neuester Zustand
+                            $p4 && !empty($p4['status']) ? $p4['status'][0]['code'] : '', $cw ? $cw['n'] : '', $cw ? $cw['found'] : '');                     // 1.4.0: neuester Zustand
         }
     }
     return implode("\n", array_map(function ($r) {

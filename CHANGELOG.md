@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.8.299 – 2026-12-30
+
+- **Beacons: CW ident as proof (`CW ✓`).** Until now every signal of 6 dB or more on the frequency counted as the beacon if it does
+  not send PI4. Now Hesperos goes on listening for up to 75 s when something is heard there and looks for the Morse pattern of the
+  expected call sign – speed 6 to 30 wpm unknown, also with `/B` and with FSK keying. In simulations reliable from about 10 dB, no
+  false hit in 660 disturbed recordings (noise, carrier, pulses, voice, FSK, CW contacts, other beacons); almost identical call
+  signs are told apart by a counter-check. Not confirmed on the air yet.
+- Dashboard and website (plugin 1.7.0): **CW ✓** after the call sign when it was decoded this month, a grey **CW** when a signal was
+  heard but not the call sign – that may also be interference. The value itself stays. Details with how often decoded, speed and
+  when last; the beacon list in the dashboard now also shows **PI4 ✓**. Earlier measurements have no mark, they were not checked.
+- If a stronger foreign tone is next to the beacon, the level is now taken from the tone that carries the ident.
+- CSV: new columns `cw_kennung;cw_wpm` (dashboard) and `cw_geprueft;cw_erkannt` (website). The log of a round lists how similar the
+  idents were (`cw`). A round takes 45 s longer per heard CW beacon. Beacons that send only WSPR, FT8 or OPERA are not checked.
+- Install the new plugin ZIP in WordPress. Self-test 347.
+
 ## 1.8.298 – 2026-12-30
 
 - **Beacons, last 24 hours:** the details of a beacon show one bar per hour up to now, with the range and the current level against

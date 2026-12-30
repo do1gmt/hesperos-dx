@@ -94,6 +94,8 @@ F_MIN, F_MAX = 1_000_000, STICK_MAX
 MAX_ENTRIES = 40
 DWELL_CHOICES = (20, 30, 60, 90)
 DWELL_DEFAULT, DWELL_MGM = 30, 60
+CW_S = 75                     # gehörte Pool-Bake: so lange weiterhören, um ihre CW-Kennung zu finden (1.8.299) – oft kommt sie nur einmal je Minute
+NO_CW = ("WSPR", "FT8", "FT4", "OPERA", "PI4")   # laut Liste nur Digitalbetrieb: keine CW-Kennung zu erwarten
 RADII = (50, 100, 150, 200, 300, 400, 500)
 IQ_WIDE, IQ_OFF = 240_000, 60_000                             # Stick: Abtastrate, Ablage der Abstimmung über der Bake
 PM_OFF = 10_000                                                # PMSDR (1.8.274): Abstimmung 10 kHz über der Bake (weg vom Gleichanteil)
@@ -515,12 +517,15 @@ def measure_ncdxf(x, rate, call, t0, center=0.0, win=WIN_HZ):
     return m and dict(m, heard=False, stages=0, score=(r or {}).get("score"), dt=None, foreign=bool(m["heard"]))
 
 
-def measure_entry(blocks, rate, dwell_s, center=0.0, win=WIN_HZ, stop=lambda: False, settle_s=0.6, start_at=None):
+def measure_entry(blocks, rate, dwell_s, center=0.0, win=WIN_HZ, stop=lambda: False, settle_s=0.6, start_at=None, call=None, more=None):
     """Eine Pool-Bake: dwell_s Sekunden aus dem Datenstrom (nach settle_s Einschwingen bzw. ab start_at) messen.
-    Getastet oder Träger – gehört ab HEARD_DB. → dict mit t (Beginn) oder None (Strom zu kurz)."""
+    Getastet oder Träger – gehört ab HEARD_DB. → dict mit t (Beginn) oder None (Strom zu kurz).
+    1.8.299: Ist etwas da und call angegeben, hört die Runde bis CW_S weiter und sucht die CW-Kennung (cwid.find): cw = 1
+    erkannt, 0 nicht, dazu cw_wpm und cw_score. Der Pegel kommt weiter aus den ersten dwell_s Sekunden – sitzt die Kennung
+    auf einem anderen Ton als dem stärksten, von dort. more(s) meldet, wie viel länger es dauert."""
     import numpy as np
     need = int(dwell_s * rate)
-    parts, n, t_start = [], 0, None
+    parts, n, t_start, blocks = [], 0, None, iter(blocks)
     for t, x in blocks:
         if stop():
             raise Interrupted([])
@@ -539,10 +544,72 @@ def measure_entry(blocks, rate, dwell_s, center=0.0, win=WIN_HZ, stop=lambda: Fa
         raise Interrupted([])
     if n < need // 2:
         return None
-    m = measure(np.concatenate(parts)[:need], rate, center, win, need_keyed=False)
-    if m:
-        m["t"] = int(t_start)
+    first = np.concatenate(parts)[:need]
+    m = measure(first, rate, center, win, need_keyed=False)
+    if not m:
+        return m
+    m["t"] = int(t_start)
+    if not (call and m["heard"]):
+        return m
+    want = max(need, int(CW_S * rate))
+    if more and want > n:
+        more((want - n) / rate)
+    while n < want and not stop():
+        b = _next(blocks)
+        if b is None:
+            break
+        parts.append(b[1])
+        n += len(b[1])
+    if stop():                                                   # Vorrang für einen Überflug: die Messung selbst gilt
+        return m
+    r = _cw_find(np.concatenate(parts)[:want], rate, call, center, win, blocks, stop)
+    if r:
+        m.update(cw=1 if r["found"] else 0, cw_wpm=r["wpm"] if r["found"] else None, cw_score=r["score"])
+        if r["found"] and not r["inv"] and abs(center + r["tone"] - m["tone"]) > 15:
+            at = measure(first, rate, center, win, need_keyed=False, at=center + r["tone"])
+            if at:
+                m.update(snr=at["snr"], tone=at["tone"], keyed=at["keyed"])
     return m
+
+
+def _next(blocks):
+    """Nächster Block – None am Ende, auch wenn der Empfänger beim Weiterhören aussetzt: die Messung davor bleibt gültig."""
+    try:
+        return next(blocks, None)
+    except RuntimeError:
+        return None
+
+
+def _cw_find(x, rate, call, center, win, blocks, stop):
+    """Kennung suchen (auf dem Pi einige Sekunden), währenddessen den Datenstrom weiterlesen – sonst läuft der Puffer der
+    Soundkarte über und die Zeit der nächsten Messung stimmt nicht mehr. None = abgebrochen oder zu kurz."""
+    import cwid
+    box = {}
+
+    def work():
+        try:
+            box["r"] = cwid.find(x, rate, call, center, win)
+        except Exception as e:                                   # die Messung zählt auch ohne Kennung
+            box["error"] = f"{type(e).__name__}: {e}"
+    th = threading.Thread(target=work, daemon=True, name="beacon-cw")
+    th.start()
+    while th.is_alive() and not stop():
+        if _next(blocks) is None:
+            th.join()
+    if "error" in box:
+        import applog
+        applog.log("WARN", "beacons", "beacon_item_failed", call=call, error=box["error"][:160])
+    return box.get("r")
+
+
+def cw_call(it):
+    """Rufzeichen, dessen CW-Kennung bei dieser Pool-Bake zu suchen ist – None bei Baken, die laut Liste nur digital senden."""
+    if it.get("mgm"):
+        return None
+    for b in by_call(it.get("call")):
+        if abs(b["f"] - it["f"]) <= 10_000 and (str(b.get("keying") or "").upper() in NO_CW or str(b.get("mgm") or "").upper() in NO_CW):
+            return None
+    return it.get("call")
 
 
 def measure_pi4(blocks, rate, minute, call, center=0.0, win=WIN_HZ, stop=lambda: False, loc=None):
@@ -1081,6 +1148,9 @@ def parse_paste(text, path=None):
 _db_lock = threading.Lock()
 
 
+ID_SQL = "(cw IS NOT NULL OR mgm='PI4')"                       # Messungen, in denen das Rufzeichen gesucht wurde
+
+
 def _db(path=None):
     p = Path(path or DB)
     p.parent.mkdir(parents=True, exist_ok=True)
@@ -1093,11 +1163,13 @@ def _db(path=None):
     cols = {r[1] for r in db.execute("PRAGMA table_info(obs)")}
     for c, typ in (("f", "INTEGER"), ("keyed", "INTEGER"), ("dev", "TEXT"),      # 1.8.243: Frequenz, getastet, Empfänger
                    ("mgm", "TEXT"), ("pi4", "REAL"), ("pi4_dt", "REAL"), ("off_hz", "REAL"),   # 1.8.254: PI4
-                   ("pi4_msg", "TEXT")):                                               # 1.8.257: call/loc/Statuscode
+                   ("pi4_msg", "TEXT"),
+                   ("cw", "INTEGER"), ("cw_wpm", "REAL")):                            # 1.8.299: CW-Kennung erkannt (1/0), Tempo
         if c not in cols:
             db.execute(f"ALTER TABLE obs ADD COLUMN {c} {typ}")
     db.execute("CREATE INDEX IF NOT EXISTS obs_cbt ON obs (call, band, t)")
     db.execute("CREATE INDEX IF NOT EXISTS obs_t ON obs (t)")
+    db.execute(f"CREATE INDEX IF NOT EXISTS obs_id ON obs (t) WHERE {ID_SQL}")
     db.execute("CREATE TABLE IF NOT EXISTS daily (day TEXT, call TEXT, band TEXT, mean REAL, best REAL, heard INTEGER, n INTEGER, "
                "PRIMARY KEY (day, call, band))")
     return db
@@ -1115,11 +1187,11 @@ def save(rows, path=None):
     with _db_lock:
         db = _db(path)
         try:
-            db.executemany("INSERT INTO obs (t, band, call, snr, tone, heard, stages, f, keyed, dev, mgm, pi4, pi4_dt, off_hz, pi4_msg) "
-                           "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            db.executemany("INSERT INTO obs (t, band, call, snr, tone, heard, stages, f, keyed, dev, mgm, pi4, pi4_dt, off_hz, pi4_msg, cw, cw_wpm) "
+                           "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                            [(r["t"], r["band"], r["call"], r["snr"], r["tone"], 1 if r["heard"] else 0, r.get("stages") or 0,
                              r.get("f"), None if r.get("keyed") is None else (1 if r["keyed"] else 0), r.get("dev"),
-                             r.get("mgm") or None, r.get("pi4"), r.get("pi4_dt"), r.get("off_hz"), r.get("pi4_msg") or None) for r in rows])
+                             r.get("mgm") or None, r.get("pi4"), r.get("pi4_dt"), r.get("off_hz"), r.get("pi4_msg") or None, r.get("cw"), r.get("cw_wpm")) for r in rows])
             for d in days:
                 a = _day_start(d)
                 db.execute("DELETE FROM daily WHERE day=?", (d,))
@@ -1229,6 +1301,13 @@ def matrix(month, path=None, now=None):
             out.setdefault(call, {})[band] = {"mean": round(mean, 1) if mean is not None else None,
                                               "best": round(best, 1) if best is not None else None,
                                               "heard": heard or 0, "n": n or 0, "days": days or 0}
+        a, b = _month_range(month)                               # Rufzeichen erkannt? [erkannt, geprüft] (1.8.299)
+        for call, band, cn, cf, pn, pf in db.execute(
+                "SELECT call, band, COUNT(cw), SUM(cw), SUM(mgm='PI4'), COUNT(CASE WHEN mgm='PI4' THEN pi4 END) FROM obs INDEXED BY obs_id "
+                f"WHERE t>=? AND t<? AND {ID_SQL} GROUP BY call, band", (a, b)):
+            c = out.get(call, {}).get(band)
+            if c is not None:
+                c.update({k: [f or 0, n] for k, f, n in (("cw", cf, cn), ("pi4", pf, pn)) if n})
     finally:
         db.close()
     if _this_month(month, now):
@@ -1263,9 +1342,9 @@ def detail(call, month, path=None, now=None):
                                                     "FROM obs WHERE call=? AND band=? AND t>=? AND t<? GROUP BY h", (call, band, a, b))}
             last = db.execute("SELECT t, snr FROM obs WHERE call=? AND band=? AND heard=1 ORDER BY t DESC LIMIT 1", (call, band)).fetchone()
             recent = [{"t": t, "snr": s, "heard": bool(hd), "stages": st, "tone": tn, "keyed": None if ky is None else bool(ky),
-                       "dev": dv, "f": fq, "mgm": mg, "pi4": p4, "pi4_dt": pdt, "off_hz": oh, "pi4_msg": pm}
-                      for t, s, hd, st, tn, ky, dv, fq, mg, p4, pdt, oh, pm in db.execute(
-                          "SELECT t, snr, heard, stages, tone, keyed, dev, f, mgm, pi4, pi4_dt, off_hz, pi4_msg FROM obs "
+                       "dev": dv, "f": fq, "mgm": mg, "pi4": p4, "pi4_dt": pdt, "off_hz": oh, "pi4_msg": pm, "cw": cw}
+                      for t, s, hd, st, tn, ky, dv, fq, mg, p4, pdt, oh, pm, cw in db.execute(
+                          "SELECT t, snr, heard, stages, tone, keyed, dev, f, mgm, pi4, pi4_dt, off_hz, pi4_msg, cw FROM obs "
                           "WHERE call=? AND band=? AND t>=? AND t<? ORDER BY t DESC LIMIT 12", (call, band, a, b))]
             p4n, p4f, p4b = db.execute("SELECT COUNT(*), COUNT(pi4), MAX(pi4) FROM obs WHERE call=? AND band=? AND t>=? AND t<? "
                                        "AND mgm='PI4'", (call, band, a, b)).fetchone()
@@ -1279,8 +1358,12 @@ def detail(call, month, path=None, now=None):
             h24 = [] if h0 is None else [[int(h) * 3600, round(mn, 1) if mn is not None else None, hd, n] for h, mn, hd, n in db.execute(
                 "SELECT t / 3600 h, AVG(CASE WHEN heard THEN snr END), SUM(heard), COUNT(*) FROM obs WHERE call=? AND band=? AND t>=? AND t<=? "
                 "GROUP BY h ORDER BY h", (call, band, h0, now))]
+            cwn, cwf, cwt = db.execute("SELECT COUNT(cw), SUM(cw), MAX(CASE WHEN cw THEN t END) FROM obs WHERE call=? AND band=? AND t>=? AND t<?",
+                                       (call, band, a, b)).fetchone()     # 1.8.299: CW-Kennung
+            cww = db.execute("SELECT cw_wpm FROM obs WHERE call=? AND band=? AND t=? AND cw", (call, band, cwt)).fetchone() if cwt else None
             if days or hours or recent:
                 out["bands"][band] = {"days": days, "hours": hours, "recent": recent, "h24": h24,
+                                      "cw": {"n": cwn, "found": cwf or 0, "last": cwt, "wpm": round(cww[0]) if cww and cww[0] else None} if cwn else None,
                                       "last_heard": {"t": last[0], "snr": last[1]} if last else None,
                                       "pi4": {"n": p4n, "found": p4f, "best": p4b, "loc": p4loc, "status": p4st,
                                               "last": {"t": p4l[0], "snr": p4l[1]} if p4l else None} if p4n else None}
@@ -1296,13 +1379,13 @@ def csv_text(month, call=None, path=None):
     f = io.StringIO()
     w = csv.writer(f, delimiter=";", lineterminator="\n")
     w.writerow(["zeit_utc", "bake", "band", "mhz", "snr_db", "gehoert", "stufen", "ton_hz", "ablage_hz", "getastet", "empfaenger",
-                "pi4_db", "pi4_zeitversatz_s", "traeger_ablage_hz", "pi4_nachricht"])
+                "pi4_db", "pi4_zeitversatz_s", "traeger_ablage_hz", "pi4_nachricht", "cw_kennung", "cw_wpm"])
     if Path(path or DB).exists():
         db = _db(path)
         try:
-            q = ("SELECT t, call, band, snr, heard, stages, tone, f, keyed, dev, mgm, pi4, pi4_dt, off_hz, pi4_msg FROM obs WHERE t>=? AND t<?"
+            q = ("SELECT t, call, band, snr, heard, stages, tone, f, keyed, dev, mgm, pi4, pi4_dt, off_hz, pi4_msg, cw, cw_wpm FROM obs WHERE t>=? AND t<?"
                  + (" AND call=?" if call else "") + " ORDER BY t, band")
-            for t, c, band, snr, heard, stages, tone, fq, keyed, dev, mgm, p4, pdt, oh, pm in db.execute(q, (a, b, call) if call else (a, b)):
+            for t, c, band, snr, heard, stages, tone, fq, keyed, dev, mgm, p4, pdt, oh, pm, cw, wpm in db.execute(q, (a, b, call) if call else (a, b)):
                 stick = dev in ("rtlsdr", "pmsdr")                # I/Q: Ton = Ablage (1.8.274: auch die PMSDR)
                 fq = fq or dict(BANDS).get(band) or 0
                 w.writerow([time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(t)), c, band, f"{fq / 1e6:.3f}", f"{snr:.1f}",
@@ -1311,7 +1394,8 @@ def csv_text(month, call=None, path=None):
                             {"rtlsdr": "Stick", "pmsdr": "PMSDR"}.get(dev, "Funkgerät"),
                             "" if mgm != "PI4" else ("–" if p4 is None else f"{p4:.0f}"), "" if pdt is None else f"{pdt:.2f}",
                             "" if oh is None else f"{oh:.1f}",
-                            {"call": "rufzeichen", "loc": "locator", None: ""}.get(pm, pm or "")])   # 1.8.257
+                            {"call": "rufzeichen", "loc": "locator", None: ""}.get(pm, pm or ""),   # 1.8.257
+                            "" if cw is None else ("ja" if cw else "nein"), "" if wpm is None else f"{wpm:.0f}"])   # 1.8.299
             w.writerow([])
             w.writerow(["tag_utc", "bake", "band", "mittel_db", "bester_db", "gehoert", "messungen"])
             q = "SELECT day, call, band, mean, best, heard, n FROM daily WHERE substr(day,1,7)=?" + (" AND call=?" if call else "") + " ORDER BY day, call, band"

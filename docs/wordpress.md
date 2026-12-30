@@ -161,6 +161,12 @@ nicht mehr im Pool stehen, grau. Eine Bake antippen: Ort, Land, Locator, Frequen
 gehört, zuletzt gehört, letzte 24 Stunden, Stundenprofil (UTC) und Tagesmittel; nochmal antippen oder „▲ zuklappen“.
 Oben die Monatswahl, darunter „↓ Monat als CSV“ und „↓ Tagestabelle“. Deutsch auf deutschen Seiten, sonst Englisch.
 
+**CW-Kennung (seit Plugin 1.7.0, Hesperos DX 1.8.299):** **CW ✓** hinter dem Rufzeichen heißt: Der Pi hat das
+Rufzeichen der Bake im Monat in Morse erkannt, sie war es also wirklich. Ein graues **CW** heißt: Signal gehört,
+Rufzeichen nicht erkannt – zu schwach, Kennung nicht rechtzeitig gesendet oder eine Störung. In den Details: in wie
+vielen gehörten Messungen erkannt, Tempo, zuletzt; die CSV hat `cw_geprueft` und `cw_erkannt`. Messungen vor 1.8.299
+sind nicht geprüft und haben kein Zeichen.
+
 **Letzte 24 Stunden und Tagestabelle (seit Plugin 1.6.0, Hesperos DX 1.8.298):** In den Details steht je Stunde ein
 Balken bis zum Stand der Seite, dazu der Wert von jetzt gegen die sieben Tage davor. In den Tabellen zeigt ein Pfeil, ob
 eine Bake zurzeit mindestens 3 dB stärker (↑) oder schwächer (↓) ist, → heißt wie sonst (Mittel der letzten drei
@@ -180,7 +186,7 @@ Schutzmodus, Eindringen am Standort). Antippen zeigt die Meldungen mit Zeit (bis
 ⚠ heißt; die CSV hat `pi4_zustand` (neueste Meldung). Unbekannte Codes verwirft das Plugin.
 
 **Was übertragen wird:** Rufzeichen, Ort, Land, Locator und Frequenz der Baken, die Monatswerte (Mittel, bestes,
-gehört, Messungen, Tage), je Bake und Band Tagesmittel, Stundenprofil, zuletzt gehört und die letzten 24 Stunden, bei PI4-Baken die
+gehört, Messungen, Tage), je Bake und Band Tagesmittel, Stundenprofil, zuletzt gehört, die letzten 24 Stunden und wie oft die CW-Kennung erkannt wurde, bei PI4-Baken die
 Betriebsart und wie oft das Rufzeichen erkannt wurde (Minuten, erkannt, bester Wert, zuletzt – kein Zeitversatz, keine
 Trägerablage) und ihre Zustandsmeldungen mit Zeit, dazu Stationsname und
 Rufzeichen; für den Steckbrief die eingetragene Ortsbeschreibung, Empfänger, Bänder, letzte Messung und erster Tag des

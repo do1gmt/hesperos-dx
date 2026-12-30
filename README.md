@@ -1142,6 +1142,11 @@ Since 1.8.258 (plugin 1.4.0) a **⚠** after the call sign marks a beacon that r
 month (GPS error, VCO unlocked …, see *PI4 beacons* below); tapping the beacon shows the messages with their time,
 a line below the tables explains the mark, and the CSV gets `pi4_zustand` (the newest message).
 
+**CW ident on the website (plugin 1.7.0, since 1.8.299):** **CW ✓** after the call sign of a pool beacon when the Pi
+decoded its call sign in Morse in that month, a grey **CW** when a signal was heard but the call sign was not decoded –
+that may also be interference. Tapping shows in how many heard measurements it was decoded, the speed and when last; the
+CSV gets `cw_geprueft` and `cw_erkannt`. Measurements before 1.8.299 were not checked and have no mark.
+
 **Last 24 hours and day table (plugin 1.6.0, since 1.8.298):** the details of a beacon start with one bar per hour up to
 the timestamp of the page, the range in dB and the current level against the seven days before. The tables show an arrow
 when a beacon is at least 3 dB stronger (↑) or weaker (↓) at the moment, → as usual: the mean of the last (up to) three
@@ -1153,7 +1158,7 @@ is a CSV with the beacons as rows and the days 1 to 31 as columns, inside the da
 13.1 into a date). The dashboard shows the same in the beacon list. An older plugin simply ignores the new values.
 
 What is sent: call, place, country, locator and frequency of the beacons, the monthly values, per beacon and band the
-daily means, hour profile, last heard and since 1.8.298 the hourly values of the last 24 hours, for PI4 beacons the mode and how often the call sign was decoded (minutes,
+daily means, hour profile, last heard and since 1.8.298 the hourly values of the last 24 hours, since 1.8.299 how often the CW ident was decoded, for PI4 beacons the mode and how often the call sign was decoded (minutes,
 decoded, best value, last decoded – no time or carrier offset – and since 1.8.258 its state messages with their time),
 plus station name and call and for the profile the place description,
 receivers, bands and times, and your own locator only as precise as chosen – **never** distance or bearing to the
@@ -1512,6 +1517,17 @@ and keeps daily and monthly means.
    computed on the Pi, the locator is not sent anywhere. Beacons with another digital mode such as JT4 get 60 s
    (digital part, call sign and carrier take turns within a minute); pasted lines are completed from the list (locator,
    place, listening time). A pool beacon counts as heard from 6 dB on, keyed or carrier – both are noted.
+   **CW ident (since 1.8.299):** when something is heard on the frequency of a pool beacon without PI4 (6 dB or more),
+   the round goes on listening for up to 75 s and searches the recording for the Morse pattern of the call sign from the
+   pool (`bin/cwid.py`): on the four strongest tones in the window, at any speed from 6 to 30 wpm, also inverted (space
+   tone of an F1A beacon). This is not blind decoding; the levels over time are compared with the expected pattern
+   (1 = identical), and every call sign that differs in one character, or starts the same and is longer, must fit worse.
+   Simulated reliable from about 10 dB in 24 Hz, about every second time at 6 to 8 dB, never from noise, carriers,
+   pulses, voice, FSK, CW contacts or other beacons. The list shows *CW ✓* when the call sign was decoded in the month, a
+   grey *CW* when a signal was heard but not the call sign (weak, ident not sent in time, or interference). The value
+   counts either way. Beacons that the list marks as WSPR, FT8 or OPERA only are not checked. The level comes from the
+   chosen listening time, and if the ident sits on another tone than the strongest one, from there. The log entry of the
+   round lists the similarity per beacon, e.g. `DB0FGB 0.96 ✓ 12 WpM, OK0EB 0.41`.
 3. **PI4 beacons** (since 1.8.254): PI4 (PharusIgnis4, OZ2M) is the digital mode of the "next generation beacons". Every
    minute (UTC) such a beacon sends 146 symbols of 1/6 s in four tones from second 0 (24⅓ s; tones −117.19, +117.19,
    +351.56 and +585.94 Hz from the carrier), its CW identification from second 25 and then a carrier until 59.5 s. In the
@@ -1609,7 +1625,8 @@ stays where it was on the screen. While a round runs, the page asks every 5 s bu
 tables are redrawn when new values come in, and open details keep their content while they refresh (since 1.8.246).
 The CSV has the columns `zeit_utc;bake;band;mhz;snr_db;gehoert;stufen;ton_hz;ablage_hz;getastet;empfaenger;pi4_db;pi4_zeitversatz_s;traeger_ablage_hz`
 (time, beacon, band, MHz, dB, heard, steps, tone of the radio, offset from the nominal frequency, keyed, receiver, and for
-PI4 measurements the PI4 level or *–*, the time offset and the exact carrier offset; since 1.8.254).
+PI4 measurements the PI4 level or *–*, the time offset and the exact carrier offset; since 1.8.254), at the end
+`pi4_nachricht` and since 1.8.299 `cw_kennung` (`ja`/`nein`, empty = not checked) and `cw_wpm`.
 *↓ Day table* (since 1.8.298) is a second CSV: beacons as rows, days as columns, the daily mean in dB (see above).
 *Run a round now* starts at once, with an NCDXF band on the next 10-second slot (since 1.8.281; before, up to 3 minutes later). Log:
 `beacon_round_started`, `beacon_round_done`, `beacon_round_failed`, `beacon_round_skipped`, `beacon_round_stopped`,

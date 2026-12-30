@@ -108,6 +108,7 @@ def payload(month, settings, db=None):
         d = BC.detail(call, month, db)
         details[call] = {band: {"days": v["days"], "hours": {str(h): o for h, o in v["hours"].items()}, "last_heard": v["last_heard"],
                                 **({"h24": v["h24"]} if v.get("h24") else {}),
+                                **({"cw": v["cw"]} if v.get("cw") else {}),      # 1.8.299: CW-Kennung {n, found, last, wpm}
                                 **({"pi4": _pi4(v["pi4"])} if v.get("pi4") else {})}
                          for band, v in d["bands"].items()}
     try:

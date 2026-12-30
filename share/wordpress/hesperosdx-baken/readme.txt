@@ -1,7 +1,7 @@
 === Hesperos DX Baken ===
 Requires at least: 5.6
 Requires PHP: 7.4
-Stable tag: 1.6.0
+Stable tag: 1.7.0
 License: GPL-3.0-or-later
 
 Empfängt die Bakenmessungen von Hesperos DX und zeigt sie als Monatsmatrix.
@@ -26,6 +26,8 @@ Empfängt die Bakenmessungen von Hesperos DX und zeigt sie als Monatsmatrix.
 * PI4-Baken (1.3.0): hinter dem Rufzeichen „PI4 ✓“, wenn der Pi das Rufzeichen im Monat in der PI4-Aussendung erkannt
   hat (nicht nur den Träger gehört), sonst ein graues „PI4“. In den Details: in wie vielen Minuten erkannt, bester
   PI4-Wert, zuletzt erkannt; in der CSV die Spalten pi4_minuten, pi4_erkannt, pi4_bester_db.
+* CW-Kennung (1.7.0): „CW ✓“ hinter dem Rufzeichen, wenn der Pi es im Monat in Morse erkannt hat, graues „CW“ = Signal
+  gehört, Rufzeichen nicht erkannt.
 * PI4-Zustand (1.4.0): ⚠ hinter dem Rufzeichen, wenn die Bake im Monat in PI4 einen Zustand gemeldet hat
   (etwas nicht eingerastet, VCO nicht eingerastet, GPS-Fehler, Fehler, Schutzmodus, Eindringen am Standort); antippen
   zeigt Meldung und Zeit, die CSV hat die Spalte pi4_zustand (neueste Meldung).
@@ -62,6 +64,13 @@ the beacons and not its own locator. Access: the SSTV gallery user (role SSTV re
 "Baken-Melder", each with an application password; in Hesperos DX: Settings → Website (WordPress) → "Beacons to the website".
 
 == Changelog ==
+= 1.7.0 =
+* CW-Kennung (ab Hesperos DX 1.8.299): „CW ✓“ hinter dem Rufzeichen einer Bake, wenn der Pi ihr Rufzeichen im Monat in
+  Morse erkannt hat. Graues „CW“ = Signal gehört, Rufzeichen nicht erkannt – das kann auch eine Störung sein. In den
+  Details: in wie vielen gehörten Messungen erkannt, Tempo, zuletzt; CSV mit cw_geprueft und cw_erkannt.
+* CW ident (from Hesperos DX 1.8.299): "CW ✓" after the call sign when the Pi decoded it in Morse this month; grey "CW" =
+  signal heard, call sign not decoded (may be interference); details and CSV (cw_geprueft, cw_erkannt).
+
 = 1.6.0 =
 * Letzte 24 Stunden (ab Hesperos DX 1.8.298): in den Details einer Bake je Stunde ein Balken bis zum Stand der Seite,
   dazu der Wert von jetzt gegen die sieben Tage davor. In den Tabellen zeigt ein Pfeil, ob die Bake zurzeit mindestens

@@ -5387,7 +5387,7 @@ def beacon_start(t0, c, why):
         return reason
     _beacon.update(running=True, stop=False, t0=t0, end=t0 + BC.round_seconds(items), band=None, call=None, done=0,
                    total=BC.slot_count(items), error=None, why=why, dev=items[0]["dev"], paused=None, done0=0, rest=0,
-                   wait_until=None, seen=[], foreign=0)
+                   wait_until=None, seen=[], foreign=0, cw=[])
     threading.Thread(target=beacon_run, args=(t0, c, items), daemon=True, name="beacon-round").start()
     nc = [i["band"] for i in items if i["kind"] == "ncdxf"]
     APPLOG.log("INFO", "beacons", "beacon_round_started", bands=",".join(nc) or None,
@@ -5459,7 +5459,7 @@ def beacon_run(t0, c, items=None):
         BEACON_STICK.unlink(missing_ok=True)
         if not failed:
             APPLOG.log("INFO", "beacons", "beacon_round_done", heard=len(heard), slots=len(acc), foreign=_beacon.get("foreign") or None,
-                       best=_beacon_best(),
+                       best=_beacon_best(), cw=", ".join(_beacon.get("cw") or []) or None,
                        bands=",".join(sorted({r["band"] for r in acc}, key=BC.band_rank)) or None, stopped=stopped or None)
         if acc:                                                  # auf die Webseite (1.8.246), im Hintergrund
             threading.Thread(target=_beacon_web_after, daemon=True, name="beacon-web").start()
@@ -5596,6 +5596,18 @@ def _beacon_note(rows, dev):
     return list(rows)
 
 
+def _beacon_longer(s):
+    """Eine gehörte Pool-Bake wird länger gehört, um ihre CW-Kennung zu finden (1.8.299): Ende der Runde nachstellen."""
+    if _beacon.get("end"):
+        _beacon["end"] += s
+
+
+def _beacon_cw_note(m, it):
+    """Für das Protokoll der Runde: je gehörter Pool-Bake, wie ähnlich die Kennung war, z. B. „DB0FGB 0.96 ✓ 12 WpM“."""
+    if m and m.get("cw") is not None:
+        _beacon.setdefault("cw", []).append(f"{it['call']} {m['cw_score']:.2f}" + (f" ✓ {m['cw_wpm']:.0f} WpM" if m["cw"] else ""))
+
+
 def _beacon_best():
     """Die vier ähnlichsten Plätze der Runde als Text, z. B. „4X6TU 15m 0.83 (+0.41 s)“ – daran sieht man im
     Diagnosepaket, ob die Schwelle passt."""
@@ -5727,7 +5739,8 @@ def _beacon_stick(its, t0, acc, dev="rtlsdr"):
                             m = BC.measure_pi4(blocks, BC.FS, minute, it["call"], 0.0, BC.iq_win(it["f"]), stop_f, loc=it.get("loc"))
                             _pi4_status_log(m, it)
                         else:
-                            m = BC.measure_entry(blocks, BC.FS, it["dwell"], 0.0, BC.iq_win(it["f"]), stop_f)
+                            m = BC.measure_entry(blocks, BC.FS, it["dwell"], 0.0, BC.iq_win(it["f"]), stop_f, call=BC.cw_call(it), more=_beacon_longer)
+                            _beacon_cw_note(m, it)
                     finally:
                         blocks.close()
                     rows = [dict(m, call=it["call"], band=it["band"], f=it["f"], stages=0)] if m else []
@@ -5846,7 +5859,8 @@ def _beacon_trx(its, t0, acc):
                 finally:
                     _beacon["wait_until"] = None
             else:
-                m = BC.measure_entry(blocks, 48000, it["dwell"], BC.TONE_HZ, BC.WIN_HZ, stop, start_at=time.time() + 0.3)
+                m = BC.measure_entry(blocks, 48000, it["dwell"], BC.TONE_HZ, BC.WIN_HZ, stop, start_at=time.time() + 0.3, call=BC.cw_call(it), more=_beacon_longer)
+                _beacon_cw_note(m, it)
             if m:
                 acc.append(dict(m, call=it["call"], band=it["band"], f=it["f"], stages=0, dev="trx"))
             _beacon["done"] += 1

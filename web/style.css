@@ -1616,6 +1616,8 @@ p.node-telem { background: none; border-left-color: var(--line); padding: .2rem 
 .bcn-cell small { color: var(--muted); font-size: .75em; }
 .bcn-tr { font-weight: 700; margin-left: .15em; }   /* Pfeil: zurzeit stärker/schwächer (1.8.298) */
 .bcn-tr.same { color: var(--muted); font-weight: 400; }
+.bcn-id { display: inline-block; margin-left: .3em; padding: 0 .4em; font-size: .72em; font-weight: 700; line-height: 1.5; white-space: nowrap; border-radius: 999px; color: var(--muted); border: 1px solid var(--line); }   /* Rufzeichen erkannt (1.8.299) */
+.bcn-id.ok { color: inherit; border-color: rgba(46,160,67,.9); background: rgba(46,160,67,.25); }
 .bcn-0 { color: var(--muted); }
 .bcn-1 { background: rgba(46,160,67,.12); }
 .bcn-2 { background: rgba(46,160,67,.24); }
