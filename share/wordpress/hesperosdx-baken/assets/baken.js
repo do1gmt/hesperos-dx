@@ -1,5 +1,5 @@
 /* Hesperos DX Baken – Antippen einer Bake klappt darunter die Details auf (je Band Mittel, bestes, wie oft gehört,
-   zuletzt gehört, PI4 (1.3.0), Stundenprofil UTC, Tagesmittel); nochmal antippen oder „▲ zuklappen“ klappt sie zu, die Zeile bleibt
+   zuletzt gehört, PI4 (1.3.0), letzte 24 Stunden (1.6.0), Stundenprofil UTC, Tagesmittel); nochmal antippen oder „▲ zuklappen“ klappt sie zu, die Zeile bleibt
    im Bild. Monatswahl lädt die Seite mit dem gewählten Monat. Ohne JavaScript bleibt die Matrix lesbar.
    1.5.0: mehrere Stationen nebeneinander – jede ist ein eigener Block mit eigenen Daten. */
 (function () {
@@ -50,13 +50,29 @@
               + v.pi4.status.map(function (x) { var s = PI4ST[x.code]; return esc((s ? (EN ? s[1] : s[0]) : x.code) + ' (/ ' + x.code + ') · ' + when(x.t)); }).join(' · ') + '</div>';
           }
         }
+        if (D.h24 && v.h24 && v.h24.length) {    // 1.6.0: die letzten 24 Stunden bis zum Stand, je Stunde ein Balken
+          var end = Math.floor(D.gen / 3600) * 3600, by = {}, vals = [], hb = '', tr = c.trend;
+          v.h24.forEach(function (x) { by[x[0]] = x; if (x[1] != null) vals.push(x[1]); });
+          var top = Math.max.apply(null, [10].concat(vals));
+          for (var i = 23; i >= 0; i--) {
+            var t0 = end - i * 3600, y = by[t0], hh = new Date(t0 * 1000).getUTCHours();
+            hb += '<span class="hsp-bcn-day' + (y ? ' hsp-bcn-day-on' : '') + '" title="' + when(t0) + ': '
+              + (y ? (y[1] != null ? num(y[1]) + ' dB · ' : '') + y[2] + '/' + y[3] : T('keine Messung', 'no measurement')) + '">'
+              + (y ? '<i style="height:' + (y[1] != null ? Math.max(3, Math.round(y[1] / top * 46)) : 1) + 'px' + (y[1] == null ? ';opacity:.25' : '') + '"></i>' : '') + '<small>' + hh + '</small></span>';
+          }
+          out += '<div>' + T('Letzte 24 Stunden (UTC, bis ', 'Last 24 hours (UTC, until ') + when(D.gen).replace(' UTC', '') + ')'
+            + (vals.length ? ' · ' + (vals.length > 1 ? num(Math.min.apply(null, vals)) + T(' bis ', ' to ') + num(Math.max.apply(null, vals)) : num(vals[0])) + ' dB' : T(' · nicht gehört', ' · not heard'))
+            + '</div><div class="hsp-bcn-days hsp-bcn-h24">' + hb + '</div>'
+            + (tr ? '<div>' + (tr.dir > 0 ? '↑ ' : tr.dir < 0 ? '↓ ' : '→ ') + (tr.now == null ? T('zurzeit nicht zu hören, sonst meist', 'not heard at the moment, usually it is')
+              : T('zurzeit ', 'now ') + num(tr.now) + T(' dB, sieben Tage davor ', ' dB, the seven days before ') + num(tr.ref) + ' dB') + '</div>' : '');
+        }
         if (D.hours) {
           var hrs = '';
           for (var h = 0; h < 24; h++) {
             var o = (v.hours || {})[String(h)], a = o && o.heard ? Math.min(1, 0.15 + (o.mean || 0) / 30) : 0;
             hrs += '<span title="' + pad(h) + ' UTC: ' + (o ? (o.heard ? num(o.mean) + ' dB, ' : '') + o.heard + '/' + o.n : '–') + '"' + (a ? ' style="background:color-mix(in srgb, var(--hsp-bcn-accent, #2e9e43) ' + Math.round(a * 100) + '%, transparent)"' : '') + '></span>';
           }
-          out += '<div>' + T('Stunden (UTC) 0 … 23', 'Hours (UTC) 0 … 23') + '</div><div class="hsp-bcn-hours">' + hrs + '</div>';
+          out += '<div>' + T('Stunden (UTC) 0 … 23, Mittel des Monats', 'Hours (UTC) 0 … 23, mean of the month') + '</div><div class="hsp-bcn-hours">' + hrs + '</div>';
         }
         if (D.days && days.length) {
           var maxm = Math.max.apply(null, [30].concat(means));

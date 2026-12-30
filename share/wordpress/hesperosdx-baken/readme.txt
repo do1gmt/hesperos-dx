@@ -1,7 +1,7 @@
 === Hesperos DX Baken ===
 Requires at least: 5.6
 Requires PHP: 7.4
-Stable tag: 1.5.3
+Stable tag: 1.6.0
 License: GPL-3.0-or-later
 
 Empfängt die Bakenmessungen von Hesperos DX und zeigt sie als Monatsmatrix.
@@ -19,8 +19,9 @@ Empfängt die Bakenmessungen von Hesperos DX und zeigt sie als Monatsmatrix.
 
 == Anzeige ==
 * Matrix der NCDXF/IARU-Baken × Bänder und Tabelle der weiteren Baken (Bakenpool): Mittel der Tagesmittel in dB über
-  dem Rauschen, darunter wie oft gehört, Farbe nach Stärke. Monat wählen, „↓ Monat als CSV“.
-* Eine Bake antippen: je Band Mittel, bestes, wie oft gehört, zuletzt gehört, Stundenprofil (UTC), Tagesmittel.
+  dem Rauschen, darunter wie oft gehört, Farbe nach Stärke. Monat wählen, „↓ Monat als CSV“, „↓ Tagestabelle“ (Baken untereinander,
+  Tage nach rechts). Pfeil (1.6.0): zurzeit stärker (↑), schwächer (↓) oder wie in den sieben Tagen davor (→).
+* Eine Bake antippen: je Band Mittel, bestes, wie oft gehört, zuletzt gehört, letzte 24 Stunden, Stundenprofil (UTC), Tagesmittel.
   Nochmal antippen oder „▲ zuklappen“ klappt zu.
 * PI4-Baken (1.3.0): hinter dem Rufzeichen „PI4 ✓“, wenn der Pi das Rufzeichen im Monat in der PI4-Aussendung erkannt
   hat (nicht nur den Träger gehört), sonst ein graues „PI4“. In den Details: in wie vielen Minuten erkannt, bester
@@ -35,7 +36,7 @@ Empfängt die Bakenmessungen von Hesperos DX und zeigt sie als Monatsmatrix.
 * Sprache: Deutsch auf deutschen Seiten, sonst Englisch.
 
 == Anpassen ==
-* Einstellungen → Baken: Tabellen, Stundenprofil und Tagesmittel, Plugin-CSS aus, eigenes CSS.
+* Einstellungen → Baken: Tabellen, letzte 24 Stunden, Stundenprofil und Tagesmittel, Plugin-CSS aus, eigenes CSS.
 * Aussehen: Farben, Kästen und Breite kommen vom Theme, wenn es die üblichen Variablen setzt (--accent bzw. --green,
   --ink, --muted, --panel, --line, --radius, --shadow, --max). Eigene Werte: .hsp-bcn { --hsp-bcn-accent, --hsp-bcn-max,
   --hsp-bcn-col (Breite der Band-Spalten), --hsp-bcn-1 … --hsp-bcn-4 (Stärke), --hsp-bcn-card, --hsp-bcn-line,
@@ -52,7 +53,7 @@ eingestellt (Vorgabe: keiner; 4- oder 6-stellig). Nie: Entfernung oder Richtung 
 == English ==
 Receives the beacon measurements of Hesperos DX and shows them as a monthly matrix: the NCDXF/IARU beacons × bands and
 the other beacons of the pool (mean of the daily means in dB above the noise, how often heard); tapping a beacon shows
-per band mean, best value, how often heard, last heard, the hour profile (UTC) and the daily means. PI4 beacons
+per band mean, best value, how often heard, last heard, the last 24 hours, the hour profile (UTC) and the daily means. PI4 beacons
 (1.3.0) show "PI4 ✓" when the call sign was decoded from the PI4 transmission this month, otherwise a grey "PI4";
 the details say in how many minutes, the best PI4 value and when last decoded; since 1.4.0 a ⚠ marks a beacon that
 reported a state in PI4 (GPS error, VCO unlocked …), tapping shows it with the time. Shortcode
@@ -61,6 +62,17 @@ the beacons and not its own locator. Access: the SSTV gallery user (role SSTV re
 "Baken-Melder", each with an application password; in Hesperos DX: Settings → Website (WordPress) → "Beacons to the website".
 
 == Changelog ==
+= 1.6.0 =
+* Letzte 24 Stunden (ab Hesperos DX 1.8.298): in den Details einer Bake je Stunde ein Balken bis zum Stand der Seite,
+  dazu der Wert von jetzt gegen die sieben Tage davor. In den Tabellen zeigt ein Pfeil, ob die Bake zurzeit mindestens
+  3 dB stärker (↑) oder schwächer (↓) ist oder wie sonst (→). Abschaltbar unter Einstellungen → Baken.
+* „↓ Tagestabelle“: CSV mit den Baken untereinander und den Tagen nach rechts, darin das Tagesmittel in dB (leer = nicht
+  gemessen, „-“ = nicht gehört; auf deutschen Seiten mit Komma).
+* Das Stundenprofil heißt jetzt deutlich „Mittel des Monats“.
+* Last 24 hours (from Hesperos DX 1.8.298): one bar per hour in the details and the current level against the seven days
+  before; an arrow in the tables when a beacon is at least 3 dB stronger or weaker at the moment. "↓ Day table": CSV with
+  the beacons as rows and the days as columns.
+
 = 1.5.3 =
 * Tagesmittel: Die Tageszahlen stoßen bei größerer Schrift am Handy nicht mehr in die Balken.
 * Daily means: with larger text on a phone the day numbers no longer run into the bars.

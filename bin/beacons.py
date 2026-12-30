@@ -86,6 +86,7 @@ HEARD_DB = 6.0                # ab hier „gehört“ (dB über dem Rauschen in 
 KEYED_DB = 6.0                # getastet: laute und leise Zeitabschnitte im Ton liegen so weit auseinander
 GUARD_S = (0.8, 0.4)          # vom Zeitfenster vorn und hinten nicht auswerten (Abstimmen, Zeitversatz)
 RAW_DAYS = 90
+TREND_DB = 3.0                # so viel stärker oder schwächer als sonst: Pfeil in der Liste (1.8.298)
 FS = 8000                     # Auswertung bei 8 kHz (Ton: 48 kHz gemittelt; Stick: I/Q heruntergerechnet)
 # Pool (1.8.243)
 STICK_MIN, STICK_MAX = 24_000_000, 1_766_000_000              # Stick (R820T): 24 MHz bis 1,766 GHz
@@ -1172,8 +1173,51 @@ def month_meta(month, path=None):
     return out
 
 
-def matrix(month, path=None):
-    """{Bake: {Band: {mean, best, heard, n, days}}} – mean = Mittel der Tagesmittel (nur gehörte Messungen)."""
+def trends(path=None, now=None):
+    """Zurzeit stärker oder schwächer als sonst (1.8.298)? {Bake: {Band: {dir: 1/0/−1, now, ref}}} – verglichen werden die
+    letzten bis zu drei Messungen der letzten zwölf Stunden mit den sieben Tagen davor, ab TREND_DB zählt es. Eine sonst
+    kaum gehörte Bake gilt erst mit zwei dieser Messungen als stärker: Eine einzelne kann eine Störung sein. Ohne genug
+    Messungen kein Eintrag."""
+    now, out = time.time() if now is None else now, {}
+    if not Path(path or DB).exists():
+        return out
+    db = _db(path)
+    try:
+        cut = now - 12 * 3600
+        last = {}
+        for call, band, snr, heard in db.execute("SELECT call, band, snr, heard FROM obs WHERE t>=? AND t<=? ORDER BY t DESC", (cut, now)):
+            r = last.setdefault((call, band), [])
+            if len(r) < 3:
+                r.append((snr, heard))
+        for call, band, ref, hd, n in db.execute("SELECT call, band, AVG(CASE WHEN heard THEN snr END), SUM(heard), COUNT(*) FROM obs "
+                                                 "WHERE t>=? AND t<? GROUP BY call, band", (now - 7 * 86400, cut)):
+            r = last.get((call, band)) or []
+            h = [s for s, ok in r if ok]
+            if not r or n < 5:
+                continue
+            cur = sum(h) / len(h) if h else None
+            if not h:
+                way = -1 if len(r) == 3 and hd >= n * 0.5 else None      # sonst meist da, jetzt dreimal nicht
+            elif hd < n * 0.2:
+                way = 1 if len(h) >= 2 else None
+            else:
+                way = 0 if abs(cur - ref) < TREND_DB else (1 if cur > ref else -1)
+            if way is not None:
+                out.setdefault(call, {})[band] = {"dir": way, "now": None if cur is None else round(cur, 1),
+                                                  "ref": None if ref is None else round(ref, 1)}
+    finally:
+        db.close()
+    return out
+
+
+def _this_month(month, now):
+    return month == _day(now)[:7]
+
+
+def matrix(month, path=None, now=None):
+    """{Bake: {Band: {mean, best, heard, n, days}}} – mean = Mittel der Tagesmittel (nur gehörte Messungen). Im laufenden
+    Monat dazu trend (1.8.298)."""
+    now = time.time() if now is None else now
     out = {}
     if not Path(path or DB).exists():
         return out
@@ -1187,12 +1231,22 @@ def matrix(month, path=None):
                                               "heard": heard or 0, "n": n or 0, "days": days or 0}
     finally:
         db.close()
+    if _this_month(month, now):
+        for call, bands in trends(path, now).items():
+            for band, tr in bands.items():
+                if band in out.get(call, {}):
+                    out[call][band]["trend"] = tr
     return out
 
 
-def detail(call, month, path=None):
-    """Alles zu einer Bake im Monat: je Band Tagesmittel, Stundenprofil (UTC), zuletzt gehört, letzte Messungen."""
+def detail(call, month, path=None, now=None):
+    """Alles zu einer Bake im Monat: je Band Tagesmittel, Stundenprofil (UTC), zuletzt gehört, letzte Messungen. Im
+    laufenden Monat dazu h24 (1.8.298): die letzten 24 Stunden bis h24_end, je Stunde [Beginn, Mittel, gehört, Messungen]."""
     out = {"call": call, "month": month, "bands": {}}
+    now = int(time.time() if now is None else now)
+    h0 = now // 3600 * 3600 - 23 * 3600 if _this_month(month, now) else None
+    if h0 is not None:
+        out["h24_end"] = now
     if not CALL_RE.match(call or "") or not Path(path or DB).exists():
         return out
     a, b = _month_range(month)
@@ -1222,8 +1276,11 @@ def detail(call, month, path=None):
             p4st = [{"t": t_, "code": c_} for t_, c_ in db.execute(      # 1.8.257: Alarm-/Zustandsmeldungen im Monat
                 "SELECT t, pi4_msg FROM obs WHERE call=? AND band=? AND t>=? AND t<? AND mgm='PI4' AND pi4_msg IS NOT NULL "
                 "AND pi4_msg NOT IN ('call', 'loc') ORDER BY t DESC LIMIT 5", (call, band, a, b))]
+            h24 = [] if h0 is None else [[int(h) * 3600, round(mn, 1) if mn is not None else None, hd, n] for h, mn, hd, n in db.execute(
+                "SELECT t / 3600 h, AVG(CASE WHEN heard THEN snr END), SUM(heard), COUNT(*) FROM obs WHERE call=? AND band=? AND t>=? AND t<=? "
+                "GROUP BY h ORDER BY h", (call, band, h0, now))]
             if days or hours or recent:
-                out["bands"][band] = {"days": days, "hours": hours, "recent": recent,
+                out["bands"][band] = {"days": days, "hours": hours, "recent": recent, "h24": h24,
                                       "last_heard": {"t": last[0], "snr": last[1]} if last else None,
                                       "pi4": {"n": p4n, "found": p4f, "best": p4b, "loc": p4loc, "status": p4st,
                                               "last": {"t": p4l[0], "snr": p4l[1]} if p4l else None} if p4n else None}
@@ -1262,6 +1319,30 @@ def csv_text(month, call=None, path=None):
                 w.writerow([d, c, band, "" if mean is None else f"{mean:.1f}", "" if best is None else f"{best:.1f}", heard, n])
         finally:
             db.close()
+    return f.getvalue()
+
+
+def table_text(month, path=None, en=False):
+    """Tagestabelle (1.8.298): Baken untereinander, Tage nach rechts, darin das Tagesmittel in dB. Leer = nicht gemessen,
+    „-“ = gemessen, aber nicht gehört. Deutsch mit Komma – aus 13.1 macht ein deutsches Excel sonst den 13. Januar."""
+    a, b = _month_range(month)
+    n = round((b - a) / 86400)
+    num = lambda v: "-" if v is None else f"{v:.1f}" if en else f"{v:.1f}".replace(".", ",")
+    f = io.StringIO()
+    w = csv.writer(f, delimiter=";", lineterminator="\n")
+    w.writerow((["beacon", "band"] if en else ["bake", "band"]) + list(range(1, n + 1)) + ["mean" if en else "mittel"])
+    rows = {}
+    if Path(path or DB).exists():
+        db = _db(path)
+        try:
+            for d, call, band, mean in db.execute("SELECT day, call, band, mean FROM daily WHERE substr(day,1,7)=?", (month,)):
+                rows.setdefault((band, call), {})[int(d[8:10])] = mean
+        finally:
+            db.close()
+    for (band, call), days in sorted(rows.items(), key=lambda x: (band_rank(x[0][0]), x[0][1])):
+        means = [v for v in days.values() if v is not None]
+        w.writerow([call, band] + [num(days[i]) if i in days else "" for i in range(1, n + 1)]
+                   + [num(sum(means) / len(means) if means else None)])
     return f.getvalue()
 
 

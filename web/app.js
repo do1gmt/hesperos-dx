@@ -3469,9 +3469,14 @@
     $('bcnPool').innerHTML = ents.length ? bcnHeadHtml() + ents.map((e, i) => bcnRowHtml(e, i, dw)).join('')
       : `<div class="muted bcn-empty">${EN ? 'No beacons yet – add one, paste a list or add the beacons nearby.' : 'Noch keine Bake – eine eintragen, eine Liste einfügen oder die Baken im Umkreis eintragen.'}</div>`;
   }
+  // Zurzeit stärker/schwächer als in den sieben Tagen davor (1.8.298), wie auf der Webseite
+  const bcnTrTxt = t => t.now == null ? (EN ? 'not heard at the moment, usually it is' : 'zurzeit nicht zu hören, sonst meist')
+    : EN ? `now ${bcnDb(t.now)} dB, the seven days before ${bcnDb(t.ref)} dB` : `zurzeit ${bcnDb(t.now)} dB, sieben Tage davor ${bcnDb(t.ref)} dB`;
+  const bcnArrow = t => t.dir > 0 ? '↑' : t.dir < 0 ? '↓' : '→';
+  const bcnTrend = t => t ? `<span class="bcn-tr${t.dir ? '' : ' same'}" title="${bcnTrTxt(t)}">${bcnArrow(t)}</span>` : '';
   function bcnCell(x) {
     if (!x || !x.n) return '<td class="bcn-cell bcn-0">–</td>';
-    return `<td class="bcn-cell ${bcnCls(x)}"><b>${x.heard ? bcnDb(x.mean) : '·'}</b><small>${x.heard}/${x.n}</small></td>`;
+    return `<td class="bcn-cell ${bcnCls(x)}"><b>${x.heard ? bcnDb(x.mean) : '·'}${bcnTrend(x.trend)}</b><small>${x.heard}/${x.n}</small></td>`;
   }
   function renderBeacons(force) {
     const d = bcn; if (!d) return;
@@ -3506,6 +3511,7 @@
     if (!months.includes(d.month)) months.unshift(d.month);
     $('bcnMonth').innerHTML = months.map(m => `<option value="${m}"${m === d.month ? ' selected' : ''}>${bcnMonLabel(m)}</option>`).join('');
     $('bcnCsv').href = '/api/beacons.csv?month=' + d.month;
+    $('bcnCsvDays').href = `/api/beacons.csv?month=${d.month}&days=1${EN ? '&en=1' : ''}`;
     const wb = d.web || {};
     $('bcnWeb').hidden = !wb.on; $('bcnWebState').hidden = !(wb.on && wb.last) && !(wb.want && !wb.on);
     $('bcnWebState').classList.toggle('warn-text', !!(wb.want && !wb.on) || !!(wb.on && wb.last && !wb.last.ok));   // 1.8.250: nicht geschickt = Warnung
@@ -3586,6 +3592,17 @@
         const a = o && o.heard ? Math.min(1, 0.15 + (o.mean || 0) / 30) : 0;
         return `<span title="${pad(h)} UTC: ${o ? (o.heard ? bcnDb(o.mean) + ' dB, ' : '') + `${o.heard}/${o.n}` : '–'}"${a ? ` style="background:rgba(46,160,67,${a.toFixed(2)})"` : ''}></span>`;
       }).join('');
+      // Letzte 24 Stunden (1.8.298): je Stunde ein Balken, rechts die laufende
+      let h24Html = '';
+      if (x.h24_end && (v.h24 || []).length) {
+        const end = Math.floor(x.h24_end / 3600) * 3600, by = new Map(v.h24.map(y => [y[0], y])), vals = v.h24.filter(y => y[1] != null).map(y => y[1]), top = Math.max(10, ...vals);
+        const hb = Array.from({ length: 24 }, (_, i) => { const t = end - (23 - i) * 3600, y = by.get(t), dt = new Date(t * 1000).toISOString();
+          return `<span class="bcn-day${y ? ' on' : ''}" title="${dt.slice(0, 10)} ${dt.slice(11, 13)} UTC: ${y ? `${y[1] != null ? bcnDb(y[1]) + ' dB · ' : ''}${y[2]}/${y[3]}` : (EN ? 'no measurement' : 'keine Messung')}">`
+            + (y ? `<i style="height:${y[1] != null ? Math.max(3, Math.round(y[1] / top * 46)) : 1}px${y[1] == null ? ';opacity:.25' : ''}"></i>` : '') + `<small>${Number(dt.slice(11, 13))}</small></span>`; }).join('');
+        const lo = Math.min(...vals), hi = Math.max(...vals), tr = best.trend;
+        h24Html = `<div class="hint">${EN ? 'Last 24 hours (UTC)' : 'Letzte 24 Stunden (UTC)'}${vals.length ? ` · ${vals.length > 1 ? `${bcnDb(lo)} ${EN ? 'to' : 'bis'} ${bcnDb(hi)}` : bcnDb(lo)} dB` : (EN ? ' · not heard' : ' · nicht gehört')}</div>`
+          + `<div class="bcn-days-w"><div class="bcn-days bcn-h24">${hb}</div></div>` + (tr ? `<div class="hint">${bcnArrow(tr)} ${bcnTrTxt(tr)}</div>` : '');
+      }
       const maxm = Math.max(30, ...means);
       // Tagesmittel auf der Monatsachse (1.8.296, wie auf der Webseite): jeder Balken über seinem Tag, Tage ohne Messung leer
       const ym = days.length ? days[0].day.slice(0, 7) : '', dayN = ym ? new Date(Date.UTC(+ym.slice(0, 4), +ym.slice(5, 7), 0)).getUTCDate() : 0, byDay = new Map(days.map(y => [y.day, y]));
@@ -3608,7 +3625,7 @@
       return `<div class="bcn-band"><b>${bcnBand(band)}</b> · ${avg != null ? (EN ? `mean ${bcnDb(avg)} dB` : `Mittel ${bcnDb(avg)} dB`) : (EN ? 'no mean' : 'kein Mittel')}`
         + (best.best != null ? (EN ? ` · best ${bcnDb(best.best)} dB` : ` · bestes ${bcnDb(best.best)} dB`) : '')
         + (EN ? ` · heard ${hd} of ${n}` : ` · gehört ${hd} von ${n}`) + ` · ${last}`
-        + `<div class="hint">${EN ? 'Hours (UTC) 0 … 23' : 'Stunden (UTC) 0 … 23'}</div><div class="bcn-hours">${hours}</div>`
+        + h24Html + `<div class="hint">${EN ? 'Hours (UTC) 0 … 23, mean of the month' : 'Stunden (UTC) 0 … 23, Mittel des Monats'}</div><div class="bcn-hours">${hours}</div>`
         + (days.length ? `<div class="hint">${EN ? 'Daily means' : 'Tagesmittel'}</div><div class="bcn-days-w"><div class="bcn-days" style="grid-template-columns:repeat(${dayN},minmax(0,1fr))">${bars}</div></div>` : '')
         + piLine + (recent ? `<div class="hint">${EN ? 'Latest: ' : 'Zuletzt: '}${recent}</div>` : '') + '</div>';
     }).join('') || `<p class="muted">${EN ? 'No measurements in this month yet.' : 'In diesem Monat noch keine Messungen.'}</p>`;

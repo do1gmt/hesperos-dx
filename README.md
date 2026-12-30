@@ -1100,8 +1100,8 @@ after the upload, the Pi sends it afterwards.
 **Beacons on your website (since 1.8.246):** a second plugin, **Hesperos DX Baken** (`share/wordpress/hesperosdx-baken/`,
 download it in the same place), shows the beacon monitor as a monthly matrix: the NCDXF/IARU beacons × bands and a
 table of the pool beacons, mean of the daily means in dB above the noise and how often heard, coloured by strength;
-tapping a beacon opens per band mean, best value, how often heard, when last heard, the hour profile (UTC) and the
-daily means (*▲ collapse* or tapping the beacon again closes them); a month selector and *↓ Month as CSV*. Shortcode
+tapping a beacon opens per band mean, best value, how often heard, when last heard, the last 24 hours, the hour profile (UTC) and the
+daily means (*▲ collapse* or tapping the beacon again closes them); a month selector, *↓ Month as CSV* and *↓ Day table*. Shortcode
 `[hesperos_baken]` with `baken="alle|ncdxf|pool"`, `monat="YYYY-MM"`, `station="…"`. The look is taken from the
 theme (since plugin 1.1.0: the width of the theme's content area even without a content frame, a header bar with
 station, time, month selector and CSV button, the NCDXF matrix and the other beacons in two boxes side by side when
@@ -1142,12 +1142,22 @@ Since 1.8.258 (plugin 1.4.0) a **⚠** after the call sign marks a beacon that r
 month (GPS error, VCO unlocked …, see *PI4 beacons* below); tapping the beacon shows the messages with their time,
 a line below the tables explains the mark, and the CSV gets `pi4_zustand` (the newest message).
 
+**Last 24 hours and day table (plugin 1.6.0, since 1.8.298):** the details of a beacon start with one bar per hour up to
+the timestamp of the page, the range in dB and the current level against the seven days before. The tables show an arrow
+when a beacon is at least 3 dB stronger (↑) or weaker (↓) at the moment, → as usual: the mean of the last (up to) three
+measurements of twelve hours against the seven days before. ↓ also stands for a beacon that is usually heard and was
+missed three times in a row; one that is hardly ever heard gets ↑ only with two of the three measurements, because a
+single one may be interference. No arrow with too few measurements or when the Pi has not sent for a day. *↓ Day table*
+is a CSV with the beacons as rows and the days 1 to 31 as columns, inside the daily mean in dB (empty = not measured,
+`-` = measured but not heard, last column = mean of the days; decimal comma on German sites, so that Excel does not turn
+13.1 into a date). The dashboard shows the same in the beacon list. An older plugin simply ignores the new values.
+
 What is sent: call, place, country, locator and frequency of the beacons, the monthly values, per beacon and band the
-daily means, hour profile and last heard, for PI4 beacons the mode and how often the call sign was decoded (minutes,
+daily means, hour profile, last heard and since 1.8.298 the hourly values of the last 24 hours, for PI4 beacons the mode and how often the call sign was decoded (minutes,
 decoded, best value, last decoded – no time or carrier offset – and since 1.8.258 its state messages with their time),
 plus station name and call and for the profile the place description,
 receivers, bands and times, and your own locator only as precise as chosen – **never** distance or bearing to the
-beacons, single measurements, IP addresses or credentials. Log: `beacon_web_sent`, `beacon_web_failed`.
+beacons, older single measurements, IP addresses or credentials. Log: `beacon_web_sent`, `beacon_web_failed`.
 
 ## Access protection
 
@@ -1591,8 +1601,8 @@ and folded (▾) – a folded beacon list fetches nothing from the Pi. The
 **matrix** shows the NCDXF beacons × bands for a chosen month (mean of the daily means, below it how often heard,
 coloured by strength, beacons that NCDXF lists as off the air greyed); a second table lists the pool beacons (and
 beacons with measurements that are no longer in the pool). Tapping a beacon opens below it distance and bearing from
-your locator, per band mean, best value, how often heard, when last heard, the hour profile (UTC), the daily means and
-the latest measurements (pool: keyed or carrier and the offset; PI4: exact carrier offset and PI4 level or *PI4 –*,
+your locator, per band mean, best value, how often heard, when last heard, the last 24 hours (one bar per hour, since 1.8.298),
+the hour profile of the month (UTC), the daily means and the latest measurements (pool: keyed or carrier and the offset; PI4: exact carrier offset and PI4 level or *PI4 –*,
 plus a line *PI4 (tone sequence of … found): 3 of 4 · best … dB · last …*), with *↓ CSV* and *✉ to the mailbox* (mail and/or
 Telegram like the log); *▲ collapse* at the top of the details or tapping the beacon again closes them, and the beacon
 stays where it was on the screen. While a round runs, the page asks every 5 s but only the status line changes; the
@@ -1600,6 +1610,7 @@ tables are redrawn when new values come in, and open details keep their content 
 The CSV has the columns `zeit_utc;bake;band;mhz;snr_db;gehoert;stufen;ton_hz;ablage_hz;getastet;empfaenger;pi4_db;pi4_zeitversatz_s;traeger_ablage_hz`
 (time, beacon, band, MHz, dB, heard, steps, tone of the radio, offset from the nominal frequency, keyed, receiver, and for
 PI4 measurements the PI4 level or *–*, the time offset and the exact carrier offset; since 1.8.254).
+*↓ Day table* (since 1.8.298) is a second CSV: beacons as rows, days as columns, the daily mean in dB (see above).
 *Run a round now* starts at once, with an NCDXF band on the next 10-second slot (since 1.8.281; before, up to 3 minutes later). Log:
 `beacon_round_started`, `beacon_round_done`, `beacon_round_failed`, `beacon_round_skipped`, `beacon_round_stopped`,
 `beacon_round_paused`, `beacon_round_resumed`, `beacon_item_failed`, `beacon_settings`, `beacon_nearby`,

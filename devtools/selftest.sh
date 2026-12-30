@@ -18534,7 +18534,7 @@ const run = async lang => {
   if (!det || det.previousElementSibling !== row || row.getAttribute('aria-expanded') !== 'true') throw new Error('auf');
   const t = det.textContent;
   if (!t.includes(de ? 'OH2B – Lohja, Finnland · Locator KP20eh' : 'OH2B – Lohja, Finland · Locator KP20eh') || !t.includes(de ? '10 m · Mittel 18,4 dB · bestes 18,4 dB · gehört 1 von 1 · zuletzt gehört' : '10 m · mean 18.4 dB · best 18.4 dB · heard 1 of 1 · last heard')) throw new Error('Text ' + t);
-  if (det.querySelectorAll('.hsp-bcn-hours span').length !== 24 || det.querySelectorAll('.hsp-bcn-days i').length !== 1 || det.querySelectorAll('.hsp-bcn-days span').length < 28) throw new Error('Stunden/Tage');
+  if (det.querySelectorAll('.hsp-bcn-hours span').length !== 24 || det.querySelectorAll('.hsp-bcn-days:not(.hsp-bcn-h24) i').length !== 1 || det.querySelectorAll('.hsp-bcn-h24 i').length !== 1 || det.querySelectorAll('.hsp-bcn-days:not(.hsp-bcn-h24) span').length < 28) throw new Error('Stunden/Tage');
   row.click();
   if (d.querySelector('tr.hsp-bcn-detail')) throw new Error('nochmal antippen');
   row.click(); d.querySelector('tr[data-call="DL0AAA"]').click();
@@ -21972,7 +21972,7 @@ assert '("rtlsdr", "pmsdr", "trx")' in src
 print("ok")
 PY
 grep -q "('rtlsdr', 'pmsdr', 'trx')" "$SRC/share/wordpress/hesperosdx-baken/includes/baken-plugin.php" \
-  && grep -q "define('HSP_BCN_VERSION', '1.5.[1-9]');" "$SRC/share/wordpress/hesperosdx-baken/hesperosdx-baken.php" \
+  && grep -q "define('HSP_BCN_VERSION', '1\.[5-9]\.[0-9]');" "$SRC/share/wordpress/hesperosdx-baken/hesperosdx-baken.php" \
   && grep -q "= 1.5.1 =" "$SRC/share/wordpress/hesperosdx-baken/readme.txt" \
   && grep -q "dv === 'pmsdr' ? 'PMSDR'" "$SRC/web/app.js" \
   && grep -q "'Soundkarte der PMSDR fehlt (Aureon oder Behringer UCA202)': 'PMSDR sound card missing (Aureon or Behringer UCA202)'" "$SRC/web/i18n.js" \
@@ -23453,5 +23453,120 @@ for (const f of [P + 'assets/baken.css', process.argv[2] + '/web/style.css']) { 
 console.log('ok');
 JS
 fi
+echo "== 346 Baken: letzte 24 Stunden, Pfeil stärker/schwächer, Tagestabelle Baken × Tage (1.8.298, Plugin 1.6.0)"
+(cd bin && timeout 120 python3 - <<'PY') && ok "Pi: Trend aus den letzten drei Messungen gegen sieben Tage (±3 dB, meist gehörte Bake weg ↓, selten gehörte erst ab zwei Messungen ↑, zu wenig Messungen nichts), 24 Stunden je Stunde nur im laufenden Monat (auch über den Monatswechsel), Tagestabelle mit Komma/Punkt, leer und „-“, Lieferung an die Webseite, Abruf über den Webserver" || bad "Baken: 24 Stunden, Trend, Tagestabelle"
+import calendar, json, threading, tempfile, time, urllib.request
+from pathlib import Path
+import beacons as B, wpbeacons as WB, webapp as W
+db = Path(tempfile.mkdtemp()) / "b.db"
+now = calendar.timegm((2027, 1, 1, 9, 5, 0)); real = time.time; B.time.time = lambda: now
+rows = []
+def put(call, snr, h_ago, heard=True, band="2m"):
+    rows.append({"t": now - h_ago * 3600 - 60, "call": call, "band": band, "snr": snr, "tone": 0.0, "heard": heard, "stages": 0, "f": 144_444_000, "dev": "rtlsdr", "keyed": True})
+for h in range(0, 8 * 24):
+    old = h >= 12
+    put("DL0UP", 12.0 if old else 16.0, h); put("DL0DN", 12.0 if old else 8.0, h); put("DL0EQ", 12.0 if old else 14.0, h)
+    put("DL0OFF", 12.0, h, heard=old); put("DL0ONE", 25.0, h, heard=h == 0); put("DL0TWO", 25.0, h, heard=h < 2)
+    if h < 14: put("DL0NEW", 20.0, h)
+    put("DL0NIE", 1.0, h, heard=False)
+B.save(rows, db)
+t = {c: v["2m"] for c, v in B.trends(db, now).items()}
+assert {c: v["dir"] for c, v in t.items()} == {"DL0UP": 1, "DL0DN": -1, "DL0EQ": 0, "DL0OFF": -1, "DL0TWO": 1}, t
+assert t["DL0UP"] == {"dir": 1, "now": 16.0, "ref": 12.0} and t["DL0OFF"]["now"] is None and t["DL0TWO"]["ref"] is None
+assert B.trends(db, now + 13 * 3600) == {}                         # seit 13 Stunden keine Messung: kein Pfeil
+m = B.matrix("2027-01", db, now); assert m["DL0UP"]["2m"]["trend"]["dir"] == 1 and "trend" not in m["DL0ONE"]["2m"]
+assert "trend" not in B.matrix("2026-12", db, now)["DL0UP"]["2m"]
+d = B.detail("DL0ONE", "2027-01", db, now); h = d["bands"]["2m"]["h24"]
+assert d["h24_end"] == now and len(h) == 24 and h[0][0] == calendar.timegm((2026, 12, 31, 10, 0, 0)) and h[-1] == [calendar.timegm((2027, 1, 1, 9, 0, 0)), 25.0, 1, 1] and h[-2][1:] == [None, 0, 1], h
+o = B.detail("DL0ONE", "2026-12", db, now); assert "h24_end" not in o and o["bands"]["2m"]["h24"] == []
+WB.time.time = lambda: now
+pl = WB.payload("2027-01", {"beacons": {"entries": []}}, db); assert pl["details"]["DL0UP"]["2m"]["h24"][-1][1] == 16.0 and pl["cells"]["DL0UP"]["2m"]["trend"]["dir"] == 1
+# Tagestabelle
+with B._db(db) as c:
+    c.execute("DELETE FROM daily"); c.executemany("INSERT INTO daily VALUES (?,?,?,?,?,?,?)", [("2027-02-01", "DL0B", "2m", 13.14, 15, 3, 4), ("2027-02-03", "DL0B", "2m", -0.62, 1, 1, 4),
+        ("2027-02-28", "DL0B", "2m", None, None, 0, 4), ("2027-02-02", "OH2B", "20m", None, None, 0, 9), ("2027-02-02", "DL0A", "2m", 7, 7, 1, 1), ("2027-03-01", "DL0A", "2m", 9, 9, 1, 1)])
+de, en = [[ln.split(";") for ln in B.table_text("2027-02", db, en=e).splitlines()] for e in (False, True)]
+assert de[0] == ["bake", "band"] + [str(i) for i in range(1, 29)] + ["mittel"] and en[0][:3] == ["beacon", "band", "1"] and en[0][-1] == "mean"
+assert [r[0] for r in de[1:]] == ["OH2B", "DL0A", "DL0B"] and all(len(r) == 31 for r in de), de
+b = de[3]; assert b[2] == "13,1" and b[3] == "" and b[4] == "-0,6" and b[29] == "-" and b[30] == "6,3" and en[3][2] == "13.1" and de[1][30] == "-", b
+assert B.table_text("2001-02", db).count("\n") == 1 and B.table_text("2027-02", db / "nix").count("\n") == 1
+# Lieferung und Webserver
+B.time.time = real
+db2 = Path(tempfile.mkdtemp()) / "c.db"; B.DB = db2; n = int(real()); mo = time.strftime("%Y-%m", time.gmtime(n))
+B.save([{"t": n - k * 3600 - 5, "call": "DB0ABC", "band": "2m", "snr": 16.0 if k < 3 else 12.0, "tone": 0.0, "heard": True, "stages": 0, "f": 144_444_000, "dev": "rtlsdr", "keyed": True} for k in range(60)], db2)
+json.dump(WB.payload(mo, {"beacons": {"entries": [{"on": True, "call": "DB0ABC", "f": 144_444_000}]}}, db2), open("/tmp/hsp_bcn346.json", "w"))
+s = W._Server(("127.0.0.1", 0), W.Handler); threading.Thread(target=s.serve_forever, daemon=True).start()
+op = urllib.request.build_opener(urllib.request.ProxyHandler({})); u = f"http://127.0.0.1:{s.server_address[1]}/api/beacons.csv?month={mo}"
+r = op.open(u + "&days=1", timeout=20); assert f"hesperosdx_baken_tage_{mo}.csv" in r.headers["Content-Disposition"] and r.read().decode().startswith("bake;band;1;2;")
+assert op.open(u + "&days=1&en=1", timeout=20).read().decode().startswith("beacon;band;1;") and op.open(u, timeout=20).read().decode().startswith("zeit_utc;")
+s.shutdown()
+PY
+python3 - "$SRC" <<'PY'
+import sys
+s = open(sys.argv[1] + "/devtools/selftest.sh", encoding="utf-8").read()
+mk = "cat > /tmp/hsp_wpstub.php <<'PHPS'\n"
+i = s.index(mk) + len(mk)
+open("/tmp/hsp_wpstub.php", "w").write(s[i:s.index("\nPHPS\n", i) + 1] + """
+function has_shortcode($c, $t) { return false; } function get_post_field($f, $id) { return ''; } function get_permalink($id) { return ''; } function clean_post_cache($id) {}
+""")
+PY
+if command -v php >/dev/null; then
+cat > /tmp/hsp_wp346.php <<'PHPT'
+<?php
+require '/tmp/hsp_wpstub.php';
+require $argv[1] . '/share/wordpress/hesperosdx-baken/hesperosdx-baken.php';
+$fail = function ($m) { echo "FEHLER $m\n"; exit(1); };
+do_action('init'); do_action('rest_api_init');
+$GLOBALS['CAPS'] = array('hsp_bcn_send' => true);
+$d = json_decode(file_get_contents('/tmp/hsp_bcn346.json'), true);
+$d['cells']['OH2B'] = array('20m' => array('mean' => 5, 'best' => 6, 'heard' => 1, 'n' => 2, 'days' => 1, 'trend' => array('dir' => 'x<script>', 'now' => 1)));
+$d['details']['DB0ABC']['2m']['h24'][] = array('böse', '<b>', 1); $post = $GLOBALS['R']['hsp-bcn/v1/month'][0];
+$r = call_user_func($post['callback'], new Req(json_encode($d)));
+$s = json_decode($GLOBALS['M'][$r['id']]['_hsp_bcn_data'], true);
+if (isset($s['cells']['OH2B']['20m']['trend']) || $s['cells']['DB0ABC']['2m']['trend'] !== array('dir' => 1, 'now' => 16, 'ref' => 12)) $fail('Trend gesäubert ' . json_encode($s['cells']));
+if (count($s['details']['DB0ABC']['2m']['h24']) > 24 || strpos(json_encode($s), '<b>') !== false) $fail('h24 gesäubert');
+$html = call_user_func($GLOBALS['SC']['hesperos_baken'], array());
+if (!preg_match('~<b>1\d,\d<span class="hsp-bcn-tr hsp-bcn-tr-up" title="zurzeit 16,0 dB, sieben Tage davor 12,0 dB"[^>]*>↑</span></b>~u', $html)) $fail('Pfeil');
+if (strpos($html, 'hsp_bcn_csv=tage') === false || strpos($html, '>↓ Tagestabelle</a>') === false || strpos($html, 'mindestens 3 dB stärker') === false) $fail('Knopf/Legende');
+file_put_contents('/tmp/hsp_bcn346.html', $html);
+$old = $s; $old['generated'] = time() - 90000;
+if (hsp_bcn_trend($old['cells']['DB0ABC']['2m'], $old['generated']) !== '') $fail('Pfeil bei altem Stand');
+$old['details'] = array('DL0B' => array('2m' => array('days' => array(array('day' => '2027-02-01', 'mean' => 13.1, 'heard' => 1, 'n' => 1), array('day' => '2027-02-28', 'mean' => null, 'heard' => 0, 'n' => 1)))),
+                        'OH2B' => array('20m' => array('days' => array(array('day' => '2027-02-02', 'mean' => -0.6, 'heard' => 1, 'n' => 1)))), 'DL0LEER' => array('2m' => array('days' => array())));
+$old['month'] = '2027-02';
+$want = "bake;band;" . implode(';', range(1, 28)) . ";mittel\nOH2B;20m;;-0,6;" . str_repeat(';', 26) . "-0,6\nDL0B;2m;13,1;" . str_repeat(';', 26) . "-;13,1\n";
+if (hsp_bcn_csv_days($old) !== $want) $fail("Tagestabelle\n" . hsp_bcn_csv_days($old) . $want);
+$GLOBALS['LOCALE'] = 'en_US'; if (strpos(hsp_bcn_csv_days($old), 'beacon;band;1;') !== 0 || strpos(hsp_bcn_csv_days($old), ';13.1;') === false) $fail('englisch');
+$GLOBALS['O']['hsp_bcn_opts'] = array('hours' => 0); if (hsp_bcn_opts()['h24'] !== 1) $fail('Vorgabe an');
+echo "ok\n";
+PHPT
+php /tmp/hsp_wp346.php "$SRC" | tee /tmp/hsp_wp346.out | grep -q '^ok$' && ok "Plugin 1.6.0 (PHP): Trend und 24 Stunden gesäubert gespeichert, Pfeil mit Erklärung, bei altem Stand keiner, Knopf Tagestabelle, CSV Baken × Tage deutsch/englisch, bestehende Einstellungen behalten" || { bad "Baken-Plugin 1.6.0"; cat /tmp/hsp_wp346.out; }
+fi
+if command -v node >/dev/null && node -e "require('jsdom')" 2>/dev/null && [ -s /tmp/hsp_bcn346.html ]; then
+    timeout 60 node - "$SRC" <<'JS' | grep -q '^ok$' && ok "jsdom: Plugin und Dashboard zeigen 24 Balken mit der Stunde darunter (rechts die laufende), Spanne und Vergleich mit den sieben Tagen; ohne 24-Stunden-Werte (alter Monat, alter Pi) nichts" || bad "24 Stunden in der Anzeige"
+const { JSDOM } = require('jsdom'); const fs = require('fs'), assert = require('assert'); const R = process.argv[2], P = R + '/share/wordpress/hesperosdx-baken/';
+const w = new JSDOM('<!doctype html><body>' + fs.readFileSync('/tmp/hsp_bcn346.html', 'utf8'), { runScripts: 'outside-only' }).window, d = w.document;
+w.eval(fs.readFileSync(P + 'assets/baken.js', 'utf8'));
+setTimeout(() => {
+  d.querySelector('tr[data-call="DB0ABC"]').click(); const h = d.querySelector('.hsp-bcn-h24'), s = [...h.children], t = d.querySelector('tr.hsp-bcn-detail').textContent;
+  assert(s.length === 24 && s[23].querySelector('i') && +s[23].querySelector('small').textContent === new Date().getUTCHours() && +s[22].querySelector('small').textContent === (new Date().getUTCHours() + 23) % 24);
+  assert(t.includes('Letzte 24 Stunden (UTC, bis ') && t.includes('12,0 bis 16,0 dB') && t.includes('↑ zurzeit 16,0 dB, sieben Tage davor 12,0 dB') && t.includes('0 … 23, Mittel des Monats'), t);
+  assert.equal(s[23].querySelector('i').style.height, '46px'); assert.equal(s[10].querySelector('i').style.height, '35px');
+  // Dashboard: bcnDetail mit denselben Werten
+  const js = fs.readFileSync(R + '/web/app.js', 'utf8'), cut = (a, b) => js.slice(js.indexOf(a), js.indexOf(b, js.indexOf(a)));
+  const src = cut('  const bcnDb = ', '  const bcnBand') + cut('  const bcnTrTxt', '  function bcnCell') + cut('      let h24Html', '      const maxm');
+  const f = (EN, x, v, best) => new Function('EN', 'DS', 'x', 'v', 'best', src + ';return h24Html')(EN, EN ? '.' : ',', x, v, best);
+  const end = Date.UTC(2027, 0, 1, 9, 5) / 1000, H = k => end - 300 - k * 3600;
+  let o = f(false, { h24_end: end }, { h24: [[H(2), null, 0, 1], [H(1), 8, 1, 1], [H(0), 16, 2, 2]] }, { trend: { dir: -1, now: 8, ref: 12 } });
+  let el = new JSDOM(o).window.document, c = [...el.querySelectorAll('.bcn-h24 .bcn-day')];
+  assert(c.length === 24 && c[23].title === '2027-01-01 09 UTC: 16,0 dB · 2/2' && c[21].title.endsWith('0/1') && c[0].title === '2026-12-31 10 UTC: keine Messung' && !c[0].querySelector('i') && c[21].querySelector('i').style.height === '1px');
+  assert(o.includes('8,0 bis 16,0 dB') && o.includes('↓ zurzeit 8,0 dB, sieben Tage davor 12,0 dB'));
+  o = f(true, { h24_end: end }, { h24: [[H(2), null, 0, 1]] }, {}); assert(o.includes('Last 24 hours (UTC) · not heard') && !o.includes('↓'));
+  assert.equal(f(false, {}, { h24: [] }, {}), ''); assert.equal(f(false, { h24_end: end }, { h24: [] }, {}), '');
+  console.log('ok');
+}, 60);
+JS
+fi
+rm -f /tmp/hsp_bcn346.* /tmp/hsp_wp346.* /tmp/hsp_wpstub.php
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

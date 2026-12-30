@@ -158,8 +158,15 @@ Monat nie gehört wurden, schickt der Pi seit 1.8.270 nicht mehr mit (ebenso nie
 **Anzeige:** Matrix der NCDXF/IARU-Baken × Bänder und Tabelle der weiteren Baken – Mittel der Tagesmittel in dB über
 dem Rauschen, darunter wie oft gehört, Farbe nach Stärke; Baken, die NCDXF als außer Betrieb führt, und Baken, die
 nicht mehr im Pool stehen, grau. Eine Bake antippen: Ort, Land, Locator, Frequenz, je Band Mittel, bestes, wie oft
-gehört, zuletzt gehört, Stundenprofil (UTC) und Tagesmittel; nochmal antippen oder „▲ zuklappen“. Oben die
-Monatswahl, darunter „↓ Monat als CSV“. Deutsch auf deutschen Seiten, sonst Englisch.
+gehört, zuletzt gehört, letzte 24 Stunden, Stundenprofil (UTC) und Tagesmittel; nochmal antippen oder „▲ zuklappen“.
+Oben die Monatswahl, darunter „↓ Monat als CSV“ und „↓ Tagestabelle“. Deutsch auf deutschen Seiten, sonst Englisch.
+
+**Letzte 24 Stunden und Tagestabelle (seit Plugin 1.6.0, Hesperos DX 1.8.298):** In den Details steht je Stunde ein
+Balken bis zum Stand der Seite, dazu der Wert von jetzt gegen die sieben Tage davor. In den Tabellen zeigt ein Pfeil, ob
+eine Bake zurzeit mindestens 3 dB stärker (↑) oder schwächer (↓) ist, → heißt wie sonst (Mittel der letzten drei
+Messungen aus zwölf Stunden). „↓ Tagestabelle“ ist eine CSV mit den Baken untereinander und den Tagen nach rechts,
+darin das Tagesmittel in dB: leer = nicht gemessen, „-“ = gemessen, aber nicht gehört. Abschalten: Einstellungen →
+Baken → *Letzte 24 Stunden*.
 
 **PI4 (seit Plugin 1.3.0, Hesperos DX 1.8.255):** Hinter einer PI4-Bake steht **PI4 ✓**, wenn der Pi das Rufzeichen
 im Monat in der PI4-Aussendung erkannt hat (Tonfolge gefunden, nicht nur Träger gehört), sonst ein graues **PI4**;
@@ -173,12 +180,12 @@ Schutzmodus, Eindringen am Standort). Antippen zeigt die Meldungen mit Zeit (bis
 ⚠ heißt; die CSV hat `pi4_zustand` (neueste Meldung). Unbekannte Codes verwirft das Plugin.
 
 **Was übertragen wird:** Rufzeichen, Ort, Land, Locator und Frequenz der Baken, die Monatswerte (Mittel, bestes,
-gehört, Messungen, Tage), je Bake und Band Tagesmittel, Stundenprofil und zuletzt gehört, bei PI4-Baken die
+gehört, Messungen, Tage), je Bake und Band Tagesmittel, Stundenprofil, zuletzt gehört und die letzten 24 Stunden, bei PI4-Baken die
 Betriebsart und wie oft das Rufzeichen erkannt wurde (Minuten, erkannt, bester Wert, zuletzt – kein Zeitversatz, keine
 Trägerablage) und ihre Zustandsmeldungen mit Zeit, dazu Stationsname und
 Rufzeichen; für den Steckbrief die eingetragene Ortsbeschreibung, Empfänger, Bänder, letzte Messung und erster Tag des
 Monats, und den eigenen Locator nur so genau wie gewählt (Vorgabe: keiner; 4-stellig ≈ 100 × 50 km, 6-stellig ≈
-5 × 2,5 km). **Nie:** Entfernung oder Richtung zu den Baken, einzelne Messungen, IP-Adressen, Zugangsdaten. Je Station und Monat ein Eintrag
+5 × 2,5 km). **Nie:** Entfernung oder Richtung zu den Baken, ältere Einzelmessungen (seit 1.8.298 nur die letzten 24 Stunden, je Stunde ein Wert), IP-Adressen, Zugangsdaten. Je Station und Monat ein Eintrag
 (WordPress-Menü „Baken-Monate“, dort auch löschen).
 
 **Aussehen (seit 1.1.0):** Breite wie der Inhaltsbereich des Themes – auch wenn der Kurzcode ohne Inhaltsrahmen steht

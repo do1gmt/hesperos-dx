@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.8.298 – 2026-12-30
+
+- **Beacons, last 24 hours:** the details of a beacon show one bar per hour up to now, with the range and the current level against
+  the seven days before – in the dashboard and on the website (plugin 1.6.0). In the tables an arrow shows whether a beacon is at
+  least 3 dB stronger (↑) or weaker (↓) at the moment, or as usual (→): the last three measurements of twelve hours against the
+  seven days before. A beacon that is hardly ever heard gets ↑ only with two of the three measurements, as a single one may be
+  interference. The hour profile now says that it is the mean of the month.
+- **Day table:** a second CSV button *↓ Day table* in the dashboard and on the website – beacons as rows, days 1 to 31 as columns,
+  the daily mean in dB (empty = not measured, `-` = not heard; decimal comma in German).
+- Install the new plugin ZIP in WordPress (dashboard: Settings → Website). Self-test 346.
+
 ## 1.8.297 – 2026-12-29
 
 - **Beacons, daily means:** on phones with larger text the day numbers ran into the bars, on the website (plugin 1.5.3) and in the

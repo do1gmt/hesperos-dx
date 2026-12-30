@@ -12,11 +12,14 @@ if (!defined('ABSPATH')) {
 }
 $d = $ctx['d'];
 $v = $ctx['view'];
-$cell = function ($c) {
+$trend_any = false;                                            // 1.6.0: Pfeil in der Tabelle → Erklärung unten
+$cell = function ($c) use ($d, &$trend_any) {
     if (!$c || empty($c['n'])) {
         return '<td class="hsp-bcn-cell hsp-bcn-0">–</td>';
     }
-    return '<td class="hsp-bcn-cell ' . esc_attr(hsp_bcn_cls($c)) . '"><b>' . esc_html(!empty($c['heard']) ? hsp_bcn_db($c['mean']) : '·')
+    $tr = hsp_bcn_trend($c, $d['generated']);
+    $trend_any = $trend_any || $tr !== '';
+    return '<td class="hsp-bcn-cell ' . esc_attr(hsp_bcn_cls($c)) . '"><b>' . esc_html(!empty($c['heard']) ? hsp_bcn_db($c['mean']) : '·') . $tr
          . '</b><small>' . esc_html($c['heard'] . '/' . $c['n']) . '</small></td>';
 };
 $station = $d['station']['name'] ?: $d['station']['call'];
@@ -47,6 +50,7 @@ $pi4_warn = false;                                             // 1.4.0: Zustand
         <span class="hsp-bcn-monthname"><?php echo esc_html(date_i18n('F Y', strtotime($ctx['month'] . '-15'))); ?></span>
       <?php endif; ?>
       <a class="hsp-bcn-csv hsp-bcn-btn" href="<?php echo esc_url($ctx['csv']); ?>" download><?php echo esc_html(hsp_bcn_t('↓ Monat als CSV', '↓ Month as CSV')); ?></a>
+      <a class="hsp-bcn-csv hsp-bcn-btn" href="<?php echo esc_url(add_query_arg('hsp_bcn_csv', 'tage', $ctx['csv'])); ?>" title="<?php echo esc_attr(hsp_bcn_t('Baken untereinander, Tage nach rechts – für Excel und LibreOffice', 'Beacons as rows, days as columns – for Excel and LibreOffice')); ?>" download><?php echo esc_html(hsp_bcn_t('↓ Tagestabelle', '↓ Day table')); ?></a>
     </div>
   </div>
 
@@ -95,6 +99,8 @@ $pi4_warn = false;                                             // 1.4.0: Zustand
   <p class="hsp-bcn-legend"><span class="hsp-bcn-scale" aria-hidden="true"><span class="hsp-bcn-1">&lt; 10</span><span class="hsp-bcn-2">10–15</span><span class="hsp-bcn-3">15–20</span><span class="hsp-bcn-4">≥ 20 dB</span></span>
     <?php echo esc_html(hsp_bcn_t('Zahl = Mittel der Tagesmittel in dB über dem Rauschen (nur gehörte Messungen), darunter wie oft gehört. Eine Bake antippen zeigt mehr.',
                                   'Number = mean of the daily means in dB above the noise (heard measurements only), below it how often heard. Tap a beacon for more.')); ?>
+    <?php if ($trend_any) : ?><span class="hsp-bcn-pi4-note"><span class="hsp-bcn-tr hsp-bcn-tr-up">↑</span> <span class="hsp-bcn-tr hsp-bcn-tr-down">↓</span> <?php echo esc_html(hsp_bcn_t('= zurzeit mindestens 3 dB stärker oder schwächer als in den sieben Tagen davor, → wie sonst.',
+                                  '= at the moment at least 3 dB stronger or weaker than in the seven days before, → as usual.')); ?></span><?php endif; ?>
     <?php if ($pi4_any) : ?><span class="hsp-bcn-pi4-note"><span class="hsp-bcn-pi4 hsp-bcn-pi4-ok">PI4 ✓</span> <?php echo esc_html(hsp_bcn_t('= Rufzeichen in der PI4-Aussendung erkannt, nicht nur der Träger gehört.',
                                   '= call sign decoded in the PI4 transmission, not just the carrier heard.')); ?></span><?php endif; ?>
     <?php if ($pi4_warn) : ?><span class="hsp-bcn-pi4-note"><span class="hsp-bcn-pi4 hsp-bcn-pi4-warn">⚠</span> <?php echo esc_html(hsp_bcn_t('= Bake meldet in PI4 einen Zustand (z. B. GPS-Fehler) – antippen zeigt ihn.',

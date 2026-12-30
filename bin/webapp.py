@@ -7948,10 +7948,11 @@ class Handler(BaseHTTPRequestHandler):
                 m, call = _beacon_month(str(qs.get("month") or "")), str(qs.get("call") or "").upper()
                 if call and not _beacon_known(call, m):
                     return self.send_json({"ok": False, "error": "Unbekannte Bake"}, 400)
-                body = BC.csv_text(m, call or None).encode("utf-8")
+                days = qs.get("days") == "1" and not call            # Tagestabelle (1.8.298): Baken untereinander, Tage nach rechts
+                body = (BC.table_text(m, en=qs.get("en") == "1") if days else BC.csv_text(m, call or None)).encode("utf-8")
                 self.send_response(200)
                 self.send_header("Content-Type", "text/csv; charset=utf-8")
-                self.send_header("Content-Disposition", f'attachment; filename="hesperosdx_baken_{m}{"_" + call if call else ""}.csv"')
+                self.send_header("Content-Disposition", f'attachment; filename="hesperosdx_baken_{"tage_" if days else ""}{m}{"_" + call if call else ""}.csv"')
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
                 self.wfile.write(body)

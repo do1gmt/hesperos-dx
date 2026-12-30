@@ -23,7 +23,7 @@ function hsp_bcn_t($de, $en)
 
 function hsp_bcn_defaults()
 {
-    return array('tables' => 'alle', 'hours' => 1, 'days' => 1, 'css' => 1, 'custom_css' => '', 'station' => '');
+    return array('tables' => 'alle', 'h24' => 1, 'hours' => 1, 'days' => 1, 'css' => 1, 'custom_css' => '', 'station' => '');
 }
 
 function hsp_bcn_opts()
@@ -246,6 +246,29 @@ function hsp_bcn_pi4_warn($p4)
 }
 
 /** Lieferung des Pi prüfen und auf bekannte Felder kürzen. Rückgabe: Daten oder WP_Error. */
+/** Zurzeit stärker/schwächer als in den sieben Tagen davor (1.6.0): {dir: 1/0/−1, now, ref} oder null. */
+function hsp_bcn_clean_trend($t)
+{
+    if (!is_array($t) || !isset($t['dir']) || !in_array($t['dir'], array(-1, 0, 1), true)) {
+        return null;
+    }
+    return array('dir' => $t['dir'], 'now' => hsp_bcn_num(isset($t['now']) ? $t['now'] : null), 'ref' => hsp_bcn_num(isset($t['ref']) ? $t['ref'] : null));
+}
+
+/** Pfeil neben dem Monatswert (1.6.0) – nur, solange der Pi noch schickt (Stand höchstens einen Tag alt). */
+function hsp_bcn_trend($c, $generated)
+{
+    if (empty($c['trend']) || time() - $generated > 86400) {
+        return '';
+    }
+    $t = $c['trend'];
+    $k = $t['dir'] > 0 ? 'up' : ($t['dir'] < 0 ? 'down' : 'same');
+    $txt = $t['now'] === null ? hsp_bcn_t('zurzeit nicht zu hören, sonst meist', 'not heard at the moment, usually it is')
+        : sprintf(hsp_bcn_t('zurzeit %1$s dB, sieben Tage davor %2$s dB', 'now %1$s dB, the seven days before %2$s dB'), hsp_bcn_db($t['now']), hsp_bcn_db($t['ref']));
+    return '<span class="hsp-bcn-tr hsp-bcn-tr-' . $k . '" title="' . esc_attr($txt) . '" aria-label="' . esc_attr($txt) . '">'
+        . array('up' => '↑', 'down' => '↓', 'same' => '→')[$k] . '</span>';
+}
+
 function hsp_bcn_clean($in)
 {
     if (!is_array($in)) {
@@ -304,6 +327,10 @@ function hsp_bcn_clean($in)
             $out['cells'][$call][$band] = array('mean' => hsp_bcn_num(isset($c['mean']) ? $c['mean'] : null), 'best' => hsp_bcn_num(isset($c['best']) ? $c['best'] : null),
                                                 'heard' => absint(isset($c['heard']) ? $c['heard'] : 0), 'n' => absint(isset($c['n']) ? $c['n'] : 0),
                                                 'days' => absint(isset($c['days']) ? $c['days'] : 0));
+            $tr = hsp_bcn_clean_trend(isset($c['trend']) ? $c['trend'] : null);
+            if ($tr) {
+                $out['cells'][$call][$band]['trend'] = $tr;
+            }
         }
     }
     foreach ((isset($in['details']) && is_array($in['details']) ? $in['details'] : array()) as $call => $bands) {
@@ -333,6 +360,15 @@ function hsp_bcn_clean($in)
                 $last = array('t' => absint($v['last_heard']['t']), 'snr' => hsp_bcn_num(isset($v['last_heard']['snr']) ? $v['last_heard']['snr'] : null));
             }
             $out['details'][$call][$band] = array('days' => $days, 'hours' => $hours, 'last_heard' => $last);
+            $h24 = array();                                    // 1.6.0: letzte 24 Stunden, je Stunde [Beginn, Mittel, gehört, Messungen]
+            foreach (array_slice(isset($v['h24']) && is_array($v['h24']) ? $v['h24'] : array(), 0, 24) as $x) {
+                if (is_array($x) && count($x) === 4 && isset($x[0], $x[2], $x[3]) && absint($x[0])) {
+                    $h24[] = array(absint($x[0]), hsp_bcn_num($x[1]), absint($x[2]), absint($x[3]));
+                }
+            }
+            if ($h24) {
+                $out['details'][$call][$band]['h24'] = $h24;
+            }
             $p4 = hsp_bcn_clean_pi4(isset($v['pi4']) ? $v['pi4'] : null);
             if ($p4) {
                 $out['details'][$call][$band]['pi4'] = $p4;
@@ -564,6 +600,40 @@ function hsp_bcn_csv($d)
     }, $rows)) . "\n";
 }
 
+/** Tagestabelle (1.6.0): Baken untereinander, Tage nach rechts, darin das Tagesmittel in dB. Leer = nicht gemessen,
+ *  „-“ = gemessen, aber nicht gehört. Deutsch mit Komma – aus 13.1 macht ein deutsches Excel sonst den 13. Januar. */
+function hsp_bcn_csv_days($d)
+{
+    $n = (int) gmdate('t', strtotime($d['month'] . '-15 UTC'));
+    $num = function ($v) {
+        return $v === null ? '-' : number_format((float) $v, 1, hsp_bcn_en() ? '.' : ',', '');
+    };
+    $rows = array();
+    foreach ($d['details'] as $call => $bands) {
+        foreach ($bands as $band => $v) {
+            $day = array();
+            foreach ($v['days'] as $x) {
+                $day[(int) substr($x['day'], 8, 2)] = $x['mean'];
+            }
+            if (!$day) {
+                continue;
+            }
+            $r = array($call, $band);
+            for ($i = 1; $i <= $n; $i++) {
+                $r[] = array_key_exists($i, $day) ? $num($day[$i]) : '';
+            }
+            $m = array_filter($day, function ($y) { return $y !== null; });
+            $r[] = $num($m ? array_sum($m) / count($m) : null);
+            $rows[] = $r;
+        }
+    }
+    usort($rows, function ($a, $b) {
+        return hsp_bcn_band_sort($a[1], $b[1]) ?: strcmp($a[0], $b[0]);
+    });
+    array_unshift($rows, array_merge(hsp_bcn_en() ? array('beacon', 'band') : array('bake', 'band'), range(1, $n), array(hsp_bcn_t('mittel', 'mean'))));
+    return implode("\n", array_map(function ($r) { return implode(';', $r); }, $rows)) . "\n";
+}
+
 add_action('init', function () {
     if (empty($_GET['hsp_bcn_csv'])) {
         return;
@@ -575,11 +645,12 @@ add_action('init', function () {
         status_header(404);
         exit;
     }
-    $name = 'baken_' . hsp_bcn_station_key($d['station']['call'] ?: $d['station']['name']) . '_' . $d['month'] . '.csv';
+    $table = $_GET['hsp_bcn_csv'] === 'tage';                  // 1.6.0: Baken × Tage
+    $name = ($table ? 'baken_tage_' : 'baken_') . hsp_bcn_station_key($d['station']['call'] ?: $d['station']['name']) . '_' . $d['month'] . '.csv';
     nocache_headers();
     header('Content-Type: text/csv; charset=utf-8');
     header('Content-Disposition: attachment; filename="' . $name . '"');
-    echo hsp_bcn_csv($d);   // phpcs:ignore WordPress.Security.EscapeOutput – CSV, kein HTML
+    echo $table ? hsp_bcn_csv_days($d) : hsp_bcn_csv($d);   // phpcs:ignore WordPress.Security.EscapeOutput – CSV, kein HTML
     exit;
 }, 20);
 
@@ -753,6 +824,8 @@ function hsp_bcn_json_for_js($ctx)
         'en'      => $ctx['en'],
         'hours'   => !empty($o['hours']),
         'days'    => !empty($o['days']),
+        'h24'     => !empty($o['h24']),
+        'gen'     => (int) $d['generated'],
         'info'    => $info,
         'cells'   => $d['cells'],
         'details' => $d['details'],
@@ -771,6 +844,7 @@ add_action('admin_init', function () {
         $in = is_array($in) ? $in : array();
         return array(
             'tables'     => in_array(isset($in['tables']) ? $in['tables'] : '', array('alle', 'ncdxf', 'pool'), true) ? $in['tables'] : 'alle',
+            'h24'        => empty($in['h24']) ? 0 : 1,
             'hours'      => empty($in['hours']) ? 0 : 1,
             'days'       => empty($in['days']) ? 0 : 1,
             'css'        => empty($in['css']) ? 0 : 1,
@@ -841,6 +915,7 @@ function hsp_bcn_settings_page()
             <p class="description"><?php echo esc_html(hsp_bcn_t('Schicken mehrere Pis, zeigt die Seite alle Stationen nebeneinander – diese zuerst, die anderen nach Name; oben je Pi ein Steckbrief, der zur Station springt (nicht bei station="…" im Kurzcode).',
                                                                 'If several Pis send, the page shows all stations side by side – this one first, the others by name; above, a profile per Pi that jumps to its station (not with station="…" in the shortcode).')); ?></p></td></tr>
           <tr><th><?php echo esc_html(hsp_bcn_t('Details', 'Details')); ?></th><td>
+            <label><input type="checkbox" name="hsp_bcn_opts[h24]" value="1" <?php checked($o['h24'], 1); ?>> <?php echo esc_html(hsp_bcn_t('Letzte 24 Stunden', 'Last 24 hours')); ?></label><br>
             <label><input type="checkbox" name="hsp_bcn_opts[hours]" value="1" <?php checked($o['hours'], 1); ?>> <?php echo esc_html(hsp_bcn_t('Stundenprofil (UTC)', 'Hour profile (UTC)')); ?></label><br>
             <label><input type="checkbox" name="hsp_bcn_opts[days]" value="1" <?php checked($o['days'], 1); ?>> <?php echo esc_html(hsp_bcn_t('Tagesmittel', 'Daily means')); ?></label></td></tr>
           <tr><th><?php echo esc_html(hsp_bcn_t('Aussehen', 'Look')); ?></th><td>
