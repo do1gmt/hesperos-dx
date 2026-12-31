@@ -2800,12 +2800,30 @@ def mesh_alert(kind, data):
                     db.commit()
                     APPLOG.log("INFO", "watch", "watch_hit", rule=label, detail=detail, source="mesh")
                     if rule.get("mail", True):
-                        NOTIFY.notify_watch(rule["id"], label, detail, quiet, source="mesh")
+                        full = mesh_advert_full(data, st) if kind == "node" else None
+                        NOTIFY.notify_watch(rule["id"], label, detail, quiet, source="mesh", **({"full": full} if full else {}))
             finally:
                 db.close()
         except Exception as e:
             APPLOG.log("WARN", "watch", "mesh_alert_failed", error=f"{type(e).__name__}: {e}")
     threading.Thread(target=run, daemon=True).start()
+
+
+def mesh_advert_full(data, st):
+    """Ausführlicher Text zum Advert, das die Beobachtungsliste gerade meldet (1.8.300). None, wenn der Node kein rohes
+    Advert geliefert hat – dann bleibt es bei der einen Zeile. Position und Schlüssel stehen nur in der Nachricht, nicht im
+    Protokoll."""
+    try:
+        a = MESH.last_advert(data.get("key"))
+        if not a:
+            return None
+        import meshbot as MB
+        home = _bot_home(st)
+        names = [(_SCOPE_CACHE.get("cur") or {}).get("name")] + [sv.get("scope") for sv in MESH.status().get("servers") or []]
+        return MB.advert_text(a, home, MESH.path_names(a["path"], home) if a.get("path") else [], MESH.region_of(a, names), st.get("ui_lang") == "en")
+    except Exception as e:
+        APPLOG.log("WARN", "watch", "mesh_alert_failed", error=f"{type(e).__name__}: {e}")
+        return None
 
 
 def mesh_overview(limit=100, before=None, nlimit=25, noffset=0, offset=0, chan="", alimit=25, aoffset=0):

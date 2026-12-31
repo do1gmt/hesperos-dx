@@ -401,6 +401,63 @@ def ping_text(msg, p, en=False, now=None, grid="", km=None):
     return " · ".join(parts)
 
 
+def advert_text(a, home=None, via=None, region="", en=False):
+    """Alles, was in einem Advert stand, lesbar für die Benachrichtigung (1.8.300): Name, Art, Uhrzeit des Nodes, Position mit
+    Locator, Entfernung und Kartenlink, Zusatzfelder, Schlüssel – danach, wie es ankam: Zeit, Signal, Weg, Region.
+    a = mesh.last_advert, home = eigener Standort (Breite, Länge, Quelle), via = Namen der Repeater, region "" = ohne,
+    None = unbekannt."""
+    import math
+    import stations as ST
+    from satellites import COMPASS
+    T = (lambda de, e: e) if en else (lambda de, e: de)
+    dec = (lambda s: s) if en else (lambda s: s.replace(".", ","))
+    clock = lambda t: time.strftime("%Y-%m-%d %H:%M:%S" if en else "%d.%m.%Y %H:%M:%S", time.localtime(t))
+    typ = {1: "Companion", 2: "Repeater", 3: T("Room-Server", "Room server"), 4: "Sensor"}.get(a.get("type"), str(a.get("type")))
+    out = [T("📡 Das hat der Node geschickt", "📡 What the node sent"), "Name: " + (a.get("name") or T("nicht mitgeschickt", "not sent")),
+           T("Art: ", "Type: ") + typ]
+    late = round(a["t"] - a["adv_ts"])
+    if abs(late) <= 5 * (1 + (a.get("hops") or 0)):               # Laufzeit übers Mesh oder kleine Abweichung
+        diff = T("Uhr geht richtig", "clock is right")
+    else:
+        n = abs(late)
+        d = f"{n} s" if n < 120 else f"{round(n / 60)} min" if n < 7200 else f"{round(n / 3600)} h" if n < 172800 else T(f"{round(n / 86400)} Tage", f"{round(n / 86400)} days")
+        diff = T(f"Uhr geht {d} {'nach' if late > 0 else 'vor'}", f"clock is {d} {'slow' if late > 0 else 'fast'}")
+    out.append(T("Uhrzeit: ", "Time: ") + f"{clock(a['adv_ts'])} ({diff})")
+    la, lo = a.get("lat"), a.get("lon")
+    if la is None or lo is None:
+        out.append(T("Position: nicht mitgeschickt", "Position: not sent"))
+    else:
+        g = ST.latlon_to_grid(la, lo)
+        out.append("Position: " + dec(f"{abs(la):.5f}") + "° " + ("N" if la >= 0 else "S") + " · " + dec(f"{abs(lo):.5f}") + "° " + (T("O", "E") if lo >= 0 else "W"))
+        out.append("Locator: " + g[:4] + g[4:6].lower())
+        if home:
+            p1, p2, dl = math.radians(home[0]), math.radians(la), math.radians(lo - home[1])
+            km = 6371 * math.acos(max(-1.0, min(1.0, math.sin(p1) * math.sin(p2) + math.cos(p1) * math.cos(p2) * math.cos(dl))))
+            b = math.degrees(math.atan2(math.sin(dl) * math.cos(p2), math.cos(p1) * math.sin(p2) - math.sin(p1) * math.cos(p2) * math.cos(dl))) % 360
+            way = COMPASS[int((b + 11.25) // 22.5) % 16]
+            if len(home) > 2 and home[2] == "grid":                # nur die Mitte des Locator-Felds bekannt
+                dist = T("rund ", "about ") + f"{max(1, round(km))} km"
+            else:
+                dist = f"{round(km * 1000)} m" if km < 1 else dec(f"{km:.1f}") + " km"
+            out.append(T("Entfernung: ", "Distance: ") + dist + (T(" Richtung ", " towards ") + (way.replace("O", "E") if en else way) if km >= 0.05 else ""))
+        out.append(T("Karte: ", "Map: ") + f"https://www.openstreetmap.org/?mlat={la:.5f}&mlon={lo:.5f}#map=15/{la:.5f}/{lo:.5f}")
+    if a.get("extra"):
+        out.append(T("Zusatzfelder: ", "Extra fields: ") + ", ".join(f"0x{x:04X}" for x in a["extra"]))
+    out.append(T("Schlüssel: ", "Key: ") + a["key"])
+    num = (lambda v: f"{v:+.1f}") if en else (lambda v: f"{v:+.1f}".replace(".", ",").replace("-", "−"))
+    out += ["", T("📶 So kam es hier an", "📶 How it arrived here"), T("Empfangen: ", "Received: ") + clock(a["t"])]
+    sig = ([f"SNR {num(a['snr'])} dB"] if a.get("snr") is not None else []) + ([f"RSSI {a['rssi']} dBm".replace("-", "-" if en else "−")] if a.get("rssi") is not None else [])
+    if sig:
+        out.append("Signal: " + " · ".join(sig) + (T(" (vom letzten Repeater)", " (from the last repeater)") if a.get("hops") else ""))
+    n = a.get("hops") or 0
+    out.append(T("Weg: ", "Path: ") + (T("direkt, ohne Repeater", "direct, no repeater") if not n else
+               (T("1 Sprung", "1 hop") if n == 1 else T(f"{n} Sprünge", f"{n} hops")) + T(" über ", " via ") + " › ".join(via or [h.upper() for h in a.get("path") or []])))
+    out.append(T("Gesendet: ", "Sent: ") + (T("übers ganze Mesh (Flood)", "across the whole mesh (flood)") if a.get("route") == "flood" else T("nur an direkte Nachbarn", "to direct neighbours only")))
+    if a.get("route") == "flood" or region != "":
+        out.append("Region: " + (T("keine", "none") if region == "" else region if region else T("ja, aber der Name ist hier nicht bekannt", "yes, but its name is not known here")))
+    return "\n".join(out)
+
+
 def help_text(c, p, en=False):
     """Kurzinfo (1.8.103, gekürzt 1.8.111): Locator, Sendedaten, Befehle – ohne „Hesperos“ und ohne Node-Namen (beides
     zeigt die App schon als Absender), damit es in eine Nachricht passt und wenig Sendezeit braucht."""

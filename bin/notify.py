@@ -140,7 +140,8 @@ def send_push(title, text, c, image=None, priority="default"):
                                          headers={"Content-Type": f"multipart/form-data; boundary={b}"})
         else:
             req = urllib.request.Request(base + "/sendMessage",
-                                         data=urllib.parse.urlencode({"chat_id": chat, "text": f"{title}\n{text}"}).encode())
+                                         data=urllib.parse.urlencode({"chat_id": chat, "text": f"{title}\n{text}",
+                                             **({"disable_web_page_preview": "true"} if "openstreetmap.org/" in text else {})}).encode())
         with urllib.request.urlopen(req, timeout=15) as r:
             r.read()
 
@@ -434,20 +435,26 @@ def log_send_due():
         _log_fail(e, "log_send_failed")
 
 
-def notify_watch(rule_id, label, detail, quiet_min=30, image=None, source="scan"):
+def notify_watch(rule_id, label, detail, quiet_min=30, image=None, source="scan", full=None):
     """Meldung für einen Treffer der Beobachtungsliste – höchstens eine je Regel und quiet_min.
-    source="live": gehört im Live-Empfang (steht dann in der Stationsliste, nicht unter Treffer)."""
+    source="live": gehört im Live-Empfang (steht dann in der Stationsliste, nicht unter Treffer).
+    full: ausführlicher Text statt der einen Zeile (1.8.300, Advert eines beobachteten Mesh-Nodes) – schon in der Sprache
+    der Oberfläche."""
     c = cfg()
     if not (c.get("enabled") or push_on(c)):
         return
     if quiet_min and _throttled(f"watch_{rule_id}", float(quiet_min)):
         return
     where = {"live": "Gehört im Live-Empfang – im Dashboard unter Stationen.",
-             "mesh": "Über den Mesh-Node – im Dashboard unter Stationen → Mesh (MeshCore).",
+             "mesh": "Über den Mesh-Node – im Dashboard unter Empfang → MeshCore.",
              "band": "Die Stationen stehen im Dashboard unter Stationen."}.get(source, "Im Dashboard unter Treffer (🔔).")
     head = "Beobachtet"
     if source == "band" and _is_en():                 # Bandöffnung (1.8.210) in der Sprache der Oberfläche
         head, where = "Watch", "The stations are listed in the dashboard under Stations."
+    if full:
+        en = _is_en()
+        head, where = "Watch" if en else head, "In the dashboard under Reception → MeshCore." if en else "Im Dashboard unter Empfang → MeshCore."
+        return send_all(f"{head}: {label}", f"\n{full}\n\n{where}\n", c, image=image, priority="high")
     send_all(f"{head}: {label}", f"{label}\n{detail}\n\n{where}\n", c, image=image, priority="high")
 
 

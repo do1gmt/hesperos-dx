@@ -1340,7 +1340,7 @@ class Session:
         elif c == 0x82 and len(f) >= 5:                      # Direktnachricht vom Empfänger bestätigt
             mark_delivered(f[1:5].hex(), _u32(f[5:9]) if len(f) >= 9 else None)
         elif c == 0x8A:                                      # neue Ankündigung (ganzer Kontakt)
-            store_nodes([parse_contact(f)])
+            store_nodes([parse_contact(f)], live=True)
         elif c == 0x80:                                      # bekannter Node hat sich gemeldet
             store_seen(f[1:33].hex())
         elif c == 0x88 and len(f) >= 4:                      # jedes empfangene Paket (nur gezählt)
@@ -1358,6 +1358,7 @@ class Session:
                 adv = parse_advert(f[3:])
                 if adv:
                     a = dict(adv, snr=_s8(f[1]) / 4, rssi=_s8(f[2]))
+                    keep_advert(a, f[3:], t)                 # für die Benachrichtigung (1.8.300)
                     if store_advert(a):                      # neu (nicht dieselbe über einen zweiten Weg)
                         _emit("advert", a)                   # z. B. an die Webseite (1.8.115)
 
@@ -1501,8 +1502,10 @@ def board_latest():
     return dict(_BOARD) if _BOARD.get("id") else {}
 
 
-def store_nodes(nodes):
-    """Nodes eintragen – geschrieben wird nur, was neu ist oder sich geändert hat (SD-Karte schonen)."""
+def store_nodes(nodes, live=False):
+    """Nodes eintragen – geschrieben wird nur, was neu ist oder sich geändert hat (SD-Karte schonen). live: der Node meldet
+    sich gerade (0x8A). Dann gilt auch ein Advert als neu, dessen Zeit store_advert schon eingetragen hat – nach einem
+    Ortswechsel blieb die Meldung sonst aus (1.8.300)."""
     if not nodes:
         return
     db = _db()
@@ -1512,6 +1515,7 @@ def store_nodes(nodes):
         for n in nodes:
             r = db.execute("SELECT name, type, lat, lon, last_advert FROM mesh_node WHERE key=?", (n["key"],)).fetchone()
             new = (n["name"], n["type"], n["lat"], n["lon"], n["last_advert"])
+            again = live and _TOLD.get(n["key"][:12]) != n["last_advert"]
             if r is not None and r[4] and n["last_advert"] and r[4] > n["last_advert"]:
                 new = (n["name"], n["type"], r[2], r[3], r[4])  # Advert ist neuer als die Kontaktliste: dessen Position bleibt
             if r is None:
@@ -1521,12 +1525,13 @@ def store_nodes(nodes):
                 db.execute("UPDATE mesh_node SET name=?, type=?, lat=?, lon=?, last_advert=?, last_seen=? WHERE key=?",
                            (*new, now, n["key"]))
                 changed = True
-            else:
+            elif not again:
                 continue
             # neu oder neue Ankündigung = „hat sich gemeldet“ – nur frische (sonst meldete der erste Abgleich nach
             # dem Anstecken alle Nodes, die der Node seit Wochen kennt)
-            if (r is None or r[4] != n["last_advert"]) and n["last_advert"] > time.time() - 900:
+            if (r is None or r[4] != n["last_advert"] or again) and n["last_advert"] > time.time() - 900:
                 heard.append(n)
+                _TOLD[n["key"][:12]] = n["last_advert"]
         if changed:
             db.commit()
         STATUS["nodes_known"] = db.execute("SELECT COUNT(*) FROM mesh_node").fetchone()[0]
@@ -1616,6 +1621,72 @@ def parse_advert(pkt):
         return None
 
 
+_ADV = {}                                        # Kennungsanfang → letztes Advert mit allem, was darin stand (1.8.300) – nur im Speicher
+_TOLD = {}                                       # Kennungsanfang → Zeitstempel des Adverts, zu dem schon „hat sich gemeldet“ kam
+# übliche Regionsnamen, falls noch keine Suche lief – die 16-Bit-Kennung trifft einen falschen Namen praktisch nie
+REGION_NAMES = ("eu", "de", "at", "ch") + tuple("de-" + x for x in "bw by be bb hb hh he mv ni nw rp sl sn st sh th".split())
+
+
+def keep_advert(a, pkt, t=None):
+    """Advert für die Benachrichtigung merken (1.8.300) – dasselbe über einen weiteren Weg ändert nichts mehr daran."""
+    k = a["key"][:12]
+    if (_ADV.get(k) or {}).get("adv_ts") == a["adv_ts"]:
+        return
+    i = 1 + (4 if pkt[0] & 3 in (0, 3) else 0)
+    n, size = pkt[i] & 0x3F, (pkt[i] >> 6) + 1
+    p = bytes(pkt[i + 1 + n * size:])
+    j = 101 + (8 if p[100] & 0x10 else 0)
+    extra = []
+    for bit in (0x20, 0x40):                                     # zwei Zusatzfelder, in der Firmware noch ohne Bedeutung
+        if p[100] & bit:
+            extra.append(int.from_bytes(p[j:j + 2], "little"))
+            j += 2
+    if len(_ADV) > 500:
+        for old in sorted(_ADV, key=lambda x: _ADV[x]["t"])[:100]:
+            _ADV.pop(old, None)
+    _ADV[k] = dict(a, t=t or time.time(), extra=extra, code=bytes(pkt[1:3]) if pkt[0] & 3 in (0, 3) else None, payload=p)
+
+
+def last_advert(key12, max_age=900):
+    """Zuletzt empfangenes Advert eines Nodes samt Regionskennung und Zusatzfeldern, höchstens max_age Sekunden alt."""
+    a = _ADV.get(str(key12 or "")[:12])
+    return dict(a) if a and time.time() - a["t"] <= max_age else None
+
+
+def region_code(name, payload, ptype=4):
+    """Kennung einer Region im Paketkopf (wie TransportKey::calcTransportCode der Firmware): HMAC-SHA256 über Paketart
+    und Nutzlast, Schlüssel = SHA-256(„#name“), davon je 16 Byte bzw. die ersten 2; 0000 und FFFF sind reserviert."""
+    import hmac
+    key = hashlib.sha256(b"#" + name.lstrip("#").encode("utf-8")).digest()[:16]
+    c = int.from_bytes(hmac.new(key, bytes([ptype]) + payload, hashlib.sha256).digest()[:2], "little")
+    return (1 if c == 0 else 0xFFFE if c == 0xFFFF else c).to_bytes(2, "little")
+
+
+def region_of(a, names=()):
+    """Region eines Adverts: "" = ohne Region, Name, wenn er unter den bekannten ist, sonst None (unbekannte Region)."""
+    if not a.get("code"):
+        return ""
+    try:
+        found = list(region_summary()["regions"])
+    except Exception:
+        found = []
+    for n in dict.fromkeys([x for x in names if x] + found + list(REGION_NAMES)):
+        if region_code(n, a["payload"]) == a["code"]:
+            return n.lstrip("#")
+    return None
+
+
+def path_names(path, home=None):
+    """Repeater eines Wegs mit Namen, unsichere mit „?“ (mehrere teilen sich das Kürzel), sonst das Kürzel."""
+    db = _db()
+    try:
+        ensure_tables(db)
+        reps = _reps(db)
+    finally:
+        db.close()
+    return [(x["name"] + ("" if x["sure"] or not x["alt"] else "?")) if x["name"] else x["h"] for x in _resolve(" ".join(path), home, reps)]
+
+
 def store_advert(a):
     """Empfangene Ankündigung eintragen – dieselbe Ankündigung über einen weiteren Weg wird nicht noch einmal
     geschrieben (SD-Karte); gezählt wird je Node, wie oft er sich gemeldet hat."""
@@ -1690,19 +1761,26 @@ def advert_stats(keys):
 
 
 def store_seen(key):
-    """„Hat sich gemeldet“ höchstens alle 10 min je Node schreiben (und melden)."""
-    if time.time() - _seen.get(key, 0) < 600:
+    """„Hat sich gemeldet“ höchstens alle 10 min je Node schreiben. Gemeldet wird jedes neue Advert (1.8.300) – wie oft
+    daraus eine Benachrichtigung wird, bestimmt allein die Ruhezeit der Regel."""
+    a, k = last_advert(key[:12]), key[:12]
+    fresh = bool(a) and _TOLD.get(k) != a["adv_ts"]
+    write = time.time() - _seen.get(key, 0) >= 600
+    if not write and not fresh:
         return
-    _seen[key] = time.time()
+    if a:
+        _TOLD[k] = a["adv_ts"]
     db = _db()
     try:
         ensure_tables(db)
-        db.execute("UPDATE mesh_node SET last_seen=? WHERE key=?", (_iso(), key))
-        db.commit()
+        if write:
+            _seen[key] = time.time()
+            db.execute("UPDATE mesh_node SET last_seen=? WHERE key=?", (_iso(), key))
+            db.commit()
         r = db.execute("SELECT key, name, type, lat, lon, last_advert FROM mesh_node WHERE key=?", (key,)).fetchone()
     finally:
         db.close()
-    if r:
+    if r and (fresh or not a):
         _emit("node", _node_out(dict(zip(("key", "name", "type", "lat", "lon", "last_advert"), r))))
 
 

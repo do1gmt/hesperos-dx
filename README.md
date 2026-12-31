@@ -1230,6 +1230,12 @@ next look (a wake-up pipe now wakes it; requests that wait for the node's answer
 - alerts by mail/push through the watchlist (*Settings → Alerts → Watchlist*): *Mesh node (name)* – a node announces
   itself or writes in a channel (`*` as wildcard, e.g. `DB0FRK*`); *Mesh keyword* – a word in a message;
   *Event → Mesh: direct message to my node*.
+  Since 1.8.300 the message for *Mesh node (name)* lists everything in the node's advert: name, type, its time and how far
+  its clock is off, position with locator, distance, direction and an OpenStreetMap link, extra fields and the public key,
+  then how it arrived: time, SNR/RSSI, path with repeater names (`?` = several share the short ID), flood or neighbours
+  only, and the region – its name is found by comparing the packet's 16-bit code with the regions from the search, the own
+  ones and the usual German names. So the position leaves the Pi through the chosen channel (Telegram, ntfy, mail); the log
+  only gets the short line. How often it reports is decided by the rule's quiet time (0 = every advert).
 
 **Writing:** above the message list you write into a channel of the node or – after ↩ on a direct message or ✉
 next to a heard companion – directly to a node. Your own messages appear in the list (tinted); a direct message

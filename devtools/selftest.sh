@@ -4155,7 +4155,7 @@ PY
 
 echo "== 106 Mesh-Beobachtung: Knoten meldet sich, Stichwort, Direktnachricht – Regeln, Ruhezeit-Schlüssel, Eingabeprüfung"
 MF=$(mktemp -d); (python3 "$SRC/devtools/mesh_fake.py" "$MF" > "$MF/out" 2>&1 &); mfwait "$MF" 1
-(cd bin && HSP_MESH_DEV_GLOB="$MF/by-id/*" HSP_MESH_SYS_TTY="$MF/sys" timeout 60 python3 - "$SRC" <<'PY') && ok "Knoten-Regel (Name mit *), Stichwort, Direktnachricht melden sich mit lesbarem Text; alte Knoten beim ersten Abgleich still; Regeln geprüft; Mail-Text nennt Stationen → Mesh" || bad "Mesh-Beobachtung"
+(cd bin && HSP_MESH_DEV_GLOB="$MF/by-id/*" HSP_MESH_SYS_TTY="$MF/sys" timeout 60 python3 - "$SRC" <<'PY') && ok "Knoten-Regel (Name mit *), Stichwort, Direktnachricht melden sich mit lesbarem Text; alte Knoten beim ersten Abgleich still; Regeln geprüft; Mail-Text nennt Empfang → MeshCore" || bad "Mesh-Beobachtung"
 import sys, time, threading, tempfile
 from pathlib import Path
 import mesh as M, stations as ST
@@ -4186,7 +4186,7 @@ assert [h[0] for h in hit("msg", dm)] == ["c"] and hit("node", {"name": "DL1ABC 
 ev.clear(); M.store_nodes([{"key": "ee" * 32, "name": "Alt", "type": 1, "lat": None, "lon": None, "last_advert": int(time.time()) - 86400}])
 assert not ev
 src = Path(sys.argv[1]); wa = (src / "bin" / "webapp.py").read_text(); nt = (src / "bin" / "notify.py").read_text()
-assert '"mesh_node", "mesh_text"' in wa and "MESH.ON_EVENT[0] = mesh_alert" in wa and "Stationen → Mesh (MeshCore)" in nt
+assert '"mesh_node", "mesh_text"' in wa and "MESH.ON_EVENT[0] = mesh_alert" in wa and "Empfang → MeshCore" in nt
 assert ST.EVENTS["mesh_dm"] and 'value="mesh_node"' in (src / "web" / "index.html").read_text()
 PY
 pkill -f "mesh_fake.py $MF" 2>/dev/null; rm -rf "$MF"
@@ -23705,5 +23705,73 @@ setTimeout(() => {
 JS
 fi
 rm -f /tmp/hsp_bcn347.* /tmp/hsp_wp347.* /tmp/hsp_wpstub.php
+echo "== 348 Mesh-Beobachtung: Benachrichtigung mit allen Daten des Adverts (1.8.300)"
+(cd bin && timeout 120 python3 - <<'PY') && ok "Advert eines beobachteten Nodes: Name, Art, Uhr des Nodes (vor/nach), Position mit Locator, Entfernung, Richtung und Kartenlink, Zusatzfelder, Schlüssel, Signal, Weg mit Namen, Region (Kennung wie in der Firmware; ohne/bekannt/unbekannt), deutsch und englisch; ohne rohes Advert wie bisher eine Zeile; Protokoll ohne Position und Schlüssel; Meldung auch nach Ortswechsel und für jedes neue Advert, nie doppelt" || bad "Benachrichtigung mit Advert-Daten"
+import json, os, tempfile, time, urllib.parse, urllib.request
+from pathlib import Path
+os.environ["TZ"] = "Europe/Berlin"; time.tzset()
+import mesh as M, meshbot as MB, notify as N, webapp as W, applog
+D = Path(tempfile.mkdtemp()); M.DB = D / "t.db"; ev = []; M.ON_EVENT[0] = lambda k, d: ev.append((k, d))
+now = int(time.time()); i4 = lambda v: int(v * 1e6).to_bytes(4, "little", signed=True)
+KEY = bytes(range(1, 33))
+def adv(ts, name="DL0ABC T1000", lat=50.02, lon=10.0, typ=1, extra=(), key=KEY):
+    fl = typ | (0x10 if lat is not None else 0) | (0x20 if extra else 0) | (0x40 if len(extra) > 1 else 0) | (0x80 if name else 0)
+    return key + ts.to_bytes(4, "little") + bytes(64) + bytes([fl]) + (i4(lat) + i4(lon) if lat is not None else b"") + b"".join(x.to_bytes(2, "little") for x in extra) + name.encode()
+def raw(p, path=(), region=None, direct=False):
+    head = (4 << 2) | (2 if direct else 0 if region else 1)
+    return bytes([head]) + ((M.region_code(region, p) + b"\0\0") if region else b"") + bytes([len(path)]) + bytes(path) + p
+# Kennung nach der Firmware: HMAC-SHA256(SHA-256("#de-by")[:16], 04 + Nutzlast), kleinstes Byte zuerst
+import hashlib, hmac
+assert M.region_code("de-by", b"abc") == hmac.new(hashlib.sha256(b"#de-by").digest()[:16], b"\x04abc", hashlib.sha256).digest()[:2] == M.region_code("#de-by", b"abc")
+class S(M.Session):
+    def __init__(self): self.rooms, self.log = {}, lambda *a, **k: None
+s = S(); push = lambda pkt, snr=26, rssi=0xA6: s.handle(bytes([0x88, snr & 255, rssi]) + pkt)
+seen = lambda key=KEY: s.handle(b"\x80" + key)
+nodes = lambda: [d for k, d in ev if k == "node"]
+M.store_nodes([{"key": "7f" + "11" * 31, "name": "DB0XYZ", "type": 2, "lat": 50.1, "lon": 10.1, "last_advert": 1}, {"key": KEY.hex(), "name": "DL0ABC T1000", "type": 1, "lat": 50.0, "lon": 10.0, "last_advert": 5}])
+home = (50.0, 10.0, "node")
+# Flood über einen Repeater, mit Region, Uhr geht nach
+push(raw(adv(now - 300, extra=(0x12, 0xBEEF)), (0x7F, 0xE8), "de-by")); push(raw(adv(now - 300), (0xAA,)), 10); seen(); assert len(nodes()) == 1
+a = M.last_advert(KEY.hex()[:12]); assert a["path"] == ["7f", "e8"] and a["snr"] == 6.5 and a["extra"] == [0x12, 0xBEEF] and M.region_of(a) == "de-by", a      # der erste Weg gilt
+t = MB.advert_text(a, home, M.path_names(a["path"], home), M.region_of(a))
+for x in ("Name: DL0ABC T1000", "Art: Companion", "(Uhr geht 5 min nach)", "Position: 50,02000° N · 10,00000° O", "Locator: JO50aa", "Entfernung: 2,2 km Richtung N\n", "https://www.openstreetmap.org/?mlat=50.02000&mlon=10.00000#map=15/50.02000/10.00000",
+          "Zusatzfelder: 0x0012, 0xBEEF", "Schlüssel: " + KEY.hex(), "Signal: SNR +6,5 dB · RSSI −90 dBm (vom letzten Repeater)", "Weg: 2 Sprünge über DB0XYZ › E8", "übers ganze Mesh (Flood)", "Region: de-by"): assert x in t, (x, t)
+assert "Uhrzeit: " + time.strftime("%d.%m.%Y %H:%M:%S", time.localtime(now - 300)) in t
+# derselbe Node noch einmal innerhalb von zehn Minuten: neues Advert meldet, dasselbe nicht
+seen(); assert len(nodes()) == 1; push(raw(adv(now + 90, lat=None), direct=True), 0xEC, 0x9C); seen(); seen(); assert len(nodes()) == 2
+a = M.last_advert(KEY.hex()[:12]); t = MB.advert_text(a, home, [], M.region_of(a))
+assert "Position: nicht mitgeschickt" in t and "Weg: direkt, ohne Repeater" in t and "nur an direkte Nachbarn" in t and "SNR −5,0 dB" in t and "geht 90 s vor" in t.replace("89", "90") and "Region" not in t and "Karte" not in t and "Entfernung" not in t, t
+p = adv(now, lat=-33.9, lon=-70.5); push(raw(p, (0x7F,), "geheim-x")); a = M.last_advert(KEY.hex()[:12]); assert M.region_of(a) is None and M.region_of(a, ["geheim-x"]) == "geheim-x"
+e = MB.advert_text(a, home, ["DB0XYZ"], None, en=True)
+for x in ("What the node sent", "Type: Companion", "clock is right", "Position: 33.90000° S · 70.50000° W", " km towards ", "Path: 1 hop via DB0XYZ", "Region: yes, but its name is not known here", "Signal: SNR +6.5 dB · RSSI -90 dBm"): assert x in e, (x, e)
+push(raw(adv(now + 1), (0x7F,))); assert M.region_of(M.last_advert(KEY.hex()[:12])) == "" and "Region: keine" in MB.advert_text(M.last_advert(KEY.hex()[:12]), None, ["X"], "")
+assert "Entfernung: rund 2 km" in MB.advert_text(M.last_advert(KEY.hex()[:12]), (50.0, 10.0, "grid")) and "Entfernung: 0 m\n" in MB.advert_text(M.last_advert(KEY.hex()[:12]), (50.02, 10.0, "node"))
+assert M.last_advert("ff" * 6) is None and M.last_advert(None) is None; M._ADV[KEY.hex()[:12]]["t"] -= 1000; assert M.last_advert(KEY.hex()[:12]) is None
+# nicht im Kontaktspeicher (0x8A) und umgezogen: die Meldung blieb bis 1.8.299 aus
+K2 = bytes([0x55]) * 32; c = lambda ts, la: b"\x8a" + K2 + bytes([1, 0, 255]) + bytes(64) + b"DL0MOB".ljust(32, b"\0") + ts.to_bytes(4, "little") + i4(la) + i4(10.0) + bytes(4)
+for ts, la in ((now - 20, 50.5), (now - 10, 50.6)):
+    ev.clear(); push(raw(adv(ts, "DL0MOB", la, 10.0, key=K2))); s.handle(c(ts, la)); s.handle(c(ts, la)); assert [d["name"] for d in nodes()] == ["DL0MOB"], (ts, ev)
+# bis zur Nachricht: Webserver → Telegram
+sent, logs = [], []; N.cfg = lambda: {"push": "telegram", "tg_token": "T", "tg_chat": "1"}; N._throttled = lambda *a: False
+class R:
+    def read(self): return b"{}"
+    def __enter__(self): return self
+    def __exit__(self, *a): pass
+urllib.request.urlopen = lambda r, timeout=0: (sent.append(dict(urllib.parse.parse_qsl(r.data.decode()))), R())[1]
+W.db_connect = lambda: __import__("sqlite3").connect(D / "w.db")
+with W.db_connect() as db: db.execute("CREATE TABLE watch_hit (peak_id INTEGER, rule_id TEXT, label TEXT, time TEXT, detail TEXT)")
+rule = {"id": "r", "type": "mesh_node", "value": "DL0*", "label": "Mein T1000", "enabled": True, "quiet_min": 0}
+W.load_settings = lambda: {"watchlist": [rule], "my_locator": "JO50aa"}; W.wp_mesh_event = lambda *a: None; W.APPLOG.log = lambda *a, **k: logs.append((a, k)); W.MESH.status = lambda: {"self": {"lat": 50.0, "lon": 10.0}, "servers": []}
+def go(d, n):
+    W.mesh_alert("node", dict(d))
+    for _ in range(100):
+        if len(sent) >= n: return
+        time.sleep(0.05)
+go(nodes()[0], 1); m = sent[0]["text"]
+assert "Beobachtet: Mein T1000\n" in m and m.count("Mein T1000") == 1 and "Name: DL0MOB" in m and "Entfernung: 66,7 km Richtung N" in m and m.rstrip().endswith("Im Dashboard unter Empfang → MeshCore.") and sent[0]["disable_web_page_preview"] == "true", m
+assert len(m) < 4000 and "hat sich gemeldet" in str(logs) and not any(x in str(logs) for x in (K2.hex(), "50.6", "50,6", "openstreetmap")), logs
+M._ADV.clear(); W._mesh_alert_seen.clear(); go({"key": "55" * 6, "name": "DL0MOB", "type": "Companion", "lat": None, "lon": None}, 2)
+assert "DL0MOB · Companion · hat sich gemeldet" in sent[1]["text"] and "im Dashboard unter Empfang → MeshCore" in sent[1]["text"] and "disable_web_page_preview" not in sent[1], sent[1]
+PY
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

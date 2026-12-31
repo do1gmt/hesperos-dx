@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.8.300 – 2026-12-31
+
+- **MeshCore watchlist: the notification now contains everything the node sent in its advert** – name, type, the node's time and
+  how far its clock is off, position with locator, distance, direction and a map link, extra fields, public key – and how it
+  arrived: time, SNR and RSSI, path with the names of the repeaters, sent across the mesh or to neighbours only, and the region
+  (scope) by name if it is known. German or English like the dashboard; mail, Telegram and ntfy. The log keeps the one short line
+  without position and key. If the node's raw packet is not available, the message stays one line as before.
+- Fixed: no notification came when a watched node that is not in the companion's contacts had moved since its last advert.
+- Every new advert of a known node can notify now, not only one per 10 minutes – the quiet time of the rule alone decides.
+- The message names the right place in the dashboard (*Reception → MeshCore*). Self-test 348.
+
 ## 1.8.299 – 2026-12-30
 
 - **Beacons: CW ident as proof (`CW ✓`).** Until now every signal of 6 dB or more on the frequency counted as the beacon if it does
