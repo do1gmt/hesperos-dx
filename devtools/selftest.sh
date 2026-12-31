@@ -23889,5 +23889,24 @@ MB._owner_state = None; assert go("")[1] is False                               
 W.write_json(W.SETTINGS, {}); assert go("", ()) == ("Kein Room-Server da (weder HAT noch USB)", False) and go("", (), True)[0] == "No room server here (neither HAT nor USB)"
 MB._load_owner_state()["lock"].clear(); assert go("") == ("Flood-Advert USB Room gesendet", True) and post()[0] == 400       # nur USB: wie bisher
 PY
+echo "== 351 Antwortbot: feste Route ist nicht „ohne Repeater“ (1.8.303)"
+(cd bin && timeout 60 python3 - <<'PY') && ok "Direktnachricht über eine feste Route: „feste Route“ in !ping und !status, deutsch und englisch, auch mit Rest im Weg; per Flood ohne Repeater weiter „direkt“, mit Repeatern die Zahl; vom echten Paketkopf bis zur Antwort" || bad "Antwortbot: feste Route"
+import time
+import mesh as M, meshbot as MB
+now = time.time(); dm = {"kind": "dm", "sender": "DL0ABC", "sender_key": "ab" * 6, "sender_ts": int(now) - 2}
+rx = lambda route, path=(): dict(dm, rx={"snr": -5.5, "rssi": -116, "route": route, "hops": len(path), "path": list(path)})
+P, S = (lambda m, en=False: MB.ping_text(m, {}, en, now)), MB.hops_text
+assert "feste Route" in P(rx("direct")) and "Repeater" not in P(rx("direct")) and "Flood" not in P(rx("direct")) and " s unterwegs" in P(rx("direct")), P(rx("direct"))
+assert "fixed route" in P(rx("direct"), True) and "feste Route" in P(rx("direct", ["7f"])) and "Sprung" not in P(rx("direct", ["7f"]))
+assert (S(rx("direct")), S(rx("direct"), True)) == ("feste Route", "fixed route")
+assert "direkt (ohne Repeater)" in P(rx("flood")) and "2 Sprünge" in P(rx("flood", ["7f", "e8"])) and (S(rx("flood")), S(rx("flood", ["7f"]))) == ("direkt", "1 Hop")
+assert "feste Route" in P(dict(dm, hops=None)) and S(dict(dm, hops=None)) == "" and "direkt (ohne Repeater)" in P(dict(dm, hops=0))      # ohne Paket-Log wie bisher
+# Paketkopf: Direktnachricht, Wegart direct (2), Weg am Ziel leer – und als Flood (1)
+class X(M.Session):
+    def __init__(self): self.rooms, self.log = {}, lambda *a, **k: None
+for kind, want in ((2, "feste Route"), (1, "direkt (ohne Repeater)")):
+    M._RXTXT.clear(); X().handle(bytes([0x88, 256 - 22, 256 - 116, (2 << 2) | kind, 0]) + bytes(20))
+    m = dict(dm, rx=M.rx_meta("dm")); assert m["rx"]["snr"] == -5.5 and want in P(m), (m, P(m))
+PY
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

@@ -1373,7 +1373,7 @@ search; click again or ✕ to close; it stays open while the list refreshes with
 **Answer bot** (since 1.8.100): *Answer bot* in the MeshCore card lets the node answer short commands – `!ping`
 / `!test` (a signal report: SNR and RSSI as the Pi heard it, hops with the names of the repeaters in between, the Pi's
 locator from *Settings → Station* (6 characters) and the distance if the sender's node announces a position, flood
-or direct route, time in transit (only if plausible: at most 5 s per hop and 5 s direct – more means one of the clocks is wrong, so it is left out) and time received – e.g. `pong DL1ABC · SNR +6,5 dB · RSSI -98 dBm · 2 Sprünge über
+or fixed route (then without a number: repeaters remove themselves from the path, so the Pi cannot count them), time in transit (only if plausible: at most 5 s per hop and 5 s direct – more means one of the clocks is wrong, so it is left out) and time received – e.g. `pong DL1ABC · SNR +6,5 dB · RSSI -98 dBm · 2 Sprünge über
 Rpt Hesselberg>KATIT R3 · Flood · 3 s unterwegs · empfangen 21:40z`), `!status` (since 1.8.202 what the Pi is doing right now – Live or continuous watch with frequency, mode and decoder,
 the scan with band and progress, or the pass with satellite and end –, what came of it today (SSTV pictures, scan hits,
 callsigns heard), the next scan (unless scans are paused), the next pass, the Pi's temperature and the hops of the

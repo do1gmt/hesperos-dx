@@ -345,6 +345,16 @@ def mention(text, sender):
     return f"@[{name}] {text}"
 
 
+def way(msg):
+    """(Sprünge, feste Route) einer Anfrage. Auf fester Route (route „direct“) streicht sich jeder Repeater beim Weiterleiten aus
+    dem Weg – am Ziel ist die Liste leer, auch wenn drei dazwischen waren. Die Zahl ist dann unbekannt, nicht 0 (1.8.303)."""
+    rx = msg.get("rx") or {}
+    if rx.get("route") == "direct":
+        return None, True
+    h = rx.get("hops") if rx else msg.get("hops")
+    return h, h is None and msg.get("kind") == "dm" and rx.get("route") != "flood"
+
+
 def ping_text(msg, p, en=False, now=None, grid="", km=None):
     """Signalbericht (1.8.103, 1.8.153 gekürzt): SNR, RSSI, Entfernung zum Absender (oder „Position fehlt“), Zahl der
     Sprünge (ohne die Repeater-Kette), Locator des Pi, Wegart, Laufzeit, Empfangszeit. Das Wichtigste zuerst –
@@ -376,12 +386,12 @@ def ping_text(msg, p, en=False, now=None, grid="", km=None):
     elif d.get("unknown"):                                 # 1.8.195: kein Advert unter dem Namen gehört
         parts.append(T("km ? (kein Advert von dir)", "km ? (no advert from you)"))
     # Sprünge nur als Zahl (1.8.153): die Kette der Repeater wurde zu lang, das Gerät schnitt den Rest ab
-    hops = rx.get("hops") if rx else msg.get("hops")
+    hops, fixed = way(msg)
     if hops is not None:
         parts.append(T("direkt (ohne Repeater)", "direct (no repeater)") if hops == 0
                      else T(f"{hops} Sprünge", f"{hops} hops") if hops != 1 else T("1 Sprung", "1 hop"))
-    elif msg.get("kind") == "dm" and rx.get("route") != "flood":
-        parts.append(T("feste Route", "direct route"))
+    elif fixed:
+        parts.append(T("feste Route", "fixed route"))
     if grid:
         parts.append(T("Pi in ", "Pi at ") + grid)
     ts = msg.get("sender_ts")
@@ -489,9 +499,10 @@ def help_text(c, p, en=False):
 
 
 def hops_text(msg, en=False):
-    """„direkt“ / „2 Hops“ – wie weit die Anfrage kam (1.8.111), oder ""."""
-    rx = msg.get("rx") or {}
-    h = rx.get("hops") if rx else msg.get("hops")
+    """„direkt“ / „2 Hops“ / „feste Route“ – wie weit die Anfrage kam (1.8.111), oder ""."""
+    h, _ = way(msg)
+    if (msg.get("rx") or {}).get("route") == "direct":
+        return "fixed route" if en else "feste Route"
     if h is None:
         return ""
     return ("direct" if en else "direkt") if h == 0 else f"{h} Hop" + ("" if h == 1 else "s")

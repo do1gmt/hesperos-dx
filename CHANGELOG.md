@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.8.303 – 2026-12-31
+
+- Fixed: `!ping` and `!status` said *direct (no repeater)* for direct messages that came over a fixed route through repeaters.
+  On a fixed route every repeater removes itself from the path, so the list is always empty at the Pi and the number of
+  repeaters is unknown. The answer now says *fixed route*; *direct (no repeater)* remains for messages sent across the mesh
+  (flood) that arrived without a repeater. Self-test 351.
+
 ## 1.8.302 – 2026-12-31
 
 - **`!smar` now also reaches the room server on the HAT.** The command only looked for room servers on USB and answered "no room
