@@ -970,12 +970,15 @@
     'Anzeigen': 'Show',
     // 1.8.293 – Regionen des Repeaters auf dem HAT
     'Regionen, die der Repeater weiterleitet': 'Regions the repeater passes on',
-    'Pakete mit einer Region leitet er nur weiter, wenn sie hier angehakt ist. Zur Auswahl stehen die Regionen, die Repeater in der Nähe weiterleiten.': 'It only passes on packets with a region if that region is ticked here. You can choose from the regions that repeaters nearby pass on.',
+    'Pakete mit einer Region leitet er nur weiter, wenn sie hier angehakt ist. Zur Auswahl stehen die Regionen, die Repeater in der Nähe weiterleiten, und die deines Companions.': 'It only passes on packets with a region if that region is ticked here. You can choose from the regions that repeaters nearby pass on and the one of your companion.',
     'openHop: Regionen des Repeaters geändert': 'openHop: regions of the repeater changed',
     'Regionen': 'Regions',
     'Region: 1 bis 29 Zeichen, nur Buchstaben, Ziffern, - _ .': 'Region: 1 to 29 characters, only letters, digits, - _ .',
     'Höchstens 16 Regionen': 'At most 16 regions',
     // 1.8.236 – openHop auf dem HAT
+    'Gilt für alles, was der HAT sendet: Repeater, Bot und Room-Server. Zu wenig Leistung heißt: Du hörst die anderen, sie dich aber nicht. Umstellen startet openHop neu (etwa eine halbe Minute).':
+      'Applies to everything the HAT transmits: repeater, bot and room server. Too little power means: you hear the others, but they do not hear you. Changing it restarts openHop (about half a minute).',
+    'alten Weg vergessen': 'old path forgotten', 'Sendeleistung': 'Transmit power',
     'Repeater (openHop)': 'Repeater (openHop)', 'openHop installieren': 'Install openHop', 'Starten': 'Start', 'Stoppen': 'Stop', 'Name des Repeaters': 'Repeater name', 'Senden erlauben': 'Allow transmitting',
     'openHop macht den HAT zum MeshCore-Repeater. Hesperos installiert eine feste Version als eigenen Dienst; Weboberfläche und Zugang bleiben auf dem Pi. Gesendet wird erst, wenn du „Senden erlauben“ anhakst.':
       'openHop turns the HAT into a MeshCore repeater. Hesperos installs a fixed version as a service of its own; web interface and access stay on the Pi. Nothing is transmitted until you tick “Allow transmitting”.',

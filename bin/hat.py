@@ -417,6 +417,10 @@ LORA_TTL = 15
 _lora = {"t": 0, "d": None}
 EU_NARROW = {"freq_hz": 869_618_000, "bw_hz": 62_500, "sf": 8, "cr": 8}
 TX_MAX_DBM = 22                                 # SX1262 des HAT
+TX_CHOICES = (22, 20, 17, 14, 10, 5)            # Sendeleistung zur Auswahl (1.8.301)
+# Nodes mit Verstärker melden nur, was der Funkchip liefert: Beim Heltec V4 heißt „10“ rund 22 dBm an der Antenne. Übernimmt
+# der HAT (ohne Verstärker) die nackte Zahl, sendet er 12 dB zu leise (Werte: platformio.ini der MeshCore-Firmware).
+PA_GAIN_DB = {"heltec v4": 12, "heltec tracker v2": 13, "heltec t096": 13, "station g2": 20, "station g3": 20}
 
 
 def lora_cfg(settings):
@@ -425,6 +429,7 @@ def lora_cfg(settings):
     lc = lc if isinstance(lc, dict) else {}
     room = lc.get("room") if isinstance(lc.get("room"), dict) else None
     return {"name": str(lc.get("name") or ""), "tx": bool(lc.get("tx", False)), "bot": bool(lc.get("bot", False)),
+            "tx_dbm": lc.get("tx_dbm") if lc.get("tx_dbm") in TX_CHOICES else None,      # None = wie in openHop eingestellt
             "cloned": lc.get("cloned"), "room": room}
 
 
@@ -456,7 +461,8 @@ def radio_from_node(me):
     except (KeyError, TypeError, ValueError):
         r, src = dict(EU_NARROW), "default"
     try:
-        r["tx_dbm"] = max(-9, min(TX_MAX_DBM, int(me["tx_power"])))
+        gain = next((g for k, g in PA_GAIN_DB.items() if str(me.get("model") or "").lower().startswith(k)), 0)
+        r["tx_dbm"] = max(-9, min(TX_MAX_DBM, int(me["tx_power"]) + gain))
     except (KeyError, TypeError, ValueError):
         r["tx_dbm"] = TX_MAX_DBM
     r["src"] = src
@@ -475,7 +481,8 @@ def lora_spec(settings, me=None, radio=None):
         r = radio_from_node(me)
         cname = str((me or {}).get("name") or "")[:32] or default_name(settings, "Bot")
     spec = {"name": lc["name"] or default_name(settings), "companion_name": cname, "tx": lc["tx"],
-            "freq_hz": r["freq_hz"], "bw_hz": r["bw_hz"], "sf": r["sf"], "cr": r["cr"], "tx_dbm": r["tx_dbm"],
+            "freq_hz": r["freq_hz"], "bw_hz": r["bw_hz"], "sf": r["sf"], "cr": r["cr"],
+            "tx_dbm": r["tx_dbm"] if lc["tx_dbm"] is None else lc["tx_dbm"],                 # gewählt gilt immer (1.8.301)
             "lat": None, "lon": None}
     ch = chip(settings)
     if ch:

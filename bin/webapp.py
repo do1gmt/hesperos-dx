@@ -1755,6 +1755,12 @@ def hat_room_board():
             **(hat_room_card() or {})}
 
 
+def _usb_node():
+    """Werte des verbundenen Nodes samt Modell – beim Heltec V4 & Co. rechnet der HAT dessen Verstärker mit (1.8.301)."""
+    ms = MESH.status() or {}
+    return dict(ms["self"], model=(ms.get("device") or {}).get("model")) if ms.get("self") else None
+
+
 def hat_regions():
     """Regionen, die der Repeater auf dem HAT weiterleitet, dazu die im Mesh gefundenen zur Auswahl (ohne ihn selbst)."""
     import hat as HAT
@@ -1767,7 +1773,14 @@ def hat_regions():
     own = (lo.get("config") or {}).get("name")
     found = {r: rp for r, ns in MESH.region_summary()["regions"].items() if MESH.REGION_RE.fullmatch(r)
              for rp in [[n for n in ns if n != own]] if rp}
-    return {"ok": True, "regions": d["regions"], "unscoped": d.get("unscoped"), "found": found, "max": HAT.REGION_MAX}
+    own_r = str((_SCOPE_CACHE.get("cur") or {}).get("name") or "")     # Region des eigenen Companions: immer anhakbar (1.8.301)
+    if not own_r:
+        try:
+            own_r = str((mesh_scope_info() or {}).get("current") or "")
+        except Exception:
+            own_r = ""
+    return {"ok": True, "regions": d["regions"], "unscoped": d.get("unscoped"), "found": found, "max": HAT.REGION_MAX,
+            "own": own_r if MESH.REGION_RE.fullmatch(own_r) else ""}
 
 
 def hat_room_members():
@@ -1785,8 +1798,11 @@ def hat_room_members():
     me = str((MESH.status().get("self") or {}).get("key") or "").lower()[:8]
     out = []
     for m in r.get("members") or []:
-        pf = str(m.get("prefix") or "")[:8]
-        out.append({"prefix": pf, "name": str(m.get("name") or "")[:32], "type": str(m.get("type") or "")[:16],
+        pf = str(m.get("prefix") or "")[:8].lower()
+        nm = str(m.get("name") or "")[:32]
+        if not nm and len(pf) == 8:                              # openHop kennt nur Namen aus Adverts, den eigenen Bot nie (1.8.301)
+            nm = str((MESH.status().get("self") or {}).get("name") or "") if pf == me else str((MESH.node_row(pf) or {}).get("name") or "")
+        out.append({"prefix": pf, "name": nm[:32], "type": str(m.get("type") or "")[:16],
                     "role": m.get("role") if m.get("role") in ("guest", "read_only", "read_write", "admin") else "",
                     "stored": bool(m.get("stored")), "login": m.get("login"), "active": m.get("active"), "acl": bool(m.get("acl")),
                     "unsynced": int(m.get("unsynced") or 0), "failures": int(m.get("failures") or 0), "pending": bool(m.get("pending")),
@@ -9232,7 +9248,7 @@ class Handler(BaseHTTPRequestHandler):
                         if lo.get("installed") and any(x.startswith(("Position im Advert", "eigene Koordinaten", "Standort vom GPS"))
                                                        for x in changed):
                             try:                                 # Standort fürs Advert an openHop (1.8.236)
-                                HAT.lora_apply(HAT.lora_spec(st, (MESH.status() or {}).get("self")))
+                                HAT.lora_apply(HAT.lora_spec(st, _usb_node()))
                             except (ValueError, RuntimeError) as e:
                                 note = f"openHop: {e}"
                     return self.send_json({"ok": True, "changed": changed, "note": note, "hat": HAT.status(st, do_probe=False)})
@@ -9259,7 +9275,7 @@ class Handler(BaseHTTPRequestHandler):
                                 st["hat"] = c
                                 write_json(SETTINGS, st)
                             if want and lo.get("installed"):
-                                HAT.lora_apply(HAT.lora_spec(st, (MESH.status() or {}).get("self")))
+                                HAT.lora_apply(HAT.lora_spec(st, _usb_node()))
                                 lora_note = "applied"
                         finally:
                             if was_on:
@@ -9298,13 +9314,20 @@ class Handler(BaseHTTPRequestHandler):
                         if v != bool(lc.get("tx", False)):
                             lc["tx"] = v
                             changed.append("Senden erlaubt" if v else "Senden aus")
+                    if "tx_dbm" in data:                         # Sendeleistung (1.8.301)
+                        v = data.get("tx_dbm")
+                        if isinstance(v, bool) or v not in HAT.TX_CHOICES:
+                            raise ValueError("Sendeleistung: " + ", ".join(str(x) for x in HAT.TX_CHOICES) + " dBm")
+                        if v != lc.get("tx_dbm") or v != (HAT.lora_status().get("config") or {}).get("tx_dbm"):
+                            lc["tx_dbm"] = v
+                            changed.append(f"Sendeleistung {v} dBm")
                     if changed:
                         lo = HAT.lora_status(force=True)
                         if not lo.get("installed"):
                             raise ValueError("openHop ist nicht installiert")
                         c["lora"] = lc
                         st["hat"] = c
-                        HAT.lora_apply(HAT.lora_spec(st, (MESH.status() or {}).get("self")))
+                        HAT.lora_apply(HAT.lora_spec(st, _usb_node()))
                         write_json(SETTINGS, st)                 # erst nach dem Übernehmen: sonst stünde „Senden“ falsch da
                         APPLOG.log("WARN" if "Senden erlaubt" in changed else "INFO", "webapp", "lora_set",
                                    changes="; ".join(changed), ip=self.client_ip())
@@ -9471,7 +9494,7 @@ class Handler(BaseHTTPRequestHandler):
                 if act in ("lora_start", "lora_stop"):
                     on = act == "lora_start"
                     if on:                                       # mit den aktuellen Werten starten
-                        HAT.lora_apply(HAT.lora_spec(st, (MESH.status() or {}).get("self")))
+                        HAT.lora_apply(HAT.lora_spec(st, _usb_node()))
                     HAT.lora_run(on)
                     APPLOG.log("INFO", "webapp", "lora_started" if on else "lora_stopped", ip=self.client_ip())
                     return self.send_json({"ok": True, "hat": HAT.status(st, do_probe=False)})

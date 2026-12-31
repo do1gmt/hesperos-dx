@@ -1191,11 +1191,13 @@ window.addEventListener('load', function () { setTimeout(function () { try { ses
               <label class="field"><span>Name des Repeaters</span><input type="text" id="hatLoraName" maxlength="32" autocomplete="off" spellcheck="false"></label>
             </div>
             <label class="check"><input type="checkbox" id="hatLoraTx"> Senden erlauben</label>
+            <div class="row"><label class="field"><span>Sendeleistung</span><select id="hatLoraPwr"></select></label></div>
+            <p class="hint">Gilt für alles, was der HAT sendet: Repeater, Bot und Room-Server. Zu wenig Leistung heißt: Du hörst die anderen, sie dich aber nicht. Umstellen startet openHop neu (etwa eine halbe Minute).</p>
             <div class="row"><button type="button" class="btn" id="hatLoraAdvert" hidden>Advert senden</button></div>
             <p class="hint">Vorher die 868-MHz-Antenne anschließen – ohne Antenne kann der Sender Schaden nehmen. Der Repeater leitet dann weiter und schickt eigene Adverts; die Sendezeit hält openHop unter der Grenze des Bandes.</p>
             <div id="hatRegBox" hidden>
               <h4>Regionen, die der Repeater weiterleitet</h4>
-              <p class="hint">Pakete mit einer Region leitet er nur weiter, wenn sie hier angehakt ist. Zur Auswahl stehen die Regionen, die Repeater in der Nähe weiterleiten.</p>
+              <p class="hint">Pakete mit einer Region leitet er nur weiter, wenn sie hier angehakt ist. Zur Auswahl stehen die Regionen, die Repeater in der Nähe weiterleiten, und die deines Companions.</p>
               <div id="hatRegList" class="hat-reg"></div>
               <p class="hint" id="hatRegState" aria-live="polite"></p>
             </div>

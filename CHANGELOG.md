@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.8.301 – 2026-12-31
+
+- **HAT: transmit power can be chosen** (System → Devices → HAT, *Transmit power*: 22, 20, 17, 14, 10 or 5 dBm). It applies to
+  everything the HAT sends – repeater, bot and room server – and openHop restarts for it. An update does not change the value.
+- **Fixed: HAT 12 dB too quiet after taking over from a node with a power amplifier.** A Heltec V4 reports 10 dBm and puts out
+  about 22; the HAT has no amplifier and really sent 10. The gain is now counted for Heltec V4, Tracker V2, T096 and Station
+  G2/G3. If you took over from one of these before, set the power once by hand.
+- **Fixed: replies to a node that has moved got lost.** Direct messages kept going over the stored path. If the node's last
+  message came across the mesh (flood), or the last message to it was not confirmed, the old path is now forgotten and the next
+  message goes by flood. The log shows it as `path_reset`.
+- Room server on the HAT: the member list names the bot and nodes known to Hesperos instead of *unknown*, and is no longer cut
+  off on the phone.
+- Region search: a repeater that does not answer this time keeps its last answer (up to 14 days, with its date). The HAT card
+  always offers the region your companion sends with. Self-test 349.
+
 ## 1.8.300 – 2026-12-31
 
 - **MeshCore watchlist: the notification now contains everything the node sent in its advert** – name, type, the node's time and

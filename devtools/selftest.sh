@@ -23007,7 +23007,7 @@ assert "#ovTPass" in media("@media (max-width: 599px)") and "grid-column: 1 / -1
 assert "#filterBands { margin-right" in top and ".check:not(:has(> input ~ *)), .watch-table .check { flex-wrap: nowrap; }" in top and ".linklike { background: none; border: 0;" in top
 c = media("@container (max-width: 560px)"); assert "content: attr(data-l)" in c and ".ant-table thead { display: none; }" in c and ".ant-wrap { container-type: inline-size; }" in top
 t = media("@media (pointer: coarse)"); assert all(x in t for x in (".info-btn", ".track-btn", ".mesh-reply", ".jump-chip", "input[type=file]")) and "min-height: 32px" not in top
-assert 'class="table-wrap ant-wrap"' in html and html.count('class="check-info"') == 1 and js.count("<td data-l=") == 5
+assert 'class="table-wrap ant-wrap"' in html and html.count('class="check-info"') == 1 and js.count("<td data-l=") == 6
 assert "liveFavs.length === 1 ? 'Favorit' : 'Favoriten'" in js
 for de in ("Überflug unterbrochen", "SSTV-Termine geholt", "Stationsname geändert", "EiBi: Sendeplan nicht geholt"):
     assert f"'{de}'" in js and f"'{de}': '" in i18, de
@@ -23267,7 +23267,7 @@ def rq(path, body=None):
     r = urllib.request.Request(U + path, data=json.dumps(body).encode() if body is not None else None, headers={"Content-Type": "application/json", "X-Requested-With": "fetch"})
     try: return 200, json.loads(urllib.request.urlopen(r, timeout=20).read())
     except urllib.error.HTTPError as e: return e.code, json.loads(e.read())
-c, d = rq("/api/hat/regions"); assert c == 200 and d == {"ok": True, "regions": [], "unscoped": True, "found": {"de-by": ["Rep01"]}, "max": 16}, (c, d)
+c, d = rq("/api/hat/regions"); assert c == 200 and d == {"ok": True, "regions": [], "unscoped": True, "found": {"de-by": ["Rep01"]}, "max": 16, "own": ""}, (c, d)
 rq("/api/hat/regions"); assert len(calls) == 1                                       # gemerkt
 c, d = rq("/api/hat", {"action": "lora_regions", "regions": ["de-by", "de-by"]}); assert c == 200 and d["regions"] == ["de-by"] and calls[-1] == (["lora-region", "set"], ["de-by"]) and len(calls) == 2, (c, d)
 assert [(a, b, k["regions"]) for a, b, k in logs if b == "lora_regions"] == [("INFO", "lora_regions", "de-by")]
@@ -23773,5 +23773,74 @@ assert len(m) < 4000 and "hat sich gemeldet" in str(logs) and not any(x in str(l
 M._ADV.clear(); W._mesh_alert_seen.clear(); go({"key": "55" * 6, "name": "DL0MOB", "type": "Companion", "lat": None, "lon": None}, 2)
 assert "DL0MOB · Companion · hat sich gemeldet" in sent[1]["text"] and "im Dashboard unter Empfang → MeshCore" in sent[1]["text"] and "disable_web_page_preview" not in sent[1], sent[1]
 PY
+echo "== 349 HAT: Sendeleistung wählen, alten Weg vergessen, Namen der Mitglieder, letzte Antwort der Repeater (1.8.301)"
+(cd bin && timeout 120 python3 - <<'PY') && ok "Leistung: feste Auswahl, geht auch mit dem Bot auf dem HAT an openHop, Verstärker von Heltec V4 & Co. wird umgerechnet; Weg: nach Flood-Nachricht oder ohne Bestätigung vergessen, sonst nicht; Mitglieder mit Namen (Bot, bekannte Nodes); Repeater schweigt: letzte Antwort bleibt; eigene Region immer dabei" || bad "HAT: Leistung, Weg, Mitglieder, Regionen"
+import json, tempfile, threading, time, urllib.error, urllib.request
+from pathlib import Path
+import hat as HAT, mesh as M, webapp as W
+D = Path(tempfile.mkdtemp()); M.DB = D / "t.db"; W.SETTINGS = D / "s.json"
+now = int(time.time()); KEY = "ab" * 32; TO = KEY[:12]
+# Leistung: Verstärker, Vorgaben, Wahl
+P = lambda model, tx: HAT.radio_from_node({"freq_mhz": 869.618, "bw_khz": 62.5, "sf": 8, "cr": 8, "tx_power": tx, "model": model})["tx_dbm"]
+assert [P("Heltec V4.3 OLED", 10), P("Heltec V4 TFT", 2), P("Station G2", 7), P("Heltec Tracker V2", 9), P("Heltec V3", 10), P(None, 14)] == [22, 14, 22, 22, 10, 14]
+sp = lambda **lc: HAT.lora_spec({"hat": {"lora": lc}}, {"tx_power": 10, "model": "Heltec V3"})["tx_dbm"]
+assert [sp(), sp(bot=True), sp(tx_dbm=22), sp(bot=True, tx_dbm=22), sp(bot=True, tx_dbm=30), sp(bot=True, tx_dbm="22")] == [10, None, 22, 22, None, None]
+# Weg: Fake-Node
+sent = []
+class S(M.Session):
+    def __init__(self): self.rooms, self.log, self.tx_s = {}, (lambda *a, **k: logs.append((a[2], k))), 5
+    def request(self, data, want, timeout=0):
+        sent.append(data); c = data[0]
+        if c == 0x0D: self.reset = True; return b"\0"
+        if c == 2: r, self.reset = self.reset, False; return b"\x06" + bytes([r]) + ACK + (3000).to_bytes(4, "little")
+        if c == 0x0A: return self.q.pop(0) if self.q else b"\x0a"
+logs = []; ACK = b"\1\2\3\4"; s = S(); s.reset = False; s.q = []
+M.store_nodes([{"key": KEY, "name": "DL0ABC", "type": 1, "lat": None, "lon": None, "last_advert": 1}])
+go = lambda: (sent.clear(), s.send_text({"to": TO, "text": "hallo"}), [x[0] for x in sent])[2]
+dm = lambda plen, n: b"\x10" + bytes([0, 0, 0]) + bytes.fromhex(TO) + bytes([plen, 0]) + (now + n).to_bytes(4, "little") + b"ping"
+assert go() == [2] and "path_reset" not in logs[-1][1]
+M.mark_delivered("01020304"); M._SENT_DM[TO][1] -= 60; assert go() == [2]                       # bestätigt: Weg stimmt
+assert go() == [2]; M._SENT_DM[TO][1] -= 60; assert go() == [13, 2] and logs[-1][1]["path_reset"] is True and logs[-1][1]["flood"] is True    # keine Bestätigung
+assert sent[0] == b"\x0d" + bytes.fromhex(KEY); M.mark_delivered("01020304")
+s.q = [dm(2, 1)]; s.sync(); assert go() == [13, 2] and go() == [2]; M.mark_delivered("01020304")  # kam über zwei Repeater
+s.q = [dm(2, 2), dm(255, 3)]; s.sync(); assert go() == [2]; M.mark_delivered("01020304")          # zuletzt direkt
+ACK = bytes(4); go(); M._SENT_DM[TO][1] -= 60; assert go() == [2]                                # ohne Code keine Folgerung
+# Regionen: Schweigen löscht nichts
+R = {"ok": True, "answered": True, "regions": ["de-by"], "unscoped": True}; no = {"ok": True, "answered": False}
+M.store_regions("aa" * 6, no, "Rep01"); x = M.region_summary()["asked"][0]; assert not x["answered"] and not x["missed"]
+M.store_regions("aa" * 6, R, "Rep01"); t0 = M.region_summary()["asked"][0]["time"]; time.sleep(1.1); M.store_regions("aa" * 6, no, "Rep01")
+q = M.region_summary(); x = q["asked"][0]; assert q["regions"] == {"de-by": ["Rep01"]} and x["answered"] and x["missed"] > t0 and x["time"] == t0, q
+M.store_regions("aa" * 6, dict(R, regions=[]), "Rep01"); q = M.region_summary(); assert q["regions"] == {} and not q["asked"][0]["missed"]
+M.store_query("bb" * 6, "regions", dict(R, name="Rep02")); db = M._db(); db.execute("UPDATE mesh_query SET time='2020-01-01T00:00:00' WHERE key=?", ("bb" * 6,)); db.commit(); db.close()
+M.store_regions("bb" * 6, no, "Rep02"); assert "de-by" not in M.region_summary()["regions"]      # zu alt: zählt nicht mehr
+# Server
+logs2, spec = [], []; W.APPLOG.log = lambda lv, comp, ev, **kw: logs2.append((lv, ev, kw))
+LO = {"installed": True, "active": True, "config": {"name": "R", "tx_dbm": 10, "mode": "forward"}}; HAT.lora_status = lambda force=False, runner=None: LO; HAT.status = lambda *a, **k: {}
+HAT.lora_apply = lambda x, runner=None: (spec.append(x), LO["config"].update(tx_dbm=x["tx_dbm"]))
+HAT.region_api = lambda names=None, **k: {"ok": True, "regions": ["de-by-xx"], "unscoped": True}
+HAT.room_api = lambda *a, **k: {"ok": True, "members": [{"prefix": "CD" * 4, "name": ""}, {"prefix": KEY[:8], "name": ""}, {"prefix": "ee" * 4, "name": ""}, {"prefix": "ff" * 4, "name": "Eva"}]}
+W.MESH.status = lambda: {"state": "connected", "self": {"key": "cd" * 32, "name": "DL0ABC Bot"}, "device": {"model": "Heltec V4.3 OLED"}}; W._SCOPE_CACHE.update(t=time.time(), cur={"ok": True, "name": "de-xy"})
+W.write_json(W.SETTINGS, {"hat": {"lora": {"bot": True, "tx": True, "room": {"key": "12" * 32}}}})
+assert W._usb_node()["model"] == "Heltec V4.3 OLED"
+srv = W.ThreadingHTTPServer(("127.0.0.1", 0), W.Handler); threading.Thread(target=srv.serve_forever, daemon=True).start(); U = f"http://127.0.0.1:{srv.server_address[1]}"
+def rq(path, body=None):
+    r = urllib.request.Request(U + path, data=json.dumps(body).encode() if body is not None else None, headers={"Content-Type": "application/json", "X-Requested-With": "fetch"})
+    try: return 200, json.loads(urllib.request.urlopen(r, timeout=20).read())
+    except urllib.error.HTTPError as e: return e.code, json.loads(e.read())
+for bad in (30, 21, "22", True, None, 22.5): assert rq("/api/hat", {"action": "lora_set", "tx_dbm": bad})[0] == 400, bad
+assert not spec; c, d = rq("/api/hat", {"action": "lora_set", "tx_dbm": 22}); assert c == 200 and d["changed"] == ["Sendeleistung 22 dBm"] and spec[-1]["tx_dbm"] == 22 and spec[-1]["tx"] is True and spec[-1]["freq_hz"] is None, (c, d, spec)
+assert json.loads(W.SETTINGS.read_text())["hat"]["lora"] == {"bot": True, "tx": True, "room": {"key": "12" * 32}, "tx_dbm": 22} and logs2[-1][1:] == ("lora_set", {"changes": "Sendeleistung 22 dBm", "ip": "127.0.0.1"}), logs2
+assert rq("/api/hat", {"action": "lora_set", "tx_dbm": 22})[1]["changed"] == [] and len(spec) == 1
+rq("/api/hat", {"action": "lora_set", "name": "Neu"}); assert spec[-1]["tx_dbm"] == 22           # bleibt bei jeder anderen Änderung
+assert rq("/api/hat/regions")[1]["own"] == "de-xy"
+assert [(m["name"], m["bot"]) for m in rq("/api/hat/room/members")[1]["members"]] == [("DL0ABC Bot", True), ("DL0ABC", False), ("", False), ("Eva", False)]
+PY
+(cd "$SRC" && node - <<'JS') && ok "Dashboard: Auswahl der Leistung wie auf dem Server, eigene Region in der Liste, Mitglieder am Handy untereinander; alles übersetzt" || bad "HAT: Dashboard 1.8.301"
+const fs = require('fs'), assert = require('assert'), js = fs.readFileSync('web/app.js', 'utf8'), html = fs.readFileSync('web/index.html', 'utf8'), i18 = fs.readFileSync('web/i18n.js', 'utf8'), css = fs.readFileSync('web/style.css', 'utf8'), py = fs.readFileSync('bin/hat.py', 'utf8');
+const a = py.match(/TX_CHOICES = \(([^)]+)\)/)[1], b = js.match(/cur = conf\.tx_dbm, list = \[([^\]]+)\]/)[1]; assert.equal(a, b);
+assert(html.includes('id="hatLoraPwr"') && js.includes("action: 'lora_set', tx_dbm: v"));
+for (const t of ['Sendeleistung', 'alten Weg vergessen', html.match(/<p class="hint">(Gilt für alles, was der HAT sendet[^<]+)</)[1], html.match(/<p class="hint">(Pakete mit einer Region[^<]+)</)[1]]) assert(i18.includes(`'${t}':`), t);
+assert(js.includes("...(d.own ? [d.own] : [])") && js.includes("path_reset: 'alten Weg vergessen'") && css.includes('.hr-members td[data-l]::before') && (js.match(/<td[^>]* data-l="\$\{EN|<td data-l="\$\{EN/g) || []).length >= 3);
+JS
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

@@ -611,10 +611,15 @@ own files are not changed. If a later version no longer fits, it starts normally
 `HSP_LORA_PLAIN=1` for the service. The update switches over with one restart of openHop and goes back to the old start if the
 service does not stay up (log `lora_start_new`, `lora_start_old`).
 
+*Transmit power* (since 1.8.301): 22, 20, 17, 14, 10 or 5 dBm for everything the HAT sends (repeater, bot, room server); a
+change restarts openHop. Without a choice the value from openHop stays. Nodes with a power amplifier report only what their
+radio chip delivers (Heltec V4: 10 dBm, about 22 at the antenna) – when taking over from one, Hesperos counts the gain, because
+the HAT has no amplifier. Installations that took over before 1.8.301 set the power once by hand. Log: `lora_set`.
+
 *Regions the repeater passes on* (since 1.8.293): openHop passes on a flood packet that carries a region only if that region is
 in its table – with an empty table it drops all of them and only passes on packets without a region. The HAT card lists the
-regions that repeaters nearby pass on (from the search under *Region (scope)* in the companion settings, last 14 days) with a
-tick box each, at most 16. A tick goes to openHop's local API through the root helper (`lora-region`) and applies within a
+regions that repeaters nearby pass on (from the search under *Region (scope)* in the companion settings, last 14 days) and the companion's own region with a
+tick box each, at most 16. A repeater that does not answer a later search keeps its last answer for these 14 days. A tick goes to openHop's local API through the root helper (`lora-region`) and applies within a
 minute, without a restart. Packets without a region are passed on as before, the repeater's own adverts carry no region, and
 entries blocked in openHop stay as they are. The ticks are kept in openHop's own database, not in the Hesperos backup. More
 packets passed on means more airtime; openHop keeps its limit. The start script writes "last used" of a region once per hour

@@ -1002,8 +1002,7 @@ class Session:
                 return {"ok": False, "error": "Kein Weg bekannt"}
             res = self._regions(n, hops)
             if res.get("ok"):
-                store_query(n["key"][:12], "regions", {"answered": res.get("answered"), "regions": res.get("regions") or [],
-                                                       "unscoped": res.get("unscoped"), "name": n.get("name")})
+                store_regions(n["key"][:12], res, n.get("name"))
             return res
         if name == "trace":                                  # „Ping“ (1.8.167): Trace den Weg hin und zurück
             n = node_row(kw.get("key"))
@@ -1132,6 +1131,7 @@ class Session:
             self.refresh_self()
             me = dict(STATUS.get("self") or {})
             out["self"] = {k: me.get(k) for k in ("name", "lat", "lon", "tx_power", "freq_mhz", "bw_khz", "sf", "cr") + tuple(SELF_OTHER)}
+            out["self"]["model"] = (STATUS.get("device") or {}).get("model")       # Verstärker mitrechnen (1.8.301)
             f = self.request(bytes([64]), (28, 1), timeout=5)           # Region: Name und Schlüssel, wie sie sind
             out["scope"] = ({"name": f[1:32].split(b"\0", 1)[0].decode("utf-8", "replace"), "key": bytes(f[32:48]).hex()}
                             if f and f[0] == 28 and len(f) >= 48 else None)
@@ -1229,13 +1229,24 @@ class Session:
                 return {"ok": False, "error": "Empfänger unbekannt"}
             if len(text.encode("utf-8")) > MAX_DM:
                 return {"ok": False, "error": f"Zu lang – höchstens {MAX_DM} Byte"}
+            reset = False
+            if path_stale(to):                               # alter Weg: vergessen, dann sendet der Node per Flood (1.8.301)
+                n = node_row(to)
+                if n and len(n["key"]) == 64:
+                    q = self.request(b"\x0d" + bytes.fromhex(n["key"]), (0, 1))
+                    reset = bool(q) and q[0] == 0
+                _FLOODED.discard(to)
             r = self.request(b"\x02\x00\x00" + ts.to_bytes(4, "little") + bytes.fromhex(to) + text.encode("utf-8"), (6, 1), timeout=self.tx_s)
             if not r or r[0] != 6:
                 return {"ok": False, "error": "Node kennt den Empfänger nicht (nicht in seinen Kontakten)" if r else "Node antwortet nicht"}
             ack = r[2:6].hex() if len(r) >= 6 else None
+            if len(_SENT_DM) > 200:
+                _SENT_DM.clear()
+            _SENT_DM[to] = [ack, time.time(), not ack or ack == "00000000"]     # ohne Code kommt keine Bestätigung
             store_msg({"sender_ts": ts, "kind": "dm", "channel": -1, "channel_name": "", "sender": to, "text": text,
                        "snr": None, "hops": None}, outgoing=True, ack=ack)
-            self.log("INFO", "mesh", "mesh_sent", kind="dm", to=_dm_name(to), flood=bool(r[1]) if len(r) > 1 else None)
+            self.log("INFO", "mesh", "mesh_sent", kind="dm", to=_dm_name(to), flood=bool(r[1]) if len(r) > 1 else None,
+                     **({"path_reset": True} if reset else {}))
             return {"ok": True, "flood": bool(r[1]) if len(r) > 1 else None}
         try:
             ch = int(kw.get("channel"))
@@ -1310,6 +1321,8 @@ class Session:
                     a = _node_by_prefix(m["author"])
                     m.update(kind="room", channel=-2, channel_name=room["name"] or m["sender"],
                              sender=(a["name"] if a and a["name"] else "?" + m["author"]))
+            if m["kind"] == "dm":                            # per Flood: er hat keinen Weg zu uns, unserer zu ihm ist wohl alt
+                (_FLOODED.discard if m.get("hops") is None else _FLOODED.add)(m["sender"][:12])
             if store_msg(m):
                 # nach dem (Wieder-)Verbinden holt der Node aufgelaufene Nachrichten nach – die sind alt: kein Antwortbot,
                 # keine Meldung (1.8.166; sonst beantwortete der Bot nach einem Neustart alte Befehle auf einen Schlag)
@@ -1466,7 +1479,22 @@ def mark_private(names):
         db.close()
 
 
+# Gemerkte Wege, die nicht mehr stimmen (1.8.301): Ein Node, der umgezogen ist, bekam die Antwort weiter über den Weg von
+# früher. Vergessen wird der Weg, wenn seine letzte Direktnachricht per Flood kam oder unsere letzte nicht bestätigt wurde.
+_FLOODED = set()
+_SENT_DM = {}                                    # Empfänger → [Bestätigungscode, Zeit, bestätigt]
+ACK_WAIT_S = 20
+
+
+def path_stale(to):
+    x = _SENT_DM.get(to)
+    return to in _FLOODED or bool(x and not x[2] and time.time() - x[1] > ACK_WAIT_S)
+
+
 def mark_delivered(ack, rtt_ms=None):
+    for x in _SENT_DM.values():
+        if x[0] == ack:
+            x[2] = True
     db = _db()
     try:
         ensure_tables(db)
@@ -2375,6 +2403,25 @@ def region_candidates(max_n=15, max_hops=3, hours=72):
     return [(k, nm, h) for k, nm, h, _ in out[:max_n]]
 
 
+def store_regions(key12, res, name=None, days=14):
+    """Antwort auf die Frage nach den Regionen merken. Schweigt der Repeater diesmal, bleibt seine letzte Antwort (höchstens
+    days Tage) mit ihrer Zeit stehen, dazu „missed“ = seit wann er nicht antwortet (1.8.301) – vorher löschte jede
+    vergebliche Suche, was schon bekannt war."""
+    import json
+    if not res.get("answered"):
+        old = last_query(key12, "regions")
+        if old and old.get("answered") and old["time"] >= _iso(time.time() - days * 86400):
+            keep = {k: old.get(k) for k in ("answered", "regions", "unscoped", "name")}
+            db = _db()
+            try:
+                db.execute("UPDATE mesh_query SET data=? WHERE key=? AND kind='regions'", (json.dumps(dict(keep, missed=_iso())), key12))
+                db.commit()
+            finally:
+                db.close()
+            return
+    store_query(key12, "regions", {"answered": res.get("answered"), "regions": res.get("regions") or [], "unscoped": res.get("unscoped"), "name": name})
+
+
 def region_summary(days=14):
     """Gefundene Regionen aus den Abfragen der letzten Tage: {Name: [Repeater …]}, dazu wer geantwortet hat."""
     import json
@@ -2392,7 +2439,7 @@ def region_summary(days=14):
         except ValueError:
             continue
         asked.append({"key": k, "name": d.get("name") or k[:8], "time": t, "answered": bool(d.get("answered")),
-                      "regions": d.get("regions") or [], "unscoped": d.get("unscoped")})
+                      "regions": d.get("regions") or [], "unscoped": d.get("unscoped"), "missed": d.get("missed")})
         for r in d.get("regions") or []:
             regions.setdefault(r, []).append(d.get("name") or k[:8])
     return {"regions": dict(sorted(regions.items(), key=lambda x: (-len(x[1]), x[0].lower()))), "asked": asked}
