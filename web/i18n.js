@@ -918,7 +918,7 @@
     'Bild nicht auf der Seite': 'Image not on the site', 'Galerie-Plugin zu alt – Rufzeichen nachtragen geht ab Version 1.6.0': 'Gallery plugin too old – updating callsigns needs version 1.6.0',
     // 1.8.249 – Room-Server auf dem HAT: eigene Karte unter Empfang → MeshCore
     'Der Room-Server läuft auf dem HAT – Brett und Einstellungen unter Empfang → MeshCore.': 'The room server runs on the HAT – board and settings under Reception → MeshCore.',
-    'Room-Server auf dem HAT: Beitrag als Server geschrieben': 'Room server on the HAT: posted as the server', 'Room-Server auf dem HAT: Beiträge gelöscht': 'Room server on the HAT: posts deleted',
+    'Room-Server auf dem HAT: Advert': 'Room server on the HAT: advert', 'Room-Server auf dem HAT: Beitrag als Server geschrieben': 'Room server on the HAT: posted as the server', 'Room-Server auf dem HAT: Beiträge gelöscht': 'Room server on the HAT: posts deleted',
     'Room-Server auf dem HAT: Einstellungen geändert': 'Room server on the HAT: settings changed', 'Zeichen': 'characters', 'geändert': 'changed',
     'Beitrag: 1 bis 151 Zeichen (Bytes)': 'Post: 1 to 151 characters (bytes)', 'Name: 1 bis 31 Zeichen': 'Name: 1 to 31 characters',
     'Gast-Passwort: 1 bis 15 Zeichen, ohne Leerzeichen': 'Guest password: 1 to 15 characters, no spaces', 'Nichts zu ändern': 'Nothing to change',

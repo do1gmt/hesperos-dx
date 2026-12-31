@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.8.302 – 2026-12-31
+
+- **`!smar` now also reaches the room server on the HAT.** The command only looked for room servers on USB and answered "no room
+  server on USB" after the move to the HAT. The one on the HAT comes first, `!smar name` picks another one.
+- **Room server on the HAT: button *Send advert now*** (tab ⚙ Settings, *Adverts*) – a flood advert at once, without a restart of
+  openHop. Command and button share the 10-minute lock.
+- If it does not work, the answer says why: openHop not running, transmitting not allowed, or no room server at all.
+- Log: `hat_room_advert`. Self-test 350.
+
 ## 1.8.301 – 2026-12-31
 
 - **HAT: transmit power can be chosen** (System → Devices → HAT, *Transmit power*: 22, 20, 17, 14, 10 or 5 dBm). It applies to

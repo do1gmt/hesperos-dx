@@ -12510,8 +12510,8 @@ t = MB.handle(dm("!smah", ts=now + 9), st, {}, P, send, log)
 assert t.startswith("Advert Hesperos schon vor 1 min – wieder ab ") and t.endswith("(oder !nolimit)") and adv == [1], t
 assert MB.handle(dm("!smar", ts=now + 10), st, {}, P, send, log) == "Flood-Advert Mesh Room Ansbach gesendet" and srv == ["ee" * 6]
 assert MB.handle(dm("!smar ansbach", ts=now + 11), st, {}, P, send, log).startswith("Advert Mesh Room Ansbach schon vor")
-assert MB.handle(dm("!smar Berlin", ts=now + 12), st, {}, P, send, log) == "Kein Room-Server „Berlin“ am USB"
-assert MB.handle(dm("!smar", ts=now + 13), st, {}, dict(P, rooms=lambda: []), send, log) == "Kein Room-Server am USB"
+assert MB.handle(dm("!smar Berlin", ts=now + 12), st, {}, P, send, log) == "Kein Room-Server „Berlin“"
+assert MB.handle(dm("!smar", ts=now + 13), st, {}, dict(P, rooms=lambda: []), send, log) == "Kein Room-Server da (weder HAT noch USB)"
 st_t = {"mesh_bot": dict(o, test_until=now + 600)}
 assert MB.handle(dm("!smah", ts=now + 14), st_t, {}, P, send, log) == "Flood-Advert Hesperos gesendet" and adv == [1, 1]
 # !nolimit an/aus
@@ -19023,6 +19023,11 @@ class F(BaseHTTPRequestHandler):
             S["posted"].append(body)
             S["msgs"].insert(0, {"id": 3, "author_pubkey": "ab" * 32, "post_timestamp": 1765000200, "message_text": body["message"]})
             return self._send(200, {"success": True, "data": {"message_id": 3}})
+        if self.path == "/api/send_room_server_advert":               # 1.8.302
+            if not self._auth():
+                return self._send(401, {})
+            S.setdefault("adv", []).append(body)
+            return self._send(200, {"success": True, "data": {"name": body.get("name")}} if len(S["adv"]) < 3 else {"success": False, "error": "Failed to send"})
         self._send(404, {})
     def do_GET(self):
         p, q = self._q()
@@ -19067,6 +19072,7 @@ for secret in (MEM, "Adm1n", "Roomadmin", "Gast1", "tok-1", "cd" * 64):
     assert secret not in raw, secret
 assert oct(os.stat(f"{L}/jwt").st_mode & 0o777) == "0o600"
 d, _ = room("post", {"text": "Hallo"}); assert d == {"ok": False, "error": "Senden ist aus – erst „Senden erlauben“ anhaken"} and not S["posted"], d
+d, _ = room("advert"); assert d == {"ok": False, "error": "Senden ist aus – erst „Senden erlauben“ anhaken"} and "adv" not in S, d
 assert cfg({"tx": True}).returncode == 0
 for bad in ("", "   ", "ä" * 76):
     d, _ = room("post", {"text": bad}); assert d == {"ok": False, "error": "Beitrag: 1 bis 151 Zeichen (Bytes)"}, (bad, d)
@@ -19076,6 +19082,9 @@ S["expire"] = True
 d, _ = room("delete", {"ids": [1, 99, "x"]}); assert d == {"ok": True, "deleted": 1} and S["login"] == 2 and [m["id"] for m in S["msgs"]] == [3, 2], (d, S)
 d, _ = room("delete", {"ids": []}); assert d["ok"] is False and "Keine Beiträge" in d["error"]
 d, _ = room("clear"); assert d == {"ok": True, "deleted": 2} and S["msgs"] == []
+d, _ = room("advert"); assert d == {"ok": True} and S["adv"] == [{"name": "hesperos-room"}], (d, S.get("adv"))
+S["expire"] = True; d, _ = room("advert"); assert d == {"ok": True} and len(S["adv"]) == 2 and S["login"] == 3, (d, S)
+d, _ = room("advert"); assert d == {"ok": False, "error": "Failed to send"}, d
 d, _ = room("quatsch"); assert d["ok"] is False and "Aktion" in d["error"]
 srv.shutdown()
 d, _ = room("board", e=dict(env, HSP_LORA_PORT="1")); assert d["ok"] is False and "nicht erreichbar" in d["error"], d
@@ -19230,10 +19239,14 @@ const run = async lang => {
   if (w.localStorage.getItem('f.mesh.hatroom.seen') !== String(now - 60)) throw new Error('gemerkt');
   // posten erst mit erlaubtem Senden
   if (!q('[data-hr="post"]').disabled || !q('.hr-txhint').textContent.includes(de ? 'Senden erlauben' : 'Allow transmitting')) throw new Error('ohne Senden');
+  if (!q('[data-hr="advert"]').disabled || !q('.hr-advhint').textContent.includes(de ? 'Senden erlauben' : 'Allow transmitting')) throw new Error('Advert ohne Senden');
   board.tx = true; q('[data-hrtab="board"]').click(); await sleep(150);
   if (q('[data-hr="post"]').disabled || q('.hr-txhint').textContent) throw new Error('mit Senden');
   q('.hr-post').value = 'Moin alle'; q('[data-hr="post"]').click(); await sleep(150);
   if (JSON.stringify(posts.at(-1)) !== '{"action":"lora_room_post","text":"Moin alle"}' || q('.hr-post').value !== '') throw new Error('post ' + JSON.stringify(posts.at(-1)));
+  if (q('[data-hr="advert"]').disabled) throw new Error('Advert gesperrt');
+  asks.length = 0; q('[data-hr="advert"]').click(); await sleep(150);                    // 1.8.302: sofort, ohne Rückfrage und Neustart
+  if (JSON.stringify(posts.at(-1)) !== '{"action":"lora_room_advert"}' || asks.length || !q('.hr-note').textContent.includes(de ? 'Advert gesendet' : 'advert sent') || q('[data-hr="advert"]').disabled) throw new Error('Advert ' + JSON.stringify(posts.at(-1)));
   if (q('.hr-post').maxLength !== 151) throw new Error('maxlength');
   // aufräumen
   if (!el.classList.contains('sv-editing') && q('.hr-edit').hidden) throw new Error('Aufräumen fehlt');
@@ -23842,5 +23855,39 @@ assert(html.includes('id="hatLoraPwr"') && js.includes("action: 'lora_set', tx_d
 for (const t of ['Sendeleistung', 'alten Weg vergessen', html.match(/<p class="hint">(Gilt für alles, was der HAT sendet[^<]+)</)[1], html.match(/<p class="hint">(Pakete mit einer Region[^<]+)</)[1]]) assert(i18.includes(`'${t}':`), t);
 assert(js.includes("...(d.own ? [d.own] : [])") && js.includes("path_reset: 'alten Weg vergessen'") && css.includes('.hr-members td[data-l]::before') && (js.match(/<td[^>]* data-l="\$\{EN|<td data-l="\$\{EN/g) || []).length >= 3);
 JS
+echo "== 350 Room-Server auf dem HAT: Advert auf Zuruf – !smar und Knopf (1.8.302)"
+(cd bin && timeout 120 python3 - <<'PY') && ok "!smar nimmt den Room auf dem HAT zuerst, mit Namen auch einen am USB; Knopf und Befehl teilen die Sperre von 10 min, ein Fehlschlag sperrt nicht; Gründe lesbar, deutsch und englisch; Protokoll" || bad "Room-Advert: Bot und Server"
+import json, tempfile, threading, time, urllib.error, urllib.request
+from pathlib import Path
+import hat as HAT, meshbot as MB, webapp as W
+D = Path(tempfile.mkdtemp()); W.SETTINGS = D / "s.json"; MB.OWNER_STATE = D / "o.json"; MB._owner_state = None
+KEY = "ab" * 32; U1 = {"key": "ee" * 6, "name": "USB Room", "role_id": "room_server"}; REP = {"key": "dd" * 6, "name": "Rep", "role_id": "repeater"}
+W.write_json(W.SETTINGS, {"hat": {"lora": {"tx": True, "room": {"key": KEY, "name": "HAT Room"}}}})
+logs, hat, usb = [], [], []; R = {"ok": True}
+W.APPLOG.log = lambda lv, comp, ev, **k: logs.append((lv, ev, k)); HAT.room_api = lambda what, data=None, runner=None: (hat.append(what), dict(R))[1]
+W.MESH.server_command = lambda key, name, **k: (usb.append((key, name)), {"ok": True})[1]; HAT.lora_status = lambda *a, **k: {}; HAT.status = lambda *a, **k: {}
+P = lambda *sv: dict(W._bot_owner_providers({}, {"servers": list(sv)}), hm=lambda t: "12:00")
+go = lambda arg, sv=(U1, REP), en=False, c=None, now=None: MB._advert(("room", arg), P(*sv), c or {}, now or time.time(), en)
+assert go("") == ("Flood-Advert HAT Room gesendet", True) and hat == ["advert"] and not usb and logs[-1] == ("INFO", "hat_room_advert", {"via": "mesh", "ok": True, "error": None}), logs
+assert go("")[0].startswith("Advert HAT Room schon vor") and len(hat) == 1                     # Sperre
+assert go("usb") == ("Flood-Advert USB Room gesendet", True) and usb == [("ee" * 6, "advert")] and len(hat) == 1
+assert go("berlin") == ("Kein Room-Server „berlin“", False) and go("rep")[1] is False
+srv = W.ThreadingHTTPServer(("127.0.0.1", 0), W.Handler); threading.Thread(target=srv.serve_forever, daemon=True).start()
+def post():
+    r = urllib.request.Request(f"http://127.0.0.1:{srv.server_address[1]}/api/hat", data=b'{"action":"lora_room_advert"}', headers={"Content-Type": "application/json", "X-Requested-With": "fetch"})
+    try: return 200, json.loads(urllib.request.urlopen(r, timeout=20).read())
+    except urllib.error.HTTPError as e: return e.code, json.loads(e.read())
+c, d = post(); assert c == 400 and d["error"] == "Das letzte Advert ist erst 1 min her – frühestens nach 10 min wieder" and len(hat) == 1, (c, d)
+lock = MB._load_owner_state()["lock"]; assert set(lock) == {"room:" + "ab" * 6, "room:" + "ee" * 6}; lock["room:" + "ab" * 6] -= 601
+R.update(ok=False, error="Senden ist aus – erst „Senden erlauben“ anhaken")
+c, d = post(); assert c == 400 and d["error"] == "Advert nicht gesendet: " + R["error"], (c, d)
+x = [l for l in logs if l[1] == "hat_room_advert"][-1]; assert x[0] == "WARN" and x[2]["via"] == "Hand" and x[2]["ip"] == "127.0.0.1", x
+assert go("") == ("Advert HAT Room: " + R["error"], False) and go("", en=True) == ("Advert HAT Room: transmitting is off – tick “Allow transmitting” first", False)
+R.clear(); R["ok"] = True; assert post()[0] == 200 and go("")[1] is False                          # Fehlschläge sperrten nicht, der Knopf sperrt den Befehl
+assert go("", c={"test_until": time.time() + 60})[1] is True                                     # !nolimit
+MB._owner_state = None; assert go("")[1] is False                                                # Sperre überlebt den Neustart
+W.write_json(W.SETTINGS, {}); assert go("", ()) == ("Kein Room-Server da (weder HAT noch USB)", False) and go("", (), True)[0] == "No room server here (neither HAT nor USB)"
+MB._load_owner_state()["lock"].clear(); assert go("") == ("Flood-Advert USB Room gesendet", True) and post()[0] == 400       # nur USB: wie bisher
+PY
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

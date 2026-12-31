@@ -2235,6 +2235,7 @@
     'sstv_call_queued': 'Webseite: Rufzeichen zum Nachtragen vorgemerkt', 'sstv_call_sent': 'Webseite: Rufzeichen nachgetragen',
     'sstv_call_dropped': 'Webseite: Rufzeichen verworfen (Bild nicht auf der Seite)', 'sstv_call_failed': 'Webseite: Rufzeichen nicht nachgetragen',
     'sstv_call_queue_failed': 'Webseite: Rufzeichen nicht vorgemerkt',
+    'hat_room_advert': 'Room-Server auf dem HAT: Advert',
     'hat_room_posted': 'Room-Server auf dem HAT: Beitrag als Server geschrieben', 'hat_room_deleted': 'Room-Server auf dem HAT: Beiträge gelöscht',
     'hat_room_set': 'Room-Server auf dem HAT: Einstellungen geändert',
     // 1.8.293
@@ -6077,6 +6078,7 @@
           <h4 class="sub">Adverts</h4>
           <div class="mesh-set-row"><label class="field"><span>${EN ? 'Advert to the whole mesh (flood) every' : 'Advert übers ganze Netz (Flood) alle'}</span><select class="hr-adv">${hrAdv.map(h => `<option value="${h}">${hrH(h)}</option>`).join('')}</select></label>
             <label class="field"><span>${EN ? 'Advert to direct neighbours every' : 'Advert an direkte Nachbarn alle'}</span><select class="hr-dir">${hrDir.map(h => `<option value="${h}">${hrH(h)}</option>`).join('')}</select></label></div>
+          <div class="mesh-set-row"><button type="button" class="btn" data-hr="advert">${EN ? 'Send advert now' : 'Advert jetzt senden'}</button><span class="hint hr-advhint"></span></div>
           <p class="hint">${EN ? 'Position and “send position in the advert”: System → Devices & network → HAT (shared by repeater and room).' : 'Position und „Position im Advert senden“: System → Geräte & Netz → HAT (gilt für Repeater und Room).'}</p>
         </div>
         <div class="save-note sv-note hr-note" aria-live="polite"></div>`;
@@ -6175,6 +6177,11 @@
     el.querySelector('[data-hr="guest-del"]').hidden = !c.guest;
     const setSel = (cls, v, list) => { const x = el.querySelector(cls); if (document.activeElement === x) return; const n = Number(v || 0);
       if (!list.includes(n)) x.insertAdjacentHTML('beforeend', `<option value="${n}">${hrH(n)}</option>`); x.value = String(n); };
+    const canAdv = !!(d.active && d.tx);                    // 1.8.302: Advert sofort, ohne Neustart
+    el.querySelector('[data-hr="advert"]').disabled = !canAdv;
+    el.querySelector('.hr-advhint').textContent = !d.active ? (EN ? 'openHop is not running.' : 'openHop läuft nicht.')
+      : !d.tx ? (EN ? 'Transmitting is off – tick “Allow transmitting” in the HAT card first.' : 'Senden ist aus – erst in der HAT-Karte „Senden erlauben“ anhaken.')
+      : (EN ? 'Across the whole mesh, at most every 10 min, no restart.' : 'Übers ganze Netz, höchstens alle 10 min, ohne Neustart.');
     setSel('.hr-adv', c.advert_h, hrAdv); setSel('.hr-dir', c.direct_h, hrDir);
   }
   function hatRoomSelUpd() {
@@ -6201,6 +6208,7 @@
       const r = await go(all ? { action: 'lora_room_clear' } : { action: 'lora_room_delete', ids: ks.filter(k => k[0] === 's').map(k => k.slice(1)), old_ids: ks.filter(k => k[0] === 'o').map(k => k.slice(1)) },
         EN ? '✓ deleted' : '✓ gelöscht');
       if (r) { hatRoom.sel.clear(); hatRoomSelUpd(); } return; }
+    if (what === 'advert') { const b = el.querySelector('[data-hr="advert"]'); b.disabled = true; await go({ action: 'lora_room_advert' }, EN ? '✓ advert sent' : '✓ Advert gesendet'); hatRoomDraw(); return; }
     if (what === 'relogin') { const b = el.querySelector('.hr-loginbox'); b.hidden = !b.hidden; if (!b.hidden) el.querySelector('.hr-lpw').focus(); return; }
     if (what === 'login') { const v = pw('.hr-lpw'); if (!v) return;
       try { await post('/api/hat', { action: 'lora_room_login', password: v }); el.querySelector('.hr-lpw').value = ''; el.querySelector('.hr-loginbox').hidden = true; note(n, EN ? '✓ bot logged in' : '✓ Bot angemeldet'); loadMesh(); }
@@ -6750,7 +6758,7 @@
     ['mesh', '!mesh [rep|room|sens|chat]', 'zuletzt gehörte Nodes (24 h) – übers Mesh so viele, wie in eine Nachricht passen, über Telegram als gestreifte Tabelle bis 15 je Art mit Weg und SNR', 'nodes heard last (24 h) – via mesh as many as fit into one message, via Telegram as a striped table, up to 15 per kind with path and SNR'],
     ['tstmsg', '!tstmsg', 'Testnachricht über Telegram – übers Mesh kommt, ob sie rausging (ein Test, ob der Pi Internet hat)', 'test message via Telegram – the mesh answer says whether it went out (a check whether the Pi has internet)'],
     ['smah', '!smah', 'Flood-Advert des Hesperos-Nodes (höchstens alle 10 min)', 'flood advert of the Hesperos node (at most every 10 min)'],
-    ['smar', '!smar [Name]', 'Flood-Advert des Room-Servers am USB (höchstens alle 10 min)', 'flood advert of the room server on USB (at most every 10 min)'],
+    ['smar', '!smar [Name]', 'Flood-Advert des Room-Servers auf dem HAT oder am USB (höchstens alle 10 min)', 'flood advert of the room server on the HAT or on USB (at most every 10 min)'],
     ['nolimit', '!nolimit [aus]', '1 h ohne Grenzen (Testbetrieb) – mit „aus“ wieder beenden', '1 h without limits (test mode) – “off” ends it'],
     ['cmds', '!cmds', 'Liste dieser Befehle (über Telegram als Tabelle)', 'list of these commands (via Telegram as a table)'],
     ['net', '!net', 'Internet, Telegram, WLAN (normal oder Ausweich, ohne Namen)', 'internet, Telegram, Wi-Fi (normal or fallback, no names)'],

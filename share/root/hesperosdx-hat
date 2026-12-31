@@ -15,7 +15,8 @@
 #   hesperosdx-hat lora-region get|set   Regionen, die der Repeater weiterleitet, lesen oder setzen (Namen auf stdin; 1.8.293)
 #   hesperosdx-hat lora-room <was>  Room-Server auf dem HAT (1.8.249): board (Beiträge und Zahlen), post (Text auf stdin,
 #                                   als Server – nur mit erlaubtem Senden), delete (IDs auf stdin), clear,
-#                                   members (1.8.259: Mitglieder nur zum Ansehen – Schlüsselanfang, Name, Rolle, Zeiten)
+#                                   members (1.8.259: Mitglieder nur zum Ansehen – Schlüsselanfang, Name, Rolle, Zeiten),
+#                                   advert (1.8.302: ein Flood-Advert des Rooms – nur mit erlaubtem Senden)
 #
 # Modelle: waveshare_sx1262_gnss (Waveshare SX1262 LoRaWAN/GNSS HAT: SX1262 an SPI0 CE0 oder GPIO21, RESET GPIO18, BUSY GPIO20,
 #          DIO1 GPIO16, TXEN GPIO6, RXEN über DIO2 – wie im Beispielcode von Waveshare; GPS L76K an GPIO14/15, 9600 Bd)
@@ -488,8 +489,11 @@ elif what == "delete":
     ids = [int(x) for x in (inp.get("ids") or []) if str(x).isdigit()][:200]
     if not ids:
         done({"ok": False, "error": "Keine Beiträge gewählt"})
+elif what == "advert":
+    if R.get("mode") != "forward":
+        done({"ok": False, "error": "Senden ist aus – erst „Senden erlauben“ anhaken"})
 elif what not in ("board", "clear", "members"):
-    done({"ok": False, "error": "Aktion: board, members, post, delete oder clear"})
+    done({"ok": False, "error": "Aktion: board, members, post, advert, delete oder clear"})
 q = lambda **kw: urllib.parse.urlencode(dict(room_name=room, **kw))
 def call(path, data=None, tok=None, method=None, timeout=6):
     h = {"Content-Type": "application/json"}
@@ -559,6 +563,9 @@ for attempt in (0, 1):
         elif what == "post":
             d = ok(call("/api/room_post_message", {"room_name": room, "message": text, "author_pubkey": "server"}, tok, timeout=10))
             out = {"ok": True, "id": d.get("message_id")}
+        elif what == "advert":                           # 1.8.302: wie der eigene Takt des Rooms, nur sofort
+            ok(call("/api/send_room_server_advert", {"name": room}, tok, timeout=15))
+            out = {"ok": True}
         elif what == "delete":
             n = 0
             for i in ids:

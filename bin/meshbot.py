@@ -702,7 +702,7 @@ OWNER_HELP = {
     "tstmsg": ("!tstmsg", "Testnachricht über Telegram – die Antwort sagt, ob sie rausging",
                "test message via Telegram – the answer says whether it went out"),
     "smah": ("!smah", "Flood-Advert des Hesperos-Nodes", "flood advert of the Hesperos node"),
-    "smar": ("!smar [Name]", "Flood-Advert des Room-Servers am USB", "flood advert of the room server on USB"),
+    "smar": ("!smar [Name]", "Flood-Advert des Room-Servers (HAT oder USB)", "flood advert of the room server (HAT or USB)"),
     "nolimit": ("!nolimit [aus]", "1 h ohne Grenzen (Testbetrieb) an oder aus", "1 h without limits (test mode) on or off"),
     "cmds": ("!cmds", "diese Liste", "this list"),
     "net": ("!net", "Internet, Telegram, WLAN (normal oder Ausweich, ohne Namen)", "internet, Telegram, Wi-Fi (normal or fallback, no names)"),
@@ -954,6 +954,22 @@ def cmds_text(c, en=False, long=False):
     return " ".join(use(OWNER_HELP[k][0]) for k in OWNER_COMMANDS)
 
 
+ADVERT_ERR_EN = {"Fehler": "error", "openHop läuft nicht": "openHop is not running",
+                 "Senden ist aus – erst „Senden erlauben“ anhaken": "transmitting is off – tick “Allow transmitting” first"}
+
+
+def advert_wait(target, c, now):
+    """Zeit des letzten Adverts, wenn die Sperre von 10 min noch läuft, sonst 0 (Testbetrieb: immer 0). Gilt für Befehl und
+    Knopf gemeinsam (1.8.302)."""
+    last = float(_load_owner_state()["lock"].get(target) or 0)
+    return last if now - last < ADVERT_GAP_S and float((c or {}).get("test_until") or 0) <= now else 0
+
+
+def advert_mark(target, now):
+    _load_owner_state()["lock"][target] = now
+    _save_owner_state()
+
+
 def _advert(target, p, c, now, en):
     """!smah / !smar: Flood-Advert, je Ziel höchstens alle 10 min (Testbetrieb: ohne Grenze). Rückgabe (Text, ok)."""
     T = (lambda de, e: e) if en else (lambda de, e: de)
@@ -965,24 +981,22 @@ def _advert(target, p, c, now, en):
         want = str(target[1] or "").lower()
         r = next((x for x in rooms if want and want in str(x.get("name") or "").lower()), None) or (rooms[0] if rooms and not want else None)
         if not r:
-            return (T("Kein Room-Server am USB", "No room server on USB") if not rooms
-                    else T(f"Kein Room-Server „{target[1]}“ am USB", f"No room server \"{target[1]}\" on USB")), False
+            return (T("Kein Room-Server da (weder HAT noch USB)", "No room server here (neither HAT nor USB)") if not rooms
+                    else T(f"Kein Room-Server „{target[1]}“", f"No room server \"{target[1]}\"")), False
         name, key = r.get("name") or "Room", r.get("key")
         run = (lambda: p["advert_server"](key)) if p.get("advert_server") else None
         target = "room:" + str(key)
-    st = _load_owner_state()
-    last = float(st["lock"].get(target) or 0)
-    test = float(c.get("test_until") or 0) > now
-    if not test and now - last < ADVERT_GAP_S:
+    last = advert_wait(target, c, now)
+    if last:
         return T(f"Advert {name} schon vor {int((now - last) // 60) or 1} min – wieder ab {hm(last + ADVERT_GAP_S)} (oder !nolimit)",
                  f"Advert {name} already {int((now - last) // 60) or 1} min ago – again from {hm(last + ADVERT_GAP_S)} (or !nolimit)"), False
     if not run:
         return T("Advert geht gerade nicht", "Advert not possible right now"), False
     r = run() or {}
     if not r.get("ok"):
-        return T(f"Advert {name}: {r.get('error') or 'Fehler'}", f"Advert {name}: {r.get('error') or 'error'}"), False
-    st["lock"][target] = now
-    _save_owner_state()
+        err = str(r.get("error") or "Fehler")
+        return T(f"Advert {name}: {err}", f"Advert {name}: {ADVERT_ERR_EN.get(err, err)}"), False
+    advert_mark(target, now)
     return T(f"Flood-Advert {name} gesendet", f"Flood advert {name} sent"), True
 
 

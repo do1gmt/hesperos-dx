@@ -672,7 +672,9 @@ nodes that never logged in greyed out; read through the root helper only while t
 the full key). Who may log in is managed in the room server's own user administration. Tab *⚙ Settings*: name, guest password (set or remove, never shown),
 read-only guests without password, flood and direct advert intervals, new admin password – each saved into the openHop
 configuration through the root helper, so openHop restarts (asked first; repeater and room are off the air for about
-half a minute). Position and *Send position in the advert* stay in the HAT card. The board is read through the root
+half a minute). *Send advert now* (since 1.8.302) sends one flood advert at once, without a restart, at most every 10 min
+together with `!smar`; like the room's own adverts it carries no region (log `hat_room_advert`). Position and *Send position
+in the advert* stay in the HAT card. The board is read through the root
 helper from openHop's local API (127.0.0.1 only, members only by key prefix, no passwords) – only while the card is
 open, at most every 30 s. Log: `hat_room_posted` (length only), `hat_room_deleted`, `hat_room_set` (names of the
 changed settings, never a password).
@@ -1738,7 +1740,7 @@ Enter your node there (search by name or start of the key; companions only, up t
 | `!mesh` `[rep\|room\|sens\|chat]` | nodes heard in the last 24 h (adverts, plus nodes the companion counts as heard), newest first, own devices left out. Via mesh the count per kind and, in turns, the names with age as far as one message goes (`Rep 9: DB0ABC 2m, XY 9m · Sens 3: WX1 5m · Chat 20: …`); via Telegram up to 15 per kind, one line each with path and SNR. With a kind only that one. |
 | `!tstmsg` | sends a test message via Telegram (or ntfy); the mesh answer says whether it went out, was refused or Telegram is not set up – which also tells you from the mesh whether the Pi has internet. |
 | `!smah` | flood advert of the Hesperos companion. |
-| `!smar` `[name]` | flood advert of the room server on the Pi's USB (its console command `advert`); with several, part of the name picks one. |
+| `!smar` `[name]` | flood advert of the room server – on the HAT (through openHop, since 1.8.302, needs *Allow transmitting*) or on USB (its console command `advert`). The one on the HAT comes first; with several, part of the name picks one. |
 | `!nolimit` `[aus\|off]` | switches the answer bot's test mode (1 h without limits) on – or off again, same as the button. |
 | `!cmds` | the list of these commands. |
 | `!net` | internet, Telegram reachable, normal or fallback Wi-Fi with signal, dropouts today – never a network name (since 1.8.226). |

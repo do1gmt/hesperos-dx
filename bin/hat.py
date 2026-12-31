@@ -722,7 +722,7 @@ def clone_run(get_settings, save_lora, mesh, log, runner=None, sleep=time.sleep,
 # Brett, Posten als Server, Löschen und Zahlen über die Schnittstelle von openHop (Helfer „lora-room“). Gezeigt wird, was
 # der Room-Server selbst gespeichert hat – unabhängig davon, ob der Bot gerade angemeldet ist.
 def room_api(what, data=None, runner=None):
-    """what: board | post | delete | clear. → dict(ok, …) – Fehler als {"ok": False, "error"}."""
+    """what: board | members | post | advert | delete | clear. → dict(ok, …) – Fehler als {"ok": False, "error"}."""
     try:
         r = _helper(["lora-room", what], data=json.dumps(data or {}), timeout=40, runner=runner)
         out = (r.stdout or "").strip().splitlines()

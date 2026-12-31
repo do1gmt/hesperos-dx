@@ -2691,13 +2691,32 @@ def _bot_set_test(on):
     return c["test_until"]
 
 
+def hat_room_advert(key, via, ip=None):
+    """Flood-Advert des Rooms auf dem HAT, sofort (1.8.302) – für !smar und den Knopf. Die Sperre prüft der Aufrufer."""
+    import hat as HAT
+    r = HAT.room_api("advert")
+    err = None if r.get("ok") else str(r.get("error") or "openHop hat abgelehnt")[:160]
+    APPLOG.log("WARN" if err else "INFO", "webapp", "hat_room_advert", via=via, ok=not err, error=err, **({"ip": ip} if ip else {}))
+    return {"ok": not err, "error": err}
+
+
+def _bot_rooms(ms):
+    """Room-Server für !smar: der auf dem HAT zuerst, dann die am USB (1.8.302)."""
+    hr = hat_room_card()
+    return ([dict(hr, hat=True)] if hr else []) + [x for x in (ms.get("servers") or []) if x.get("role_id") == "room_server" and x.get("key")]
+
+
+def _bot_room_advert(key):
+    hr = hat_room_card()
+    return hat_room_advert(key, "mesh") if hr and hr["key"] == key else MESH.server_command(key, "advert", timeout=20)
+
+
 def _bot_owner_providers(st, ms):
     """Was die geheimen Befehle brauchen (1.8.222) – nur gebaut, wenn einer kam."""
     return {"prefix_keys": MESH.prefix_keys, "clock_ok": clock_synced, "push": _bot_push, "set_test": _bot_set_test,
             "heard": lambda h: MESH.heard_recent(h), "hm": lambda t: __import__("timefmt").hm(t, st),
             "advert_node": lambda: MESH.command("advert", timeout=20, flood=True),
-            "rooms": lambda: [x for x in (ms.get("servers") or []) if x.get("role_id") == "room_server" and x.get("key")],
-            "advert_server": lambda key: MESH.server_command(key, "advert", timeout=20),
+            "rooms": lambda: _bot_rooms(ms), "advert_server": _bot_room_advert,
             "net": _bot_net, "sys": _bot_sys, "log": _bot_log, "notices": _bot_notices, "logtg": _bot_logtg, "diag": _bot_diag,
             "scan": _bot_scan, "live": _bot_live, "live_state": _bot_live_state, "stop": _bot_stop, "pause": scan_pause,
             "reboot": _bot_reboot}
@@ -9409,7 +9428,7 @@ class Handler(BaseHTTPRequestHandler):
                     APPLOG.log("WARN", "webapp", "hat_room_clone_started", ip=self.client_ip())
                     time.sleep(0.3)
                     return self.send_json({"ok": True, "hat": HAT.status(read_json(SETTINGS, {}), do_probe=False)})
-                if act in ("lora_room_post", "lora_room_delete", "lora_room_clear", "lora_room_set"):   # 1.8.249: Brett und Einstellungen
+                if act in ("lora_room_post", "lora_room_advert", "lora_room_delete", "lora_room_clear", "lora_room_set"):   # 1.8.249: Brett und Einstellungen
                     rm = HAT.lora_cfg(st)["room"]
                     if not rm or len(str(rm.get("key") or "")) != 64:
                         raise ValueError("Auf dem HAT läuft noch kein Room-Server")
@@ -9422,6 +9441,18 @@ class Handler(BaseHTTPRequestHandler):
                             raise ValueError(r.get("error") or "openHop hat abgelehnt")
                         APPLOG.log("INFO", "webapp", "hat_room_posted", chars=len(text), ip=self.client_ip())
                         return self.send_json({"ok": True, "board": hat_room_board()})
+                    if act == "lora_room_advert":                # 1.8.302: gleiche Sperre wie !smar
+                        import meshbot as MB
+                        key12, now = str(rm["key"]).lower()[:12], time.time()
+                        last = MB.advert_wait("room:" + key12, st.get("mesh_bot"), now)
+                        if last:
+                            raise ValueError(f"Das letzte Advert ist erst {max(1, round((now - last) / 60))} min her – "
+                                             f"frühestens nach {MB.ADVERT_GAP_S // 60} min wieder")
+                        r = hat_room_advert(key12, "Hand", ip=self.client_ip())
+                        if not r["ok"]:
+                            raise ValueError(f"Advert nicht gesendet: {r['error']}")
+                        MB.advert_mark("room:" + key12, now)
+                        return self.send_json({"ok": True})
                     if act in ("lora_room_delete", "lora_room_clear"):
                         n = 0
                         ids = [int(x) for x in (data.get("ids") or []) if str(x).isdigit()][:200]
