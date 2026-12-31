@@ -13042,7 +13042,7 @@ def ask(text, p=P, s=st):
 # Abfragen
 assert ask("!net") == "Internet ok · Telegram nicht erreichbar · Ausweich-WLAN -61 dBm · 2 Aussetzer heute", sent
 r = ask("!sys"); assert r.startswith("Pi 51°C · Last 0,42 · frei 12,3 GB · Spannung ok · Sicherung FEHLER · läuft 2 d"), r
-r = ask("!log"); assert r.startswith("24 h: 1 Fehler, 3 Warnungen · zuletzt ") and r.endswith("WARN live_gap"), r
+r = ask("!log"); assert r.startswith("24 h: 1 Fehler, 3 Warnungen · zuletzt ") and r.endswith("Warnung: live_gap"), r
 assert ask("!hinw") == "2 Hinweise: Kein Internet · Sicherung fehlgeschlagen"
 assert ask("!logtg") == "Protokoll (24 h, 17 Einträge) an Telegram geschickt" and calls[-1] == ("logtg",)
 assert ask("!diag") == "Diagnosepaket (3,2 MB) an Telegram geschickt"
@@ -23907,6 +23907,67 @@ class X(M.Session):
 for kind, want in ((2, "feste Route"), (1, "direkt (ohne Repeater)")):
     M._RXTXT.clear(); X().handle(bytes([0x88, 256 - 22, 256 - 116, (2 << 2) | kind, 0]) + bytes(20))
     m = dict(dm, rx=M.rx_meta("dm")); assert m["rx"]["snr"] == -5.5 and want in P(m), (m, P(m))
+PY
+echo "== 352 Letztes Advert ohne Nachlauf, kein Fehlalarm der Selbstprüfung beim Start, !log im Klartext (1.8.304)"
+(cd bin && timeout 120 python3 - "$SRC" <<'PY') && ok "Advert-Zeit sofort in Liste und Steckbrief (auch ohne Position, nie rückwärts), Meldung je Advert weiter genau einmal, auch mit Kontaktabgleich; Selbstprüfung: Start still, später gemeldet; !log deutsch/englisch mit den Texten des Dashboards, alle übersetzt, unbekannte als Kürzel, passt in eine Nachricht" || bad "Advert-Zeit, Selbstprüfung, !log"
+import sys, tempfile, time
+from pathlib import Path
+import mesh as M, meshbot as MB, webapp as W
+D = Path(tempfile.mkdtemp()); M.DB = D / "t.db"; ev = []; M.ON_EVENT[0] = lambda k, d: ev.append((k, d))
+now = int(time.time()); K = bytes(range(1, 33)); i4 = lambda v: int(v * 1e6).to_bytes(4, "little", signed=True)
+def pkt(ts, pos=True):
+    return bytes([(4 << 2) | 1, 0]) + K + ts.to_bytes(4, "little") + bytes(64) + bytes([0x82 | (0x10 if pos else 0)]) + (i4(50.0) + i4(10.0) if pos else b"") + b"DB0XYZ"
+class S(M.Session):
+    def __init__(self): self.rooms, self.log = {}, lambda *a, **k: None
+s = S(); push = lambda ts, pos=True: s.handle(bytes([0x88, 20, 0xA6]) + pkt(ts, pos)); row = lambda: M.node_row(K.hex())["last_advert"]
+M.store_nodes([{"key": K.hex(), "name": "DB0XYZ", "type": 2, "lat": 50.0, "lon": 10.0, "last_advert": now - 5000}]); ev.clear()
+nodes = lambda: sum(k == "node" for k, _ in ev)
+push(now - 30); s.handle(b"\x80" + K); assert row() == now - 30 and nodes() == 1, (row(), nodes())
+assert M.node_detail(K.hex()[:12])["last_advert"] == M.nodes()[0]["last_advert"] == M._iso(now - 30)
+M.store_nodes([{"key": K.hex(), "name": "DB0XYZ", "type": 2, "lat": 50.0, "lon": 10.0, "last_advert": now - 30}]); assert nodes() == 1       # Kontaktabgleich danach: nichts doppelt
+push(now - 10, False); s.handle(b"\x80" + K); assert row() == now - 10 and nodes() == 2 and M.node_row(K.hex())["lat"] == 50.0
+push(now - 400); assert row() == now - 10                                                       # altes Advert über einen Umweg
+# Selbstprüfung
+import sdnotify, urllib.request
+sent, logs, clock = [], [], [0.0]; sdnotify.watchdog_enabled = lambda: True; sdnotify.notify = sent.append; W.APPLOG.log = lambda lv, c, e, **k: logs.append(e)
+class Stop(Exception): pass
+class Time:
+    monotonic = staticmethod(lambda: clock[0])
+    @staticmethod
+    def sleep(x):
+        clock[0] += x
+        if clock[0] > END[0]: raise Stop
+class Op:
+    def open(self, u, timeout=0):
+        if not UP[0](clock[0]): raise OSError("Connection refused")
+        class R:
+            status = 200
+            def __enter__(s): return s
+            def __exit__(s, *a): pass
+        return R()
+W.time, real = Time, W.time; ob, urllib.request.build_opener = urllib.request.build_opener, lambda *a: Op()
+UP, END = [None], [300]
+def loop(up):
+    sent.clear(); logs.clear(); clock[0] = 0.0; UP[0] = up
+    try: W.watchdog_loop(1)
+    except Stop: pass
+    return len(logs), sent.count("WATCHDOG=1")
+a = loop(lambda t: t > 3); assert a[0] == 0 and a[1] >= 9, a
+a = loop(lambda t: False); assert a[0] >= 7 and a[1] == 0, a                                       # kommt nie: nach 1 min gemeldet
+a = loop(lambda t: t < 100); assert a[0] >= 6 and a[1] >= 3, a                                     # hängt später: sofort gemeldet
+W.time = real; urllib.request.build_opener = ob
+# !log
+W.BASE = Path(sys.argv[1])
+de, en = W.event_names(); assert len(de) > 400, len(de); assert de["mesh_lost"] == "Mesh: Verbindung weg" and en["mesh_lost"] == "Mesh: connection lost" and de["run_start"] == "Scan gestartet"
+miss = [v for k, v in de.items() if en[k] == v and any(x in v.lower() for x in ("ä", "ö", "ü", "fehler", " nicht", "abruf"))]; assert not miss, miss
+import applog; iso = lambda t: M._iso(t)
+applog.read = lambda **k: [{"ts": iso(now - 60), "level": "WARN", "component": "mesh", "event": "mesh_lost"}, {"ts": iso(now - 90), "level": "ERROR", "component": "x", "event": "gibts_nicht"}]
+L = lambda en=False: MB.owner_answer("log", "", {}, {}, {"log": W._bot_log, "hm": lambda t: "23:28 MEZ"}, en, now)
+assert L()["short"] == "24 h: 1 Fehler, 1 Warnungen · zuletzt 23:28 MEZ Warnung: Mesh: Verbindung weg" and L()["long"].endswith("⚠️ 23:28 MEZ Mesh: Verbindung weg\n❌ 23:28 MEZ gibts_nicht"), L()
+assert L(True)["short"].endswith("last 23:28 MEZ warning: Mesh: connection lost"), L(True)
+r = W._bot_log(); assert [x["text"] for x in r["recent"]] == ["Mesh: Verbindung weg", "gibts_nicht"] and r["last"]["text_en"] == "Mesh: connection lost", r
+assert all(MB.fit(f"24 h: 10 Fehler, 100 Warnungen · zuletzt 23:28 MEZ Warnung: {v}", 150).startswith("24 h: 10 Fehler, 100 Warnungen") for v in de.values())
+W.BASE = D; assert W.event_names() == ({}, {}) and W._bot_log()["last"]["text"] == "mesh_lost"
 PY
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

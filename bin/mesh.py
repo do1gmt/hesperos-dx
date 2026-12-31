@@ -1731,6 +1731,9 @@ def store_advert(a):
             db.execute("""UPDATE mesh_node SET lat=?, lon=?, last_advert=? WHERE key=? AND (last_advert IS NULL OR last_advert <= ?)
                           AND (lat IS NULL OR lat != ? OR lon != ?)""",
                        (a["lat"], a["lon"], a["adv_ts"], a["key"], a["adv_ts"], a["lat"], a["lon"]))
+        if cur.rowcount > 0 and a.get("adv_ts"):             # „Letztes Advert gesendet“ sofort (1.8.304), nicht erst mit dem
+            db.execute("UPDATE mesh_node SET last_advert=? WHERE key=? AND (last_advert IS NULL OR last_advert < ?)",      # nächsten Abgleich der Kontakte
+                       (a["adv_ts"], a["key"], a["adv_ts"]))
         db.commit()
         return cur.rowcount > 0
     finally:

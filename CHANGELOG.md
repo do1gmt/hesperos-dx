@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.8.304 – 2027-01-01
+
+- MeshCore: *last advert sent* follows every advert at once. For contacts of the companion it came from the contact list, which is
+  only compared every 10 minutes, so *last heard* could be newer than the last advert.
+- Fixed: false warning `watchdog_ping_failed` at every start of the web server – it checked itself before it was listening. A
+  server that still does not answer after a minute is reported as before.
+- `!log` answers with plain text instead of the short event names (the same texts as in the event log of the dashboard, German or
+  English), e.g. *Warnung: Mesh: Verbindung weg*. Self-test 352.
+
 ## 1.8.303 – 2026-12-31
 
 - Fixed: `!ping` and `!status` said *direct (no repeater)* for direct messages that came over a fixed route through repeaters.

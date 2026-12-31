@@ -1131,9 +1131,11 @@ def owner_answer(cmd, args, msg, c, p, en=False, now=None, limit=150, confirmed=
     if cmd == "log":
         r = p["log"]() or {}
         last = r.get("last")
+        name = lambda x: (x.get("text_en") if en else x.get("text")) or x["event"]      # Klartext wie im Dashboard (1.8.304)
+        lev = lambda x: T("Fehler", "error") if x["level"] == "ERROR" else T("Warnung", "warning")
         text = (T(f"24 h: {r.get('error', 0)} Fehler, {r.get('warn', 0)} Warnungen", f"24 h: {r.get('error', 0)} errors, {r.get('warn', 0)} warnings")
-                + (f" · {T('zuletzt', 'last')} {hm(last['t'])} {last['level']} {last['event']}" if last else ""))
-        long = text + ("\n\n" + "\n".join(f"{hm(x['t'])} {x['level']} {x['component']} {x['event']}" for x in r.get("recent") or []) if r.get("recent") else "")
+                + (f" · {T('zuletzt', 'last')} {hm(last['t'])} {lev(last)}: {name(last)}" if last else ""))
+        long = text + ("\n\n" + "\n".join(f"{'❌' if x['level'] == 'ERROR' else '⚠️'} {hm(x['t'])} {name(x)}" for x in r.get("recent") or []) if r.get("recent") else "")
         return {"short": text, "long": long, "ok": True}
     if cmd == "hinw":
         ns = p["notices"]() or []

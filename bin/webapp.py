@@ -2397,6 +2397,25 @@ def _bot_sys():
             "backup": {"last": (BK.auto_state() or {}).get("last"), "error": (BK.auto_state() or {}).get("error")}}
 
 
+def event_names():
+    """Klartext der Protokoll-Ereignisse (deutsch, englisch) für !log (1.8.304) – aus denselben Listen wie im Dashboard (web/app.js,
+    web/i18n.js), damit es sie nur einmal gibt. Fehlt etwas, bleibt das Kürzel."""
+    try:
+        s = (BASE / "web" / "app.js").read_text(encoding="utf-8")
+        a = s.index("const EVENT_TEXT = {")
+        de = {k: v.replace("\\'", "'") for k, v in re.findall(r"""'?\b([a-z][\w.]*)'?:\s*'((?:[^'\\\n]|\\.)*)'""", s[a:s.index("\n  };", a)])}
+        i18 = (BASE / "web" / "i18n.js").read_text(encoding="utf-8")
+        tr = {}
+        for v in set(de.values()):
+            q = "(?:'" + re.escape(v.replace("'", "\\'")) + "'|\"" + re.escape(v) + "\")"
+            m = re.search(q + r":\s*(?:'((?:[^'\\\n]|\\.)*)'|\"([^\"\n]*)\")", i18)
+            if m:
+                tr[v] = (m.group(1) or m.group(2) or "").replace("\\'", "'")
+        return de, {k: tr.get(v, v) for k, v in de.items()}
+    except (OSError, ValueError):
+        return {}, {}
+
+
 def _bot_log():
     from applog import read
     since = datetime.fromtimestamp(time.time() - 86400, timezone.utc).isoformat(timespec="seconds")
@@ -2407,7 +2426,12 @@ def _bot_log():
             return datetime.fromisoformat(x["ts"]).timestamp()
         except Exception:
             return 0.0
-    recent = [{"t": t(x), "level": x["level"], "component": x.get("component"), "event": x.get("event")} for x in recs[:10]]
+    de, en = event_names()
+    def name(x, d):
+        ev = str(x.get("event") or "")
+        return d.get(f"{x.get('component')}.{ev}") or d.get(ev) or ev
+    recent = [{"t": t(x), "level": x["level"], "component": x.get("component"), "event": x.get("event"),
+               "text": name(x, de), "text_en": name(x, en)} for x in recs[:10]]
     return {"warn": sum(1 for x in recs if x["level"] == "WARN"), "error": sum(1 for x in recs if x["level"] == "ERROR"),
             "last": recent[0] if recent else None, "recent": recent}
 
@@ -5241,6 +5265,7 @@ def watchdog_loop(port):
     if not sdnotify.watchdog_enabled():
         return
     sdnotify.notify("READY=1")
+    up, t0 = False, time.monotonic()
     while True:
         try:
             # ohne Proxy (ein eingestellter http_proxy würde die Anfrage an sich selbst umleiten)
@@ -5248,7 +5273,11 @@ def watchdog_loop(port):
                     f"http://127.0.0.1:{port}/api/ping", timeout=15) as r:
                 if r.status == 200:
                     sdnotify.notify("WATCHDOG=1")
+                    up = True
         except Exception as e:
+            if not up and time.monotonic() - t0 < 60:        # beim Start lauscht der Server noch nicht: kein Fehler (1.8.304)
+                time.sleep(2)
+                continue
             APPLOG.log("WARN", "webapp", "watchdog_ping_failed", error=f"{type(e).__name__}: {e}")
         time.sleep(30)
 
