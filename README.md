@@ -1327,6 +1327,13 @@ the name, the channel is private, whatever its name.
 - Without a dashboard password, private channels cannot be created or joined. Existing ones are hidden, with a
   count only, and cannot be written to.
 
+**Packets of your own nodes in the diagnostic package** (since 1.8.308): with openHop on the HAT, `mesh_own.json` lists what
+the HAT heard in the last 48 hours from the nodes entered for the secret commands, and what it sent to them: time, kind (advert,
+message, acknowledgement …), flood or fixed route, region, signal and path with the repeater names, plus which repeater forwards
+which region. This shows whether a message sent on the way arrived at all, and through whom. Never included: contents, keys,
+positions and the traffic of other nodes. A message carries only one byte of its sender, so a foreign node with the same byte
+writing to this station can show up, too; adverts are certain.
+
 A MeshCore **repeater or room server** on the Pi's USB (a device of its own, also in addition to the companion) is
 found as well – its firmware speaks a text console instead of the companion protocol. It gets a card of its own,
 *MeshCore room server* (or *repeater*), which shows its role, name, firmware,

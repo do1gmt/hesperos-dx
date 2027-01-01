@@ -755,6 +755,18 @@ def region_api(names=None, force=False, runner=None):
     return d
 
 
+# ---------- Pakete der eigenen Nodes (1.8.308) ----------
+def packets_api(own, me, regions, hours=48, runner=None):
+    """Was der HAT von den eigenen Nodes gehört und an sie geschickt hat (nur fürs Diagnosepaket). own, me: {Schlüssel: Name}.
+    Ohne Inhalte; Fehler als {"ok": False, "error"}."""
+    try:
+        r = _helper(["lora-packets"], data=json.dumps({"own": own, "me": me, "regions": list(regions), "hours": hours}), timeout=40, runner=runner)
+        out = (r.stdout or "").strip().splitlines()
+        return json.loads(out[-1]) if out else {"ok": False, "error": (r.stderr or "keine Antwort").strip()[-160:]}
+    except (OSError, ValueError, subprocess.SubprocessError) as e:
+        return {"ok": False, "error": f"{type(e).__name__}: {e}"[:160]}
+
+
 ROOM_CLONE = {"state": "idle"}
 
 

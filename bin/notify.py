@@ -99,6 +99,15 @@ def push_on(c):
     return c.get("push") in ("ntfy", "telegram")
 
 
+def _log_sent(title, c):
+    """Erfolgreich verschickt (1.8.308) – nur die Überschrift, nie der Text. Fehler standen schon immer im Protokoll."""
+    try:
+        from applog import log
+        log("INFO", "notify", "push_sent", title=str(title)[:80], push="Telegram" if c.get("push") == "telegram" else "ntfy")
+    except Exception:
+        pass
+
+
 def send_push(title, text, c, image=None, priority="default"):
     import station as STN
     if STN.custom():                                   # mehrere Stationen: wer meldet sich?
@@ -144,6 +153,8 @@ def send_push(title, text, c, image=None, priority="default"):
                                              **({"disable_web_page_preview": "true"} if "openstreetmap.org/" in text else {})}).encode())
         with urllib.request.urlopen(req, timeout=15) as r:
             r.read()
+    if push_on(c):
+        _log_sent(title, c)
 
 
 def send_rich(title, html, c):
@@ -165,6 +176,7 @@ def send_rich(title, html, c):
                                  headers={"Content-Type": "application/json"})
     with urllib.request.urlopen(req, timeout=15) as r:
         r.read()
+    _log_sent(title, c)
 
 
 OUTBOX_MAX = 50                    # so viele Nachrichten werden ohne Internet aufgehoben
@@ -404,6 +416,8 @@ def send_document(subject, filename, content, c=None):
         sent = True
     if not sent:
         raise ValueError("Kein Versandweg eingerichtet (Mail oder Push)")
+    if push_on(c):
+        _log_sent(subject, c)
 
 
 def send_log_now(levels=None, hours=24):

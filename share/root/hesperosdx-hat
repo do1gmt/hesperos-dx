@@ -593,6 +593,77 @@ for attempt in (0, 1):
         break
 print(json.dumps(out, ensure_ascii=False))
 PYROOM_END
+read -r -d '' LPACKETS_PY <<'PYPACKETS_END'
+# Pakete der eigenen Nodes fürs Diagnosepaket (1.8.308), nur gelesen aus dem Paketspeicher von openHop (7 Tage). Heraus kommen
+# Zeit, Art, Flood oder feste Route, Region, Signal und Weg – nie Inhalt, Schlüssel oder Pakete fremder Nodes. Adverts
+# sind am Schlüssel sicher erkannt; bei Nachrichten steht im Paket nur ein Byte vom Absender, deshalb zählen sie nur,
+# wenn sie zwischen einem eigenen Node und diesem Gerät laufen.
+import hashlib, hmac, json, os, re, sqlite3, sys, time
+var = sys.argv[1]
+def done(o):
+    print(json.dumps(o, ensure_ascii=False)); sys.exit(0)
+try:
+    q = json.loads(sys.stdin.read() or "{}")
+    own = {str(k).lower(): str(n)[:32] for k, n in (q.get("own") or {}).items() if re.fullmatch(r"[0-9a-fA-F]{12,64}", str(k))}
+    me = {str(k)[:2].upper(): str(n)[:32] for k, n in (q.get("me") or {}).items() if re.fullmatch(r"[0-9a-fA-F]{12,64}", str(k))}
+    regs = [x for x in q.get("regions") or [] if isinstance(x, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,28}", x)][:64]
+    hours, cap = min(168, max(1, int(q.get("hours") or 48))), 400
+except (ValueError, TypeError, AttributeError):
+    done({"ok": False, "error": "Eingabe ungültig"})
+p = os.path.join(var, "repeater.db")
+if not os.path.exists(p):
+    done({"ok": False, "error": "openHop hat noch keinen Paketspeicher"})
+def region(ty, payload, raw):
+    try:
+        b = bytes.fromhex(raw)
+        if b[0] & 3 not in (0, 3):
+            return ""
+        for n in regs:
+            c = int.from_bytes(hmac.new(hashlib.sha256(b"#" + n.encode()).digest()[:16], bytes([ty]) + bytes.fromhex(payload), hashlib.sha256).digest()[:2], "little")
+            if (1 if c == 0 else 0xFFFE if c == 0xFFFF else c).to_bytes(2, "little") == b[1:3]:
+                return n
+    except (ValueError, IndexError, TypeError):
+        pass
+    return None
+def path(x):
+    try:
+        return [str(h).upper() for h in json.loads(x or "[]") or []][:64]
+    except (ValueError, TypeError):
+        return []
+KIND = {0: "Anfrage", 1: "Antwort", 2: "Nachricht", 4: "Advert", 8: "Weg-Rückmeldung"}
+short = {}
+for k, n in own.items():
+    short.setdefault(k[:2].upper(), []).append(n)
+rows, since = [], time.time() - hours * 3600
+try:
+    db = sqlite3.connect(f"file:{p}?mode=ro", uri=True, timeout=10)
+    heard, last = db.execute("SELECT COUNT(*), MAX(timestamp) FROM packets WHERE timestamp >= ?", (since,)).fetchone()
+    for t, ty, rt, snr, rssi, src, dst, pa, payload, raw, dup, tx, drop in db.execute(
+            "SELECT timestamp, type, route, snr, rssi, src_hash, dst_hash, original_path, payload, raw_packet, is_duplicate, transmitted, drop_reason"
+            " FROM packets WHERE timestamp >= ? AND type IN (0, 1, 2, 4, 8) ORDER BY timestamp DESC", (since,)):
+        src, dst = str(src or "").upper(), str(dst or "").upper()
+        if ty == 4:
+            hit = next((n for k, n in own.items() if str(payload or "").lower().startswith(k[:64])), None)
+            if hit is None:
+                continue
+            r = {"node": hit, "dir": "vom Node"}
+        elif src in short and dst in me:
+            r = {"node": " oder ".join(short[src]), "dir": "vom Node", "to": me[dst]}
+        elif dst in short and src in me:
+            r = {"node": " oder ".join(short[dst]), "dir": "zum Node", "to": me[src]}
+        else:
+            continue
+        r.update(t=t, kind=KIND[ty], route="Flood" if rt in (0, 1) else "feste Route", region=region(ty, payload, raw), snr=snr, rssi=rssi, path=path(pa))
+        if dup: r["dup"] = True
+        if tx: r["sent"] = True
+        if drop: r["drop"] = str(drop)[:60]
+        rows.append(r)
+        if len(rows) >= cap:
+            break
+except sqlite3.Error as e:
+    done({"ok": False, "error": f"Paketspeicher unlesbar: {type(e).__name__}"})
+done({"ok": True, "hours": hours, "heard": heard, "last": last, "rows": rows[::-1]})
+PYPACKETS_END
 read -r -d '' LREGION_PY <<'PYREGION_END'
 # Regionen, die der Repeater weiterleitet (1.8.293), über die Schnittstelle von openHop – wirkt ohne Neustart (spätestens
 # nach einer Minute). Regionen sind öffentlich (Schlüssel = SHA-256 von „#name“, rechnet openHop selbst). Einträge, die in
@@ -1084,6 +1155,10 @@ PY
     [ -n "$DRY" ] || systemctl is-active --quiet "$LUNIT" || { echo '{"ok": false, "error": "openHop läuft nicht"}'; exit 0; }
     "$PYBIN" -I -c "$LREGION_PY" "$LETC/config.yaml" "$LJWT" "$LPORT" "${2:-}"
     ;;
+  lora-packets)
+    PYBIN="$LOPT/venv/bin/python"; [ -x "$PYBIN" ] || PYBIN=python3
+    "$PYBIN" -I -c "$LPACKETS_PY" "$LVAR"
+    ;;
   lora-advert)
     PYBIN="$LOPT/venv/bin/python"; [ -x "$PYBIN" ] || PYBIN=python3
     [ -n "$DRY" ] || systemctl is-active --quiet "$LUNIT" || { echo '{"ok": false, "error": "openHop läuft nicht"}'; exit 0; }
@@ -1105,5 +1180,5 @@ PY
         "${PID:-0}" "${SINCE:-0}" "$ERR" "$LLOG"
     ;;
   *)
-    echo "Aufruf: hesperosdx-hat setup <modell> | run <modell> | probe | lora-install | lora-unit | lora-config | lora-start | lora-stop | lora-status | lora-advert | lora-region | lora-room"; exit 2 ;;
+    echo "Aufruf: hesperosdx-hat setup <modell> | run <modell> | probe | lora-install | lora-unit | lora-config | lora-start | lora-stop | lora-status | lora-advert | lora-region | lora-room | lora-packets"; exit 2 ;;
 esac

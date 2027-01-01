@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.8.308 – 2027-01-01
+
+- **Diagnostic package: packets of your own mesh nodes** (`mesh_own.json`, openHop on the HAT): what the HAT heard in the last 48
+  hours from the nodes entered for the secret commands and what it sent to them, with time, kind, flood or fixed route, region,
+  signal and path, and which repeater forwards which region. No contents, keys, positions or traffic of other nodes.
+- **Log: sent push messages.** Every message that Telegram or ntfy accepted is now in the log with its title (never the text);
+  until now only failures were. Failures have a readable name in the dashboard. Self-test 355.
+
 ## 1.8.307 – 2027-01-01
 
 - **Beacons → Choose shortwave beacons:** the list is now grouped by country, alphabetically in the language of the dashboard, with

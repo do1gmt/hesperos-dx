@@ -24077,5 +24077,78 @@ setTimeout(() => {
 JS
 fi
 rm -f /tmp/hsp_bcn354.* /tmp/hsp_wp354.* /tmp/hsp_wpstub.php
+echo "== 355 Diagnosepaket: Pakete der eigenen Nodes; verschickte Push-Meldungen im Protokoll (1.8.308)"
+rm -rf /tmp/hsp_355; mkdir -p /tmp/hsp_355/var /tmp/hsp_355/opt /tmp/hsp_355/etc
+(cd bin && timeout 120 python3 - "$SRC" /tmp/hsp_355 <<'PY') && ok "HAT-Helfer und Paket: Adverts und Nachrichten der eigenen Nodes mit Region und Weg, nichts Fremdes, keine Inhalte; Push: Überschrift im Protokoll, nie Text oder Token" || bad "Pakete der eigenen Nodes / Push im Protokoll"
+import hashlib, io, json, os, sqlite3, subprocess, sys, time, urllib.request
+SRC, D = sys.argv[1:3]
+import hat as HAT, mesh as M, diag, notify as N, applog
+OWN, OWN2, ME = "ab12" + "c" * 60, "cd34" + "e" * 60, "1a77" + "f" * 60
+env = dict(os.environ, HSP_LORA_VAR=f"{D}/var", HSP_LORA_OPT=f"{D}/opt", HSP_LORA_ETC=f"{D}/etc", HSP_HAT_DRY="1")
+def helper(inp):
+    return subprocess.run(["bash", SRC + "/share/root/hesperosdx-hat", "lora-packets"], input=inp, capture_output=True, text=True, env=env, timeout=60)
+run = lambda **q: json.loads(helper(json.dumps(q)).stdout.strip().splitlines()[-1])
+assert run(own={OWN: "T"})["ok"] is False and json.loads(helper("kaputt").stdout)["error"] == "Eingabe ungültig"
+db = sqlite3.connect(f"{D}/var/repeater.db")
+db.execute("CREATE TABLE packets (timestamp REAL, type INT, route INT, snr REAL, rssi INT, src_hash TEXT, dst_hash TEXT, original_path TEXT, payload TEXT, raw_packet TEXT, is_duplicate INT, transmitted INT, drop_reason TEXT)")
+now = time.time()
+def add(age, ty, rt, body, reg=None, path=None, src=None, dst=None, dup=0, tx=0, drop=None):
+    tc = (M.region_code(reg, body, ty) + b"\0\0") if reg else b""
+    db.execute("INSERT INTO packets VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)", (now - age, ty, rt, -5.5, -101, src, dst, json.dumps(path) if path else None, body.hex(),
+               (bytes([ty << 2 | rt]) + tc + b"\0" + body).hex(), dup, tx, drop))
+K = lambda h: bytes.fromhex(h)
+add(50 * 3600, 4, 1, K(OWN) + b"alt")                                                        # zu alt
+add(900, 4, 0, K(OWN) + b"GEHEIM1", "de-by", ["7A3B", "01FF"], src="AB")
+add(800, 4, 1, K("ab99" + "0" * 60) + b"fremd", src="AB")                                     # gleiches erstes Byte, anderer Node
+add(700, 2, 2, K("1aab") + b"GEHEIM2", None, ["7A3B"], "AB", "1A", drop="Direct: not our hop")
+add(600, 2, 0, K("1aab") + b"GEHEIM3", "de-by-an", None, "AB", "1A", dup=1)
+add(500, 2, 0, K("1aab") + b"GEHEIM4", "zz-unbekannt", None, "AB", "1A")
+add(400, 8, 1, K("ab1a") + b"GEHEIM5", None, None, "1A", "AB", tx=1)
+add(300, 2, 1, K("55ab") + b"GEHEIM6", None, None, "AB", "55")                                # an jemand anderen: nicht ins Paket
+add(200, 2, 1, K("1a55") + b"GEHEIM7", None, None, "55", "1A")                                # von jemand anderem
+db.commit()
+r = run(own={OWN: "T1", OWN2: "T2", "kurz": "x"}, me={ME: "Bot"}, regions=["de-by", "de-by-an", "b ö"], hours=48)
+assert r["ok"] and r["heard"] == 8 and abs(r["last"] - (now - 200)) < 1 and len(r["rows"]) == 5, r
+assert [(x["node"], x["dir"], x["kind"], x["route"], x["region"]) for x in r["rows"]] == [("T1", "vom Node", "Advert", "Flood", "de-by"), ("T1", "vom Node", "Nachricht", "feste Route", ""),
+    ("T1", "vom Node", "Nachricht", "Flood", "de-by-an"), ("T1", "vom Node", "Nachricht", "Flood", None), ("T1", "zum Node", "Weg-Rückmeldung", "Flood", "")], r["rows"]
+assert r["rows"][0]["path"] == ["7A3B", "01FF"] and r["rows"][1]["drop"] == "Direct: not our hop" and r["rows"][2]["dup"] and r["rows"][4]["sent"] and "to" not in r["rows"][0] and r["rows"][1]["to"] == "Bot"
+# Diagnosepaket: Zeit und Weg lesbar, Regionen der Repeater dabei, nichts Geheimes
+calls = []
+HAT._helper = lambda args, data=None, timeout=30, runner=None: (calls.append((args, json.loads(data))), helper(data))[1]
+HAT.helper_ok = lambda: True
+M.STATUS["self"] = {"key": ME, "name": "Bot"}
+M.region_summary = lambda days=14: {"regions": {"de-by-an": ["R1"], "de-by": ["R1"]}, "asked": [{"key": "77aa88bb", "name": "R1", "time": "2027-01-01T10:00:00+00:00", "answered": True, "regions": ["de-by-an", "de-by"], "unscoped": True, "missed": None}]}
+M.path_names = lambda p, home=None: [{"7a3b": "Turm"}.get(h, h.upper()) for h in p]
+st = {"my_locator": "AB12cd", "mesh_bot": {"owner": {"on": True, "keys": [{"key": OWN, "name": "T1"}]}}}
+o = diag.mesh_own(st); js = json.dumps(o, ensure_ascii=False)
+assert calls[0][0] == ["lora-packets"] and calls[0][1]["regions"][:2] == ["de-by-an", "de-by"] and "de" in calls[0][1]["regions"] and calls[0][1]["me"] == {ME: "Bot"}
+assert o["nodes"] == ["T1"] and o["rows"][0]["path"] == "7A3B Turm → 01FF" and o["rows"][1]["region"] == "ohne Region" and o["rows"][3]["region"] == "unbekannte Region" and o["rows"][0]["t"][:2] == "20"
+assert o["repeaters"] == [{"name": "R1", "time": "2027-01-01T10:00:00+00:00", "answered": True, "regions": ["de-by-an", "de-by"], "unscoped": True, "missed": None}]
+assert not any(x in js or x in json.dumps(r) for x in ("GEHEIM", b"GEHEIM".hex(), OWN[:12], ME[:12], "77aa88bb", "AB12cd", "payload")), js
+assert "hint" in diag.mesh_own({}) and len(calls) == 1
+HAT.helper_ok = lambda: False; assert diag.mesh_own(st) is None
+assert 'add("mesh_own.json", json.dumps(own' in open(diag.__file__).read()
+# Push: Überschrift nach Erfolg, bei Fehler kein Eintrag
+logs, fail = [], [False]
+applog.log = lambda lv, comp, ev, **d: logs.append((lv, comp, ev, d))
+class R(io.BytesIO):
+    pass
+def uo(req, timeout=0):
+    if fail[0]:
+        raise ValueError("abgelehnt")
+    return R(b"{}")
+urllib.request.urlopen = uo
+tg = {"push": "telegram", "tg_token": "TOK123", "tg_chat": "987"}
+N.send_push("Beobachtet: T1", "Geheimtext", tg); N.send_rich("!smar", "<p>Geheimtext</p>", tg); N.send_document("Diagnosepaket", "a.txt", "Geheimtext", tg)
+N.send_push("Hallo", "Geheimtext", {"push": "ntfy", "ntfy_url": "https://ntfy.example/geheim"})
+assert [x[:3] for x in logs] == [("INFO", "notify", "push_sent")] * 4 and [x[3]["push"] for x in logs] == ["Telegram"] * 3 + ["ntfy"], logs
+assert logs[0][3]["title"].endswith("Beobachtet: T1") and not any(x in json.dumps(logs) for x in ("Geheimtext", "TOK123", "987", "ntfy.example"))
+logs.clear(); fail[0] = True; N.send_all("Beobachtet: T1", "x", tg)
+assert [x[2] for x in logs] == ["push_failed"], logs
+a, i = (open(SRC + f, encoding="utf-8").read() for f in ("/web/app.js", "/web/i18n.js"))
+for t in ("Meldung aufs Handy verschickt", "Meldung aufs Handy fehlgeschlagen", "Meldung aufs Handy: kein Netz, wird nachgeholt", "Überschrift"):
+    assert f"'{t}'" in a and f"'{t}': '" in i, t
+PY
+rm -rf /tmp/hsp_355
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

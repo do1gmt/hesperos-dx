@@ -353,6 +353,38 @@ def filename():
     return f"hesperos-diagnose-{host + '-' if host else ''}{time.strftime('%Y%m%d-%H%M')}.tar.gz"
 
 
+def mesh_own(settings, runner=None):
+    """mesh_own.json (1.8.308): was der HAT in den letzten 48 h von den eigenen Nodes (geheime Befehle des Antwortbots) gehört und
+    an sie geschickt hat – Zeit, Art, Region, Signal, Weg –, dazu, welcher Repeater welche Region weiterleitet. Ohne Inhalte,
+    Positionen und fremde Nachrichten. None ohne HAT-Helfer."""
+    import hat as HAT
+    import mesh as MESH
+    import meshbot as MB
+    if runner is None and not HAT.helper_ok():
+        return None
+    own = {x["key"]: x["name"] or x["key"][:8] for x in MB.owner_cfg((settings.get("mesh_bot") or {}).get("owner"))["keys"]}
+    st = MESH.STATUS.get("self") or {}
+    me = {st["key"]: st.get("name") or "Companion"} if st.get("key") else {}
+    summ = MESH.region_summary()
+    fmt = lambda t: time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(t)) if t else None
+    out = {"nodes": list(own.values()), "repeaters": [{k: a.get(k) for k in ("name", "time", "answered", "regions", "unscoped", "missed")} for a in summ["asked"]]}
+    if not own:
+        return dict(out, hint="Kein eigener Node eingetragen (Antwortbot → geheime Befehle)")
+    d = HAT.packets_api(own, me, list(dict.fromkeys(list(summ["regions"]) + list(MESH.REGION_NAMES))), runner=runner)
+    home = None
+    try:                                                 # nur zum Auflösen gleicher Kürzel, steht nicht im Paket
+        import satellites as SAT
+        home = SAT.locator_to_latlon(settings["my_locator"]) if settings.get("my_locator") else None
+    except Exception:
+        pass
+    for r in d.get("rows") or []:
+        r["t"] = fmt(r.get("t"))
+        r["region"] = {"": "ohne Region", None: "unbekannte Region"}.get(r.get("region"), r.get("region"))
+        r["path"] = " → ".join(f"{h} {n}" if n != h else h for h, n in zip(r.get("path") or [], MESH.path_names([h.lower() for h in r.get("path") or []], home)))
+    d["last"] = fmt(d.get("last"))
+    return dict(out, **d)
+
+
 def write(fileobj, stream=True, scrub=None):
     sc = scrub or Scrub(known_ssids())
 
@@ -440,6 +472,12 @@ def write(fileobj, stream=True, scrub=None):
                                        ensure_ascii=False, indent=1))
         except Exception as e:
             add("hat.json", json.dumps({"error": f"{type(e).__name__}: {e}"}))
+        try:                                                                          # Pakete der eigenen Nodes (1.8.308)
+            own = mesh_own(json.loads((BASE / "config" / "web_settings.json").read_text(encoding="utf-8")))
+            if own is not None:
+                add("mesh_own.json", json.dumps(own, ensure_ascii=False, indent=1))
+        except Exception as e:
+            add("mesh_own.json", json.dumps({"error": f"{type(e).__name__}: {e}"}))
         for name in ("notices.json", "health_state.json", "live_state.json", "sticks.json", "pskreporter_state.json",
                      "runtime_status.json", "sat_stats.json", "update_check.json"):
             p = BASE / "data" / name
