@@ -1527,7 +1527,9 @@ and keeps daily and monthly means.
    the IARU Region 1 list (`share/beacons/iaru_r1.csv`, built from
    [github.com/IARU-R1-C5/beacons](https://github.com/IARU-R1-C5/beacons)) that is marked as operational, lies within
    the chosen radius of your locator (50–500 km, default 200 km) and within the range of the stick – the distance is
-   computed on the Pi, the locator is not sent anywhere. Beacons with another digital mode such as JT4 get 60 s
+   computed on the Pi, the locator is not sent anywhere. *Choose shortwave beacons* (since 1.8.305) opens a fixed list of
+   single European beacons on 80, 40, 30 and 10 m (`share/beacons/hf.csv`, picked by hand, each with the month of its last
+   confirmation): a tick puts one into the pool, removing it takes it out (log `beacon_hf`). Beacons with another digital mode such as JT4 get 60 s
    (digital part, call sign and carrier take turns within a minute); pasted lines are completed from the list (locator,
    place, listening time). A pool beacon counts as heard from 6 dB on, keyed or carrier – both are noted.
    **CW ident (since 1.8.299):** when something is heard on the frequency of a pool beacon without PI4 (6 dB or more),

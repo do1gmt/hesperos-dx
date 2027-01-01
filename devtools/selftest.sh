@@ -23969,5 +23969,57 @@ r = W._bot_log(); assert [x["text"] for x in r["recent"]] == ["Mesh: Verbindung 
 assert all(MB.fit(f"24 h: 10 Fehler, 100 Warnungen · zuletzt 23:28 MEZ Warnung: {v}", 150).startswith("24 h: 10 Fehler, 100 Warnungen") for v in de.values())
 W.BASE = D; assert W.event_names() == ({}, {}) and W._bot_log()["last"]["text"] == "mesh_lost"
 PY
+echo "== 353 Baken: Kurzwellenbaken zum Anhaken (1.8.305)"
+(cd bin && timeout 120 python3 - <<'PY') && ok "Liste vollständig lesbar, je Bake und Band einmal, keine näher als das Suchfenster an einer anderen oder am Bakennetz; an- und abhaken über den Server, Eigenes bleibt, voller Pool und Unbekanntes abgelehnt, Protokoll; Entfernung nur mit Locator; die Runde hört sie mit Funkgerät, PMSDR oder Kurzwellen-Stick" || bad "Kurzwellenbaken: Server"
+import json, tempfile, threading, urllib.error, urllib.request
+from pathlib import Path
+import beacons as B, webapp as W
+L = B.hf_list("AB12cd"); n = sum(1 for l in open(B.HF_LIST, encoding="utf-8") if l.strip() and not l.startswith("#")) - 1
+assert len(L) == n >= 20 and {b["band"] for b in L} == {"80m", "40m", "30m", "10m"} and len({(b["call"], b["band"]) for b in L}) == n, (len(L), n)
+fs = sorted([b["f"] for b in L] + [f for _, f in B.BANDS]); assert min(b - a for a, b in zip(fs, fs[1:])) > B.WIN_HZ, fs
+assert all(b["loc"] and b["qth"] and b["seen"].startswith("2026-") and b["km"] is not None for b in L) and all(b["km"] is None for b in B.hf_list(""))
+assert [b["mgm"] for b in L if b["call"] == "OZ7IGY"] == ["PI4"] and B.hf_list(path="/gibts/nicht") == []
+own = [{"f": 28_204_000, "call": "DL0IGI", "loc": "", "qth": "", "dwell": 90, "from": "", "to": "", "on": False, "mgm": ""}]
+assert B.hf_toggle(own, "DL0IGI", "10m", True) == (own, False) and B.hf_toggle(own, "DL0IGI", "10m", False) == ([], True) and B.hf_toggle([], "DK0WCY", "30m", False) == ([], False)
+c = {"ncdxf": False, "bands": [], "entries": B.hf_toggle([], "DK0WCY", "30m", True)[0]}
+R = lambda **k: [i["dev"] for i in B.round_items(c, 0, **k)[0]]
+assert R(trx_why=None, stick_why="x") == ["trx"] and R(trx_why="x", stick_why="x", pmsdr_why=None) == ["pmsdr"] and R(trx_why="x", stick_hf=(500_000, 24_000_000)) == ["rtlsdr"] and R(trx_why="x") == []
+D = Path(tempfile.mkdtemp()); W.SETTINGS = D / "s.json"; B.DB = D / "b.db"; logs = []; W.APPLOG.log = lambda lv, co, ev, **k: logs.append((ev, k))
+W.write_json(W.SETTINGS, {"my_locator": "AB12cd", "beacons": {"enabled": True, "interval_h": 3, "entries": own}})
+srv = W.ThreadingHTTPServer(("127.0.0.1", 0), W.Handler); threading.Thread(target=srv.serve_forever, daemon=True).start(); U = f"http://127.0.0.1:{srv.server_address[1]}"
+def rq(path, body=None):
+    r = urllib.request.Request(U + path, data=json.dumps(body).encode() if body is not None else None, headers={"Content-Type": "application/json", "X-Requested-With": "fetch"})
+    try: return 200, json.loads(urllib.request.urlopen(r, timeout=30).read())
+    except urllib.error.HTTPError as e: return e.code, json.loads(e.read())
+assert len(rq("/api/beacons/hf")[1]["beacons"]) == n
+hf = lambda call, band, on: rq("/api/beacons", {"action": "hf", "call": call, "band": band, "on": on})
+c, d = hf("DB0MFI", "10m", True); assert c == 200 and d["changed"] and [(e["call"], e["from"], e["to"]) for e in d["pool"]] == [("DL0IGI", "", ""), ("DB0MFI", "04:30", "21:30")], (c, d.get("pool"))
+st = json.loads(W.SETTINGS.read_text())["beacons"]; assert st["enabled"] and st["interval_h"] == 3 and len(st["entries"]) == 2 and st["entries"][0]["dwell"] == 90
+assert logs[-1][0] == "beacon_hf" and logs[-1][1]["call"] == "DB0MFI" and logs[-1][1]["on"] is True, logs
+k = len(logs); assert hf("DB0MFI", "10m", True)[1]["changed"] is False and len(logs) == k
+assert hf("OK0EU", "80m", True)[0] == hf("OK0EU", "40m", True)[0] == 200 and hf("OK0EU", "80m", False)[1]["changed"] and [e["call"] for e in B.cfg(json.loads(W.SETTINGS.read_text()))["entries"]] == ["OK0EU", "DL0IGI", "DB0MFI"]
+assert hf("DL0ABC", "10m", True)[0] == 400 and hf("DB0MFI", "2m", True)[0] == 400 and hf("DB0MFI", "10m", "ja")[0] == 400
+full = [dict(own[0], call=f"DL{i % 10}A{chr(65 + i // 10)}", f=144_400_000 + i * 1000) for i in range(B.MAX_ENTRIES)]
+W.write_json(W.SETTINGS, {"beacons": {"entries": full}}); c, d = hf("DB0MFI", "10m", True); assert c == 400 and "voll" in d["error"], (c, d)
+PY
+(cd "$SRC" && node - <<'JS') && ok "Dashboard: Aufklapper mit Liste je Band, Haken folgt dem Pool, Quelle und Stand in der Datei, alles übersetzt" || bad "Kurzwellenbaken: Dashboard"
+const fs = require('fs'), assert = require('assert'), js = fs.readFileSync('web/app.js', 'utf8'), html = fs.readFileSync('web/index.html', 'utf8'), i18 = fs.readFileSync('web/i18n.js', 'utf8'), csv = fs.readFileSync('share/beacons/hf.csv', 'utf8');
+const box = html.match(/<details[^>]*id="bcnHfBox">[\s\S]*?<\/details>/)[0]; assert(box.includes('id="bcnHfList"') && box.includes('id="bcnHfSum"'));
+for (const t of ['Kurzwellenbaken auswählen', box.match(/<p class="hint">([^<]+)</)[1], 'Baken: Kurzwellenbake an- oder abgewählt', 'Der Pool ist voll – höchstens 40 Baken']) assert(i18.includes(`'${t}':`), t);
+const a = js.indexOf('let bcnHf = null;'), b = js.indexOf('function bcnPoolRows'), el = {}; const $ = id => el[id] || (el[id] = {});
+const mhz = new Function('DS', js.match(/const bcnMhz = f => [^;]+;/)[0] + ' return bcnMhz;'), hz = new Function(js.match(/const bcnHz = v => \{[^\n]+\};/)[0] + ' return bcnHz;')();
+for (const DS of [',', '.']) {                                       // Feld → Anzeige → gespeichert: kein Hz geht verloren
+  const m = mhz(DS); assert.equal(m(28285000), `28${DS}285`); assert.equal(m(3594500), `3${DS}5945`); assert.equal(m(3600000), `3${DS}600`); assert.equal(m(144412500), `144${DS}4125`);
+  for (const f of [...csv.matchAll(/^[^#;]+;([\d.]+);/gm)].map(x => Math.round(x[1] * 1000)).concat([432812500, 1296800000])) assert.equal(Math.round(hz(m(f))), f);
+}
+const L = [{ call: 'OK0EU', band: '80m', f: 3594500, qth: 'X', km: 300, w: 0.1, seen: '2026-11', mgm: '', from: '' }, { call: 'DB0MFI', band: '10m', f: 28285000, qth: 'Y<b>', km: null, w: 9, seen: '2026-07', mgm: '', from: '04:30', to: '21:30' }];
+for (const EN of [false, true]) {
+  new Function('$', 'EN', 'esc', 'bcnBand', 'bcnMhz', 'L', 'bcn', js.slice(a, b) + ';bcnHf = L; bcnHfDraw();')($, EN, s => String(s).replace(/</g, '&lt;'), x => x, f => String(f / 1e6), L, { pool: [{ call: 'DB0MFI', band: '10m' }, { call: 'OK0EU', band: '40m' }] });
+  const h = el.bcnHfList.innerHTML; assert.equal((h.match(/ checked/g) || []).length, 1); assert(/data-hf="DB0MFI" data-band="10m" checked/.test(h) && !h.includes('<b>"') && h.includes('Y&lt;b>'));
+  assert(h.includes(EN ? 'confirmed 11/2026' : 'bestätigt 11/2026') && h.includes(EN ? '0.1 W' : '0,1 W') && h.includes('04:30–21:30 UTC') && !h.includes('null') && (h.match(/<h4/g) || []).length === 2, h);
+  assert.equal(el.bcnHfSum.textContent, EN ? '1 of 2 chosen' : '1 von 2 gewählt');
+}
+assert(!/@/.test(csv) && /Stand 1\. Januar 2027/.test(csv));
+JS
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

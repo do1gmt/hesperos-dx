@@ -397,6 +397,10 @@ window.addEventListener('load', function () { setTimeout(function () { try { ses
           <button type="button" class="btn btn-small" id="bcnNear">Baken im Umkreis eintragen</button>
           <button type="button" class="btn btn-small" id="bcnClear" hidden>Alle löschen</button>
         </div>
+        <details class="bcn-paste" id="bcnHfBox"><summary>Kurzwellenbaken auswählen <small class="muted" id="bcnHfSum"></small></summary>
+          <p class="hint">Einzelne Baken in Europa zwischen 80 m und 10 m, 2026 zuletzt bestätigt. Antippen legt sie in den Pool oder nimmt sie wieder heraus. Zum Hören braucht es eine Kurzwellenantenne an Funkgerät, PMSDR oder Stick. 10 m ist im Winter meist nur tagsüber offen – Baken in deiner Nähe gehen auch ohne Öffnung.</p>
+          <div id="bcnHfList"></div>
+        </details>
         <details class="bcn-paste" id="bcnPasteBox"><summary>Liste einfügen</summary>
           <p class="hint">Eine Bake pro Zeile: Frequenz, Rufzeichen und – wenn bekannt – Locator, getrennt durch Leerzeichen, Tab oder Semikolon, z. B. „144,486 DL0PR JO44JH“. Steht die Bake in der Bakenliste der IARU Region 1, reicht das Rufzeichen; Frequenz, Locator und Ort kommen dann von dort.</p>
           <textarea id="bcnPaste" rows="5" spellcheck="false" aria-label="Bakenliste"></textarea>

@@ -1716,6 +1716,10 @@ p.node-telem { background: none; border-left-color: var(--line); padding: .2rem 
 .bcn-dhead > .btn { flex: 0 0 auto; }
 .bcn-add .field { width: auto; flex: 0 0 auto; }
 .bcn-paste { margin: 6px 0; }
+.bcn-hfb { margin: 10px 0 4px; }
+#bcnHfList { display: block; }
+#bcnHfList .bcn-hf { margin: 0 0 6px; }
+@media (min-width: 900px) { #bcnHfList { columns: 2; column-gap: 24px; } #bcnHfList .bcn-hf { break-inside: avoid; } .bcn-hfb { break-after: avoid; } }
 .bcn-paste textarea { width: 100%; box-sizing: border-box; font-family: var(--mono, monospace); font-size: .9em; }
 .bcn-pooltab { margin-top: 10px; }
 .bcn-pooltab td:nth-child(2) small { display: block; color: var(--muted); font-size: .75em; }

@@ -1,0 +1,30 @@
+# Kurzwellenbaken in Europa zum Anhaken im Dashboard (1.8.305) – von Hand ausgewählt: Morsekennung (oder PI4), fester Betrieb, 2026 bestätigt
+# seen: Monat, in dem die Bake zuletzt nachweislich gehört oder vom Betreiber als in Betrieb gemeldet wurde (Stand 1. Januar 2027)
+# Quellen: dl8wx.de/bake_kw.htm, listof10mbeacon.blogspot.com, rbn.telegraphy.de, dk0wcy.de, ok1dub.cz/ok0en; from/to: Sendezeit in UTC
+call;khz;loc;qth;w;seen;mgm;dwell;from;to
+OK0EU;3594.5;JO70gm;Panská Ves;0.1;2026-11;;60;;
+OK0EN;3600;JO70ac;bei Kladno;0.15;2026-03;;30;;
+OK0EU;7038.5;JO70gm;Panská Ves;1;2026-11;;60;;
+DK0WCY;10144;JO44uo;Twedt (Schleswig);30;2026-08;;60;;
+IK1HXM/B;28105;JN44hp;Ovada;2;2026-12;;30;;
+OE3XAC;28188;JN78sb;Kaiserkogel;;2026-11;;30;;
+SV5TEN/B;28189;KM46ck;Rhodos;5;2026-12;;30;;
+DL0IGI;28205;JN57mt;Hohenpeißenberg;50;2026-12;;60;;
+ON0RY;28207;JO20ck;Binche;5;2026-11;;30;;
+ED1YCA;28226;IN73al;Asturien;5;2026-12;;30;;
+OH5TEN;28230;KP30hv;Kouvola;;2026-10;;30;;
+F5ZEH;28231;IN88va;Rennes;100;2026-12;;60;;
+LA5TEN;28237.5;JO59jp;Oslo;15;2026-11;;30;;
+IZ8RVA/B;28240;JN70li;Agropoli;6;2026-11;;30;;
+DL6DAV;28244.5;JO62rr;Wandlitz;1;2026-07;;30;;
+DB0TEN;28245;JO42uv;Bomlitz;2;2026-11;;30;;
+C30P;28256;JN02sm;Andorra la Vella;10;2026-11;;30;;
+DK0TEN;28257.8;JN47nt;Sipplinger Berg;10;2026-10;;30;;
+ED4YBA;28263;IN80wc;Cuenca;1;2026-11;;30;;
+OH9TEN;28267.5;KP36oi;Pirttikoski;20;2026-12;;30;;
+IZ8FFZ/B;28270;JM89de;Rogliano;4;2026-11;;30;;
+OZ7IGY;28271;JO55wm;Slettebjerg;;2026-11;PI4;60;;
+DB0UM;28279;JO73ce;Schwedt;2;2026-11;;30;;
+DB0MFI;28285;JN58hw;Hainsfarth bei Oettingen;9;2026-07;;30;04:30;21:30
+GB3XMB;28287.3;IO83sv;Waddington;10;2026-08;;30;;
+SK7GH/B;28298;JO77bf;Värnamo;;2026-11;;30;;

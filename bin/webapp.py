@@ -8033,6 +8033,9 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/beacons/known":                     # Bakenliste für die Vorschläge beim Rufzeichen (1.8.245)
                 import beacons as BC
                 return self.send_json({"beacons": BC.known_list()})
+            if path == "/api/beacons/hf":                        # Kurzwellenbaken zum Anhaken (1.8.305)
+                import beacons as BC
+                return self.send_json({"beacons": BC.hf_list(read_json(SETTINGS, {}).get("my_locator") or "")})
             if path == "/api/beacons/detail":
                 import beacons as BC
                 call = str(qs.get("call") or "").upper()
@@ -9188,6 +9191,16 @@ class Handler(BaseHTTPRequestHandler):
                     APPLOG.log("INFO", "webapp", "beacon_settings", enabled=new["enabled"], interval_h=new["interval_h"],
                                per_round=new["per_round"], bands=",".join(new["bands"]), ncdxf=new["ncdxf"], beacons=len(new["entries"]), ip=self.client_ip())
                     return self.send_json(dict(beacons_info(""), ok=True))
+                if act == "hf":                                  # Kurzwellenbake an- oder abgehakt (1.8.305)
+                    if not isinstance(data.get("on"), bool):
+                        raise ValueError("an oder aus fehlt")
+                    call, band = str(data.get("call") or "")[:20], str(data.get("band") or "")[:10]
+                    ents, changed = BC.hf_toggle(BC.cfg(st_b)["entries"], call, band, data["on"])
+                    if changed:
+                        new = BC.validate({"entries": ents}, old)
+                        SIO.update(SETTINGS, lambda st_: st_.__setitem__("beacons", new))
+                        APPLOG.log("INFO", "webapp", "beacon_hf", call=call, band=band, on=data["on"], beacons=len(ents), ip=self.client_ip())
+                    return self.send_json(dict(beacons_info(""), ok=True, changed=changed))
                 if act in ("nearby", "paste"):                   # Baken im Umkreis eintragen / Liste einfügen (1.8.243)
                     c = BC.cfg(st_b)
                     if act == "nearby":
@@ -9253,7 +9266,7 @@ class Handler(BaseHTTPRequestHandler):
                                          BC.csv_text(m, call or None))
                     APPLOG.log("INFO", "webapp", "beacon_sent", call=call or None, month=m, ip=self.client_ip())
                     return self.send_json({"ok": True})
-                raise ValueError("Aktion: settings, nearby, paste, run, stop, web oder send")
+                raise ValueError("Aktion: settings, hf, nearby, paste, run, stop, web oder send")
             if path == "/api/hat":                               # HAT an der Stiftleiste (1.8.234)
                 import hat as HAT
                 act = str(data.get("action") or "")

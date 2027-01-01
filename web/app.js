@@ -2246,7 +2246,7 @@
     'beacon_round_skipped': 'Baken: Runde ausgelassen', 'beacon_round_stopped': 'Baken: Runde von Hand abgebrochen', 'beacon_settings': 'Baken: Einstellung geändert',
     'beacon_sent': 'Baken: CSV verschickt', 'beacon_turn_failed': 'Baken: Reihenfolge der Bänder nicht gespeichert', 'beacon_loop_failed': 'Baken: Fehler im Zeitplan',
     'beacon_round_paused': 'Baken: Runde pausiert (Vorrang)', 'beacon_round_resumed': 'Baken: Runde geht weiter', 'beacon_item_failed': 'Baken: eine Bake ausgelassen (Empfänger)',
-    'beacon_nearby': 'Baken: Baken im Umkreis eingetragen', 'beacon_paste': 'Baken: Liste eingefügt',
+    'beacon_nearby': 'Baken: Baken im Umkreis eingetragen', 'beacon_hf': 'Baken: Kurzwellenbake an- oder abgewählt', 'beacon_paste': 'Baken: Liste eingefügt',
     'beacon_pi4_status': 'PI4-Bake meldet einen Zustand', 'beacon_web_sent': 'Baken: Monat auf die Webseite geschickt', 'beacon_web_failed': 'Baken: Webseite nicht erreicht',
     // 1.8.239
     'lora_advert': 'openHop: Advert', 'lora_tick_failed': 'openHop: Advert nach dem Start fehlgeschlagen',
@@ -3343,7 +3343,7 @@
   const bcnDb = v => v == null ? '–' : `${String(v.toFixed(1)).replace('.', DS)}`;
   const bcnCls = c => !c || !c.heard ? 'bcn-0' : c.mean >= 20 ? 'bcn-4' : c.mean >= 15 ? 'bcn-3' : c.mean >= 10 ? 'bcn-2' : 'bcn-1';
   const bcnBand = b => String(b || '').replace(/^(\d+)(c?m)$/, '$1 $2');
-  const bcnMhz = f => (f / 1e6).toFixed(3).replace('.', DS);
+  const bcnMhz = f => (f / 1e6).toFixed(6).replace(/0{1,3}$/, '').replace('.', DS);   // 1.8.305: halbe kHz nicht wegrunden – das Feld wird wieder eingelesen
   const bcnMonLabel = m => `${EN ? MON[Number(m.slice(5)) - 1] : m.slice(5)}${EN ? ' ' : '/'}${m.slice(0, 4)}`;
   const bcnDev = dv => dv === 'rtlsdr' ? (EN ? 'stick' : 'Stick') : dv === 'trx' ? (EN ? 'radio' : 'Funkgerät') : dv === 'pmsdr' ? 'PMSDR' : dv;
   const bcnErr = e => (EN ? 'Error: ' : 'Fehler: ') + I18N.t(e.message);
@@ -3465,10 +3465,22 @@
   // Kopfzeile über den Spalten (einmal statt „MHz“/„UTC“ in jeder Zeile)
   const bcnHeadHtml = () => `<div class="bcn-phead muted" aria-hidden="true"><span class="ph-call">${EN ? 'Call sign' : 'Rufzeichen'}</span><span class="ph-f">MHz</span>`
     + `<span class="ph-loc">Locator</span><span class="ph-dw">${EN ? 'Listen' : 'Hörzeit'}</span><span class="ph-meta">${EN ? 'Band · distance · place' : 'Band · Entfernung · Ort'}</span></div>`;
+  // Kurzwellenbaken zum Anhaken (1.8.305): die Liste kommt beim Aufklappen, der Haken folgt dem Pool
+  let bcnHf = null;
+  const bcnHfDraw = () => {
+    if (!bcnHf || !bcn) return;
+    const have = new Set((bcn.pool || []).map(e => `${e.call}|${e.band}`)), bands = [...new Set(bcnHf.map(b => b.band))];
+    const num = x => x.toLocaleString(EN ? 'en' : 'de'), mon = s => s ? `${s.slice(5)}/${s.slice(0, 4)}` : '–';
+    $('bcnHfSum').textContent = EN ? `${bcnHf.filter(b => have.has(`${b.call}|${b.band}`)).length} of ${bcnHf.length} chosen` : `${bcnHf.filter(b => have.has(`${b.call}|${b.band}`)).length} von ${bcnHf.length} gewählt`;
+    $('bcnHfList').innerHTML = bands.map(n => `<h4 class="bcn-hfb">${bcnBand(n)}</h4>` + bcnHf.filter(b => b.band === n).map(b =>
+      `<label class="check check-long bcn-hf"><input type="checkbox" data-hf="${esc(b.call)}" data-band="${esc(n)}"${have.has(`${b.call}|${n}`) ? ' checked' : ''}> <span><b class="no-i18n">${esc(b.call)}</b> <span class="mono-num">${bcnMhz(b.f)}</span> MHz`
+      + `<br><small class="muted"><span class="no-i18n">${esc(b.qth)}</span>${b.km != null ? ` · ${num(b.km)} km` : ''}${b.w ? ` · ${num(b.w)} W` : ''}${b.mgm ? ` · ${esc(b.mgm)}` : ''}${b.from ? ` · ${b.from}–${b.to} UTC` : ''} · ${EN ? 'confirmed' : 'bestätigt'} ${mon(b.seen)}</small></span></label>`).join('')).join('');
+  };
   function bcnPoolRows(d) {
     const ents = d.pool || [], dw = d.dwells || [20, 30, 60, 90];
     $('bcnPool').innerHTML = ents.length ? bcnHeadHtml() + ents.map((e, i) => bcnRowHtml(e, i, dw)).join('')
       : `<div class="muted bcn-empty">${EN ? 'No beacons yet – add one, paste a list or add the beacons nearby.' : 'Noch keine Bake – eine eintragen, eine Liste einfügen oder die Baken im Umkreis eintragen.'}</div>`;
+    if ($('bcnHfBox') && $('bcnHfBox').open) bcnHfDraw();
   }
   // Zurzeit stärker/schwächer als in den sieben Tagen davor (1.8.298), wie auf der Webseite
   const bcnTrTxt = t => t.now == null ? (EN ? 'not heard at the moment, usually it is' : 'zurzeit nicht zu hören, sonst meist')
@@ -3766,6 +3778,20 @@
     }
     bcnLoadKnown();
     r.querySelector('[data-bk="call"]').focus();
+  });
+  $('bcnHfBox').addEventListener('toggle', async () => {
+    if (!$('bcnHfBox').open) return;
+    if (!bcnHf) { try { bcnHf = (await api('/api/beacons/hf')).beacons || []; } catch (e) { note($('bcnNote'), bcnErr(e), true); return; } }
+    bcnHfDraw();
+  });
+  $('bcnHfList').addEventListener('change', async e => {
+    const c = e.target; if (!c.dataset.hf) return;
+    c.disabled = true;
+    try {
+      bcn = await post('/api/beacons', { action: 'hf', call: c.dataset.hf, band: c.dataset.band, on: c.checked }); renderBeacons(true);
+      note($('bcnNote'), c.checked ? (EN ? `✓ ${c.dataset.hf} is in the pool` : `✓ ${c.dataset.hf} ist im Pool`) : (EN ? `✓ ${c.dataset.hf} removed from the pool` : `✓ ${c.dataset.hf} aus dem Pool genommen`));
+    } catch (x) { note($('bcnNote'), bcnErr(x), true); }
+    bcnHfDraw();
   });
   $('bcnNear').addEventListener('click', () => { const r = Number($('bcnRadius').value); bcnPost({ action: 'nearby', radius_km: r }, r); });
   $('bcnPasteGo').addEventListener('click', async () => {

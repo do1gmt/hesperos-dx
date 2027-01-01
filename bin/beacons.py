@@ -50,6 +50,7 @@ import ncdxf as NX
 BASE = Path(__file__).resolve().parent.parent
 DB = BASE / "data" / "beacons.db"
 LIST = BASE / "share" / "beacons" / "iaru_r1.csv"
+HF_LIST = BASE / "share" / "beacons" / "hf.csv"                  # Kurzwellenbaken zum Anhaken (1.8.305)
 
 # Rufzeichen, Ort, Land (de, en), Locator – Reihenfolge = Sendeplan (ncdxf.org, Stand Dezember 2026)
 BEACONS = (("4U1UN", "New York", "Vereinte Nationen", "United Nations", "FN30as"),
@@ -1006,6 +1007,41 @@ def iaru_list(path=None):
                          "keying": r.get("keying") or "", "mgm": r.get("mgm") or ""})
     _list_cache.update(key=key, rows=rows)
     return rows
+
+
+def hf_list(my_locator=None, path=None):
+    """Kurzwellenbaken zum Anhaken (1.8.305, share/beacons/hf.csv): [{call, f, band, loc, qth, w, seen, mgm, dwell, from, to, km, az}]
+    nach Frequenz; Entfernung und Richtung nur hier gerechnet, None ohne eigenen Locator."""
+    from satellites import locator_to_latlon
+    me, out = _me(my_locator), []
+    try:
+        with open(path or HF_LIST, encoding="utf-8") as fh:
+            rows = list(csv.DictReader((ln for ln in fh if not ln.startswith("#")), delimiter=";"))
+    except OSError:
+        return []
+    for r in rows:
+        try:
+            e = _entry({"call": r["call"], "f": float(r["khz"]) * 1000, "loc": r["loc"], "qth": r["qth"], "dwell": r["dwell"],
+                        "from": r["from"], "to": r["to"], "mgm": r["mgm"] or ""})
+        except (KeyError, TypeError, ValueError):
+            continue
+        km, az = _dist_az(me, locator_to_latlon(e["loc"])) if me else (None, None)
+        out.append(dict(e, band=band_of(e["f"]), w=float(r["w"]) if r.get("w") else None, seen=r.get("seen") or "", km=km, az=az))
+    return sorted(out, key=lambda e: e["f"])
+
+
+def hf_toggle(entries, call, band, on, path=None):
+    """Kurzwellenbake in den Pool legen oder herausnehmen → (Liste, geändert). Was schon da ist, bleibt, wie es eingestellt ist."""
+    b = next((x for x in hf_list(path=path) if (x["call"], x["band"]) == (call, band)), None)
+    if not b:
+        raise ValueError("Diese Bake steht nicht in der Kurzwellenliste")
+    if not on:
+        out = [e for e in entries if (e["call"], band_of(e["f"])) != (call, band)]
+        return out, len(out) != len(entries)
+    out, added, _, full = merge(entries, [{k: b[k] for k in ("f", "call", "loc", "qth", "dwell", "from", "to", "on", "mgm")}])
+    if full:
+        raise ValueError(f"Der Pool ist voll – höchstens {MAX_ENTRIES} Baken")
+    return out, bool(added)
 
 
 def by_call(call, path=None):

@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.8.305 – 2027-01-01
+
+- **Beacons: choose shortwave beacons by ticking them** (Reception → Beacons → *Choose shortwave beacons*). 26 single beacons in
+  Europe on 80, 40, 30 and 10 m – among them DK0WCY on 30 m and, close to southern Germany, DB0MFI, DL0IGI and DK0TEN on 10 m – with
+  distance, power and the month in which they were last confirmed. A tick puts a beacon into the pool with frequency, locator,
+  listening time and, where known, its time window; removing the tick takes it out again, measurements stay.
+- Left out on purpose: beacons that transmit only for seconds every few minutes (HB9AW on 60 m), that were not confirmed in 2026,
+  or whose neighbour is less than the search window away. Log: `beacon_hf`. Self-test 353.
+- Fixed: the beacon pool rounded frequencies to whole kHz and stored them that way with the next change – a beacon on 144.4125 MHz
+  was then listened to 500 Hz beside its frequency. Half kHz are kept now.
+
 ## 1.8.304 – 2027-01-01
 
 - MeshCore: *last advert sent* follows every advert at once. For contacts of the companion it came from the contact list, which is
