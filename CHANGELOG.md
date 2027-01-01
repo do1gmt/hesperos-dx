@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.8.307 – 2027-01-01
+
+- **Beacons → Choose shortwave beacons:** the list is now grouped by country, alphabetically in the language of the dashboard, with
+  the call signs in alphabetical order inside each country; the band stands in the line. Self-test 353 extended.
+
 ## 1.8.306 – 2027-01-01
 
 - **WordPress plugin Hesperos DX Baken 1.8.0:** approximate distance for every beacon, in the tables and in the opened box. The

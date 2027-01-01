@@ -23977,7 +23977,7 @@ import beacons as B, webapp as W
 L = B.hf_list("AB12cd"); n = sum(1 for l in open(B.HF_LIST, encoding="utf-8") if l.strip() and not l.startswith("#")) - 1
 assert len(L) == n >= 20 and {b["band"] for b in L} == {"80m", "40m", "30m", "10m"} and len({(b["call"], b["band"]) for b in L}) == n, (len(L), n)
 fs = sorted([b["f"] for b in L] + [f for _, f in B.BANDS]); assert min(b - a for a, b in zip(fs, fs[1:])) > B.WIN_HZ, fs
-assert all(b["loc"] and b["qth"] and b["seen"].startswith("2026-") and b["km"] is not None for b in L) and all(b["km"] is None for b in B.hf_list(""))
+assert all(len(b["land"]) == 2 and b["land"].isupper() and b["loc"] and b["qth"] and b["seen"].startswith("2026-") and b["km"] is not None for b in L) and all(b["km"] is None for b in B.hf_list(""))
 assert [b["mgm"] for b in L if b["call"] == "OZ7IGY"] == ["PI4"] and B.hf_list(path="/gibts/nicht") == []
 own = [{"f": 28_204_000, "call": "DL0IGI", "loc": "", "qth": "", "dwell": 90, "from": "", "to": "", "on": False, "mgm": ""}]
 assert B.hf_toggle(own, "DL0IGI", "10m", True) == (own, False) and B.hf_toggle(own, "DL0IGI", "10m", False) == ([], True) and B.hf_toggle([], "DK0WCY", "30m", False) == ([], False)
@@ -24002,7 +24002,7 @@ assert hf("DL0ABC", "10m", True)[0] == 400 and hf("DB0MFI", "2m", True)[0] == 40
 full = [dict(own[0], call=f"DL{i % 10}A{chr(65 + i // 10)}", f=144_400_000 + i * 1000) for i in range(B.MAX_ENTRIES)]
 W.write_json(W.SETTINGS, {"beacons": {"entries": full}}); c, d = hf("DB0MFI", "10m", True); assert c == 400 and "voll" in d["error"], (c, d)
 PY
-(cd "$SRC" && node - <<'JS') && ok "Dashboard: Aufklapper mit Liste je Band, Haken folgt dem Pool, Quelle und Stand in der Datei, alles übersetzt" || bad "Kurzwellenbaken: Dashboard"
+(cd "$SRC" && node - <<'JS') && ok "Dashboard: Aufklapper mit Liste nach Ländern und Rufzeichen (1.8.307), Haken folgt dem Pool, Quelle und Stand in der Datei, alles übersetzt" || bad "Kurzwellenbaken: Dashboard"
 const fs = require('fs'), assert = require('assert'), js = fs.readFileSync('web/app.js', 'utf8'), html = fs.readFileSync('web/index.html', 'utf8'), i18 = fs.readFileSync('web/i18n.js', 'utf8'), csv = fs.readFileSync('share/beacons/hf.csv', 'utf8');
 const box = html.match(/<details[^>]*id="bcnHfBox">[\s\S]*?<\/details>/)[0]; assert(box.includes('id="bcnHfList"') && box.includes('id="bcnHfSum"'));
 for (const t of ['Kurzwellenbaken auswählen', box.match(/<p class="hint">([^<]+)</)[1], 'Baken: Kurzwellenbake an- oder abgewählt', 'Der Pool ist voll – höchstens 40 Baken']) assert(i18.includes(`'${t}':`), t);
@@ -24012,12 +24012,18 @@ for (const DS of [',', '.']) {                                       // Feld →
   const m = mhz(DS); assert.equal(m(28285000), `28${DS}285`); assert.equal(m(3594500), `3${DS}5945`); assert.equal(m(3600000), `3${DS}600`); assert.equal(m(144412500), `144${DS}4125`);
   for (const f of [...csv.matchAll(/^[^#;]+;([\d.]+);/gm)].map(x => Math.round(x[1] * 1000)).concat([432812500, 1296800000])) assert.equal(Math.round(hz(m(f))), f);
 }
-const L = [{ call: 'OK0EU', band: '80m', f: 3594500, qth: 'X', km: 300, w: 0.1, seen: '2026-11', mgm: '', from: '' }, { call: 'DB0MFI', band: '10m', f: 28285000, qth: 'Y<b>', km: null, w: 9, seen: '2026-07', mgm: '', from: '04:30', to: '21:30' }];
+const L = [{ call: 'OK0EU', land: 'CZ', band: '80m', f: 3594500, qth: 'X', km: 300, w: 0.1, seen: '2026-11', mgm: '', from: '' }, { call: 'DB0MFI', land: 'DE', band: '10m', f: 28285000, qth: 'Y<b>', km: null, w: 9, seen: '2026-07', mgm: '', from: '04:30', to: '21:30' }];
 for (const EN of [false, true]) {
   new Function('$', 'EN', 'esc', 'bcnBand', 'bcnMhz', 'L', 'bcn', js.slice(a, b) + ';bcnHf = L; bcnHfDraw();')($, EN, s => String(s).replace(/</g, '&lt;'), x => x, f => String(f / 1e6), L, { pool: [{ call: 'DB0MFI', band: '10m' }, { call: 'OK0EU', band: '40m' }] });
   const h = el.bcnHfList.innerHTML; assert.equal((h.match(/ checked/g) || []).length, 1); assert(/data-hf="DB0MFI" data-band="10m" checked/.test(h) && !h.includes('<b>"') && h.includes('Y&lt;b>'));
   assert(h.includes(EN ? 'confirmed 11/2026' : 'bestätigt 11/2026') && h.includes(EN ? '0.1 W' : '0,1 W') && h.includes('04:30–21:30 UTC') && !h.includes('null') && (h.match(/<h4/g) || []).length === 2, h);
   assert.equal(el.bcnHfSum.textContent, EN ? '1 of 2 chosen' : '1 von 2 gewählt');
+  // 1.8.307: Länder alphabetisch in der Sprache der Oberfläche, darin Rufzeichen alphabetisch, zwei Bänder nacheinander
+  const M = [['SK7GH/B', 'SE', 28298], ['OK0EU', 'CZ', 7038.5], ['OE3XAC', 'AT', 28188], ['LA5TEN', 'NO', 28237.5], ['DL0IGI', 'DE', 28205], ['OK0EU', 'CZ', 3594.5], ['DB0UM', 'DE', 28279]].map(([call, land, k]) => ({ call, land, f: k * 1000, band: `${k}`, qth: 'X', km: 1, w: 1, seen: '2026-11', mgm: '', from: '' }));
+  new Function('$', 'EN', 'esc', 'bcnBand', 'bcnMhz', 'L', 'bcn', js.slice(a, b) + ';bcnHf = L; bcnHfDraw();')($, EN, String, x => x, f => String(f / 1e6), M, { pool: [] });
+  const s = el.bcnHfList.innerHTML;
+  assert.deepEqual([...s.matchAll(/<h4[^>]*>([^<]+)</g)].map(x => x[1]), EN ? ['Austria', 'Czechia', 'Germany', 'Norway', 'Sweden'] : ['Deutschland', 'Norwegen', 'Österreich', 'Schweden', 'Tschechien']);
+  assert.deepEqual([...s.matchAll(/data-hf="([^"]+)" data-band="([^"]+)"/g)].map(x => x[1] + ' ' + x[2]).filter(x => /^(DB|DL|OK)/.test(x)), EN ? ['OK0EU 3594.5', 'OK0EU 7038.5', 'DB0UM 28279', 'DL0IGI 28205'] : ['DB0UM 28279', 'DL0IGI 28205', 'OK0EU 3594.5', 'OK0EU 7038.5']);
 }
 assert(!/@/.test(csv) && /Stand 1\. Januar 2027/.test(csv));
 JS

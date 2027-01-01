@@ -1010,7 +1010,7 @@ def iaru_list(path=None):
 
 
 def hf_list(my_locator=None, path=None):
-    """Kurzwellenbaken zum Anhaken (1.8.305, share/beacons/hf.csv): [{call, f, band, loc, qth, w, seen, mgm, dwell, from, to, km, az}]
+    """Kurzwellenbaken zum Anhaken (1.8.305, share/beacons/hf.csv): [{call, f, band, loc, qth, w, seen, land, mgm, dwell, from, to, km, az}]
     nach Frequenz; Entfernung und Richtung nur hier gerechnet, None ohne eigenen Locator."""
     from satellites import locator_to_latlon
     me, out = _me(my_locator), []
@@ -1026,7 +1026,7 @@ def hf_list(my_locator=None, path=None):
         except (KeyError, TypeError, ValueError):
             continue
         km, az = _dist_az(me, locator_to_latlon(e["loc"])) if me else (None, None)
-        out.append(dict(e, band=band_of(e["f"]), w=float(r["w"]) if r.get("w") else None, seen=r.get("seen") or "", km=km, az=az))
+        out.append(dict(e, band=band_of(e["f"]), w=float(r["w"]) if r.get("w") else None, seen=r.get("seen") or "", land=r.get("land") or "", km=km, az=az))
     return sorted(out, key=lambda e: e["f"])
 
 

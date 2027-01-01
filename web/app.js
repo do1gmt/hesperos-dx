@@ -3466,14 +3466,17 @@
   const bcnHeadHtml = () => `<div class="bcn-phead muted" aria-hidden="true"><span class="ph-call">${EN ? 'Call sign' : 'Rufzeichen'}</span><span class="ph-f">MHz</span>`
     + `<span class="ph-loc">Locator</span><span class="ph-dw">${EN ? 'Listen' : 'Hörzeit'}</span><span class="ph-meta">${EN ? 'Band · distance · place' : 'Band · Entfernung · Ort'}</span></div>`;
   // Kurzwellenbaken zum Anhaken (1.8.305): die Liste kommt beim Aufklappen, der Haken folgt dem Pool
+  // 1.8.307: nach Ländern (alphabetisch in der Sprache der Oberfläche), darin nach Rufzeichen, dann Frequenz
   let bcnHf = null;
+  const bcnLand = c => { try { return new Intl.DisplayNames([EN ? 'en' : 'de'], { type: 'region' }).of(c) || c; } catch (e) { return c || (EN ? 'other' : 'sonstige'); } };
   const bcnHfDraw = () => {
     if (!bcnHf || !bcn) return;
-    const have = new Set((bcn.pool || []).map(e => `${e.call}|${e.band}`)), bands = [...new Set(bcnHf.map(b => b.band))];
+    const have = new Set((bcn.pool || []).map(e => `${e.call}|${e.band}`)), cmp = (x, y) => x.localeCompare(y, EN ? 'en' : 'de');
+    const lands = [...new Set(bcnHf.map(b => b.land || ''))].map(c => [c, bcnLand(c)]).sort((x, y) => cmp(x[1], y[1]));
     const num = x => x.toLocaleString(EN ? 'en' : 'de'), mon = s => s ? `${s.slice(5)}/${s.slice(0, 4)}` : '–';
     $('bcnHfSum').textContent = EN ? `${bcnHf.filter(b => have.has(`${b.call}|${b.band}`)).length} of ${bcnHf.length} chosen` : `${bcnHf.filter(b => have.has(`${b.call}|${b.band}`)).length} von ${bcnHf.length} gewählt`;
-    $('bcnHfList').innerHTML = bands.map(n => `<h4 class="bcn-hfb">${bcnBand(n)}</h4>` + bcnHf.filter(b => b.band === n).map(b =>
-      `<label class="check check-long bcn-hf"><input type="checkbox" data-hf="${esc(b.call)}" data-band="${esc(n)}"${have.has(`${b.call}|${n}`) ? ' checked' : ''}> <span><b class="no-i18n">${esc(b.call)}</b> <span class="mono-num">${bcnMhz(b.f)}</span> MHz`
+    $('bcnHfList').innerHTML = lands.map(([c, name]) => `<h4 class="bcn-hfb no-i18n">${esc(name)}</h4>` + bcnHf.filter(b => (b.land || '') === c).sort((x, y) => cmp(x.call, y.call) || x.f - y.f).map(b =>
+      `<label class="check check-long bcn-hf"><input type="checkbox" data-hf="${esc(b.call)}" data-band="${esc(b.band)}"${have.has(`${b.call}|${b.band}`) ? ' checked' : ''}> <span><b class="no-i18n">${esc(b.call)}</b> · ${bcnBand(b.band)} · <span class="mono-num">${bcnMhz(b.f)}</span> MHz`
       + `<br><small class="muted"><span class="no-i18n">${esc(b.qth)}</span>${b.km != null ? ` · ${num(b.km)} km` : ''}${b.w ? ` · ${num(b.w)} W` : ''}${b.mgm ? ` · ${esc(b.mgm)}` : ''}${b.from ? ` · ${b.from}–${b.to} UTC` : ''} · ${EN ? 'confirmed' : 'bestätigt'} ${mon(b.seen)}</small></span></label>`).join('')).join('');
   };
   function bcnPoolRows(d) {
