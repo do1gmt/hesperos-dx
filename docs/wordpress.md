@@ -191,7 +191,9 @@ Betriebsart und wie oft das Rufzeichen erkannt wurde (Minuten, erkannt, bester W
 Trägerablage) und ihre Zustandsmeldungen mit Zeit, dazu Stationsname und
 Rufzeichen; für den Steckbrief die eingetragene Ortsbeschreibung, Empfänger, Bänder, letzte Messung und erster Tag des
 Monats, und den eigenen Locator nur so genau wie gewählt (Vorgabe: keiner; 4-stellig ≈ 100 × 50 km, 6-stellig ≈
-5 × 2,5 km). **Nie:** Entfernung oder Richtung zu den Baken, ältere Einzelmessungen (seit 1.8.298 nur die letzten 24 Stunden, je Stunde ein Wert), IP-Adressen, Zugangsdaten. Je Station und Monat ein Eintrag
+5 × 2,5 km). **Nie:** Entfernung oder Richtung zu den Baken (die ungefähre
+Entfernung auf der Seite rechnet das Plugin ab 1.8.0 selbst aus dem veröffentlichten Locator, gerundet auf 10 km, bei 4 Stellen auf
+50 km; ohne Locator steht keine da), ältere Einzelmessungen (seit 1.8.298 nur die letzten 24 Stunden, je Stunde ein Wert), IP-Adressen, Zugangsdaten. Je Station und Monat ein Eintrag
 (WordPress-Menü „Baken-Monate“, dort auch löschen).
 
 **Aussehen (seit 1.1.0):** Breite wie der Inhaltsbereich des Themes – auch wenn der Kurzcode ohne Inhaltsrahmen steht

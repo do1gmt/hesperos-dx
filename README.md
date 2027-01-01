@@ -1149,6 +1149,10 @@ Since 1.8.258 (plugin 1.4.0) a **⚠** after the call sign marks a beacon that r
 month (GPS error, VCO unlocked …, see *PI4 beacons* below); tapping the beacon shows the messages with their time,
 a line below the tables explains the mark, and the CSV gets `pi4_zustand` (the newest message).
 
+**Approximate distance (plugin 1.8.0, since 1.8.306):** next to every beacon, computed by the plugin from the locator the
+station shows on the website (*Settings → Website*), rounded to 10 km, or to 50 km with a 4-digit locator. The Pi sends neither
+distance nor bearing; without a published locator there is none.
+
 **CW ident on the website (plugin 1.7.0, since 1.8.299):** **CW ✓** after the call sign of a pool beacon when the Pi
 decoded its call sign in Morse in that month, a grey **CW** when a signal was heard but the call sign was not decoded –
 that may also be interference. Tapping shows in how many heard measurements it was decoded, the speed and when last; the

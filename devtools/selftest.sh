@@ -24021,5 +24021,55 @@ for (const EN of [false, true]) {
 }
 assert(!/@/.test(csv) && /Stand 1\. Januar 2027/.test(csv));
 JS
+echo "== 354 Baken-Plugin 1.8.0: ungefähre Entfernung aus dem veröffentlichten Locator, Frequenzen ohne Rundung (1.8.306)"
+python3 - "$SRC" <<'PY'
+import sys
+s = open(sys.argv[1] + "/devtools/selftest.sh", encoding="utf-8").read()
+mk = "cat > /tmp/hsp_wpstub.php <<'PHPS'\n"
+i = s.index(mk) + len(mk)
+open("/tmp/hsp_wpstub.php", "w").write(s[i:s.index("\nPHPS\n", i) + 1] + """
+function has_shortcode($c, $t) { return false; } function get_post_field($f, $id) { return ''; } function get_permalink($id) { return ''; } function clean_post_cache($id) {}
+""")
+PY
+if command -v php >/dev/null; then
+cat > /tmp/hsp_wp354.php <<'PHPT'
+<?php
+require '/tmp/hsp_wpstub.php';
+require $argv[1] . '/share/wordpress/hesperosdx-baken/hesperosdx-baken.php';
+$fail = function ($m) { echo "FEHLER $m\n"; exit(1); };
+do_action('init'); do_action('rest_api_init'); $GLOBALS['CAPS'] = array('hsp_bcn_send' => true); $post = $GLOBALS['R']['hsp-bcn/v1/month'][0];
+$is = array(hsp_bcn_km('JO40aa', 'JO44uo'), hsp_bcn_km('JO40aa', 'JO40ba'), hsp_bcn_km('JO40aa', 'JO40aa'), hsp_bcn_km('JO40aa', 'JO41aa'), hsp_bcn_km('JO40', 'JO44uo'), hsp_bcn_km('JO40', 'JO40aa'), hsp_bcn_km('JO40aa', 'KG44dc'), hsp_bcn_km('', 'JO44uo'), hsp_bcn_km('JO40aa', ''), hsp_bcn_km('quatsch', 'JO44uo'), hsp_bcn_km(null, 'JO44uo'));
+$is = str_replace("\xc2\xa0", ' ', $is);        // geschützte Leerzeichen
+if ($is !== array('ca. 520 km', 'unter 10 km', 'unter 10 km', 'ca. 110 km', 'ca. 450 km', 'unter 100 km', 'ca. 8.680 km', '', '', '', '')) $fail('km ' . json_encode($is));
+if (array(hsp_bcn_mhz(3594500), hsp_bcn_mhz(28285000), hsp_bcn_mhz(3600000), hsp_bcn_mhz(144412500), hsp_bcn_mhz(1296900000), hsp_bcn_mhz(28257812)) !== array('3,5945', '28,285', '3,600', '144,4125', '1296,900', '28,257812')) $fail('MHz');
+$d = array('v' => 1, 'month' => gmdate('Y-m'), 'generated' => time(), 'version' => 'x', 'ncdxf_bands' => array('20m'), 'cells' => array(), 'details' => array(), 'station' => array('call' => 'DL0ABC', 'name' => 'Test', 'loc' => 'JO40aa'),
+  'beacons' => array(array('call' => 'OH2B', 'kind' => 'ncdxf', 'place' => 'Lohja', 'country' => 'Finnland', 'country_en' => 'Finland', 'loc' => 'KP20'),
+    array('call' => 'OK0EU', 'kind' => 'pool', 'band' => '80m', 'f' => 3594500, 'loc' => 'JO70gm', 'qth' => 'Panska Ves'), array('call' => 'OK0EU', 'kind' => 'pool', 'band' => '40m', 'f' => 7038500, 'loc' => 'JO70gm'),
+    array('call' => 'DL0XX', 'kind' => 'pool', 'band' => '2m', 'f' => 144412500)));
+$html = function ($d) use ($post) { call_user_func($post['callback'], new Req(json_encode($d))); return str_replace("\xc2\xa0", ' ', call_user_func($GLOBALS['SC']['hesperos_baken'], array())); };
+$row = function ($h, $c) { preg_match('~<tr class="hsp-bcn-row[^>]*data-call="' . $c . '".*?</tr>~s', $h, $m); return $m[0]; };
+$h = $html($d); file_put_contents('/tmp/hsp_bcn354.html', $h);
+if (!preg_match('~Lohja · Finnland</small><small class="hsp-bcn-km">ca\. 1\.\d{2}0 km</small>~', $row($h, 'OH2B'))) $fail('NCDXF ' . $row($h, 'OH2B'));
+if (!preg_match('~Panska Ves · JO70gm · ca\. \d{3} km</small>~', $row($h, 'OK0EU')) || strpos($row($h, 'OK0EU'), '<small>3,5945</small>') === false || strpos($row($h, 'DL0XX'), 'km') !== false || strpos($row($h, 'DL0XX'), '144,4125') === false) $fail('Pool ' . $row($h, 'OK0EU'));
+$d['station']['loc'] = ''; $h = $html($d); if (preg_match('~(ca\.|unter) [\d.]+ km|hsp-bcn-km|"km"~', $h)) $fail('ohne Locator');        // nichts freigegeben: keine Entfernung, auch nicht im JSON
+$d['km'] = 5; $d['beacons'][1]['km'] = 77; $h = $html($d); if (strpos($h, '77') !== false) $fail('fremde Angabe übernommen');
+echo "ok\n";
+PHPT
+php /tmp/hsp_wp354.php "$SRC" > /tmp/hsp_wp354.out 2>&1; grep -q '^ok$' /tmp/hsp_wp354.out && ok "PHP: Entfernung nur aus dem veröffentlichten Locator, gerundet (10, 5 oder 50 km), nie ohne ihn; Frequenzen ohne Rundung" || { bad "Baken-Plugin 1.8.0"; cat /tmp/hsp_wp354.out; }
+fi
+if command -v node >/dev/null && node -e "require('jsdom')" 2>/dev/null && [ -s /tmp/hsp_bcn354.html ]; then
+    timeout 60 node - "$SRC" <<'JS' | grep -q '^ok$' && ok "jsdom: aufgeklappter Kasten mit Entfernung und allen Frequenzen; Version überall gleich; der Pi schickt weiter keine Entfernung" || bad "Baken-Plugin 1.8.0: Anzeige"
+const { JSDOM } = require('jsdom'); const fs = require('fs'), assert = require('assert'); const R = process.argv[2], P = R + '/share/wordpress/hesperosdx-baken/';
+const w = new JSDOM('<!doctype html><body>' + fs.readFileSync('/tmp/hsp_bcn354.html', 'utf8'), { runScripts: 'outside-only' }).window, d = w.document; w.eval(fs.readFileSync(P + 'assets/baken.js', 'utf8'));
+setTimeout(() => {
+  d.querySelector('tr[data-call="OK0EU"]').click(); const t = d.querySelector('tr.hsp-bcn-detail').textContent.replace(/\u00a0/g, ' ');
+  assert(/OK0EU.*Locator JO70gm · ca\. \d{3} km · 3,5945 \/ 7,0385 MHz/.test(t), t);
+  const main = fs.readFileSync(P + 'hesperosdx-baken.php', 'utf8'), rd = fs.readFileSync(P + 'readme.txt', 'utf8'), v = /HSP_BCN_VERSION', '([\d.]+)'/.exec(main)[1];
+  assert(main.includes(` * Version:           ${v}\n`) && rd.includes(`Stable tag: ${v}\n`) && rd.includes('= 1.8.0 =')); assert(fs.readFileSync(P + 'assets/baken.css', 'utf8').includes('tbody th small:not(.hsp-bcn-km) { display: none; }')); assert(!/"km"|"az"/.test(fs.readFileSync(R + '/bin/wpbeacons.py', 'utf8')));
+  console.log('ok');
+}, 60);
+JS
+fi
+rm -f /tmp/hsp_bcn354.* /tmp/hsp_wp354.* /tmp/hsp_wpstub.php
 rm -f /tmp/hsp_*.u8 /tmp/hsp_hf.txt /tmp/hsp_lrpt.txt /tmp/hsp_ft.txt
 if [ "$FAIL" = 0 ]; then echo "Selbsttest fertig: alles ok."; else echo "Selbsttest: $FAIL FEHLER"; exit 1; fi

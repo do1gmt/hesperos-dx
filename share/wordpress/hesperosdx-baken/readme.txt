@@ -1,7 +1,7 @@
 === Hesperos DX Baken ===
 Requires at least: 5.6
 Requires PHP: 7.4
-Stable tag: 1.7.0
+Stable tag: 1.8.0
 License: GPL-3.0-or-later
 
 Empfängt die Bakenmessungen von Hesperos DX und zeigt sie als Monatsmatrix.
@@ -50,7 +50,9 @@ Empfängt die Bakenmessungen von Hesperos DX und zeigt sie als Monatsmatrix.
 Der Pi schickt Rufzeichen, Ort, Locator und Frequenz der Baken, die Messwerte, Stationsname und Rufzeichen und für den
 Steckbrief die eingetragene Ortsbeschreibung, Empfänger, Bänder und Zeiten, bei PI4-Baken, wie oft das Rufzeichen
 erkannt wurde und welche Zustände sie gemeldet hat (Code und Zeit). Den eigenen Locator nur, wenn am Pi
-eingestellt (Vorgabe: keiner; 4- oder 6-stellig). Nie: Entfernung oder Richtung zu den Baken, IP- oder Zugangsdaten. Je Station und Monat ein Eintrag (Menü „Baken-Monate“, dort auch löschen).
+eingestellt (Vorgabe: keiner; 4- oder 6-stellig). Nie: Entfernung oder Richtung zu den Baken, IP- oder Zugangsdaten.
+Die ungefähre Entfernung auf der Seite (1.8.0) rechnet das Plugin aus diesem veröffentlichten Locator, gerundet auf 10 km (4-stellig:
+50 km); ohne Locator steht keine da. Je Station und Monat ein Eintrag (Menü „Baken-Monate“, dort auch löschen).
 
 == English ==
 Receives the beacon measurements of Hesperos DX and shows them as a monthly matrix: the NCDXF/IARU beacons × bands and
@@ -64,6 +66,13 @@ the beacons and not its own locator. Access: the SSTV gallery user (role SSTV re
 "Baken-Melder", each with an application password; in Hesperos DX: Settings → Website (WordPress) → "Beacons to the website".
 
 == Changelog ==
+= 1.8.0 =
+* Ungefähre Entfernung bei jeder Bake (in der Tabelle und im aufgeklappten Kasten), wenn die Station ihren Locator zeigt.
+* Frequenzen nicht mehr auf ganze kHz gerundet (3,5945 statt 3,595 MHz); steht eine Bake auf mehreren Bändern, zeigt der
+  Kasten alle Frequenzen.
+* Approximate distance for every beacon (if the station shows its locator) and frequencies no longer rounded to whole kHz;
+  a beacon on several bands shows all its frequencies.
+
 = 1.7.0 =
 * CW-Kennung (ab Hesperos DX 1.8.299): „CW ✓“ hinter dem Rufzeichen einer Bake, wenn der Pi ihr Rufzeichen im Monat in
   Morse erkannt hat. Graues „CW“ = Signal gehört, Rufzeichen nicht erkannt – das kann auch eine Störung sein. In den

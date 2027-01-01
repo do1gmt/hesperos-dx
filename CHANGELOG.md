@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.8.306 – 2027-01-01
+
+- **WordPress plugin Hesperos DX Baken 1.8.0:** approximate distance for every beacon, in the tables and in the opened box. The
+  plugin computes it from the locator the station shows on the website anyway, rounded to 10 km (50 km for a 4-digit locator); the
+  Pi still sends neither distance nor bearing, and without a published locator none is shown.
+- Plugin: frequencies are no longer rounded to whole kHz (3.5945 instead of 3.595 MHz), and a beacon on several bands shows all
+  its frequencies. The plugin has to be uploaded again. Self-test 354.
+
 ## 1.8.305 – 2027-01-01
 
 - **Beacons: choose shortwave beacons by ticking them** (Reception → Beacons → *Choose shortwave beacons*). 26 single beacons in

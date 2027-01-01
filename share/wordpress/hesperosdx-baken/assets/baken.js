@@ -29,7 +29,7 @@
     function detailHtml(call, cols) {
       var b = D.info[call] || {}, det = D.details[call] || {}, cells = D.cells[call] || {};
       var head = '<b>' + esc(call) + '</b>' + (b.place || b.qth ? ' – ' + esc(b.place || b.qth) : '') + (b.kind === 'ncdxf' && (EN ? b.country_en : b.country) ? ', ' + esc(EN ? b.country_en : b.country) : '')
-        + (b.loc ? ' · Locator ' + esc(b.loc) : '') + (b.f ? ' · ' + esc((b.f / 1e6).toFixed(3).replace('.', EN ? '.' : ',')) + ' MHz' : '')
+        + (b.loc ? ' · Locator ' + esc(b.loc) : '') + (b.km ? ' · ' + esc(b.km) : '') + (b.mhz && b.mhz.length ? ' · ' + esc(b.mhz.join(' / ')) + ' MHz' : '')
         + (b.off ? T(' · laut NCDXF außer Betrieb', ' · off the air according to NCDXF') : '') + (b.gone ? T(' · nicht mehr im Pool', ' · no longer in the pool') : '');
       var bands = Object.keys(det);
       var body = bands.map(function (bd) {

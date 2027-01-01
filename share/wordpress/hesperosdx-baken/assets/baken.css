@@ -158,6 +158,6 @@
   .hsp-bcn-card { padding: .7rem .6rem .8rem; }
   .hsp-bcn .hsp-bcn-matrix { font-size: .88rem; }
   .hsp-bcn .hsp-bcn-matrix th, .hsp-bcn .hsp-bcn-matrix td { padding: .32rem .25rem; }
-  .hsp-bcn .hsp-bcn-matrix:not(.hsp-bcn-pool) tbody th small { display: none; }
+  .hsp-bcn .hsp-bcn-matrix:not(.hsp-bcn-pool) tbody th small:not(.hsp-bcn-km) { display: none; }
   .hsp-bcn-head { align-items: flex-start; }
 }

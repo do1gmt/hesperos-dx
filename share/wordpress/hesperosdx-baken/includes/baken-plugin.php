@@ -691,6 +691,47 @@ function hsp_bcn_band_label($b)
     return preg_replace('/^(\d+)(c?m)$/', '$1 $2', (string) $b);
 }
 
+/** Frequenz in MHz ohne Rundung auf ganze kHz (1.8.0): 28,285 – aber 3,5945. */
+function hsp_bcn_mhz($f)
+{
+    $s = preg_replace('/0{1,3}$/', '', number_format($f / 1e6, 6, '.', ''));
+    return hsp_bcn_en() ? $s : str_replace('.', ',', $s);
+}
+
+/** Mitte eines Locators (4 oder 6 Stellen) als array(Breite, Länge) oder null. */
+function hsp_bcn_loc_ll($l)
+{
+    if (!is_string($l) || !preg_match('/^[A-R]{2}\d{2}([A-X]{2})?$/i', $l)) {
+        return null;
+    }
+    $l = strtoupper($l);
+    $lon = (ord($l[0]) - 65) * 20 - 180 + (int) $l[2] * 2;
+    $lat = (ord($l[1]) - 65) * 10 - 90 + (int) $l[3];
+    return strlen($l) === 6 ? array($lat + (ord($l[5]) - 65 + 0.5) / 24, $lon + (ord($l[4]) - 65 + 0.5) / 12) : array($lat + 0.5, $lon + 1);
+}
+
+/** Ungefähre Entfernung (1.8.0), z. B. „ca. 340 km“, oder ''. Gerechnet wird hier, nur aus dem Locator, der ohnehin im Steckbrief
+ *  der Station steht – der Pi schickt keine Entfernung, und ohne veröffentlichten Locator steht auch keine da. Gerundet auf
+ *  10 km (unter 100 km auf 5), bei einem nur 4-stelligen Locator auf 50 km. */
+function hsp_bcn_km($own, $bake)
+{
+    $a = hsp_bcn_loc_ll($own);
+    $b = hsp_bcn_loc_ll($bake);
+    if (!$a || !$b) {
+        return '';
+    }
+    $s = pow(sin(deg2rad($b[0] - $a[0]) / 2), 2) + cos(deg2rad($a[0])) * cos(deg2rad($b[0])) * pow(sin(deg2rad($b[1] - $a[1]) / 2), 2);
+    $km = 12742 * asin(min(1, sqrt($s)));
+    $rough = strlen($own) < 6 || strlen($bake) < 6;
+    $step = $rough ? 50 : ($km < 100 ? 5 : 10);
+    $min = $rough ? 100 : 10;
+    $nb = "\xc2\xa0";                                     // geschütztes Leerzeichen: „ca. 340 km“ bricht nicht um
+    if ($km < $min) {
+        return hsp_bcn_t('unter', 'under') . $nb . $min . $nb . 'km';
+    }
+    return hsp_bcn_t('ca.', 'approx.') . $nb . number_format(round($km / $step) * $step, 0, '', hsp_bcn_en() ? ',' : '.') . $nb . 'km';
+}
+
 function hsp_bcn_db($v)
 {
     return $v === null ? '–' : number_format((float) $v, 1, hsp_bcn_en() ? '.' : ',', '');
@@ -848,6 +889,16 @@ function hsp_bcn_json_for_js($ctx)
     $o = $ctx['opts'];
     $info = array();
     foreach ($d['beacons'] as $b) {
+        $f = isset($info[$b['call']]['mhz']) ? $info[$b['call']]['mhz'] : array();      // eine Bake, mehrere Bänder: alle Frequenzen
+        if (!empty($b['f'])) {
+            $f[] = hsp_bcn_mhz($b['f']);
+        }
+        $b['mhz'] = $f;
+        unset($b['km']);
+        $km = hsp_bcn_km(isset($d['station']['loc']) ? $d['station']['loc'] : '', isset($b['loc']) ? $b['loc'] : '');
+        if ($km !== '') {
+            $b['km'] = $km;
+        }
         $info[$b['call']] = $b;
     }
     return wp_json_encode(array(
